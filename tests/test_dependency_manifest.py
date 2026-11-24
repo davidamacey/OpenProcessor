@@ -50,7 +50,6 @@ _IMPORT_TO_DIST = {
     'umap': 'umap-learn',
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
-    'dateutil': 'python-dateutil',
     # facebookresearch/perception_models installs a top-level `core`
     # package under the `perception_models` pip distribution name --
     # see the verification note in src/clients/pe_encoder.py.

@@ -188,7 +188,8 @@ async def list_calendar_events(
     q: Annotated[CalendarEventsQuery, Query()], session: DbSessionDep
 ) -> CalendarEvents:
     """The entries of the switched-on calendars that start between `from` and `to` (ISO dates,
-    inclusive, at most 800 days), recurring entries expanded, in start order. A timed entry is at its
+    inclusive, at most 800 days), in start order; a recurring entry is listed by its stored
+    occurrences, as Google listed them at the last sync. A timed entry is at its
     own local time, an all-day one a date; a private entry's title is a served word."""
     try:
         return await events.list_events(session, current_project_id(), q)

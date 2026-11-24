@@ -6,7 +6,6 @@ import datetime as dt
 from typing import Any
 
 from src.domain.calendar_events import Change, change_of
-from src.domain.calendar_recurrence import original_key
 
 
 UTC = dt.UTC
@@ -108,20 +107,25 @@ def test_a_cancelled_entry_is_a_delete() -> None:
     ) == Change('abc', None)
 
 
-def test_a_cancelled_instance_of_a_recurring_entry_is_kept_to_hide_its_occurrence() -> None:
+def test_a_cancelled_instance_of_a_recurring_entry_is_a_delete_too() -> None:
     gone = {
         'id': 'abc_20260613',
         'status': 'cancelled',
         'recurringEventId': 'abc',
         'originalStartTime': {'date': '2026-06-13'},
     }
-    made = change_of(gone, 'UTC', keep_description=False, now=NOW)
-    assert made is not None
-    assert made.row is not None
-    assert made.row['status'] == 'cancelled'
-    assert made.row['recurring_event_id'] == 'abc'
-    assert made.row['original_start'] == original_key(dt.date(2026, 6, 13))
-    assert made.row['summary'] == ''
+    assert change_of(gone, 'UTC', keep_description=False, now=NOW) == Change('abc_20260613', None)
+
+
+def test_an_instance_keeps_its_master_and_the_start_it_had_in_the_series() -> None:
+    made = row(
+        id='abc_20260613',
+        recurringEventId='abc',
+        originalStartTime={'date': '2026-06-13'},
+    )
+    assert made['recurring_event_id'] == 'abc'
+    assert made['original_start'] == dt.datetime(2026, 6, 13, tzinfo=UTC)
+    assert made['recurrence'] is None
 
 
 def test_the_recurrence_lines_of_a_master_are_kept() -> None:

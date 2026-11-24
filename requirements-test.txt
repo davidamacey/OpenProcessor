@@ -127,13 +127,11 @@ asgi-correlation-id==5.0.1
 
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
-# Calendar API run on google-auth's AuthorizedSession, recurring entries expand with python-dateutil.
-# python-dateutil stays at 2.9.0.post0: celery 5.7.0 pins it.
+# Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.
 cryptography==50.0.2
 google-auth==2.63.1
 google-auth-oauthlib==1.5.0
 oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
-python-dateutil==2.9.0.post0
 
 # The `db` tier (pytest -m db): one throwaway PostgreSQL (and Valkey) per session; needs Docker
 testcontainers[postgres,redis]==4.15.0

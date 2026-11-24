@@ -115,25 +115,26 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_calendar_events_recurring',
         'calendar_events',
-        ('SELECT calendar_event_key FROM calendar_events WHERE project_id = %(p)s '
-        "AND recurrence IS NOT NULL AND (start_at < TIMESTAMPTZ '2025-03-08' "
-        "OR start_date <= DATE '2025-03-07')"),
+        # master_ids: the recurring entries of one calendar, when the window of its occurrences widens
+        ('SELECT external_id FROM calendar_events WHERE project_id = %(p)s '
+        'AND source_key = %(source)s AND recurrence IS NOT NULL ORDER BY calendar_event_key'),
     ),
     (
         'ix_calendar_events_start',
         'calendar_events',
-        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND e.status <> 'cancelled' AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
     ),
     (
         'ix_calendar_events_date',
         'calendar_events',
-        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND e.status <> 'cancelled' AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
     ),
     (
         'ix_calendar_events_instances',
         'calendar_events',
-        ('SELECT recurring_event_id, original_start FROM calendar_events WHERE source_key = %(source)s '
-        "AND recurring_event_id = ANY(ARRAY['r-5', 'r-9'])"),
+        # delete_events and delete_instances_not_in: the occurrences of a recurring entry
+        ("DELETE FROM calendar_events WHERE project_id = %(p)s AND source_key = %(source)s "
+        "AND recurring_event_id = 'r-5' AND external_id <> ALL(ARRAY['e-1', 'e-2'])"),
     ),
     (
         'uq_calendar_accounts_google_identity',

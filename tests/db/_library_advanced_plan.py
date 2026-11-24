@@ -66,7 +66,7 @@ COLUMNS = {
     ),
     'calendar_sources': (
         'source_key', 'project_id', 'source_id', 'account_key', 'external_id', 'title', 'enabled',
-        'time_zone', 'sync_token', 'full_synced_at',
+        'time_zone', 'sync_token', 'full_synced_at', 'instances_from', 'instances_to',
     ),
     'calendar_events': (
         'calendar_event_key', 'project_id', 'calendar_event_id', 'source_key', 'external_id',

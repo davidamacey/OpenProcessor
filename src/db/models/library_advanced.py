@@ -358,6 +358,8 @@ class CalendarSource(Base):
     time_zone: Mapped[str]
     sync_token: Mapped[str | None]
     full_synced_at: Mapped[dt.datetime | None]
+    instances_from: Mapped[dt.datetime | None]
+    instances_to: Mapped[dt.datetime | None]
 
 
 class CalendarEvent(Base):
@@ -365,9 +367,12 @@ class CalendarEvent(Base):
 
     ``ix_calendar_events_start`` and ``ix_calendar_events_date`` serve the window reads of
     ``GET calendar/events`` and of the matching (timed entries, all-day entries);
-    ``recurrence`` holds the RRULE, RDATE and EXDATE lines of a recurring entry (the master) and
-    ``ix_calendar_events_recurring`` finds the masters a window read expands;
-    ``uq_calendar_events_source_external`` is the upsert key of a sync and serves the foreign key."""
+    ``recurrence`` holds the RRULE, RDATE and EXDATE lines of a recurring entry (the master, which a
+    read leaves out: its occurrences are stored as entries of their own, listed by Google, with
+    ``recurring_event_id`` set to the master) and ``ix_calendar_events_recurring`` finds the masters of a
+    calendar when the window of its occurrences is widened;
+    ``uq_calendar_events_source_external`` is the upsert key of a sync and serves the foreign key.
+    ``calendar_sources.instances_from`` and ``instances_to`` are the window the occurrences were listed for."""
 
     __tablename__ = 'calendar_events'
     __table_args__ = (

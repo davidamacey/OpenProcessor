@@ -20,7 +20,7 @@ from src.db.repos.library_calendar import SourceRow, SyncTarget
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable
+    from collections.abc import AsyncIterator, Callable, Iterable
 
     import requests
 
@@ -61,16 +61,49 @@ class SyncWorld(GoogleWorld):
         super().__init__()
         self.scripts: dict[str, list[Answer]] = {}
         self.asked: dict[str, list[Call]] = {}
+        self.instance_scripts: dict[tuple[str, str], list[Answer]] = {}
+        self.instance_makers: dict[tuple[str, str], Callable[[dict[str, Any]], Answer]] = {}
+        self.asked_instances: dict[tuple[str, str], list[Call]] = {}
         self.refresh_error: str | None = None
 
     def script(self, calendar_id: str, *answers: Answer) -> None:
         self.scripts.setdefault(calendar_id, []).extend(answers)
 
+    def script_instances(self, calendar_id: str, event_id: str, *answers: Answer) -> None:
+        """What ``events.instances`` of one recurring entry answers, page by page."""
+        self.instance_scripts.setdefault((calendar_id, event_id), []).extend(answers)
+
+    def instances_from(
+        self, calendar_id: str, event_id: str, maker: Callable[[dict[str, Any]], Answer]
+    ) -> None:
+        """Answer every ``events.instances`` request of one entry with ``maker(params)``."""
+        self.instance_makers[(calendar_id, event_id)] = maker
+
+    def _instances(self, call: Call, calendar_id: str, event_id: str) -> requests.Response:
+        key = (calendar_id, event_id)
+        self.asked_instances.setdefault(key, []).append(call)
+        if key in self.instance_makers:
+            return response(*self.instance_makers[key](call.params))
+        script = self.instance_scripts.get(key)
+        if not script:
+            raise AssertionError(
+                f'the test did not script instances of {event_id} in {calendar_id}'
+            )
+        return response(*script.pop(0))
+
     def handle(self, method: str, url: str, kwargs: dict[str, Any]) -> requests.Response:
         base = url.split('?', maxsplit=1)[0]
         if not base.startswith(EVENTS):
             return super().handle(method, url, kwargs)
-        calendar_id = unquote(base[len(EVENTS) :].removesuffix('/events'))
+        tail = base[len(EVENTS) :]
+        if tail.endswith('/instances'):
+            calendar_part, _, event_part = tail.removesuffix('/instances').partition('/events/')
+            call = Call(method, base, {}, dict(kwargs.get('params') or {}), kwargs.get('timeout'))
+            self.calls.append(call)
+            if self.on_call is not None:
+                self.on_call(call)
+            return self._instances(call, unquote(calendar_part), unquote(event_part))
+        calendar_id = unquote(tail.removesuffix('/events'))
         call = Call(method, base, {}, dict(kwargs.get('params') or {}), kwargs.get('timeout'))
         self.calls.append(call)
         self.asked.setdefault(calendar_id, []).append(call)
@@ -100,6 +133,8 @@ class FakeSource:
     time_zone: str = 'UTC'
     sync_token: str | None = None
     full_synced_at: dt.datetime | None = None
+    instances_from: dt.datetime | None = None
+    instances_to: dt.datetime | None = None
 
 
 class SyncRepo(FakeRepo):
@@ -107,6 +142,7 @@ class SyncRepo(FakeRepo):
 
     def __init__(self) -> None:
         super().__init__()
+        self.first_photo: dt.date | None = None
         self.src: dict[int, FakeSource] = {}
         self.stored: dict[int, dict[str, dict[str, Any]]] = {}
         self.account_errors: dict[int, str | None] = {}
@@ -143,6 +179,8 @@ class SyncRepo(FakeRepo):
                 s.time_zone,
                 s.sync_token,
                 s.full_synced_at,
+                s.instances_from,
+                s.instances_to,
             )
             for s in self.src.values()
             if s.account_key == account_key and (s.enabled or not enabled_only)
@@ -170,23 +208,55 @@ class SyncRepo(FakeRepo):
     async def delete_events(
         self, session: Any, project: uuid.UUID, source_key: int, ids: list[str]
     ) -> int:
-        return sum(self.stored[source_key].pop(i, None) is not None for i in ids)
+        stored = self.stored[source_key]
+        doomed = [k for k, r in stored.items() if k in ids or r.get('recurring_event_id') in ids]
+        return sum(stored.pop(k) is not None for k in doomed)
 
     async def delete_events_not_in(
         self, session: Any, project: uuid.UUID, source_key: int, ids: list[str]
     ) -> int:
-        gone = [i for i in self.stored[source_key] if i not in set(ids)]
-        return await self.delete_events(session, project, source_key, gone)
+        kept = set(ids)
+        stored = self.stored[source_key]
+        gone = [
+            k
+            for k, r in stored.items()
+            if k not in kept and r.get('recurring_event_id') not in kept
+        ]
+        return sum(stored.pop(k) is not None for k in gone)
+
+    async def delete_instances_not_in(
+        self, session: Any, project: uuid.UUID, source_key: int, master_id: str, ids: list[str]
+    ) -> int:
+        stored = self.stored[source_key]
+        gone = [
+            k
+            for k, r in stored.items()
+            if r.get('recurring_event_id') == master_id and k not in ids
+        ]
+        return sum(stored.pop(k) is not None for k in gone)
+
+    async def master_ids(self, session: Any, project: uuid.UUID, source_key: int) -> list[str]:
+        return [k for k, r in self.stored[source_key].items() if r.get('recurrence')]
+
+    async def earliest_capture(self, session: Any, project: uuid.UUID) -> dt.date | None:
+        return self.first_photo
 
     async def wipe_events(self, session: Any, project: uuid.UUID, source_key: int) -> None:
         self.stored[source_key].clear()
         self.src[source_key].sync_token = None
 
     async def finish_source(
-        self, session: Any, project: uuid.UUID, source_key: int, sync_token: str | None
+        self,
+        session: Any,
+        project: uuid.UUID,
+        source_key: int,
+        sync_token: str | None,
+        window: tuple[dt.datetime, dt.datetime] | None = None,
     ) -> None:
         self.src[source_key].sync_token = sync_token
         self.src[source_key].full_synced_at = dt.datetime.now(dt.UTC)
+        if window is not None:
+            self.src[source_key].instances_from, self.src[source_key].instances_to = window
 
     async def finish_account(
         self, session: Any, project: uuid.UUID, account_key: int, error: str | None

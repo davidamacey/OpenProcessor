@@ -545,8 +545,10 @@ the description is stored only when the library setting `calendar_store_descript
 **The list.** `GET {L}/calendar/events?from=&to=` lists the entries of the switched-on calendars that start
 between two dates (inclusive, at most 800 days), in start order, a page at a time. A timed entry is shown
 at its own local time, an all-day entry as a date. A recurring entry (a birthday that repeats every year) is
-stored once with its rule, and its occurrences in the window are made when the list is read, leaving out the
-occurrences you cancelled or moved in Google. The title of a private entry is shown as "Private". The
+listed by its occurrences: when a calendar is synced, Google is asked for the occurrences of each recurring
+entry from your oldest photo (a year back when the library has none) to a year ahead, and each is stored as an
+entry of its own, so an occurrence you cancelled or moved in Google is as Google lists it. At most 2,000
+occurrences are kept per recurring entry; the sync reports a rule that lists more as `capped`. The title of a private entry is shown as "Private". The
 accounts answer carries the words for the account kinds, account states and match states
 (`labels`), so a screen shows no word of its own.
 

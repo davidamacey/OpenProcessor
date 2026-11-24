@@ -34,6 +34,8 @@ from src.domain.calendar_remote import RemoteCalendar
 
 
 if TYPE_CHECKING:
+    import datetime as dt
+
     from src.services.library.calendar.secrets import GoogleClient
 
 SCOPE_CALENDAR_LIST: Final = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
@@ -256,6 +258,39 @@ class GoogleApi:
         if page_token:
             params['pageToken'] = page_token
         return self.get(f'/calendars/{quote(calendar_id, safe="")}/events', params)
+
+    def list_instances(
+        self,
+        calendar_id: str,
+        event_id: str,
+        *,
+        time_min: dt.datetime,
+        time_max: dt.datetime,
+        page_size: int,
+        page_token: str | None,
+        with_description: bool,
+    ) -> dict[str, Any]:
+        """One page of ``events.instances``: the occurrences of one recurring entry that end after
+        ``time_min`` and start before ``time_max`` (aware instants, sent as RFC 3339), in start order.
+        Google applies the rule, its exceptions and cancellations; a cancelled occurrence is not listed
+        (``showDeleted`` is off).
+
+        Raises:
+            GoogleError: as :meth:`get`.
+        """
+        item = f'{EVENT_FIELDS},description' if with_description else EVENT_FIELDS
+        params: dict[str, Any] = {
+            'timeMin': time_min.isoformat(),
+            'timeMax': time_max.isoformat(),
+            'maxResults': page_size,
+            'fields': f'nextPageToken,items({item})',
+        }
+        if page_token:
+            params['pageToken'] = page_token
+        path = (
+            f'/calendars/{quote(calendar_id, safe="")}/events/{quote(event_id, safe="")}/instances'
+        )
+        return self.get(path, params)
 
 
 def _json_or_error(answer: requests.Response) -> dict[str, Any]:

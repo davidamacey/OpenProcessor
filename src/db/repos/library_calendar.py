@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
-    BigInteger,
     DateTime,
     Text,
     Uuid,
@@ -38,6 +37,7 @@ from src.db.models.library_advanced import (
     CalendarMatch,
     CalendarSource,
 )
+from src.db.models.photos import PhotoCapture
 from src.db.repos.upserts import upsert_distinct
 
 
@@ -318,6 +318,8 @@ class SourceRow:
     time_zone: str
     sync_token: str | None
     full_synced_at: dt.datetime | None
+    instances_from: dt.datetime | None
+    instances_to: dt.datetime | None
 
 
 _SOURCE = (
@@ -329,7 +331,13 @@ _SOURCE = (
     CalendarSource.time_zone,
     CalendarSource.sync_token,
     CalendarSource.full_synced_at,
+    CalendarSource.instances_from,
+    CalendarSource.instances_to,
 )
+
+
+def _source(values: Sequence[object]) -> SourceRow:
+    return SourceRow(*values)  # type: ignore[arg-type]
 
 
 async def sync_target(
@@ -360,7 +368,7 @@ async def sources_of(
     if enabled_only:
         statement = statement.where(CalendarSource.enabled)
     rows = await session.execute(statement.order_by(CalendarSource.source_key))
-    return [SourceRow(*r) for r in rows]
+    return [_source(r) for r in rows]
 
 
 async def set_enabled(
@@ -397,16 +405,25 @@ async def upsert_events(
     )
 
 
+def _text_array(values: Sequence[str]) -> Any:
+    return literal(list(values), type_=ARRAY(Text()))
+
+
 async def delete_events(
     session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
 ) -> int:
+    """These entries, and the occurrences of any of them that is a recurring entry (by
+    ``ix_calendar_events_instances``)."""
     if not external_ids:
         return 0
     result = await session.execute(
         delete(CalendarEvent).where(
             CalendarEvent.project_id == project,
             CalendarEvent.source_key == source_key,
-            CalendarEvent.external_id == any_(literal(list(external_ids), type_=ARRAY(Text()))),
+            or_(
+                CalendarEvent.external_id == any_(_text_array(external_ids)),
+                CalendarEvent.recurring_event_id == any_(_text_array(external_ids)),
+            ),
         )
     )
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
@@ -415,15 +432,74 @@ async def delete_events(
 async def delete_events_not_in(
     session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
 ) -> int:
-    """The entries of a calendar a full pass did not list (deleted at Google while no token followed)."""
+    """The entries of a calendar a full pass did not list (deleted at Google while no token followed).
+    An occurrence stays while the recurring entry it belongs to is listed: a pass lists the recurring
+    entry, and its occurrences are fetched on their own."""
     result = await session.execute(
         delete(CalendarEvent).where(
             CalendarEvent.project_id == project,
             CalendarEvent.source_key == source_key,
-            CalendarEvent.external_id != all_(literal(list(external_ids), type_=ARRAY(Text()))),
+            CalendarEvent.external_id != all_(_text_array(external_ids)),
+            or_(
+                CalendarEvent.recurring_event_id.is_(None),
+                CalendarEvent.recurring_event_id != all_(_text_array(external_ids)),
+            ),
         )
     )
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def delete_instances_not_in(
+    session: AsyncSession,
+    project: uuid.UUID,
+    source_key: int,
+    master_id: str,
+    external_ids: Sequence[str],
+) -> int:
+    """The occurrences of one recurring entry that Google no longer lists, by
+    ``ix_calendar_events_instances``."""
+    result = await session.execute(
+        delete(CalendarEvent).where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.source_key == source_key,
+            CalendarEvent.recurring_event_id == master_id,
+            CalendarEvent.external_id != all_(_text_array(external_ids)),
+        )
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def master_ids(session: AsyncSession, project: uuid.UUID, source_key: int) -> list[str]:
+    """The recurring entries of a calendar, by ``ix_calendar_events_recurring``: the ones whose
+    occurrences are listed again when the window of the library grows."""
+    rows = await session.execute(
+        select(CalendarEvent.external_id)
+        .where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.source_key == source_key,
+            CalendarEvent.recurrence.is_not(None),
+        )
+        .order_by(CalendarEvent.calendar_event_key)
+    )
+    return [r[0] for r in rows]
+
+
+def earliest_capture_statement(project: uuid.UUID) -> Select[Any]:
+    """The one statement :func:`earliest_capture` sends (the plan test reads its plan): the first row of
+    ``ix_photo_capture_taken`` read backward (ascending, nulls first) past the ``IS NOT NULL`` condition."""
+    return (
+        select(PhotoCapture.taken_local)
+        .where(PhotoCapture.project_id == project, PhotoCapture.taken_local.is_not(None))
+        .order_by(PhotoCapture.taken_local.asc().nulls_first())
+        .limit(1)
+    )
+
+
+async def earliest_capture(session: AsyncSession, project: uuid.UUID) -> dt.date | None:
+    """The date of the library's oldest photo (the local time it was taken), or ``None`` when no photo
+    has one."""
+    found = (await session.execute(earliest_capture_statement(project))).scalar_one_or_none()
+    return None if found is None else found.date()
 
 
 async def wipe_events(session: AsyncSession, project: uuid.UUID, source_key: int) -> None:
@@ -441,13 +517,21 @@ async def wipe_events(session: AsyncSession, project: uuid.UUID, source_key: int
 
 
 async def finish_source(
-    session: AsyncSession, project: uuid.UUID, source_key: int, sync_token: str | None
+    session: AsyncSession,
+    project: uuid.UUID,
+    source_key: int,
+    sync_token: str | None,
+    window: tuple[dt.datetime, dt.datetime] | None = None,
 ) -> None:
-    """A pass over a calendar ended: its new sync token, and the time of the pass."""
+    """A pass over a calendar ended: its new sync token, the time of the pass and, when the occurrences
+    of its recurring entries were listed again, the window they were listed for."""
+    values: dict[str, Any] = {'sync_token': sync_token, 'full_synced_at': func.now()}
+    if window is not None:
+        values['instances_from'], values['instances_to'] = window
     await session.execute(
         update(CalendarSource)
         .where(CalendarSource.project_id == project, CalendarSource.source_key == source_key)
-        .values(sync_token=sync_token, full_synced_at=func.now())
+        .values(**values)
     )
 
 
@@ -501,7 +585,7 @@ TOTAL_CAP = 10_000
 
 @dataclass(frozen=True)
 class EntryRow:
-    """An entry as the list serves it (a stored one, or the master of an expanded one)."""
+    """An entry as the list serves it."""
 
     sort_at: dt.datetime
     calendar_event_key: int
@@ -515,25 +599,6 @@ class EntryRow:
     event_type: str
     visibility: str
     source_title: str
-
-
-@dataclass(frozen=True)
-class MasterRow:
-    """A recurring entry with the lines of its rule."""
-
-    entry: EntryRow
-    source_key: int
-    external_id: str
-    recurrence: list[str]
-
-
-@dataclass(frozen=True)
-class InstanceRow:
-    """An occurrence of a recurring entry that Google changed or cancelled (stored on its own)."""
-
-    source_key: int
-    recurring_event_id: str
-    original_start: dt.datetime
 
 
 _SORT_AT = func.coalesce(
@@ -553,10 +618,7 @@ _ENTRY = (
     CalendarEvent.visibility,
     CalendarSource.title,
 )
-_SHOWN = (
-    CalendarEvent.status != 'cancelled',
-    CalendarSource.enabled,
-)
+_SHOWN = (CalendarSource.enabled,)
 
 
 def _entry(values: Sequence[Any]) -> EntryRow:
@@ -584,7 +646,8 @@ def window_statement(
     limit: int,
 ) -> Any:
     """The entries that start in ``[lo, hi)`` (or on ``first``..``last`` when all-day), switched-on
-    calendars only, recurring entries left out (they are expanded), in (start, key) order after ``after``."""
+    calendars only, recurring entries themselves left out (their occurrences are stored entries), in
+    (start, key) order after ``after``."""
     statement = (
         select(*_ENTRY)
         .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
@@ -639,44 +702,3 @@ async def window_total(
         .subquery()
     )
     return int((await session.execute(select(func.count()).select_from(inner))).scalar_one())
-
-
-async def recurring_masters(
-    session: AsyncSession, project: uuid.UUID, hi: dt.datetime, last: dt.date
-) -> list[MasterRow]:
-    """The recurring entries that began before the window ends, by ``ix_calendar_events_recurring``."""
-    rows = await session.execute(
-        select(
-            *_ENTRY, CalendarEvent.source_key, CalendarEvent.external_id, CalendarEvent.recurrence
-        )
-        .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
-        .where(
-            CalendarEvent.project_id == project,
-            CalendarEvent.recurrence.is_not(None),
-            *_SHOWN,
-            or_(CalendarEvent.start_at < hi, CalendarEvent.start_date <= last),
-        )
-        .order_by(CalendarEvent.calendar_event_key)
-    )
-    return [MasterRow(_entry(r[:12]), r[12], r[13], list(r[14])) for r in rows]
-
-
-async def instances_of(
-    session: AsyncSession, source_keys: Sequence[int], master_ids: Sequence[str]
-) -> list[InstanceRow]:
-    """The changed or cancelled occurrences of these recurring entries, by ``ix_calendar_events_instances``."""
-    if not master_ids:
-        return []
-    rows = await session.execute(
-        select(
-            CalendarEvent.source_key,
-            CalendarEvent.recurring_event_id,
-            CalendarEvent.original_start,
-        ).where(
-            CalendarEvent.source_key == any_(literal(list(source_keys), type_=ARRAY(BigInteger()))),
-            CalendarEvent.recurring_event_id
-            == any_(literal(list(master_ids), type_=ARRAY(Text()))),
-            CalendarEvent.original_start.is_not(None),
-        )
-    )
-    return [InstanceRow(r[0], str(r[1]), r[2]) for r in rows if r[2] is not None]

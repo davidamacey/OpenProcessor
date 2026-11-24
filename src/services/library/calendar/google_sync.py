@@ -9,20 +9,32 @@ runs again. A page is written in its own transaction before the next is asked fo
 by repeating idempotent upserts (``uq_calendar_events_source_external``), and no database transaction is
 open while Google is called.
 
+A recurring entry comes from ``events.list`` once, as its first occurrence with its ``recurrence`` lines.
+Its occurrences are not worked out here: Google lists them (``events.instances``,
+https://developers.google.com/workspace/calendar/api/v3/reference/events/instances, ``timeMin``,
+``timeMax``, ``maxResults``, ``pageToken``) for the library's window, from its oldest photo (a year back
+when it has none) to a year ahead, and each is stored as an entry of its own keyed by its instance id. That
+is done for the recurring entries a pass brought, and for every recurring entry of a calendar when the
+stored window no longer covers the wanted one (an older photo arrived, or the end of the window is near).
+At most :data:`MAX_INSTANCES` occurrences are kept per recurring entry; a rule that lists more is cut
+there and counted in the result as ``capped``. A rule that never fires lists nothing. The window is stored
+with the sync token, after every recurring entry of the pass has its occurrences, so a failed fetch leaves
+both unwritten and the next pass repeats it.
+
 Rate limits and 5xx answers are retried with exponential backoff and jitter capped at 64 s
 (https://developers.google.com/workspace/calendar/api/guides/quota, tenacity ``wait_exponential_jitter``).
 A revoked grant (``invalid_grant``), or a secret no key opens, sets the account to ``needs_reauth``, writes
 a ``calendar.needs_reauth`` event to the project's feed and stops the account's sync: the person reconnects.
 
 ``description`` is stored only when the library setting ``calendar_store_descriptions`` is on, and is not
-even asked for otherwise. Recurring entries are stored as their first occurrence with their rule lines; the
-occurrences are made when a window is read (:mod:`src.domain.calendar_recurrence`).
+even asked for otherwise.
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import functools
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
@@ -40,7 +52,7 @@ from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from src.tasks.runtime.context import JobContext
 
@@ -58,6 +70,14 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
     'gone': 'google_unavailable',
 }
 """The ``last_error`` an account shows after a pass that ended with a Google error (a code, never text)."""
+INSTANCE_PAGE: Final = 250
+MAX_INSTANCES: Final = 2_000
+"""The most occurrences kept of one recurring entry; Google's ``maxResults`` is at most 2,500 a page."""
+NO_PHOTO_BEHIND: Final = dt.timedelta(days=365)
+OLDEST_BEHIND: Final = dt.timedelta(days=365 * 30)
+AHEAD: Final = dt.timedelta(days=365)
+RENEW_WITHIN: Final = dt.timedelta(days=90)
+"""The occurrences are listed again when the stored window ends within this of now."""
 
 
 @dataclass
@@ -66,6 +86,36 @@ class Counts:
     deleted: int = 0
     resets: int = 0
     sources: int = 0
+    capped: int = 0
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What one run of the job shares across its calendars."""
+
+    keep_description: bool
+    now: dt.datetime
+    window: tuple[dt.datetime, dt.datetime]
+    """The span the occurrences of recurring entries are wanted for."""
+
+
+def window_for(first_photo: dt.date | None, now: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
+    """From the day of the oldest photo (at most 30 years back; a year back with no photo) to a year ahead."""
+    behind = (now - OLDEST_BEHIND).date()
+    start = (
+        now.date() - NO_PHOTO_BEHIND if first_photo is None else max(first_photo, behind)
+    )  # fmt: skip
+    return dt.datetime.combine(start, dt.time.min, tzinfo=dt.UTC), now + AHEAD
+
+
+def _stale(source: repo.SourceRow, plan: Plan) -> bool:
+    """Whether the occurrences of this calendar were listed for a narrower window than the wanted one."""
+    return (
+        source.instances_from is None
+        or source.instances_to is None
+        or plan.window[0] < source.instances_from
+        or source.instances_to < plan.now + RENEW_WITHIN
+    )
 
 
 def _transient(error: BaseException) -> bool:
@@ -73,6 +123,19 @@ def _transient(error: BaseException) -> bool:
         'rate_limited',
         'unavailable',
     )
+
+
+async def _retrying(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """One call to Google in a thread, retried with backoff while Google limits or fails."""
+    async for attempt in AsyncRetrying(
+        retry=retry_if_exception(_transient),
+        wait=BACKOFF,
+        stop=stop_after_attempt(TRIES),
+        reraise=True,
+    ):
+        with attempt:
+            return await asyncio.to_thread(call)
+    raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
 
 
 async def _fetch(
@@ -83,22 +146,71 @@ async def _fetch(
     *,
     keep_description: bool,
 ) -> dict[str, Any]:
-    """One page of ``events.list`` in a thread, retried with backoff while Google limits or fails."""
-    async for attempt in AsyncRetrying(
-        retry=retry_if_exception(_transient),
-        wait=BACKOFF,
-        stop=stop_after_attempt(TRIES),
-        reraise=True,
-    ):
-        with attempt:
-            return await asyncio.to_thread(
-                api.list_events,
-                calendar_id,
-                sync_token=sync_token,
+    return await _retrying(
+        functools.partial(
+            api.list_events,
+            calendar_id,
+            sync_token=sync_token,
+            page_token=page_token,
+            with_description=keep_description,
+        )
+    )
+
+
+async def _instances_of(
+    ctx: JobContext,
+    project: uuid.UUID,
+    api: google_api.GoogleApi,
+    source: repo.SourceRow,
+    master_id: str,
+    plan: Plan,
+    counts: Counts,
+) -> bool:
+    """List the occurrences of one recurring entry in the window and store them; the ones Google no longer
+    lists go. ``False`` when the job was asked to stop before the end."""
+    listed: list[str] = []
+    page_token: str | None = None
+    while not ctx.cancelled():
+        page = await _retrying(
+            functools.partial(
+                api.list_instances,
+                source.external_id,
+                master_id,
+                time_min=plan.window[0],
+                time_max=plan.window[1],
+                page_size=INSTANCE_PAGE,
                 page_token=page_token,
-                with_description=keep_description,
+                with_description=plan.keep_description,
             )
-    raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
+        )
+        changes = [
+            c
+            for item in page.get('items', ())
+            if (
+                c := change_of(
+                    item, source.time_zone, keep_description=plan.keep_description, now=plan.now
+                )
+            )
+            and c.row is not None
+        ]
+        rows = [c.row for c in changes if c.row is not None][: MAX_INSTANCES - len(listed)]
+        async with ctx.session() as session:
+            counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
+        listed.extend(r['external_id'] for r in rows)
+        page_token = page.get('nextPageToken')
+        if page_token is None:
+            break
+        if len(listed) >= MAX_INSTANCES:
+            counts.capped += 1
+            logger.warning('calendar_instances_capped', limit=MAX_INSTANCES)
+            break
+    else:
+        return False
+    async with ctx.session() as session:
+        counts.deleted += await repo.delete_instances_not_in(
+            session, project, source.source_key, master_id, listed
+        )
+    return True
 
 
 async def _pass(
@@ -107,23 +219,27 @@ async def _pass(
     api: google_api.GoogleApi,
     source: repo.SourceRow,
     sync_token: str | None,
-    *,
-    keep_description: bool,
-    now: dt.datetime,
+    plan: Plan,
 ) -> Counts:
-    """One pass over a source: every page, then the new sync token. ``gone`` is the caller's."""
+    """One pass over a source: every page, the occurrences of its recurring entries, then the new sync
+    token. ``gone`` is the caller's."""
     counts = Counts()
     seen: set[str] = set()
+    masters: list[str] = []
     page_token: str | None = None
     next_token: str | None = None
     while not ctx.cancelled():
         page = await _fetch(
-            api, source.external_id, sync_token, page_token, keep_description=keep_description
+            api, source.external_id, sync_token, page_token, keep_description=plan.keep_description
         )
         changes = [
             c
             for item in page.get('items', ())
-            if (c := change_of(item, source.time_zone, keep_description=keep_description, now=now))
+            if (
+                c := change_of(
+                    item, source.time_zone, keep_description=plan.keep_description, now=plan.now
+                )
+            )
         ]
         rows = [c.row for c in changes if c.row is not None]
         dropped = [c.external_id for c in changes if c.row is None]
@@ -131,18 +247,28 @@ async def _pass(
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
             counts.deleted += await repo.delete_events(session, project, source.source_key, dropped)
         seen.update(r['external_id'] for r in rows)
+        masters.extend(r['external_id'] for r in rows if r['recurrence'])
         page_token = page.get('nextPageToken')
         if page_token is None:
             next_token = page.get('nextSyncToken')
             break
     else:
         return counts
+    widened = _stale(source, plan)
     async with ctx.session() as session:
         if sync_token is None:
             counts.deleted += await repo.delete_events_not_in(
                 session, project, source.source_key, sorted(seen)
             )
-        await repo.finish_source(session, project, source.source_key, next_token)
+        if widened:
+            masters = await repo.master_ids(session, project, source.source_key)
+    for master_id in masters:
+        if not await _instances_of(ctx, project, api, source, master_id, plan, counts):
+            return counts
+    async with ctx.session() as session:
+        await repo.finish_source(
+            session, project, source.source_key, next_token, plan.window if widened else None
+        )
     counts.sources = 1
     return counts
 
@@ -152,23 +278,16 @@ async def _sync_source(
     project: uuid.UUID,
     api: google_api.GoogleApi,
     source: repo.SourceRow,
-    *,
-    keep_description: bool,
-    now: dt.datetime,
+    plan: Plan,
 ) -> Counts:
     try:
-        return await _pass(
-            ctx, project, api, source, source.sync_token,
-            keep_description=keep_description, now=now,
-        )  # fmt: skip
+        return await _pass(ctx, project, api, source, source.sync_token, plan)
     except google_api.GoogleError as exc:
         if exc.kind != 'gone':
             raise
     async with ctx.session() as session:
         await repo.wipe_events(session, project, source.source_key)
-    counts = await _pass(
-        ctx, project, api, source, None, keep_description=keep_description, now=now
-    )
+    counts = await _pass(ctx, project, api, source, None, plan)
     counts.resets = 1
     return counts
 
@@ -216,9 +335,11 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
             if target.status != 'active':
                 return {'status': target.status}
             sources = await repo.sources_of(session, project, target.account_key, enabled_only=True)
-            keep_description = (
-                await settings.read_values(session, project)
-            ).calendar_store_descriptions
+            plan = Plan(
+                (await settings.read_values(session, project)).calendar_store_descriptions,
+                now,
+                window_for(await repo.earliest_capture(session, project), now),
+            )
         opened = await _open_api(target)
         if isinstance(opened, str):
             if opened == 'google_client_missing':
@@ -227,7 +348,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
                 return JobResult({'status': 'failed', 'reason': opened}, with_errors=True)
             return await _needs_reauth(ctx, project, target, opened)
         try:
-            return await _sync_sources(ctx, project, opened, target, sources, keep_description, now)
+            return await _sync_sources(ctx, project, opened, target, sources, plan)
         finally:
             await asyncio.to_thread(opened.close)
 
@@ -237,9 +358,8 @@ async def _sync_sources(
     project: uuid.UUID,
     api: google_api.GoogleApi,
     target: repo.SyncTarget,
-    sources: list[repo.SourceRow],
-    keep_description: bool,
-    now: dt.datetime,
+    sources: Sequence[repo.SourceRow],
+    plan: Plan,
 ) -> dict[str, Any] | JobResult:
     total = Counts()
     last_error: str | None = None
@@ -247,9 +367,7 @@ async def _sync_sources(
         if ctx.cancelled():
             break
         try:
-            got = await _sync_source(
-                ctx, project, api, source, keep_description=keep_description, now=now
-            )
+            got = await _sync_source(ctx, project, api, source, plan)
         except google_api.GoogleError as exc:
             if exc.kind == 'revoked':
                 return await _needs_reauth(ctx, project, target, 'grant_revoked')
@@ -260,6 +378,7 @@ async def _sync_sources(
         total.deleted += got.deleted
         total.resets += got.resets
         total.sources += got.sources
+        total.capped += got.capped
         await ctx.progress(done + 1, len(sources), 'calendars', {'upserted': total.upserted})
     async with ctx.session() as session:
         await repo.finish_account(session, project, target.account_key, last_error)
@@ -269,4 +388,6 @@ async def _sync_sources(
         'deleted': total.deleted,
         'resets': total.resets,
     }
+    if total.capped:
+        result['capped'] = total.capped
     return JobResult(result, with_errors=True) if last_error else result

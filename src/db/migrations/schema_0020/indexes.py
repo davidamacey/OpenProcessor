@@ -66,14 +66,16 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_calendar_events_date ON calendar_events (project_id, start_date) '
         'WHERE start_date IS NOT NULL'
     ),
-    # L-C2a: the recurring entries (masters with a rule) a window read expands; WHERE project_id AND
-    # recurrence IS NOT NULL, a handful of rows beside every entry of a library
+    # L-C2a: the recurring entries (masters with a rule) of one calendar, whose occurrences the sync lists
+    # again when the library's window widens; WHERE project_id AND source_key = :source AND recurrence IS
+    # NOT NULL, a handful of rows beside every entry of a library
     (
         'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
         '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
     ),
-    # L-C2a: the changed or cancelled occurrences of recurring entries, WHERE source_key = ANY(:sources)
-    # AND recurring_event_id = ANY(:masters): the occurrences a window read must not expand
+    # L-C2a: the occurrences of one recurring entry, WHERE source_key = :source AND recurring_event_id =
+    # ANY(:masters): the delete of a recurring entry's occurrences (a deleted master, or ones Google no
+    # longer lists)
     (
         'CREATE INDEX ix_calendar_events_instances ON calendar_events '
         '(source_key, recurring_event_id) WHERE recurring_event_id IS NOT NULL'

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import time
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -31,6 +32,22 @@ if TYPE_CHECKING:
 
 ANNA = 'anna@example.org'
 FAMILY = 'family@group.calendar.google.com'
+
+
+def instance(master: str, day: int) -> dict[str, Any]:
+    """One occurrence of a recurring entry as ``events.instances`` lists it (id: master + original start)."""
+    return timed(
+        f'{master}_202606{day:02d}',
+        day=day,
+        recurringEventId=master,
+        originalStartTime={'dateTime': f'2026-06-{day:02d}T20:00:00+01:00'},
+    )
+
+
+def recurring(
+    external_id: str = 'r1', rule: str = 'RRULE:FREQ=WEEKLY', **over: Any
+) -> dict[str, Any]:
+    return timed(external_id, recurrence=[rule], **over)
 
 
 class Setup:
@@ -166,19 +183,20 @@ def test_only_the_switched_on_calendars_are_asked(setup: Setup) -> None:
     assert FAMILY not in setup.world.asked
 
 
-def test_a_cancelled_occurrence_of_a_recurring_entry_is_kept_to_hide_it(setup: Setup) -> None:
+def test_a_cancelled_occurrence_of_a_recurring_entry_is_deleted_like_any_cancelled_entry(
+    setup: Setup,
+) -> None:
     setup.family.enabled = False
-    gone = {
-        'id': 'r1_20260613',
-        'status': 'cancelled',
-        'recurringEventId': 'r1',
-        'originalStartTime': {'date': '2026-06-13'},
-    }
     master = timed('r1', recurrence=['RRULE:FREQ=YEARLY'])
-    setup.world.script(ANNA, page([master, gone], sync='T'))
+    setup.world.script(ANNA, page([master], sync='T1'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13), instance('r1', 20)]))
     setup.run()
-    assert setup.stored(setup.anna)['r1']['recurrence'] == ['RRULE:FREQ=YEARLY']
-    assert setup.stored(setup.anna)['r1_20260613']['status'] == 'cancelled'
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260613', 'r1_20260620'}
+    gone = {'id': 'r1_20260613', 'status': 'cancelled', 'recurringEventId': 'r1'}
+    setup.world.script(ANNA, page([gone], sync='T2'))
+    setup.run()
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260620'}
+    assert len(setup.world.asked_instances[(ANNA, 'r1')]) == 1  # the master did not change
 
 
 def test_a_stop_asked_for_between_pages_keeps_the_pages_and_not_the_token(setup: Setup) -> None:
@@ -214,6 +232,175 @@ def test_the_description_is_asked_for_and_stored_only_when_the_setting_is_on(
     stored = setup.stored(setup.anna)['a1']['description']
     fields = setup.asked(ANNA)[0]['fields']
     assert (stored, 'description' in fields) == (('private notes', True) if keep else (None, False))
+
+
+# --- recurring entries: Google lists their occurrences (events.instances), nothing is expanded here ---
+
+
+def _bound(params: dict[str, Any], key: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(params[key])
+
+
+def test_a_new_recurring_entry_gets_its_occurrences_from_google_for_the_library_window(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    setup.repo.first_photo = dt.date(2024, 3, 9)
+    setup.world.script(ANNA, page([recurring()], sync='T'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13), instance('r1', 20)]))
+    done = setup.run()
+    assert done == {'sources': 1, 'upserted': 3, 'deleted': 0, 'resets': 0}
+    stored = setup.stored(setup.anna)
+    assert set(stored) == {'r1', 'r1_20260613', 'r1_20260620'}
+    assert stored['r1_20260613']['recurring_event_id'] == 'r1'
+    assert stored['r1_20260613']['recurrence'] is None
+    (call,) = setup.world.asked_instances[(ANNA, 'r1')]
+    assert _bound(call.params, 'timeMin') == dt.datetime(2024, 3, 9, tzinfo=dt.UTC)
+    ahead = _bound(call.params, 'timeMax') - dt.datetime.now(dt.UTC)
+    assert dt.timedelta(days=364) < ahead < dt.timedelta(days=366)
+    assert call.params['maxResults'] == google_sync.INSTANCE_PAGE
+    assert (setup.anna.instances_from, setup.anna.instances_to) == (
+        dt.datetime(2024, 3, 9, tzinfo=dt.UTC),
+        _bound(call.params, 'timeMax'),
+    )
+
+
+def test_a_library_without_photos_gets_a_year_back_and_a_year_ahead(setup: Setup) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T'))
+    setup.world.script_instances(ANNA, 'r1', page([]))
+    setup.run()
+    (call,) = setup.world.asked_instances[(ANNA, 'r1')]
+    behind = dt.datetime.now(dt.UTC) - _bound(call.params, 'timeMin')
+    assert dt.timedelta(days=364) < behind < dt.timedelta(days=367)
+
+
+def test_an_unchanged_recurring_entry_is_not_asked_again_while_the_window_holds(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T1'), page([], sync='T2'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13)]))
+    setup.run()
+    setup.run()
+    assert len(setup.world.asked_instances[(ANNA, 'r1')]) == 1
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260613'}
+
+
+def test_a_changed_recurring_entry_replaces_its_occurrences(setup: Setup) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T1'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13), instance('r1', 20)]))
+    setup.run()
+    setup.world.script(ANNA, page([recurring(summary='Changed')], sync='T2'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 20)]))
+    done = setup.run()
+    assert done == {'sources': 1, 'upserted': 2, 'deleted': 1, 'resets': 0}
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260620'}
+
+
+def test_an_older_photo_makes_every_recurring_entry_fetch_again_for_the_wider_window(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    setup.repo.first_photo = dt.date(2025, 1, 1)
+    setup.world.script(ANNA, page([recurring()], sync='T1'), page([], sync='T2'))
+    setup.world.script_instances(
+        ANNA, 'r1', page([instance('r1', 13)]), page([instance('r1', 13), instance('r1', 20)])
+    )
+    setup.run()
+    setup.repo.first_photo = dt.date(2020, 1, 1)
+    setup.run()
+    first, second = setup.world.asked_instances[(ANNA, 'r1')]
+    assert _bound(first.params, 'timeMin').year == 2025
+    assert _bound(second.params, 'timeMin') == dt.datetime(2020, 1, 1, tzinfo=dt.UTC)
+    assert setup.anna.instances_from == dt.datetime(2020, 1, 1, tzinfo=dt.UTC)
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260613', 'r1_20260620'}
+
+
+def test_a_recurring_entry_deleted_at_google_takes_its_occurrences_with_it(setup: Setup) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T1'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13)]))
+    setup.run()
+    setup.world.script(ANNA, page([{'id': 'r1', 'status': 'cancelled'}], sync='T2'))
+    done = setup.run()
+    assert done['deleted'] == 2
+    assert setup.stored(setup.anna) == {}
+
+
+def test_a_full_pass_keeps_the_occurrences_of_the_entries_google_still_lists(setup: Setup) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T1'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13)]))
+    setup.run()
+    setup.anna.sync_token = None  # a reset: the next pass is a full one
+    setup.anna.instances_from = None
+    setup.world.script(ANNA, page([recurring()], sync='T2'))
+    setup.world.script_instances(ANNA, 'r1', page([instance('r1', 13)]))
+    setup.run()
+    assert set(setup.stored(setup.anna)) == {'r1', 'r1_20260613'}
+
+
+@pytest.mark.parametrize(
+    'rule', ['RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'RRULE:FREQ=MINUTELY']
+)
+def test_a_crafted_rule_costs_what_google_lists_and_no_more(setup: Setup, rule: str) -> None:
+    setup.family.enabled = False
+    setup.repo.first_photo = dt.date(2016, 1, 1)
+    setup.world.script(ANNA, page([recurring(rule=rule)], sync='T'))
+
+    def endless(params: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        # what Google would list for an every-minute rule: pages without end
+        index = int(params.get('pageToken', '0'))
+        base = dt.datetime(2016, 1, 1, tzinfo=dt.UTC) + dt.timedelta(minutes=index * 250)
+        items = [
+            timed(
+                f'r1_{index}_{n}',
+                recurringEventId='r1',
+                start={'dateTime': (base + dt.timedelta(minutes=n)).isoformat()},
+                end={'dateTime': (base + dt.timedelta(minutes=n + 1)).isoformat()},
+            )
+            for n in range(250)
+        ]
+        return 200, {'items': items, 'nextPageToken': str(index + 1)}
+
+    if 'MINUTELY' in rule:
+        setup.world.instances_from(ANNA, 'r1', endless)
+    else:
+        setup.world.script_instances(ANNA, 'r1', page([]))
+    began = time.process_time()
+    done = setup.run()
+    assert time.process_time() - began < 5
+    asked = setup.world.asked_instances[(ANNA, 'r1')]
+    assert len(asked) <= google_sync.MAX_INSTANCES // google_sync.INSTANCE_PAGE + 1
+    if 'MINUTELY' in rule:
+        assert (
+            len(setup.stored(setup.anna)) == google_sync.MAX_INSTANCES + 1
+        )  # the master and the cap
+        assert done['capped'] == 1
+    else:
+        assert set(setup.stored(setup.anna)) == {'r1'}
+        assert 'capped' not in done
+
+
+def test_the_occurrences_are_not_made_here() -> None:
+    import importlib.util
+
+    assert importlib.util.find_spec('src.domain.calendar_recurrence') is None
+
+
+def test_a_failed_occurrence_fetch_keeps_the_token_back_so_the_change_comes_again(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([recurring()], sync='T'))
+    setup.world.script_instances(ANNA, 'r1', *[(503, {})] * google_sync.TRIES)
+    done = setup.run()
+    assert isinstance(done, JobResult)
+    assert setup.anna.sync_token is None
+    assert setup.anna.instances_from is None
+    assert setup.repo.account_errors[setup.account.account_key] == 'google_unavailable'
 
 
 # --- Google's limits and failures -----------------------------------------------------------------

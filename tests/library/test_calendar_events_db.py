@@ -1,14 +1,16 @@
 """The calendar's stored entries against a real PostgreSQL (pending the wave run: needs the test database).
 
-The window read of ``GET {L}/calendar/events`` (stored entries and expanded recurring ones, only the calendars
-switched on, a private title masked, paged by cursor), and the statements of the sync: upserts that write
-only what changed, deletes, the wipe after a 410, the sync token, the switches and the tick's list.
+The window read of ``GET {L}/calendar/events`` (stored entries, a recurring entry's occurrences as the rows Google
+listed, only the calendars switched on, a private title masked, paged by cursor), and the statements of the
+sync: upserts that write only what changed, deletes (a recurring entry takes its occurrences with it), the wipe
+after a 410, the sync token and the occurrence window, the switches and the tick's list.
 """
 
 from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -171,73 +173,89 @@ def test_a_calendar_that_is_off_is_left_out_until_it_is_switched_on(w: PeopleWor
     assert titles(listed(w)) == ['Entry f', 'Entry k']
 
 
-def test_a_private_title_is_masked_and_a_cancelled_entry_is_not_listed(w: PeopleWorld) -> None:
+def test_a_private_title_is_masked_and_its_place_is_never_served(w: PeopleWorld) -> None:
     c = Calendar(w)
     c.put(
         c.family,
         timed('p', 5, visibility='private', location='a secret place'),
         timed('c', 6, visibility='confidential'),
         timed('x', 7, status='confirmed'),
-        {
-            'id': 'x_20260607',
-            'status': 'cancelled',
-            'recurringEventId': 'x',
-            'originalStartTime': {'date': '2026-06-07'},
-        },
     )
     page = listed(w)
     assert titles(page) == [PRIVATE_SUMMARY, PRIVATE_SUMMARY, 'Entry x']
     assert 'secret place' not in page.model_dump_json()
 
 
-def test_a_yearly_entry_from_years_ago_appears_in_its_month_and_not_in_the_others(
+def occurrence(master: str, day: int, hour: int = 9, **over: Any) -> dict[str, Any]:
+    """An occurrence as ``events.instances`` lists it: an entry of its own that names its master."""
+    return timed(
+        f'{master}_202606{day:02d}', day, hour=hour, recurringEventId=master,
+        originalStartTime={'dateTime': f'2026-06-{day:02d}T{hour:02d}:00:00+01:00'}, **over,
+    )  # fmt: skip
+
+
+def test_a_recurring_entry_is_listed_by_its_occurrences_and_not_by_itself(w: PeopleWorld) -> None:
+    c = Calendar(w)
+    weekly = timed('w', 3, hour=9, recurrence=['RRULE:FREQ=WEEKLY'])
+    c.put(
+        c.family,
+        weekly,
+        occurrence('w', 3),
+        occurrence('w', 10),
+        occurrence('w', 17, hour=15, summary='Moved'),
+    )
+    page = listed(w)
+    assert [(e.summary, e.start) for e in page.events] == [
+        ('Entry w_20260603', '2026-06-03T09:00:00'),
+        ('Entry w_20260610', '2026-06-10T09:00:00'),
+        ('Moved', '2026-06-17T15:00:00'),
+    ]
+    assert page.total == 3
+
+
+def test_a_birthday_from_years_ago_shows_in_its_month_through_the_row_google_listed(
     w: PeopleWorld,
 ) -> None:
     c = Calendar(w)
     c.put(
         c.family,
         all_day(
-            'birthday',
-            '2018-06-13',
-            '2018-06-14',
-            recurrence=['RRULE:FREQ=YEARLY'],
+            'birthday', '2018-06-13', '2018-06-14', recurrence=['RRULE:FREQ=YEARLY'],
             eventType='birthday',
         ),
-    )
+        all_day(
+            'birthday_20260613', '2026-06-13', '2026-06-14', recurringEventId='birthday',
+            originalStartTime={'date': '2026-06-13'}, eventType='birthday',
+        ),
+    )  # fmt: skip
     page = listed(w)
     assert [(e.start, e.end, e.event_type) for e in page.events] == [
         ('2026-06-13', '2026-06-14', 'birthday')
     ]
-    assert page.total == 1
     assert listed(w, **{'from': '2026-07-01', 'to': '2026-07-31'}).events == []
 
 
-def test_an_occurrence_google_cancelled_or_moved_is_not_made_again(w: PeopleWorld) -> None:
-    c = Calendar(w)
-    weekly = timed('w', 3, hour=9, recurrence=['RRULE:FREQ=WEEKLY;COUNT=4'])
-    cancelled = {
-        'id': 'w_20260610T080000Z',
-        'status': 'cancelled',
-        'recurringEventId': 'w',
-        'originalStartTime': {'dateTime': '2026-06-10T09:00:00+01:00'},
-    }
-    moved = timed(
-        'w_20260617T080000Z', 18, hour=15, recurringEventId='w', summary='Moved',
-        originalStartTime={'dateTime': '2026-06-17T09:00:00+01:00'},
-    )  # fmt: skip
-    c.put(c.family, weekly, cancelled, moved)
-    page = listed(w)
-    assert [(e.summary, e.start) for e in page.events] == [
-        ('Entry w', '2026-06-03T09:00:00'),
-        ('Moved', '2026-06-18T15:00:00'),
-        ('Entry w', '2026-06-24T09:00:00'),
-    ]
-    assert page.total == 3
-
-
-def test_the_pages_walk_stored_entries_and_occurrences_together_without_a_repeat(
+def test_a_rule_that_never_fires_or_fires_every_minute_costs_the_read_nothing(
     w: PeopleWorld,
 ) -> None:
+    c = Calendar(w)
+    start = dt.datetime(2016, 1, 5, 9, tzinfo=dt.UTC)
+    for key, rule in (
+        ('never', 'RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'),
+        ('minutely', 'RRULE:FREQ=MINUTELY'),
+    ):
+        item = timed(key, 3, recurrence=[rule])
+        item['start'] = {'dateTime': start.isoformat()}
+        item['end'] = {'dateTime': (start + dt.timedelta(hours=1)).isoformat()}
+        c.put(c.family, item)
+    c.put(c.family, timed('plain', 5))
+    began = time.perf_counter()
+    page = listed(w)
+    assert time.perf_counter() - began < 0.1
+    assert titles(page) == ['Entry plain']
+
+
+def test_the_pages_walk_the_stored_rows_in_start_order_without_a_repeat(w: PeopleWorld) -> None:
     c = Calendar(w)
     c.put(
         c.family,
@@ -245,6 +263,7 @@ def test_the_pages_walk_stored_entries_and_occurrences_together_without_a_repeat
         timed('b', 9),
         timed('d', 23),
         timed('rw', 1, hour=7, recurrence=['RRULE:FREQ=WEEKLY']),
+        *[occurrence('rw', day, hour=7) for day in (1, 8, 15, 22, 29)],
     )
     seen: list[tuple[str, str]] = []
     cursor = None
@@ -254,9 +273,7 @@ def test_the_pages_walk_stored_entries_and_occurrences_together_without_a_repeat
         cursor = page.next_cursor
         if cursor is None:
             break
-    assert (
-        len(seen) == len(set(seen)) == 3 + 5
-    )  # three stored, five Mondays of June 2026 from the 1st
+    assert len(seen) == len(set(seen)) == 3 + 5  # three single entries, five weekly occurrences
     assert seen == sorted(seen, key=lambda s: s[1])
 
 
@@ -304,6 +321,66 @@ def test_deletes_wipe_and_the_sync_token(w: PeopleWorld) -> None:
     w.run(lambda s: repo.wipe_events(s, w.project, key))
     assert c.stored(c.family) == set()
     assert {r.external_id: r for r in c.sources()}['family'].sync_token is None
+
+
+def test_a_recurring_entry_takes_its_occurrences_with_it_and_a_full_pass_keeps_them(
+    w: PeopleWorld,
+) -> None:
+    c = Calendar(w)
+    key = c.family.source_key
+    c.put(
+        c.family,
+        timed('r', 3, recurrence=['RRULE:FREQ=WEEKLY']),
+        occurrence('r', 3),
+        occurrence('r', 10),
+        timed('s', 4, recurrence=['RRULE:FREQ=WEEKLY']),
+        occurrence('s', 4),
+        timed('lone', 5),
+    )
+    assert w.run(lambda s: repo.master_ids(s, w.project, key)) == ['r', 's']
+    # a full pass lists the masters r and lone: the occurrences of r stay, those of s and s itself go
+    assert w.run(lambda s: repo.delete_events_not_in(s, w.project, key, ['r', 'lone'])) == 2
+    assert c.stored(c.family) == {'r', 'r_20260603', 'r_20260610', 'lone'}
+    # the occurrences Google no longer lists for r go; the others stay
+    assert (
+        w.run(lambda s: repo.delete_instances_not_in(s, w.project, key, 'r', ['r_20260610'])) == 1
+    )
+    assert c.stored(c.family) == {'r', 'r_20260610', 'lone'}
+    assert w.run(lambda s: repo.delete_events(s, w.project, key, ['r'])) == 2
+    assert c.stored(c.family) == {'lone'}
+
+
+def test_the_window_of_the_occurrences_is_kept_with_the_sync_token(w: PeopleWorld) -> None:
+    c = Calendar(w)
+    key = c.family.source_key
+    first, last = dt.datetime(2024, 3, 9, tzinfo=dt.UTC), dt.datetime(2027, 11, 24, tzinfo=dt.UTC)
+    assert (c.family.instances_from, c.family.instances_to) == (None, None)
+    w.run(lambda s: repo.finish_source(s, w.project, key, 'T1', (first, last)))
+    got = {r.external_id: r for r in c.sources()}['family']
+    assert (got.sync_token, got.instances_from, got.instances_to) == ('T1', first, last)
+    w.run(lambda s: repo.finish_source(s, w.project, key, 'T2'))  # a pass that listed nothing again
+    got = {r.external_id: r for r in c.sources()}['family']
+    assert (got.sync_token, got.instances_from, got.instances_to) == ('T2', first, last)
+
+
+def test_the_oldest_photo_of_the_library_is_its_earliest_capture_date(w: PeopleWorld) -> None:
+    assert w.run(lambda s: repo.earliest_capture(s, w.project)) is None
+    w.sql(
+        'INSERT INTO analysers (kind, name, version, config_sha256) VALUES '
+        "('capture_parser', 'calendar-test', '1', %s) ON CONFLICT DO NOTHING",
+        'd' * 64,
+    )
+    analyser = w.sql("SELECT analyser_id FROM analysers WHERE name = 'calendar-test'")[0][0]
+    for n, taken in ((1, '2019-08-30 14:00:00'), (2, '2012-02-29 09:30:00'), (3, None)):
+        w.sql(
+            'INSERT INTO photo_capture (photo_key, project_id, analyser_id, taken_local, exif_status) '
+            "VALUES (%s, %s, %s, %s, 'ok')",
+            w.photo(n),
+            w.project,
+            analyser,
+            taken,
+        )
+    assert w.run(lambda s: repo.earliest_capture(s, w.project)) == dt.date(2012, 2, 29)
 
 
 def test_an_entry_of_one_calendar_is_not_touched_by_another_calendars_pass(w: PeopleWorld) -> None:

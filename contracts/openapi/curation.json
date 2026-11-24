@@ -72506,7 +72506,7 @@
     },
     "/curation/projects/{project}/library/calendar/events": {
       "get": {
-        "description": "The entries of the switched-on calendars that start between `from` and `to` (ISO dates,\ninclusive, at most 800 days), recurring entries expanded, in start order. A timed entry is at its\nown local time, an all-day one a date; a private entry's title is a served word.",
+        "description": "The entries of the switched-on calendars that start between `from` and `to` (ISO dates,\ninclusive, at most 800 days), in start order; a recurring entry is listed by its stored\noccurrences, as Google listed them at the last sync. A timed entry is at its\nown local time, an all-day one a date; a private entry's title is a served word.",
         "operationId": "list_calendar_events_curation_projects__project__library_calendar_events_get",
         "parameters": [
           {

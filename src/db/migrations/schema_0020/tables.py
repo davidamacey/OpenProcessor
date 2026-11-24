@@ -221,6 +221,8 @@ CALENDAR_SOURCES = Table(
         'time_zone text NOT NULL',
         'sync_token text NULL',
         'full_synced_at timestamptz NULL',
+        'instances_from timestamptz NULL',
+        'instances_to timestamptz NULL',
     ),
     (
         pk('source_key'),

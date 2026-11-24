@@ -6,9 +6,10 @@ Only the fields the library keeps are read from the entry (``summary``, ``locati
 conference data, attachments and links are never read, whatever the answer holds
 (https://developers.google.com/workspace/calendar/api/v3/reference/events).
 
-A cancelled entry is a delete, except a cancelled *instance* of a recurring entry (it has a
-``recurringEventId``): that one is kept as a row with status ``cancelled`` and its ``original_start``, so the
-occurrence it removed is not made again when the recurring entry is expanded.
+A cancelled entry is a delete, an occurrence of a recurring entry included. Occurrences are not made here:
+Google lists them (``events.instances``) and each is stored as an entry of its own, with ``recurringEventId``
+and ``originalStartTime``; the recurring entry itself is stored with its ``recurrence`` lines and is not
+listed.
 
 Pure: no database, no network.
 """
@@ -18,8 +19,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from typing import Any
-
-from src.domain.calendar_recurrence import original_key
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 UTC = dt.UTC
@@ -37,6 +37,19 @@ class Change:
 
     external_id: str
     row: dict[str, Any] | None
+
+
+def zone_of(name: str) -> ZoneInfo:
+    """The zone ``name``, or UTC when it is not one the system knows."""
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return ZoneInfo('UTC')
+
+
+def original_key(day: dt.date) -> dt.datetime:
+    """The ``original_start`` an all-day occurrence of ``day`` is stored under: midnight UTC of the date."""
+    return dt.datetime.combine(day, dt.time.min, tzinfo=UTC)
 
 
 def _instant(value: str) -> dt.datetime:
@@ -81,15 +94,14 @@ def change_of(
     if external_id is None:
         return None
     status = _text(item.get('status')) or 'confirmed'
-    instance_of = _text(item.get('recurringEventId'))
-    if status == CANCELLED and instance_of is None:
+    if status == CANCELLED:
         return Change(external_id, None)
     start_at, start_date, zone = _when(item.get('start'))
     end_at, end_date, _ = _when(item.get('end'))
     updated = _text(item.get('updated'))
     row: dict[str, Any] = {
         'external_id': external_id,
-        'recurring_event_id': instance_of,
+        'recurring_event_id': _text(item.get('recurringEventId')),
         'original_start': _original(item.get('originalStartTime')),
         'recurrence': _lines(item.get('recurrence')),
         'summary': _text(item.get('summary')) or '',
