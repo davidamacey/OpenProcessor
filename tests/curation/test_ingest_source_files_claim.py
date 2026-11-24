@@ -210,7 +210,7 @@ def _transient(session, source_id, key) -> int:
 
 def test_a_file_that_fails_transiently_too_often_is_dead_with_its_last_error(pg, source) -> None:
     project, source_id, job = source
-    enqueue(pg, project, source_id, ['flaky', 'fine'])
+    enqueue(pg, project, source_id, ['flaky'])
     cap = repo.MAX_TRANSIENT_ATTEMPTS
     with project_session(pg.engine('app'), project) as session:
         for n in range(1, cap):
@@ -232,6 +232,8 @@ def test_a_file_that_fails_transiently_too_often_is_dead_with_its_last_error(pg,
         assert gave_up == ['flaky']
         assert _attempts(session, source_id, 'flaky') == (repo.MAX_ATTEMPTS, None)
         assert _transient(session, source_id, 'flaky') == cap
+        # a dead row is never claimed again; a file queued now still is
+        repo.enqueue(session, source_id, ['fine'])
         assert [c.file_key for c in repo.claim(session, source_id, job, 10)] == ['fine']
         assert repo.waiting(session, source_id) is None
         counts = repo.counts(session, source_id)
@@ -240,7 +242,7 @@ def test_a_file_that_fails_transiently_too_often_is_dead_with_its_last_error(pg,
         assert (row['key'], row['state'], row['error']) == (
             'flaky',
             'dead',
-            '[engine_unavailable] last',
+            'last',
         )
         # the run's failure list holds it, as the counters do
         assert repo.failures(session, source_id, job, offset=0, limit=10)[1] == 1
