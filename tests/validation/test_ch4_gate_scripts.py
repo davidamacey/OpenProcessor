@@ -96,6 +96,8 @@ def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, 
             'failures', {'items': [], 'total': 0, 'offset': 0, 'limit': 500}
         ),
         ('GET', f'{PREFIX}/ingest/bulk/r1'): statuses,
+        ('GET', f'{PREFIX}/jobs?kind=library_metadata_scan'): extra.get('scans', {'items': []}),
+        ('GET', f'{PREFIX}/library'): {'videos_total': 3, 'tracks_total': 1},
     }
 
 
@@ -129,6 +131,59 @@ def test_a_run_waits_on_the_events_until_the_run_ends_then_reports_counts():
     assert report['timed_out'] is False
     assert [p for p, _ in api.event_waits] == [f'{PREFIX}/events'] * 2
     assert api.calls[2][2] == {'name': 'coco', 'backend': 'folder', 'folder': '/d/coco'}
+
+
+def _scan(status: str, job_id: str = 'm1') -> dict[str, Any]:
+    return {'id': job_id, 'status': status, 'result': {'videos': 3, 'gpx_files': 1}}
+
+
+def test_a_library_run_waits_for_the_metadata_scan_it_started_and_reports_its_counts():
+    done = {'status': 'completed', 'progress': PROGRESS}
+    old = {'items': [_scan('completed', 'm0')]}
+    api = FakeApi(
+        run_routes(
+            [done],
+            scans=[
+                old,
+                {'items': [_scan('running'), _scan('completed', 'm0')]},
+                {'items': [_scan('completed')]},
+            ],
+        )
+    )
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['metadata_scan'] == {
+        'job_id': 'm1',
+        'status': 'completed',
+        'result': {'videos': 3, 'gpx_files': 1},
+        'timed_out': False,
+    }
+    assert report['library'] == {'videos_total': 3, 'tracks_total': 1}
+
+
+def test_a_run_that_started_no_metadata_scan_reports_none():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['metadata_scan'] is None
+    assert 'library' not in report
+
+
+def test_a_metadata_scan_that_does_not_end_in_time_exits_3():
+    scans = [{'items': []}, {'items': [_scan('running')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], scans=scans))
+    ticks = iter([0.0, 0.0, 1.0, 100.0, 200.0, 300.0, 400.0, 500.0])
+    report, code = load.run_folder(api, args_of(timeout=10.0), clock=lambda: next(ticks))
+    assert code == 3
+    assert report['metadata_scan']['timed_out'] is True
+
+
+def test_a_failed_metadata_scan_exits_1():
+    scans = [{'items': []}, {'items': [_scan('failed')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], scans=scans))
+    report, code = load.run_folder(api, args_of())
+    assert code == 1
+    assert report['metadata_scan']['status'] == 'failed'
 
 
 def test_a_run_with_failures_lists_each_file_and_its_served_reason_and_exits_1():
