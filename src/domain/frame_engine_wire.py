@@ -34,10 +34,10 @@ image carries this module without the API.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
-from src.domain import derived_keys
+from src.domain import derived_keys, frame_engine_line_reader as reader_spec
 from src.domain.decode_route import GPU
 from src.domain.frame_engine_branch_status import (
     BranchState,
@@ -463,6 +463,8 @@ class OcrSpec:
     ``box_thresh`` and ``unclip_ratio`` are the DB post-process's. Lines are recognised in batches of
     ``batch`` by PaddleOCR's recipe, each line sampled ``taps`` x ``taps`` times per recogniser pixel
     at most (1 reads the pixel centre, as ``cv2.resize`` does); at most ``max_lines`` are kept.
+
+    With ``line_reader`` only that model is called (the other two names stay required).
     """
 
     detector: str
@@ -477,6 +479,7 @@ class OcrSpec:
     box_thresh: float
     unclip_ratio: float
     taps: int
+    line_reader: reader_spec.LineReaderSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -551,21 +554,7 @@ class EnginePlan:
                 'overlap': f.overlap,
             }
         if self.ocr is not None:
-            o = self.ocr
-            body['ocr'] = {
-                'detector': o.detector,
-                'recogniser': o.recogniser,
-                'batch': o.batch,
-                'max_lines': o.max_lines,
-                'det_side': o.det_side,
-                'det_limit': o.det_limit,
-                'det_max_side': o.det_max_side,
-                'det_antialias': o.det_antialias,
-                'thresh': o.thresh,
-                'box_thresh': o.box_thresh,
-                'unclip_ratio': o.unclip_ratio,
-                'taps': o.taps,
-            }
+            body['ocr'] = {k: v for k, v in asdict(self.ocr).items() if v is not None}
         if self.derivatives:
             body[DERIVATIVES] = [r.to_json() for r in self.derivatives]
         if self.more_detectors:
@@ -760,13 +749,20 @@ def _faces(raw: Any) -> FaceSpec:
 
 _OCR_FIELDS = frozenset(
     {'detector', 'recogniser', 'batch', 'max_lines', 'det_side', 'det_limit', 'det_max_side',
-     'det_antialias', 'thresh', 'box_thresh', 'unclip_ratio', 'taps'}
+     'det_antialias', 'thresh', 'box_thresh', 'unclip_ratio', 'taps', 'line_reader'}
 )  # fmt: skip
 DET_LIMITS = ('min', 'max')
 # The limits of the two engines' optimisation profiles (export_paddleocr_rec.py, export_paddleocr_det.py;
 # a test pins them): a plan the wire accepts is a call the engines accept.
 OCR_MAX_BATCH = 16
 OCR_MAX_DET_SIDE = 1920
+
+
+def _line_reader(raw: Any) -> reader_spec.LineReaderSpec:
+    try:
+        return reader_spec.parse_line_reader(raw)
+    except reader_spec.LineReaderFieldError as exc:
+        raise EnginePlanError(exc.fault, exc.detail) from None
 
 
 def _ocr(raw: Any) -> OcrSpec:
@@ -789,6 +785,7 @@ def _ocr(raw: Any) -> OcrSpec:
         box_thresh=_float(o.get('box_thresh', 0.45), 'ocr.box_thresh', 0.0, 1.0),
         unclip_ratio=_float(o.get('unclip_ratio', 1.4), 'ocr.unclip_ratio', 0.0, 10.0),
         taps=_int(o.get('taps', 1), 'ocr.taps', 1, 8),
+        line_reader=_line_reader(o['line_reader']) if 'line_reader' in o else None,
     )
 
 

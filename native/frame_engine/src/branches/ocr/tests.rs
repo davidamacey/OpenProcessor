@@ -14,6 +14,7 @@ fn spec() -> OcrSpec {
         box_thresh: 0.45,
         unclip_ratio: 1.4,
         taps: 1,
+        line_reader: None,
     }
 }
 

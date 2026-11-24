@@ -500,6 +500,40 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "ocr_line_reader",
+      "parsed": {
+        "branches": [
+          "ocr"
+        ],
+        "crops": "none",
+        "ocr": {
+          "batch": 16,
+          "box_thresh": 0.45,
+          "det_antialias": false,
+          "det_limit": "max",
+          "det_max_side": 1920,
+          "det_side": 960,
+          "detector": "ocr_det",
+          "line_reader": {
+            "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_",
+            "height": 64,
+            "model": "line_reader",
+            "pad_char": "_",
+            "width": 128
+          },
+          "max_lines": 128,
+          "recogniser": "ocr_rec",
+          "taps": 1,
+          "thresh": 0.2,
+          "unclip_ratio": 1.4
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "conditional_branch_after_detect",
       "parsed": {
         "branches": [
@@ -1469,6 +1503,110 @@
       "id": "ocr_antialias_not_a_bool",
       "message": "bad_field: ocr.det_antialias",
       "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"det_antialias\": 1}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_not_an_object",
+      "message": "bad_field: ocr.line_reader",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": \"line_reader\"}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unknown_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_unknown_field",
+      "message": "unknown_field: ocr.line_reader.colour",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\", \"colour\": \"rgb\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_model_missing",
+      "message": "missing_field: ocr.line_reader.model",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_height_missing",
+      "message": "missing_field: ocr.line_reader.height",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_width_missing",
+      "message": "missing_field: ocr.line_reader.width",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_alphabet_missing",
+      "message": "missing_field: ocr.line_reader.alphabet",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "missing_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_pad_char_missing",
+      "message": "missing_field: ocr.line_reader.pad_char",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_pad_not_in_alphabet",
+      "message": "bad_field: ocr.line_reader.pad_char",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"-\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_pad_is_two_characters",
+      "message": "bad_field: ocr.line_reader.pad_char",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"__\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_alphabet_repeats_a_character",
+      "message": "bad_field: ocr.line_reader.alphabet",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"AAB_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_alphabet_too_short",
+      "message": "bad_field: ocr.line_reader.alphabet",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 128, \"alphabet\": \"_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_width_over_range",
+      "message": "bad_field: ocr.line_reader.width",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 64, \"width\": 513, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "ocr_line_reader_height_under_range",
+      "message": "bad_field: ocr.line_reader.height",
+      "plan": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960, \"line_reader\": {\"model\": \"line_reader\", \"height\": 7, \"width\": 128, \"alphabet\": \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_\", \"pad_char\": \"_\"}}}"
     },
     {
       "derived_work": false,

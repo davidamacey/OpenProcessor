@@ -245,7 +245,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.ocr is not None:
-        names += [plan.ocr.detector, plan.ocr.recogniser]
+        reader = plan.ocr.line_reader
+        names += [reader.model] if reader else [plan.ocr.detector, plan.ocr.recogniser]
     return tuple(dict.fromkeys(names))
 
 

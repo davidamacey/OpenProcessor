@@ -50,6 +50,18 @@ OCR = {
     'max_lines': 128,
     'det_side': 960,
 }
+LINE_READER = {
+    'model': 'line_reader',
+    'height': 64,
+    'width': 128,
+    'alphabet': '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_',
+    'pad_char': '_',
+}
+
+
+def _ocr_plan(ocr: dict[str, Any]) -> str:
+    return _plan(branches=['ocr'], detector=None, embed=None, crops='none', ocr=ocr)
+
 
 #: The ingest plan as the API builds it (``ingest_engine_plan``), written by hand with sorted keys.
 INGEST_TEXT = (
@@ -185,6 +197,7 @@ def _valid() -> list[tuple[str, str, bool]]:
             ),
             False,
         ),
+        ('ocr_line_reader', _ocr_plan({**OCR, 'line_reader': LINE_READER}), False),
         (
             'conditional_branch_after_detect',
             _plan(
@@ -457,6 +470,52 @@ def _faults() -> list[tuple[str, str, bool]]:
                 crops='none',
                 ocr={**OCR, 'det_antialias': 1},
             ),
+            False,
+        ),
+        ('ocr_line_reader_not_an_object', _ocr_plan({**OCR, 'line_reader': 'line_reader'}), False),
+        (
+            'ocr_line_reader_unknown_field',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'colour': 'rgb'}}),
+            False,
+        ),
+        *(
+            (
+                f'ocr_line_reader_{key}_missing',
+                _ocr_plan(
+                    {**OCR, 'line_reader': {k: v for k, v in LINE_READER.items() if k != key}}
+                ),
+                False,
+            )
+            for key in LINE_READER
+        ),
+        (
+            'ocr_line_reader_pad_not_in_alphabet',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'pad_char': '-'}}),
+            False,
+        ),
+        (
+            'ocr_line_reader_pad_is_two_characters',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'pad_char': '__'}}),
+            False,
+        ),
+        (
+            'ocr_line_reader_alphabet_repeats_a_character',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'alphabet': 'AAB_'}}),
+            False,
+        ),
+        (
+            'ocr_line_reader_alphabet_too_short',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'alphabet': '_', 'pad_char': '_'}}),
+            False,
+        ),
+        (
+            'ocr_line_reader_width_over_range',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'width': 513}}),
+            False,
+        ),
+        (
+            'ocr_line_reader_height_under_range',
+            _ocr_plan({**OCR, 'line_reader': {**LINE_READER, 'height': 7}}),
             False,
         ),
         ('more_detectors_not_a_list', _plan(more_detectors=EXTRA), False),
