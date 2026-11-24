@@ -2,8 +2,9 @@
 
 The window read of ``GET {L}/calendar/events`` (stored entries, a recurring entry's occurrences as the rows Google
 listed, only the calendars switched on, a private title masked, paged by cursor), and the statements of the
-sync: upserts that write only what changed, deletes (a recurring entry takes its occurrences with it), the wipe
-after a 410, the sync token and the occurrence window, the switches and the tick's list.
+sync: upserts that write only what changed, deletes (a recurring entry takes its occurrences with it), the full
+pass after a 410 that keeps the matches of what Google still lists, the sync token and the occurrence window, the
+switches and the tick's list.
 """
 
 from __future__ import annotations
@@ -306,7 +307,7 @@ def test_an_upsert_writes_only_what_changed(w: PeopleWorld) -> None:
     assert got[0][0] == 'Renamed'
 
 
-def test_deletes_wipe_and_the_sync_token(w: PeopleWorld) -> None:
+def test_deletes_and_the_sync_token(w: PeopleWorld) -> None:
     c = Calendar(w)
     c.put(c.family, timed('a', 2), timed('b', 3), timed('d', 4))
     key = c.family.source_key
@@ -318,9 +319,43 @@ def test_deletes_wipe_and_the_sync_token(w: PeopleWorld) -> None:
     again = {r.external_id: r for r in c.sources()}['family']
     assert again.sync_token == 'TOKEN'
     assert again.full_synced_at is not None
-    w.run(lambda s: repo.wipe_events(s, w.project, key))
-    assert c.stored(c.family) == set()
-    assert {r.external_id: r for r in c.sources()}['family'].sync_token is None
+
+
+def _match_entry(w: PeopleWorld, c: Calendar, *external_ids: str) -> dict[str, int]:
+    """A confirmed match on each of these entries of the Family calendar: ``{external_id: match_key}``."""
+    event = w.sql(
+        "INSERT INTO entities (project_id, kind) VALUES (%s, 'event') RETURNING entity_key",
+        w.project,
+    )[0][0]
+    made = {}
+    for external_id in external_ids:
+        made[external_id] = w.sql(
+            'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, '
+            "reasons, state) SELECT %s, calendar_event_key, %s, 1, '{}'::jsonb, 'accepted' "
+            'FROM calendar_events WHERE source_key = %s AND external_id = %s RETURNING match_key',
+            w.project,
+            event,
+            c.family.source_key,
+            external_id,
+        )[0][0]
+    return made
+
+
+def test_a_full_pass_after_a_410_keeps_the_confirmed_matches_of_the_entries_google_still_lists(
+    w: PeopleWorld,
+) -> None:
+    c = Calendar(w)
+    c.put(c.family, timed('kept', 2), timed('gone', 3))
+    matches = _match_entry(w, c, 'kept', 'gone')
+    key = c.family.source_key
+    # the full pass: upsert what Google lists (unchanged and changed), then drop what it did not list
+    c.put(c.family, timed('kept', 2, summary='Renamed'))
+    assert w.run(lambda s: repo.delete_events_not_in(s, w.project, key, ['kept'])) == 1
+    left = {
+        r[0]
+        for r in w.sql('SELECT match_key FROM calendar_matches WHERE project_id = %s', w.project)
+    }
+    assert left == {matches['kept']}
 
 
 def test_a_recurring_entry_takes_its_occurrences_with_it_and_a_full_pass_keeps_them(
@@ -387,8 +422,9 @@ def test_an_entry_of_one_calendar_is_not_touched_by_another_calendars_pass(w: Pe
     c = Calendar(w)
     c.put(c.family, timed('same', 2))
     c.put(c.work, timed('same', 3))
-    w.run(lambda s: repo.wipe_events(s, w.project, c.work.source_key))
+    w.run(lambda s: repo.delete_events_not_in(s, w.project, c.work.source_key, []))
     assert c.stored(c.family) == {'same'}
+    assert c.stored(c.work) == set()
 
 
 def test_the_tick_lists_active_google_accounts_with_a_secret_and_a_calendar_on(

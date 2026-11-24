@@ -4,8 +4,10 @@ Follows Google's "Synchronize resources efficiently" guide
 (https://developers.google.com/workspace/calendar/api/guides/sync): a source with no sync token gets a full
 ``events.list`` (``singleEvents=false``, ``showDeleted=true``, paged), and the ``nextSyncToken`` of its last
 page is kept; later passes send that token with the same parameters and get only what changed, deleted
-entries included. A ``410 Gone`` means the token was dropped: the source's entries are wiped and a full sync
-runs again. A page is written in its own transaction before the next is asked for, so a killed job resumes
+entries included. A ``410 Gone`` means the token was dropped: a full sync runs again. The guide says to clear
+the store first; here the full pass only deletes what Google no longer lists (``delete_events_not_in``) and
+upserts the rest by ``uq_calendar_events_source_external``, because the store holds what is not Google's
+(a person's confirmed matches hang on an entry by its key, and a wipe would cascade over them). A page is written in its own transaction before the next is asked for, so a killed job resumes
 by repeating idempotent upserts (``uq_calendar_events_source_external``), and no database transaction is
 open while Google is called.
 
@@ -285,8 +287,6 @@ async def _sync_source(
     except google_api.GoogleError as exc:
         if exc.kind != 'gone':
             raise
-    async with ctx.session() as session:
-        await repo.wipe_events(session, project, source.source_key)
     counts = await _pass(ctx, project, api, source, None, plan)
     counts.resets = 1
     return counts

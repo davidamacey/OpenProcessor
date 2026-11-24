@@ -502,20 +502,6 @@ async def earliest_capture(session: AsyncSession, project: uuid.UUID) -> dt.date
     return None if found is None else found.date()
 
 
-async def wipe_events(session: AsyncSession, project: uuid.UUID, source_key: int) -> None:
-    """A token Google dropped (410): the calendar's entries go and its next pass is a full one."""
-    await session.execute(
-        delete(CalendarEvent).where(
-            CalendarEvent.project_id == project, CalendarEvent.source_key == source_key
-        )
-    )
-    await session.execute(
-        update(CalendarSource)
-        .where(CalendarSource.project_id == project, CalendarSource.source_key == source_key)
-        .values(sync_token=None)
-    )
-
-
 async def finish_source(
     session: AsyncSession,
     project: uuid.UUID,

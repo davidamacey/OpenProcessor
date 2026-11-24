@@ -151,16 +151,23 @@ def test_an_incremental_sync_sends_the_token_and_applies_changes_and_deletions(
     assert setup.asked(ANNA)[-1]['showDeleted'] == 'true'  # the same parameters as the full pass
 
 
-def test_an_expired_token_wipes_the_calendar_and_runs_a_full_sync_again(setup: Setup) -> None:
+def test_an_expired_token_runs_a_full_sync_that_drops_only_what_google_no_longer_lists(
+    setup: Setup,
+) -> None:
     setup.family.enabled = False
     setup.world.script(ANNA, page([timed('a1'), timed('a2', day=14)], sync='TOKEN-1'))
     setup.run()
     setup.world.script(
-        ANNA, (410, {'error': {'code': 410}}), page([timed('a3', day=15)], sync='TOKEN-9')
+        ANNA,
+        (410, {'error': {'code': 410}}),
+        page([timed('a1'), timed('a3', day=15)], sync='TOKEN-9'),
     )
     done = setup.run()
-    assert done == {'sources': 1, 'upserted': 1, 'deleted': 0, 'resets': 1}
-    assert set(setup.stored(setup.anna)) == {'a3'}
+    assert done == {'sources': 1, 'upserted': 2, 'deleted': 1, 'resets': 1}
+    assert set(setup.stored(setup.anna)) == {'a1', 'a3'}
+    assert setup.repo.deleted == [
+        'a2'
+    ]  # a1 was never deleted: its row, and what hangs on it, stays
     assert setup.anna.sync_token == 'TOKEN-9'
     assert 'syncToken' not in setup.asked(ANNA)[-1]
 

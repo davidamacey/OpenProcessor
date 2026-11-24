@@ -143,6 +143,7 @@ class SyncRepo(FakeRepo):
     def __init__(self) -> None:
         super().__init__()
         self.first_photo: dt.date | None = None
+        self.deleted: list[str] = []
         self.src: dict[int, FakeSource] = {}
         self.stored: dict[int, dict[str, dict[str, Any]]] = {}
         self.account_errors: dict[int, str | None] = {}
@@ -210,40 +211,41 @@ class SyncRepo(FakeRepo):
     ) -> int:
         stored = self.stored[source_key]
         doomed = [k for k, r in stored.items() if k in ids or r.get('recurring_event_id') in ids]
-        return sum(stored.pop(k) is not None for k in doomed)
+        return self._remove(source_key, doomed)
+
+    def _remove(self, source_key: int, keys: list[str]) -> int:
+        """Delete these entries and remember each: a test reads ``deleted`` to see what was ever removed."""
+        for key in keys:
+            self.stored[source_key].pop(key)
+        self.deleted.extend(keys)
+        return len(keys)
 
     async def delete_events_not_in(
         self, session: Any, project: uuid.UUID, source_key: int, ids: list[str]
     ) -> int:
         kept = set(ids)
-        stored = self.stored[source_key]
         gone = [
             k
-            for k, r in stored.items()
+            for k, r in self.stored[source_key].items()
             if k not in kept and r.get('recurring_event_id') not in kept
         ]
-        return sum(stored.pop(k) is not None for k in gone)
+        return self._remove(source_key, gone)
 
     async def delete_instances_not_in(
         self, session: Any, project: uuid.UUID, source_key: int, master_id: str, ids: list[str]
     ) -> int:
-        stored = self.stored[source_key]
         gone = [
             k
-            for k, r in stored.items()
+            for k, r in self.stored[source_key].items()
             if r.get('recurring_event_id') == master_id and k not in ids
         ]
-        return sum(stored.pop(k) is not None for k in gone)
+        return self._remove(source_key, gone)
 
     async def master_ids(self, session: Any, project: uuid.UUID, source_key: int) -> list[str]:
         return [k for k, r in self.stored[source_key].items() if r.get('recurrence')]
 
     async def earliest_capture(self, session: Any, project: uuid.UUID) -> dt.date | None:
         return self.first_photo
-
-    async def wipe_events(self, session: Any, project: uuid.UUID, source_key: int) -> None:
-        self.stored[source_key].clear()
-        self.src[source_key].sync_token = None
 
     async def finish_source(
         self,
