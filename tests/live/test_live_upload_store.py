@@ -18,15 +18,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from . import _compose
+from ._combine_support import combine, wait_project_deleted
 from ._ingest_support import ingest_project, picture
-from .conftest import (
-    API_PREFIX,
-    JOB_TERMINAL,
-    VERIFY_DATA_DIR,
-    request_when_free,
-    wait_for_state,
-    wait_until,
-)
+from .conftest import API_PREFIX, VERIFY_DATA_DIR, request_when_free, wait_until
 
 
 if TYPE_CHECKING:
@@ -101,40 +95,6 @@ def _assert_originals(folder: Path) -> list[Path]:
     return files
 
 
-def _wait_deleted(api: Any, slug: str) -> None:
-    assert wait_until(
-        lambda: api.get(f'{API_PREFIX}/projects/{slug}').status_code == 404, timeout=180
-    )
-
-
-def _combine(api: Any, source: str, target: str) -> None:
-    request: dict[str, Any] = {
-        'target': {'slug': target, 'display_name': 'Store combine live'},
-        'sources': [{'project': source}],
-    }
-    first = api.post(f'{API_PREFIX}/projects/combine/preview', json=request)
-    assert first.status_code == 200, first.text
-    request['class_mapping'] = first.json()['suggested_mapping']
-    preview = api.post(f'{API_PREFIX}/projects/combine/preview', json=request)
-    assert preview.status_code == 200, preview.text
-    assert preview.json()['ok'], preview.text
-    started = api.post(
-        f'{API_PREFIX}/projects/combine',
-        json={**request, 'expected_preview_sha': preview.json()['preview_sha']},
-    )
-    assert started.status_code == 202, started.text
-    job_id = started.json()['job_id']
-
-    def fetch() -> dict[str, Any]:
-        resp = api.get(f'{API_PREFIX}/projects/combine/{job_id}')
-        assert resp.status_code == 200, resp.text
-        body: dict[str, Any] = resp.json()
-        return body
-
-    job = wait_for_state(fetch, lambda j: j['status'] in JOB_TERMINAL, timeout=240)
-    assert job['status'] == 'completed', job
-
-
 def test_uploads_live_in_the_store_survive_a_restart_and_follow_combine_and_delete(
     api: Any,
 ) -> None:
@@ -161,13 +121,13 @@ def test_uploads_live_in_the_store_survive_a_restart_and_follow_combine_and_dele
         assert _files(source_originals) == source_files
 
         keys_before_combine = _project_keys()
-        _combine(api, source.slug, target)
+        combine(api, [source.slug], target, 'Store combine live')
         target_key = _only_new_key(keys_before_combine)
         target_files = _assert_originals(STORE / 'projects' / target_key / 'originals')
         assert {p.name for p in target_files} == {p.name for p in source_files}
 
     # leaving the block deleted the source project: its files are gone, the copy is its own
-    _wait_deleted(api, source.slug)
+    wait_project_deleted(api, source.slug)
     assert not _files(STORE / 'projects' / source_key)
     assert [p.name for p in _files(STORE / 'projects' / target_key / 'originals')] == [
         p.name for p in target_files
@@ -180,5 +140,5 @@ def test_uploads_live_in_the_store_survive_a_restart_and_follow_combine_and_dele
         timeout=150.0,
     )
     assert deleted.status_code == 202, deleted.text
-    _wait_deleted(api, target)
+    wait_project_deleted(api, target)
     assert not _files(STORE / 'projects' / target_key)
