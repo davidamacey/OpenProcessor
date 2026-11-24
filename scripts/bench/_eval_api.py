@@ -12,12 +12,14 @@ from scripts.bench._eval_stats import rate
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
 JOB_POLL_SECONDS = 2.0
+MAX_PAGES = 500  # a list longer than this many pages stops the run
 TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 
 
@@ -111,3 +113,18 @@ def wait_job(api: Api, job_id: str, timeout: float) -> str:
             return str(status)
         time.sleep(JOB_POLL_SECONDS)
     raise SystemExit(f'job did not finish within {timeout:.0f} s')
+
+
+def paged(
+    api: Reader, path: str, key: str, *, limit: int = 100, max_pages: int = MAX_PAGES, **params: Any
+) -> Iterator[dict[str, Any]]:
+    """The rows under ``key`` of every page of a cursor list; the first request carries no ``cursor``."""
+    cursor: str | None = None
+    for _ in range(max_pages):
+        extra = {'cursor': cursor} if cursor else {}
+        body = api.get(path, limit=limit, **params, **extra)
+        yield from body[key]
+        cursor = body.get('next_cursor')
+        if not cursor:
+            return
+    raise SystemExit(f'{path} has more than {max_pages} pages')

@@ -1,0 +1,231 @@
+"""The create-area evaluation kit: paging, the memories evaluation (lane L-C5)."""
+
+from __future__ import annotations
+
+import csv
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from scripts.bench import _eval_api as ea, library_eval_memories as mem
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+class Pages:
+    """A reader that serves ``items`` in pages of the asked ``limit`` with a cursor."""
+
+    def __init__(self, items: list[dict[str, Any]]) -> None:
+        self.items = items
+        self.calls: list[dict[str, Any]] = []
+
+    def get(self, path: str, **params: Any) -> Any:
+        self.calls.append(params)
+        start = int(params.get('cursor', 0))
+        end = start + params['limit']
+        return {
+            'rows': self.items[start:end],
+            'next_cursor': str(end) if end < len(self.items) else None,
+        }
+
+
+def test_paged_follows_the_cursor_and_sends_none_before_the_first_page() -> None:
+    api = Pages([{'i': i} for i in range(7)])
+    assert [r['i'] for r in ea.paged(api, '/x', 'rows', limit=3)] == list(range(7))
+    assert 'cursor' not in api.calls[0]
+    assert [c['cursor'] for c in api.calls[1:]] == ['3', '6']
+
+
+def test_paged_stops_a_list_that_never_ends() -> None:
+    class Endless:
+        def get(self, path: str, **params: Any) -> Any:
+            return {'rows': [{}], 'next_cursor': 'again'}
+
+    with pytest.raises(SystemExit, match='more than 5 pages'):
+        list(ea.paged(Endless(), '/x', 'rows', limit=1, max_pages=5))
+
+
+# ------------------------------------------------------------------ the memories evaluation
+
+
+def _commons(root: Path, authors: int, per_author: int) -> None:
+    rows = []
+    (root / 'images').mkdir(parents=True)
+    for a in range(authors):
+        for i in range(per_author):
+            rel = f'images/a{a}_{i}.jpg'
+            (root / rel).write_bytes(b'x')
+            rows.append({'author': f'author {a}', 'identity': f'id{a}_{i % 2}', 'path': rel})
+    rows.append({'author': '', 'identity': 'nobody', 'path': 'images/a0_0.jpg'})
+    (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+
+
+def _utility(root: Path, n: int) -> None:
+    (root / 'images').mkdir(parents=True)
+    with (root / 'labels.csv').open('w', newline='') as h:
+        w = csv.writer(h)
+        w.writerow(['path', 'source', 'class', 'confidence', 'licence'])
+        for i in range(n):
+            (root / 'images' / f'u{i}.jpg').write_bytes(b'u')
+            w.writerow([f'images/u{i}.jpg', 'verification', 'Receipt', 1, ''])
+        w.writerow(['images/u0.jpg', 'verification', 'Document', 1, ''])  # a second class
+
+
+def test_series_are_one_author_and_authors_without_name_or_size_are_left_out(
+    tmp_path: Path,
+) -> None:
+    _commons(tmp_path, 3, 10)
+    rows = mem.read_labels(tmp_path / 'labels.jsonl')
+    rows += [{'author': 'tiny', 'identity': 'z', 'path': 'p'}] * 3
+    series = mem.series_by_author(rows, 10, 0)
+    assert len(series) == 3
+    assert all(len({r['author'] for r in s}) == 1 and len(s) == 10 for s in series)
+
+
+def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
+    tmp_path: Path,
+) -> None:
+    _commons(tmp_path / 'c', 2, 10)
+    _utility(tmp_path / 'u', 6)
+    written: dict[str, str] = {}
+    manifest = mem.prepare(
+        tmp_path / 'c',
+        tmp_path / 'u',
+        tmp_path / 'w',
+        2,
+        0,
+        lambda p, t: written.update({p.name: t}),
+    )
+    assert manifest['series'] == 2
+    assert (
+        sum(p['kind'] == 'utility' for p in manifest['photos']) == 6
+    )  # the doubled path counts once
+    assert len(written) == len(manifest['photos'])
+    day = {
+        s: {written[p['file']][:10] for p in manifest['photos'] if p['series'] == s} for s in (0, 1)
+    }
+    assert day[0] != day[1]
+    assert len(day[0]) == len(day[1]) == 1
+    assert any(p['excluded'] for p in manifest['photos'])
+    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 2
+
+
+class Library:
+    """A fake API: memories hold the given photos; ``details`` maps image id to its detail."""
+
+    def __init__(
+        self,
+        memories: dict[str, list[str]],
+        details: dict[str, dict[str, Any]],
+        meanings: str = 'on',
+    ) -> None:
+        self.memories, self.details, self.meanings = memories, details, meanings
+        self.posts: list[tuple[str, dict[str, Any]]] = []
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/memories':
+            cards = [{'memory_id': m, 'kind': 'trip', 'title': m} for m in self.memories]
+            return {'memories': cards, 'next_cursor': None}
+        if path.startswith('/library/memories/'):
+            ids = self.memories[path.rsplit('/', 1)[1]]
+            return {'chapters': [{'photos': [{'image_id': i} for i in ids]}]}
+        if path == '/library/meanings/status':
+            return {'state': self.meanings}
+        if path.startswith('/library/photos/'):
+            return self.details.get(path.rsplit('/', 1)[1], {'faces': [], 'excluded_by': []})
+        raise AssertionError(path)
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        self.posts.append((path, body))
+        return {'sweep_job_id': None, 'id': 'j'}
+
+
+def _photos(n_face: int, n_util: int, excluded: int = 0) -> list[dict[str, Any]]:
+    out = [
+        {'image_id': f'f{i}', 'kind': 'face', 'identity': f'i{i}', 'excluded': i < excluded}
+        for i in range(n_face)
+    ]
+    return out + [
+        {'image_id': f'u{i}', 'kind': 'utility', 'identity': None, 'excluded': False}
+        for i in range(n_util)
+    ]
+
+
+def _clean(n: int) -> dict[str, list[str]]:
+    return {f'm{i}': [f'f{i * 100 + j}' for j in range(100)] for i in range(n)}
+
+
+def test_a_clean_library_passes_both_leak_rows() -> None:
+    photos = _photos(600, 120)
+    result, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    assert code == 0
+    assert [r['verdict'] for r in result['bars']] == ['pass', 'pass']
+
+
+def test_a_seeded_excluded_photo_in_a_memory_fails() -> None:
+    photos = _photos(600, 120, excluded=1)
+    _, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    assert code == 1
+
+
+def test_a_face_of_an_excluded_person_or_a_covering_rule_fails() -> None:
+    photos = _photos(600, 120)
+    face = {'f3': {'faces': [{'person_id': 'p1'}], 'excluded_by': []}}
+    assert mem.score(Library(_clean(6), face), photos, {'p1'}, 0)[1] == 1
+    rule = {'f3': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]}}
+    assert mem.score(Library(_clean(6), rule), photos, set(), 0)[1] == 1
+
+
+def test_a_utility_photo_in_a_memory_fails_only_the_utility_row() -> None:
+    memories = _clean(6)
+    memories['m0'][0] = 'u5'
+    result, code = mem.score(Library(memories, {}), _photos(600, 120), set(), 0)
+    assert code == 1
+    assert [r['verdict'] for r in result['bars']] == ['pass', 'fail']
+
+
+def test_meanings_off_or_too_few_utility_photos_is_not_measured_and_does_not_fail() -> None:
+    result, code = mem.score(Library(_clean(6), {}, meanings='off'), _photos(600, 120), set(), 0)
+    assert code == 0
+    assert result['bars'][1]['reason'] == 'meanings off'
+    result, code = mem.score(Library(_clean(6), {}), _photos(600, 99), set(), 0)
+    assert code == 0
+    assert 'fewer than 100' in result['bars'][1]['reason']
+
+
+def test_too_few_photos_in_memories_exits_3() -> None:
+    _, code = mem.score(Library({'m': ['f1', 'f2']}, {}), _photos(600, 120), set(), 0)
+    assert code == 3
+
+
+def test_exclusion_posts_the_person_wire_subject() -> None:
+    api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
+    photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
+    persons, none = mem.exclude(api, photos, 1.0)
+    assert persons == {'p9'}
+    assert none == 0
+    assert api.posts == [
+        (
+            '/library/exclusions',
+            {'subject_kind': 'person', 'subject': {'person_id': 'p9'}, 'level': 'block'},
+        )
+    ]
+
+
+def _ratings(path: Path, n: int, selection: int = 4, period: int = 2) -> Path:
+    with path.open('w', newline='') as h:
+        w = csv.writer(h)
+        w.writerow(['memory_id', 'kind', 'photos', *mem.CRITERIA])
+        for i in range(n):
+            w.writerow([f'm{i}', 'period' if i < period else 'trip', 10, selection, 4, 4, 4])
+    return path
+
+
+def test_the_rating_bar_needs_mean_floor_sample_and_period_memories(tmp_path: Path) -> None:
+    assert mem.score_ratings(_ratings(tmp_path / 'a.csv', 20))[1] == 0
+    assert mem.score_ratings(_ratings(tmp_path / 'b.csv', 19))[1] == 3
+    assert mem.score_ratings(_ratings(tmp_path / 'c.csv', 20, period=1))[1] == 3
+    assert mem.score_ratings(_ratings(tmp_path / 'd.csv', 20, selection=2))[1] == 1
