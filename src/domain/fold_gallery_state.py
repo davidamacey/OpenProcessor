@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import datetime as dt
+    import uuid
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class PhotoStateRow:
     trashed_at: dt.datetime | None = None
     title: str | None = None
     caption: str | None = None
+    stack_pick_group: uuid.UUID | None = None
+    """The stack (its ``lineage_id``) this photo is the person's chosen top of."""
     revision: int = 0
 
 
