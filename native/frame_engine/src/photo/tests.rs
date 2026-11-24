@@ -412,6 +412,31 @@ async fn an_input_larger_than_the_whole_region_answers_over_budget() {
 }
 
 #[tokio::test]
+async fn a_memory_refusal_of_a_photo_holding_the_whole_budget_is_permanent_and_one_within_it_is_not()
+ {
+    // 1000 x 750 x 3 bytes (2.25 MB) is the need, which fits 4 MB; with the resample scratch of
+    // the model inputs the reserve is about 8 MB, so the photo holds the whole budget alone. The
+    // card refusing it then cannot be cured by waiting for other photos: `over_budget`, which the
+    // API fails alone, not the retryable `gpu_memory`
+    let b = bed_with(64 * MIB, 4 * MIB, 4 * MIB as u64, 4);
+    b.fake
+        .set(|s| s.decode_fault = Some(GpuFault::OutOfMemory("cap".into())));
+    let answer = b.flow.process(photo(INGEST)).await.expect("answer");
+    assert_eq!(
+        (answer.status.as_str(), answer.decode_route.as_str()),
+        ("over_budget", "none")
+    );
+    assert_released(&b).await;
+    // the same refusal of a photo whose reserve fits the budget is the engine's load
+    let b = bed();
+    b.fake
+        .set(|s| s.decode_fault = Some(GpuFault::OutOfMemory("cap".into())));
+    let answer = b.flow.process(photo(INGEST)).await.expect("answer");
+    assert_eq!(answer.status, "gpu_memory");
+    assert_released(&b).await;
+}
+
+#[tokio::test]
 async fn a_budget_wait_past_its_bound_is_an_overload_and_a_photo_above_the_budget_is_over_budget() {
     // one worker slot: the second photo waits for it, and the wait is bounded
     let b = bed_with(64 * MIB, 4 * MIB, 512 * MIB as u64, 1);

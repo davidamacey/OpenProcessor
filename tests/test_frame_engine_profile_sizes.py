@@ -9,11 +9,13 @@ with, one decode lane and one worker.
 
 The smallest sizes are derived, not guessed: ``_need_bytes`` below is the engine's own frame-budget
 rule (``native/frame_engine/src/photo/budget.rs`` ``need_bytes``, held to the engine's goldens), and
-the sizes must hold the largest photo the lane rule is sized for with every branch, plus the colour
-tables the engine's defaults allow.
+the sizes must hold the largest photo the engine decodes at all (its default
+``OP_FRAME_ENGINE_MAX_MEGAPIXELS``) with every branch, plus the colour tables the engine's defaults
+allow. A photo below that size a profile could not hold would fail on the install that is meant to
+take it (gate op-c4: a 50 MP photo on a 282 MiB pool); one above it is refused ``huge``.
 
 The minimal profile's models take its whole 8 GB budget, so the engine (a core service) runs
-about 1.5 GB over it at the smallest sizes; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
+about 2 GB over it at the smallest sizes; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
 """
 
 from __future__ import annotations
@@ -57,12 +59,12 @@ SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
 #: Region, pool cap, frame budget, lanes, workers: what the formulas below give for one photo of
-#: ``SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``).
-SMALLEST = (16, 282, 185, 1, 1)
+#: ``POOL_SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``).
+SMALLEST = (16, 727, 630, 1, 1)
 #: The documented overrun of the minimal profile's model budget by the engine at the smallest sizes
 #: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
 #: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
-MINIMAL_ALLOWANCE_MIB = 1533
+MINIMAL_ALLOWANCE_MIB = 1978
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 RENDITIONS_GOLDEN = ROOT / 'native/frame_engine/tests/golden/renditions.json'
 ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
@@ -75,6 +77,11 @@ def _read_const(path: str, pattern: str) -> int:
     m = re.search(pattern, (ENGINE_SRC / path).read_text())
     assert m, f'{pattern} not found in {path}'
     return int(m.group(1))
+
+
+#: ``settings.rs`` default of ``OP_FRAME_ENGINE_MAX_MEGAPIXELS``: the largest photo the engine
+#: decodes at all, so the largest one every profile's pool has to be able to hold.
+POOL_SIZED_FOR_MEGAPIXELS = float(_read_const('settings.rs', r'max_megapixels: (\d+)\.0,'))
 
 
 #: ``colour/classify.rs`` ``TABLE_ENTRIES`` entries of 3 bytes: one wide-gamut colour table.
@@ -130,7 +137,7 @@ def _worst_photo_need_bytes(megapixels: float) -> int:
 
 def _smallest_budget_mib() -> int:
     """The worst photo's need plus the lane rule's headroom, whole MiB."""
-    need = _worst_photo_need_bytes(lane_budget.SIZED_FOR_MEGAPIXELS)
+    need = _worst_photo_need_bytes(POOL_SIZED_FOR_MEGAPIXELS)
     return math.ceil(need * (100 + lane_budget.HEADROOM_PERCENT) / 100 / lane_budget.MIB)
 
 
@@ -217,16 +224,24 @@ def test_the_worst_photo_of_the_sized_megapixels_is_square() -> None:
         assert max(_need_bytes(w, h, 1, SIDES), _need_bytes(w, h, 6, SIDES)) < square
 
 
-@pytest.mark.parametrize('name', ['minimal', 'small', 'standard'])
-def test_the_smallest_sizes_hold_the_largest_photo_the_lane_rule_is_sized_for(name: str) -> None:
-    """One lane and one worker take one photo of ``SIZED_FOR_MEGAPIXELS`` with every branch: the
-    frame budget covers its need with the lane rule's headroom, and the pool holds that budget,
-    the colour tables the engine's defaults allow (outside the budget) and the weight sets."""
-    region, pool, budget, lanes, workers = _sizes(name)
-    need = _worst_photo_need_bytes(lane_budget.SIZED_FOR_MEGAPIXELS)
-    assert (lanes, workers) == (1, 1)
+@pytest.mark.parametrize('name', NAMES)
+def test_every_profiles_pool_holds_the_largest_photo_the_engine_decodes(name: str) -> None:
+    """One photo of ``POOL_SIZED_FOR_MEGAPIXELS`` with every branch fits whatever the profile: the
+    frame budget covers its worst-shape need with the lane rule's headroom, and the pool holds that
+    budget, the colour tables the engine's defaults allow (outside the budget) and the weight sets.
+    The photo the engine refuses ``over_budget`` is then only one the person set a smaller budget for."""
+    _region, pool, budget, _lanes, _workers = _sizes(name)
+    need = _worst_photo_need_bytes(POOL_SIZED_FOR_MEGAPIXELS)
     assert budget * lane_budget.MIB * 100 >= need * (100 + lane_budget.HEADROOM_PERCENT)
     assert pool >= budget + DEFAULT_COLOUR_TABLES * COLOUR_TABLE_MIB + WEIGHTS_MIB
+
+
+@pytest.mark.parametrize('name', ['minimal', 'small', 'standard'])
+def test_the_smallest_sizes_are_what_the_formulas_give_with_one_lane_and_one_worker(
+    name: str,
+) -> None:
+    region, pool, budget, lanes, workers = _sizes(name)
+    assert (lanes, workers) == (1, 1)
     assert (region, pool, budget) == (SMALLEST[0], _smallest_pool_mib(), _smallest_budget_mib())
 
 
@@ -266,7 +281,7 @@ def test_the_minimal_overrun_is_the_engines_working_size_and_is_documented() -> 
     assert 0 < over <= MINIMAL_ALLOWANCE_MIB
     text = ' '.join(SIZING_DOC.read_text().split())
     assert f'{over} MiB' in text
-    assert 'about 1.5 GB over' in text
+    assert 'about 2 GB over' in text
 
 
 @pytest.mark.parametrize('name', NAMES)
