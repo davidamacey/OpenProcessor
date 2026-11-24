@@ -28,7 +28,9 @@ def _fresh_ready_cache() -> None:
 def test_a_library_plan_adds_faces_face_vectors_and_text_with_the_existing_specs(tmp_path) -> None:
     svc, *_ = engine_service(tmp_path)
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
-    assert plan.branches == ('detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr')
+    assert plan.branches == (
+        'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals',
+    )  # fmt: skip
     assert plan.faces == face_spec(FACE_CONFIDENCE)
     assert plan.ocr == ocr_spec()
 
@@ -38,7 +40,7 @@ def test_faces_off_drops_the_two_face_branches_and_nothing_else(tmp_path, monkey
     on = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     off = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
-    assert off.branches == ('detect', 'embed_frame', 'embed_crops', 'ocr')
+    assert off.branches == ('detect', 'embed_frame', 'embed_crops', 'ocr', 'signals')
     assert off.faces is None
     assert off.ocr == on.ocr
     assert off.detector == on.detector
@@ -75,11 +77,13 @@ def test_the_plan_build_cases_file_is_current_and_has_a_library_case_per_policy(
     for case_id, case in library.items():
         plan = wire.parse_plan(case['text'].encode(), has_boxes=False, derived_work=False)
         assert plan.ocr is not None
+        assert plan.runs('signals')
         assert (plan.faces is None) == case_id.endswith('_faces_off')
     # the workspace cases are unchanged in kind: none of them carries a face or text branch
     for case in cases['ingest']:
         assert '"faces"' not in case['text']
         assert '"ocr"' not in case['text']
+        assert '"signals"' not in case['text']
 
 
 @pytest.mark.asyncio

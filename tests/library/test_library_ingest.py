@@ -72,6 +72,14 @@ def _vectors(n: int) -> np.ndarray:
 
 PLACEHOLDER = b'\x11\x22\x33'
 
+# the sums of the 2048 x 1536 picture a 4000 x 3000 frame is fitted to: pixels, Laplacian sum and
+# sum of squares (sharpness 25.0), dark and bright counts (an eighth and three eighths: exposure 0.375)
+_QUALITY_PIXELS = 2048 * 1536
+QUALITY_SUMS = np.array(
+    [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
+    np.int64,
+)
+
 
 def _answer(
     plan: wire.EnginePlan,
@@ -114,6 +122,8 @@ def _answer(
                 wire.OCR_OVERFLOW: np.array([0], np.int32),
             }
         )
+    if plan.runs('signals') and failed != 'signals':
+        out[wire.QUALITY_SUMS] = QUALITY_SUMS
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 
@@ -164,7 +174,7 @@ async def test_a_library_stage_reads_the_faces_and_the_text_of_the_answer(
         [0.025, 0.0333333, 0.125, 0.0666667], abs=1e-6
     )
     assert calls.plans[0].runs('faces')
-    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr'})
+    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
 
 @pytest.mark.asyncio
@@ -296,6 +306,7 @@ class LibraryWrites:
     def __init__(self, record: Any) -> None:
         self.record = record
         self.faces: list[dict[str, Any]] = []
+        self.signals: list[dict[str, Any]] = []
         self.text: dict[int, list[dict[str, Any]]] = {}
         self.refreshed: list[int] = []
         self.states: list[int] = []
@@ -303,13 +314,18 @@ class LibraryWrites:
         self.face_keys: dict[str, int] = {}
 
     async def upsert_results(self, _s: Any, _p: Any, writes: Any) -> int:
-        [write] = writes
-        assert write.table == 'faces'
-        self.record.calls.append(('upsert_faces', len(write.rows)))
-        for row in write.rows:
-            self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
-            self.face_keys.setdefault(row['face_id'].hex, self.record._key())
-        return len(write.rows)
+        for write in writes:
+            if write.table == 'photo_signals':
+                if write.rows:
+                    self.record.calls.append(('upsert_signals', len(write.rows)))
+                self.signals += [dict(r) for r in write.rows]
+                continue
+            assert write.table == 'faces'
+            self.record.calls.append(('upsert_faces', len(write.rows)))
+            for row in write.rows:
+                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
+                self.face_keys.setdefault(row['face_id'].hex, self.record._key())
+        return sum(len(w.rows) for w in writes)
 
     async def face_keys_by_id(self, _s: Any, _p: Any, ids: Any) -> dict[str, int]:
         self.record.calls.append(('face_keys_by_id', list(ids)))

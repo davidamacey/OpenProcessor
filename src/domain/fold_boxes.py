@@ -144,6 +144,14 @@ def _text_fields(
         'text_confidence': t.confidence,
         'text_disagreement': t.disagreement,
         'text_fold': t.fold,
+        'text_tier': t.tier,
+        'text_reader': t.reader,
+        'text_reader_version': t.reader_version,
+        'text_conf_char_min': t.conf_char_min,
+        'text_frame': t.frame,
+        'text_frames': t.frames,
+        'text_frames_agree': t.frames_agree,
+        'text_vote_id': t.vote_id,
     }
 
 

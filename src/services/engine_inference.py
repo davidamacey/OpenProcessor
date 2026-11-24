@@ -16,7 +16,8 @@ Mapping, engine output to the answer field (the engine's tensors are in
 * image ``width`` / ``height``: ``size``.
 * faces ``box`` and ``landmarks``: ``face_boxes`` and ``face_landmarks`` (source pixels) divided by
   ``size``; ``score``: ``face_scores``; ``quality``: computed from the box and ``size`` (the rule of
-  the old face client: area, edge margin, aspect); face vectors: ``face_embeddings`` (the faces
+  the old face client: area, edge margin, aspect); ``sharpness``: the Laplacian variance from
+  ``face_blur_sums`` (:func:`src.domain.quality_signals.face_sharpness`); face vectors: ``face_embeddings`` (the faces
   ``face_embedded`` marks, L2-normalized).
 * OCR ``boxes``: ``ocr_quads`` (pixels); ``boxes_normalized``: their axis-aligned bounds over
   ``size``; ``texts``: ``ocr_texts``; ``det_scores``: ``ocr_det_scores``; ``rec_scores``:
@@ -44,6 +45,7 @@ from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
+from src.domain.quality_signals import face_sharpness
 from src.services.core_encoder import EncoderUse, core_encoder
 from src.services.models.triton_control import TritonControlService
 from src.services.near_duplicates.candidates import unit_rows
@@ -447,7 +449,8 @@ def _quality(boxes: np.ndarray, height: int, width: int) -> np.ndarray:
 
 def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
     """The faces as the old face client gave them: ``num_faces``, normalized ``face_boxes``,
-    ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``orig_shape`` (height, width)
+    ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``face_sharpness`` (the Laplacian
+    variance of the face box, 0.0 under 2 pixels on a side), ``orig_shape`` (height, width)
     and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized)."""
     eng.require('faces', *(('face_embed',) if embedded else ()))
     out = eng.outputs
@@ -459,7 +462,8 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
     if embedded:
         keep = np.asarray(out[wire.FACE_EMBEDDED], np.bool_).reshape(-1)
         vectors = unit_rows(np.asarray(out[wire.FACE_EMBEDDINGS], np.float32).reshape(-1, 512))
-    boxes, landmarks, scores = boxes[keep], landmarks[keep], scores[keep]
+    blur = np.asarray(out[wire.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
+    boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
     w, h = eng.width, eng.height
     result: dict[str, Any] = {
         'status': 'success',
@@ -468,6 +472,7 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
         'face_scores': scores.tolist(),
         'face_landmarks': (landmarks / np.array([w, h] * 5, np.float32)).tolist(),
         'face_quality': _quality(boxes, h, w).tolist(),
+        'face_sharpness': face_sharpness(blur, boxes, w, h),
         'orig_shape': (h, w),
     }
     if embedded:

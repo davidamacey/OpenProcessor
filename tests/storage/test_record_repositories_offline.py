@@ -706,12 +706,29 @@ def test_the_item_state_row_is_exactly_the_planned_columns() -> None:
 def test_the_box_state_row_is_the_planned_columns_without_the_identity_key() -> None:
     box = BoxState('b1', BOX, 'proposed', 1, detected_at='2026-01-01T00:00:00+00:00')
     row = state.box_state_row(PROJECT, 4, box, {'b1': 50})
-    assert list(row) == [c for c in plan.COLUMNS['box_state'] if c != 'box_row_key']
+    assert list(row) == [c for c in plan.COLUMNS_NOW['box_state'] if c != 'box_row_key']
     assert row['box_key'] == 50
     claimed = state.box_state_row(
         PROJECT, 4, BoxState('b2', BOX, 'accepted', 2, from_claims_only=True), {'b2': 51}
     )
     assert claimed['box_key'] is None
+
+
+def test_the_box_state_row_stores_the_winning_readings_columns() -> None:
+    vote = uuid.UUID('00000000-0000-0000-0000-0000000000b1')
+    box = BoxState(
+        'b1', BOX, 'proposed', 1, text_tier='confident', text_reader='r', text_reader_version='2',
+        text_conf_char_min=0.5, text_frame='AB1', text_frames=5, text_frames_agree=4,
+        text_vote_id=vote.hex,
+    )  # fmt: skip
+    row = state.box_state_row(PROJECT, 4, box, {'b1': 50})
+    assert (row['text_tier'], row['text_reader'], row['text_reader_version']) == (
+        'confident',
+        'r',
+        '2',
+    )
+    assert (row['text_conf_char_min'], row['text_frame']) == (0.5, 'AB1')
+    assert (row['text_frames'], row['text_frames_agree'], row['text_vote_id']) == (5, 4, vote)
 
 
 def test_the_item_rows_are_written_only_where_they_differ_and_updated_at_does_not_decide() -> None:
