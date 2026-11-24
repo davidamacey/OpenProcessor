@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench import _eval_api as ea, library_eval_framing as fr, library_eval_memories as mem
+from scripts.bench import (
+    _eval_api as ea,
+    library_bench_render as rb,
+    library_eval_framing as fr,
+    library_eval_memories as mem,
+)
 
 
 if TYPE_CHECKING:
@@ -329,3 +334,74 @@ def test_one_cut_face_in_forty_memories_fails_the_hard_zero() -> None:
     result, code = fr.score(Timelines(docs, [[0.4, 0.4, 0.6, 0.6]]))
     assert code == 1
     assert result['bars'][0]['k'] == 1
+
+
+# ------------------------------------------------------------------ render
+
+
+def _tl(starts: list[float], beats: list[float], last: float = 4.0) -> dict[str, Any]:
+    items = [{'start_s': s, 'duration_s': 2.0} for s in starts]
+    items[-1]['duration_s'] = last
+    return {'timeline': {'items': items, 'end_card': {'duration_s': 3.0}}, 'beats': beats}
+
+
+class Renders:
+    def __init__(self, statuses: list[str], doc: dict[str, Any]) -> None:
+        self.statuses, self.doc, self.posted = list(statuses), doc, 0
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path.endswith('/timeline'):
+            return self.doc
+        if path == '/library/memories':
+            return {'memories': [{'memory_id': 'm'}], 'next_cursor': None}
+        return {'status': self.statuses.pop(0)}
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        self.posted += 1
+        return {'render_id': 'r', 'job_id': 'j'}
+
+
+def test_cuts_are_counted_against_the_nearest_beat_within_50_ms() -> None:
+    doc = _tl([0.0, 2.04, 4.2, 6.0], [2.0, 4.0, 6.0])
+    assert rb.cuts_on_beat(doc) == (2, 3)  # 2.04 and 6.0 hit; 4.2 is 200 ms off
+    assert rb.cuts_on_beat(_tl([0.0, 1.0], [])) == (0, 1)
+
+
+def test_the_memory_is_picked_by_the_closest_timeline_length_within_tolerance() -> None:
+    assert rb.duration_s(_tl([0.0, 50.0], [])['timeline']) == 57.0
+    assert rb.pick_memory(Renders([], _tl([0.0, 50.0], []))) == 'm'
+    assert rb.pick_memory(Renders([], _tl([0.0, 10.0], []))) is None
+
+
+def test_a_render_over_budget_fails_and_a_failed_render_fails() -> None:
+    clock = iter(range(0, 10_000, 40))  # every call of the clock is 40 s later
+    seconds, status = rb.time_render(
+        Renders(['running', 'done'], {}), 'm', 'p', 60.0, lambda: float(next(clock)), lambda s: None
+    )
+    assert status == 'done'
+    assert seconds is not None
+    assert seconds > 60.0
+    assert rb.render_row([seconds] * 3, ['done'] * 3, 60.0)['verdict'] == 'fail'
+    assert rb.render_row([30.0, 31.0, None], ['done', 'done', 'failed'], 60.0)['verdict'] == 'fail'
+    assert rb.render_row([30.0, 31.0, 59.9], ['done'] * 3, 60.0)['verdict'] == 'pass'
+    assert rb.render_row([30.0, 31.0], ['done'] * 2, 60.0)['verdict'] == 'too_few'
+
+
+def test_a_render_that_never_finishes_stops_at_twice_the_budget() -> None:
+    ticks = iter(range(0, 1000, 25))
+    seconds, status = rb.time_render(
+        Renders(['running'] * 50, {}), 'm', 'p', 60.0, lambda: float(next(ticks)), lambda s: None
+    )
+    assert seconds is None
+    assert status == 'running'
+
+
+def test_run_judges_time_and_beats_together() -> None:
+    doc = _tl([0.0] + [2.0 * k for k in range(1, 60)], [2.0 * k for k in range(1, 60)])
+    api = Renders(['done'] * 3, doc)
+    rows, code = rb.run(api, 'm', 'landscape_1080p', 'hardware', 3)
+    assert [r['verdict'] for r in rows] == ['pass', 'pass']
+    assert code == 0
+    assert api.posted == 3
+    late = _tl([0.0] + [2.0 * k + 0.3 for k in range(1, 60)], [2.0 * k for k in range(1, 60)])
+    assert rb.run(Renders(['done'] * 3, late), 'm', 'p', 'cpu', 3)[1] == 1
