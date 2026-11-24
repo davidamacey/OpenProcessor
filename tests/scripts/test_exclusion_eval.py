@@ -14,6 +14,7 @@ from scripts.bench import (
     library_eval_exclusion as ev,
     library_eval_people as people,
 )
+from src.schemas.curation.library_curate import ExclusionRuleCreate
 
 
 if TYPE_CHECKING:
@@ -162,8 +163,9 @@ class FakeApi:
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         assert path == '/library/exclusions'
-        assert body['level'] == 'block'
-        self.rules.append(body['subject'])
+        rule = ExclusionRuleCreate.model_validate(body)  # the served request model, not a guess
+        assert rule.level == 'block'
+        self.rules.append(body['subject']['person_id'])
         return {'rule_id': 'r', 'sweep_job_id': 'job'}
 
 

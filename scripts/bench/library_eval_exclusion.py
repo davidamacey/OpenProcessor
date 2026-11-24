@@ -251,7 +251,8 @@ def exclude_identities(api: Api, photos: list[dict[str, Any]], timeout: float) -
             no_person += 1
             continue
         rule = api.post(
-            '/library/exclusions', {'subject_kind': 'person', 'subject': person, 'level': 'block'}
+            '/library/exclusions',
+            {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
         )
         if rule.get('sweep_job_id'):
             wait_job(api, rule['sweep_job_id'], timeout)
