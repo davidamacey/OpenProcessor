@@ -1,0 +1,236 @@
+"""Text-on-an-object evaluation script: registered rows, matching, scoring and the route flow on a fake API."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from PIL import Image
+from scipy.stats import binomtest
+
+from scripts.bench import library_eval_identity_text as ev
+from scripts.research.identity_text import score
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+CLASS = 'marked_class'
+TEXTS = {'us': ['AB12CD', 'XY99ZZ'], 'eu': ['EU4567'], 'br': ['BR1A234']}
+
+
+def _dataset(root: Path) -> None:
+    for r, (region, texts) in enumerate(TEXTS.items()):
+        folder = root / 'endtoend' / region
+        folder.mkdir(parents=True)
+        for i, text in enumerate(texts):
+            Image.new('RGB', (200, 100)).save(folder / f'p{i}.jpg')
+            (folder / f'p{i}.txt').write_text(
+                f'p{i}.jpg\t{20 + 10 * i + 4 * r}\t10\t60\t30\t{text}\n'
+            )
+
+
+def _profile(path: Path, *, offers_line_reader: bool = False) -> Path:
+    body: dict[str, Any] = {'name': 'example', 'region_class_name': CLASS, '_comment': 'x'}
+    if offers_line_reader:
+        body['text_recognizer'] = 'ocr'
+    path.write_text(json.dumps(body))
+    return path
+
+
+class FakeApi(ev.Api):
+    """Answers the routes the script calls; the reread writes the reading its reader would give."""
+
+    def __init__(
+        self, truth: list[ev.Truth], wrong: dict[str, set[str]], policy_status: int = 200
+    ) -> None:
+        self.prefix = ''
+        self.truth = truth
+        self.wrong = wrong  # reader -> truth ids it reads wrongly
+        self.policy_status = policy_status
+        self.calls: list[tuple[str, str]] = []
+        self.current = ev.TODAYS
+        self.imported = False
+        self.posted: dict[str, Any] = {}
+
+    def request(
+        self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None
+    ) -> Any:
+        self.calls.append((method, path))
+        if path == '/identity_text/policy':
+            if method == 'PUT':
+                self.posted['policy'] = body
+                if self.policy_status != 200:
+                    raise ev.RouteError(self.policy_status, 'PUT policy')
+            return {'revision': 3}
+        if path == '/region_profiles':
+            self.posted['profile'] = body
+            return {'revision': 1}
+        if path.endswith('/activate'):
+            return {}
+        if path == '/datasets/imports':
+            self.posted['import'] = body
+            self.imported = True
+            return {'job_id': 'j-import', 'reused': False}
+        if path == '/region_text/reread':
+            self.current = (body or {}).get('text_recognizer') or ev.TODAYS
+            return {'job_id': 'j-read'}
+        if path.startswith('/jobs/'):
+            return {'status': 'completed'}
+        if path == '/crops':
+            return {'crops': [self._crop(t) for t in self.truth], 'next_cursor': None}
+        raise AssertionError(f'unexpected route {method} {path}')
+
+    def _crop(self, t: ev.Truth) -> dict[str, Any]:
+        text = 'WRONG1' if t.id in self.wrong.get(self.current, set()) else t.text
+        box = [round(v, 4) for v in t.box]
+        return {
+            'crop_id': f'c-{t.id}',
+            'region_boxes': [{'box_id': 'b1', 'bbox_norm': box, 'text': text}],
+        }
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    _dataset(tmp_path / 'data')
+    return tmp_path / 'data'
+
+
+def _args(tmp_path: Path, data: Path, profile: Path) -> argparse.Namespace:
+    return argparse.Namespace(
+        profile=profile, data=data, work=tmp_path / 'work', reader_row=ev.DEFAULT_ROW
+    )
+
+
+def test_registered_rows_add_up_and_match_r7() -> None:
+    ev.require_registered()
+    assert ev.R7_ROWS[ev.TODAYS][ev.ALL] == (338, 444)
+    for row in ev.R7_ROWS.values():
+        assert sum(row[r][1] for r in ev.REGIONS) == 444
+
+
+def test_registered_row_that_does_not_add_up_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = {**ev.R7_ROWS, ev.TODAYS: {**ev.R7_ROWS[ev.TODAYS], 'us': (147, 222)}}
+    monkeypatch.setattr(ev, 'R7_ROWS', bad)
+    with pytest.raises(ValueError, match='differ'):
+        ev.require_registered()
+
+
+def test_truth_loads_regions_and_normalised_boxes(data: Path) -> None:
+    truth = ev.load_truth(data)
+    assert [t.id for t in truth] == ['us/p0', 'us/p1', 'eu/p0', 'br/p0']
+    assert truth[0].box == pytest.approx((0.1, 0.1, 0.4, 0.4))
+    coco = ev.build_coco(truth, CLASS)
+    assert coco['categories'] == [{'id': 1, 'name': CLASS}]
+    assert coco['annotations'][0]['bbox'] == [20, 10, 60, 30]
+
+
+def test_class_name_comes_from_the_profile_file(tmp_path: Path) -> None:
+    assert ev.class_name_of(json.loads(_profile(tmp_path / 'p.json').read_text())) == CLASS
+    with pytest.raises(ValueError, match='region_class_name'):
+        ev.class_name_of({})
+
+
+def test_match_is_unique_and_tolerant(data: Path) -> None:
+    truth = ev.load_truth(data)
+    crop = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.1005, 0.1, 0.4, 0.4]}]}
+    assert ev.match_crops([crop], truth) == {'us/p0': ('c', 'b')}
+    far = {'crop_id': 'c', 'region_boxes': [{'box_id': 'b', 'bbox_norm': [0.5, 0.5, 0.9, 0.9]}]}
+    assert ev.match_crops([far], truth) == {}
+
+
+def test_exact_rows_use_score_wilson(data: Path) -> None:
+    truth = ev.load_truth(data)
+    texts: dict[str, tuple[str, str | None]] = {t.id: (t.text, None) for t in truth}
+    texts['us/p0'] = ('WRONG1', None)
+    rows = ev.exact_rows(truth, texts)
+    assert (rows[ev.ALL]['k'], rows[ev.ALL]['n']) == (3, 4)
+    assert (rows['us']['k'], rows['us']['n']) == (1, 2)
+    ci = binomtest(3, 4).proportion_ci(confidence_level=0.95, method='wilson')
+    assert rows[ev.ALL]['wilson_low'] == pytest.approx(ci.low)
+    assert rows[ev.ALL]['wilson_low'] == score.wilson(3, 4)[0]
+
+
+def test_judge_inside_and_outside_r7_interval() -> None:
+    inside = {k: ev.rate_row(*v) for k, v in ev.R7_ROWS[ev.TODAYS].items()}
+    assert set(ev.judge(inside, ev.R7_ROWS[ev.TODAYS]).values()) == {'within'}
+    low = {**inside, ev.ALL: ev.rate_row(200, 444)}
+    assert ev.judge(low, ev.R7_ROWS[ev.TODAYS])[ev.ALL] == 'outside'
+
+
+def test_tier_not_shown_and_vote_not_measured(data: Path) -> None:
+    truth = ev.load_truth(data)
+    texts = {t.id: (t.text, 'confident' if t.region == 'us' else None) for t in truth}
+    tier = ev.tier_part(truth, texts)
+    assert tier['status'] == ev.EXPECTED_TIER
+    assert (tier['k'], tier['n']) == (2, 4)
+    assert ev.vote_part(truth)['status'] == ev.EXPECTED_VOTE
+
+
+def test_wait_job_is_bounded() -> None:
+    class Stuck(ev.Api):
+        def __init__(self) -> None:
+            pass
+
+        def request(self, method: str, path: str, body: Any = None, params: Any = None) -> Any:
+            return {'status': 'running'}
+
+    now = [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    def sleep(s: float) -> None:
+        now[0] += s
+
+    with pytest.raises(TimeoutError):
+        ev.wait_job(Stuck(), 'j', timeout=10, poll=3, sleep=sleep, clock=clock)
+    assert now[0] >= 10
+
+
+def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
+    truth = ev.load_truth(data)
+    api = FakeApi(truth, wrong={})
+    args = _args(tmp_path, data, _profile(tmp_path / 'profile.json'))
+    report = ev.run(args, api)
+    assert api.calls[0] == ('GET', '/identity_text/policy')
+    assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 3}
+    assert api.posted['profile']['body']['identity_text'] is True
+    assert '_comment' not in api.posted['profile']['body']
+    imp = api.posted['import']
+    assert imp['mapping'] == [{'dataset_class': CLASS, 'action': 'region'}]
+    assert (tmp_path / 'work' / 'annotations.json').exists()
+    assert list(report['readers']) == [ev.TODAYS]
+    assert report['readers'][ev.TODAYS]['exact'][ev.ALL]['k'] == 4
+    assert 'paired' not in report
+    assert 'AB12CD' not in json.dumps(report)
+    assert ev.passed(report) is False  # four photos are far from R7's 444-photo interval
+
+
+def test_two_readers_give_a_paired_difference(tmp_path: Path, data: Path) -> None:
+    truth = ev.load_truth(data)
+    api = FakeApi(truth, wrong={ev.TODAYS: {'us/p0', 'eu/p0'}})
+    args = _args(tmp_path, data, _profile(tmp_path / 'profile.json', offers_line_reader=True))
+    report = ev.run(args, api)
+    assert list(report['readers']) == [ev.TODAYS, ev.LINE_READER]
+    assert report['readers'][ev.LINE_READER]['r7_row'] == ev.DEFAULT_ROW
+    pair = report['paired']
+    assert (pair['only_first'], pair['only_second']) == (0, 2)
+    assert pair['mcnemar_p'] == score.mcnemar_exact(0, 2)
+    score.assert_no_plate_strings(report)
+
+
+def test_policy_422_stops_with_its_own_code(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={}, policy_status=422)
+    with pytest.raises(ev.PolicyRefusedError):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert ('POST', '/datasets/imports') not in api.calls
+
+
+def test_unmatched_boxes_fail_closed(tmp_path: Path, data: Path) -> None:
+    truth = ev.load_truth(data)
+    api = FakeApi(truth[:-1], wrong={})
+    with pytest.raises(ev.MatchRefusedError):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
