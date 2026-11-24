@@ -363,3 +363,22 @@ def test_a_fail_inside_a_command_substitution_marks_the_phase_failed(tmp_path):
     assert 'continued' in proc.stdout, proc.stderr
     assert (tmp_path / 'ev.x.failed').exists()
     assert 'FAIL: boom' in ev.read_text()
+
+
+def test_a_symlinked_photo_is_uploaded(fake, tmp_path):
+    # a folder of links to a big set is how an operator makes a small subset
+    real = tmp_path / 'real'
+    real.mkdir()
+    links = tmp_path / 'links'
+    links.mkdir()
+    for i in range(N):
+        (real / f'p{i}.jpg').write_bytes(b'x')
+        (links / f'p{i}.jpg').symlink_to(real / f'p{i}.jpg')
+    f = fake(_library_routes())
+    proc, data = run(
+        f, tmp_path, '--with-library', '--only', 'project_create,library_ingest',
+        '--images-dir', str(links),
+    )  # fmt: skip
+    assert by_name(data)['library_ingest']['status'] == 'pass', proc.stdout
+    assert f.count('POST', f'{L}/ingest/upload') == 1
+    assert 'uploaded 3 images' in json.dumps(by_name(data)['library_ingest']['evidence'])

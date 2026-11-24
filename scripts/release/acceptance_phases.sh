@@ -103,7 +103,7 @@ collect_images() {
     fi
     [[ -d "$dir" ]] || fail "images dir not found: ${dir}"
     while IFS= read -r f; do all+=("$f"); done < <(
-        find "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT")
+        find -L "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT")
     ((${#all[@]})) || fail "no images in ${dir}"
     printf '%s\n' "${all[@]}"
 }
