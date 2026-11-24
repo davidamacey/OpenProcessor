@@ -82,6 +82,14 @@ export interface BatchIngestSummary {
   n_filtered: number;
   /** How many results carry a non-empty `detector_errors`. */
   detector_failures: number;
+  /** Core library only (zero elsewhere): photos with a frame vector, vehicles, people, faces,
+   *  photos with text, and photos with near-duplicate candidates. */
+  indexed_global: number;
+  indexed_vehicles: number;
+  indexed_people: number;
+  indexed_faces: number;
+  indexed_ocr: number;
+  near_duplicates: number;
 }
 
 export interface BatchIngestResponse {

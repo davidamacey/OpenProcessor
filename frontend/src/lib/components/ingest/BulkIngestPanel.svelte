@@ -127,7 +127,7 @@
           class="btn btn-sm"
           type="button"
           data-testid="bulk-preview-button"
-          title="Count the files and estimate time and index size; nothing is ingested"
+          title="Count the files and estimate time and vectors; nothing is ingested"
           disabled={!controller.previewing && !controller.canPreview}
           onclick={() => void controller.runPreview()}
         >

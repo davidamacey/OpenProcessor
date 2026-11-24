@@ -50,6 +50,12 @@ function servedResponse(
       n_embed_failed: 0,
       n_filtered: 0,
       detector_failures: 0,
+      indexed_global: 0,
+      indexed_vehicles: 0,
+      indexed_people: 0,
+      indexed_faces: 0,
+      indexed_ocr: 0,
+      near_duplicates: 0,
     },
     results: [
       {

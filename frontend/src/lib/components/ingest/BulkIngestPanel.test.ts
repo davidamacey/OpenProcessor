@@ -241,7 +241,6 @@ describe('BulkIngestPanel preview', () => {
     expect(t).toContain('.jpg');
     expect(t).toContain('1990');
     expect(t).toContain('1m 09s');
-    expect(t).toContain('124.5 MB');
     expect(t).toContain('14800');
     expect(t).toContain('docs/PERFORMANCE.md');
     expect(t).toContain('Decode once and the GPU decode (#217)');
