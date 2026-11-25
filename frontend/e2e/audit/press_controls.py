@@ -8,7 +8,7 @@ a failed request follows a press, or when a dialog does not close on Escape or d
 focus back to the control that opened it. Text fields and selects are not pressed. Links that
 leave the app are not followed. On the stub, pressing is safe because every request is answered by
 the stub. With `--live` it is safe because the browser refuses every write before it leaves
-(`live_views.install_write_guard`): a destructive control opens its dialog and Escape cancels it,
+(`live_views.guard_live_page`): a destructive control opens its dialog and Escape cancels it,
 a button that would act at once has its write refused and is recorded as `blocked_writes` (that
 counts as doing something, and the console error the app prints about the refusal is not a failure).
 
@@ -458,6 +458,8 @@ def press_all(
             page, log = reopen()
             page.evaluate(WATCH_JS)
             _retag(page, controls[position + 1 :])
+            # In live mode: the navigation and each wait of the screen, so a slow reopen shows which.
+            record['reopen_parts_ms'] = dict(log.open_ms)
         # Where a slow view's time went: the press, and the page opened again after it.
         record['reopen_ms'] = round((time.monotonic() - pressed_at) * 1000)
         record['elapsed_ms'] = round((time.monotonic() - started) * 1000)

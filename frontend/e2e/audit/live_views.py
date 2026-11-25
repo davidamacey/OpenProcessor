@@ -16,11 +16,20 @@ would act at once has its write refused and is recorded as `writes_blocked`, not
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import importlib
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+
+from playwright.sync_api import Error as PlaywrightError
+
+
+if TYPE_CHECKING:
+    import re
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,7 +44,7 @@ API_PREFIX = live_routes.API_PREFIX
 # What reading the deployment can raise besides a network or parse error: a half-set login, a
 # project the sweep needs and the deployment does not serve.
 RESOLVE_ERRORS = (live_auth.LiveAuthError, live_routes.LiveRoutesError)
-BLOCKED = 'blockedbyclient'
+BLOCKED = 'BlockedByClient'  # a Fetch.failRequest reason; the page sees net::ERR_BLOCKED_BY_CLIENT
 
 
 def no_stub(_stub: Any) -> None:
@@ -66,30 +75,89 @@ def failures_of(routes: list[Any]) -> list[str]:
     return live_routes.unresolved_failures(routes)  # type: ignore[no-any-return]
 
 
-def install_write_guard(page: Any, log: Any) -> None:
-    """Refuse every write under the API prefix before it leaves the browser; each is listed in
-    `log.blocked_writes`. The same rule as the live tier's `guarded_page` (one list of read-only POSTs,
-    from the contract)."""
-    patterns = read_only_posts.load_read_only_post_patterns()
+@functools.cache
+def guard_patterns() -> tuple[re.Pattern[str], ...]:
+    """The read-only POSTs of the contract, read once: parsing the 3 MB spec for every page of a
+    press run cost tens of milliseconds a time."""
+    return tuple(read_only_posts.load_read_only_post_patterns())
 
-    def guard(route: Any, request: Any) -> None:
-        path = urlsplit(request.url).path
-        if read_only_posts.is_allowed_request(request.method, path, patterns):
-            route.continue_()
-            return
-        log.blocked_writes.append(f'{request.method} {request.url}')
-        route.abort(BLOCKED)
 
-    page.route(f'**{API_PREFIX}/**', guard)
+def _origin(url: str) -> tuple[str, str]:
+    parts = urlsplit(url)
+    return parts.scheme, parts.netloc
+
+
+def guard_live_page(page: Any, app_url: str, log: Any) -> None:
+    """Refuse every write under the API prefix before it leaves the browser (each is listed in
+    `log.blocked_writes`) and answer the deployment's login. The rule is the live tier's
+    `guarded_page` (one list of read-only POSTs, from the contract).
+
+    This is the browser's own Fetch domain (Chrome DevTools Protocol), not `page.route` and not
+    `http_credentials`: Playwright turns the HTTP cache off for a page with either (its docs for
+    `page.route`: "Enabling routing disables http cache"), so every press that left the screen
+    opened it again with the whole bundle and every thumbnail fetched, parsed and decoded from
+    scratch. A request waits for the answer below, so a write that is not judged does not leave:
+    the guard fails closed. The login goes only to the app's own origin."""
+    patterns = guard_patterns()
+    app_origin = _origin(app_url)
+    login = credentials()
+    cdp = page.context.new_cdp_session(page)
+    answered: set[str] = set()
+
+    def judge(event: dict[str, Any]) -> None:
+        request = event['request']
+        path = urlsplit(request['url']).path
+        writes = f'{API_PREFIX}/' in path and not read_only_posts.is_allowed_request(
+            request['method'], path, patterns
+        )
+        with contextlib.suppress(PlaywrightError):  # the page closed while the request waited
+            if writes:
+                log.blocked_writes.append(f'{request["method"]} {request["url"]}')
+                cdp.send(
+                    'Fetch.failRequest',
+                    {'requestId': event['requestId'], 'errorReason': BLOCKED},
+                )
+            else:
+                cdp.send('Fetch.continueRequest', {'requestId': event['requestId']})
+
+    def answer_login(event: dict[str, Any]) -> None:
+        offer = (
+            login
+            if _origin(event['request']['url']) == app_origin and event['requestId'] not in answered
+            else None
+        )
+        answered.add(event['requestId'])
+        response: dict[str, Any] = (
+            {'response': 'ProvideCredentials', 'username': offer[0], 'password': offer[1]}
+            if offer is not None
+            else {'response': 'CancelAuth'}
+        )
+        with contextlib.suppress(PlaywrightError):
+            cdp.send(
+                'Fetch.continueWithAuth',
+                {'requestId': event['requestId'], 'authChallengeResponse': response},
+            )
+
+    cdp.on('Fetch.requestPaused', judge)
+    cdp.on('Fetch.authRequired', answer_login)
+    cdp.send(
+        'Fetch.enable',
+        {
+            'handleAuthRequests': login is not None,
+            'patterns': [{'urlPattern': '*', 'requestStage': 'Request'}],
+        },
+    )
 
 
 def open_live(page: Any, app_url: str, view: Any, log: Any) -> None:
     """Open `view` on the deployment: guard writes, navigate, wait for the screen to show its
     content and, as far as it will, to finish loading. A screen that never mounts raises, which the
     audit records as a view that would not open."""
-    install_write_guard(page, log)
+    guard_live_page(page, app_url, log)
+    started = time.monotonic()
     page.goto(f'{app_url}{view.path}', wait_until='domcontentloaded')
-    live_page.wait_for_screen(page)
+    log.open_ms['goto'] = round((time.monotonic() - started) * 1000)
+    live_page.wait_for_screen(page, log.open_ms)
 
 
 def is_blocked_failure(failure: str | None) -> bool:

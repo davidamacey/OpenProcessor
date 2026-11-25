@@ -526,6 +526,7 @@ class PageLog:
         self.failed_requests: list[str] = []
         self.stub_gaps: list[str] = []
         self.blocked_writes: list[str] = []  # writes the live write guard refused (live mode)
+        self.open_ms: dict[str, int] = {}  # where opening the page took its time (live mode)
         self.stub: Any = None
         page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
@@ -783,20 +784,16 @@ def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str
     return [by_index[index] for index in sorted(by_index)]
 
 
-def audit_context(browser: Any, width: int, credentials: tuple[str, str] | None = None) -> Any:
+def audit_context(browser: Any, width: int) -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
     width it emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on hover is
-    shown as it is on a phone. The app is dark only, so the colour scheme is never varied.
-    `credentials` is the deployment's basic-auth login in live mode."""
-    login: dict[str, Any] = {}
-    if credentials is not None:
-        login['http_credentials'] = {'username': credentials[0], 'password': credentials[1]}
+    shown as it is on a phone. The app is dark only, so the colour scheme is never varied. The
+    deployment's login is not a context option: `live_views.guard_live_page` answers it."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
         color_scheme='dark',
         has_touch=width <= NARROW,
-        **login,
     )
 
 
@@ -842,9 +839,18 @@ class Session:
                     raise
 
     def _open(self) -> None:
-        self.close()
-        login = live_views.credentials() if self.live else None
-        self.context = audit_context(self.browser, self.width, login)
+        # A live state is opened again on a new page of the same context, as a returning user opens
+        # a tab: the browser's cache keeps the app's hashed files and thumbnails, so a reopen does
+        # not fetch and compile the bundle again. Nothing else carries over: the app keeps no
+        # localStorage or cookie, and sessionStorage belongs to the page. A stubbed state keeps a
+        # context of its own: the harness serves every file through a route (nothing to cache) and
+        # each state must start from clean storage.
+        if self.live and self.context is not None:
+            with contextlib.suppress(PlaywrightError):
+                self.page.close()
+        else:
+            self.close()
+            self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
