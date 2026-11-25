@@ -681,6 +681,13 @@ a suggested one is replaced or deleted when the photos change, and an accepted o
 (`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
 entries of a calendar that is switched off own no event, and an event or trip longer than 45 days is not a candidate.
 
+**Birthdays.** A birthday entry (Google's own type `birthday`, or a yearly repeating all-day entry of an ICS
+calendar) can be tied to a person once: `PUT {L}/calendar/events/{calendar_event_id}/person` with `{person_id}`
+("Is this Anna's birthday?" answered yes) sets the link for every occurrence of the entry's series and answers
+how many entries hold it; a null `person_id` clears it. Any other entry is refused (`422 validation_failed`), a
+person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
+into. The link is the person's decision: a later calendar sync never changes it.
+
 **Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
 `holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
 date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.

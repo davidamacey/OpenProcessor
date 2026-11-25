@@ -45,7 +45,6 @@ def _first(conn: Any, sql: str, project: uuid.UUID) -> int:
     return int(row[0])
 
 
-CASES_NOTE = 'each case is the index, its table and the statement'
 CASES: tuple[tuple[str, str, str], ...] = (
     ('ix_event_details_range', 'event_details', _sql(repo._CANDIDATE_EVENTS)),
     ('ix_calendar_events_start', 'calendar_events', _sql(repo._CANDIDATE_ENTRIES)),

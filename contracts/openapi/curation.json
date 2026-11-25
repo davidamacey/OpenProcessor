@@ -4288,6 +4288,73 @@
         "title": "BatchUnexcludeResponse",
         "type": "object"
       },
+      "BirthdayLink": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "n_entries": 4,
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "n_entries": {
+            "description": "How many entries of the series now hold the link.",
+            "title": "N Entries",
+            "type": "integer"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "person_id",
+          "n_entries"
+        ],
+        "title": "BirthdayLink",
+        "type": "object"
+      },
+      "BirthdayLinkRequest": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/calendar/events/{calendar_event_id}/person``: \"this is that person's birthday\".",
+        "examples": [
+          {
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person of the people list; null clears the link.",
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "BirthdayLinkRequest",
+        "type": "object"
+      },
       "Body_search_image_curation_projects__project__search_image_post": {
         "properties": {
           "box": {
@@ -75517,6 +75584,69 @@
           }
         },
         "summary": "List Calendar Events",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/events/{calendar_event_id}/person": {
+      "put": {
+        "description": "Say whose birthday a birthday entry is (every occurrence of its series takes the person), or clear\nthe link with a null `person_id`. 404 for an unknown entry; 422 `validation_failed` for an entry that\nis not a birthday or a person the library does not hold.",
+        "operationId": "link_birthday_person_curation_projects__project__library_calendar_events__calendar_event_id__person_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "calendar_event_id",
+            "required": true,
+            "schema": {
+              "title": "Calendar Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthdayLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthdayLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Birthday Person",
         "tags": [
           "Curation",
           "Library calendar"

@@ -269,6 +269,28 @@ class CalendarMatchResult(LibraryResponse):
     state: CalendarMatchState
 
 
+class BirthdayLinkRequest(LibraryWire):
+    """``PUT {L}/calendar/events/{calendar_event_id}/person``: "this is that person's birthday"."""
+
+    model_config = example(person_id='7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f')
+
+    person_id: str | None = Field(
+        description='A person of the people list; null clears the link.',
+    )
+
+
+class BirthdayLink(LibraryResponse):
+    model_config = example(
+        calendar_event_id=CALENDAR_EVENT_ID,
+        person_id='7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f',
+        n_entries=4,
+    )
+
+    calendar_event_id: str
+    person_id: str | None
+    n_entries: int = Field(description='How many entries of the series now hold the link.')
+
+
 class HolidaysQuery(LibraryWire):
     model_config = example(year=2026)
 

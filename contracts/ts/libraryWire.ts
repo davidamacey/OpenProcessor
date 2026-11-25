@@ -82,6 +82,16 @@ export interface AuditRow {
   sweep_state: string;
 }
 
+export interface BirthdayLink {
+  calendar_event_id: string;
+  person_id: string | null;
+  n_entries: number;
+}
+
+export interface BirthdayLinkRequest {
+  person_id: string | null;
+}
+
 export interface ByContentResponse {
   image_id: string;
   present: boolean;

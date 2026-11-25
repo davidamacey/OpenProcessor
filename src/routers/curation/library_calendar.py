@@ -27,6 +27,8 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
+    BirthdayLink,
+    BirthdayLinkRequest,
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,
@@ -48,6 +50,7 @@ from src.schemas.curation.library_calendar import (
 from src.services.curation.list_cursor import CursorError
 from src.services.library.calendar import (
     accounts,
+    birthdays,
     events,
     holiday_list,
     ics_accounts,
@@ -306,6 +309,21 @@ async def accept_calendar_match(match_id: str, session: DbSessionDep) -> Calenda
 async def reject_calendar_match(match_id: str, session: DbSessionDep) -> CalendarMatchResult:
     """Reject a match: it is not suggested again for this pair. 404 for an unknown match."""
     return await matching.decide(session, current_project_id(), match_id, 'rejected')
+
+
+@router.put(
+    '/library/calendar/events/{calendar_event_id}/person',
+    response_model=BirthdayLink,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def link_birthday_person(
+    calendar_event_id: str, body: BirthdayLinkRequest, session: DbSessionDep
+) -> BirthdayLink:
+    """Say whose birthday a birthday entry is (every occurrence of its series takes the person), or clear
+    the link with a null `person_id`. 404 for an unknown entry; 422 `validation_failed` for an entry that
+    is not a birthday or a person the library does not hold."""
+    return await birthdays.link_person(session, current_project_id(), calendar_event_id, body)
 
 
 @router.get('/library/holidays', response_model=Holidays, tags=[TAG], dependencies=LIBRARY)
