@@ -83,6 +83,11 @@ _ALLOWLIST = {
     # on failure, with every caller falling back to sklearn/umap on CPU.
     # Not part of the base image by design. (cupy itself is declared.)
     'cuml': 'optional GPU-clustering overlay dependency with a CPU (sklearn/umap) fallback',
+    # src/services/library/render/beats.py imports it inside beat_this_tracker(), which only the
+    # library-render worker calls (the beat model file is in that image too); its pin is
+    # docker/library-render/requirements.txt (tests/docker/test_render_image_licence.py), and torch
+    # stays out of the api image.
+    'beat_this': 'beat-this in the library-render side-car image only; imported inside the function',
     # src/services/periodic/gpu_arbiter_docker.py imports it at module level, and the arbiter tick
     # module imports that. Only the opt-in gpu-arbiter-worker mounts the Docker socket and runs
     # the tick; every other process loads the module but never makes a call.
