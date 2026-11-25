@@ -226,8 +226,8 @@ key: a reading is plain text or it is not stored.
   job of the library workers, one project at a time. It counts every place before and after and writes
   a counts-only row to the `privacy_purges` table, flagged `failed` when it stops early, and it pauses
   the project's region stage while it runs and resumes it after (a pause you set stays). It refuses
-  unless that library's own mode is `off` and an active region profile marks identity text; a purge of
-  one library needs no change to the others or to the deployment ceiling. No re-read or vote runs while
+  unless that project's own mode is `off` and an active region profile marks identity text; a purge of
+  one project needs no change to the others or to the deployment ceiling. No re-read or vote runs while
   it does. It is a command line action only: the API has no authentication, so it has no purge route.
 - **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
   or Loki logs written by older versions, exports, training sets and experiment artifacts made before
