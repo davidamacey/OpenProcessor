@@ -34,7 +34,7 @@ from typing import Any, NamedTuple, cast
 import psycopg
 import pytest
 import structlog
-from _identity_text_world import STEM, holders, marked_profile, planted, switch_mode
+from _identity_text_world import holders, marked_profile, marks, planted, switch_mode
 from psycopg import sql
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -66,7 +66,6 @@ pytest_plugins = ['_records_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'marked_profile')]
 __all__ = ['marked_profile', 'planted']
 
-VOTED, ROUTED = f'{STEM}6', f'{STEM}7'
 SCHEMAS = ('public', 'txt')
 TEXT_COLUMNS = (
     "(c.data_type IN ('text', 'character varying', 'jsonb', 'json', 'tsvector') "
@@ -83,9 +82,10 @@ STORING = {
 """The sinks S1 to S5 of the table in ``INTERFACE.md`` section 4: where text on an object may be."""
 
 
-def tables_holding(conn: Any) -> set[str]:
-    """Every base table of the schemas with a text-bearing column that holds the marker, by a scan of
-    each such column (the superuser sees every row)."""
+def tables_holding(conn: Any, stem: str) -> set[str]:
+    """Every base table of the schemas with a text-bearing column that holds ``stem`` (the world's own
+    marker prefix, see ``marks``), by a scan of each such column (the superuser sees every row, those
+    of every other test's project too, which is why each world has a stem of its own)."""
     columns: dict[str, list[str]] = {}
     listing = (
         'SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c '
@@ -105,7 +105,7 @@ def tables_holding(conn: Any) -> set[str]:
         query = sql.SQL('SELECT 1 FROM {} WHERE {} LIMIT 1').format(
             sql.Identifier(schema, table), test
         )
-        if conn.execute(query, [f'%{STEM}%'] * len(names)).fetchone() is not None:
+        if conn.execute(query, [f'%{stem}%'] * len(names)).fetchone() is not None:
             found.add(qualified)
     return found
 
@@ -156,8 +156,9 @@ async def _ids(project: uuid.UUID) -> SimpleNamespace:
 async def vote_in(project: uuid.UUID, ids: SimpleNamespace) -> None:
     """The rows of a vote (``vote_rows``: the vote's own row builder) written by ``write_votes``."""
     plan = VotePlan('best_frame', 'capture_window', 5.0, 2, 0.0)
-    machine = Frame(ids.item, ids.box, None, VOTED, False, VoteReading(VOTED, 0.9, 0.9), None)
-    typed = Frame(ids.item, ids.box + 10_000, None, VOTED, True, None, None)
+    voted = marks(project).voted
+    machine = Frame(ids.item, ids.box, None, voted, False, VoteReading(voted, 0.9, 0.9), None)
+    typed = Frame(ids.item, ids.box + 10_000, None, voted, True, None, None)
     async with async_session_factory()() as session, project_tx(session, project):
         analyser = await get_or_create_analyser(
             session, kind='text_vote', name=plan.method, version='vote-1', params=plan.params
@@ -186,8 +187,10 @@ async def route_edit(project: uuid.UUID, ids: SimpleNamespace) -> None:
     """A person's text edit of the drawn box through the writer of ``PATCH /crops/{id}/regions/{box}``:
     it opens an operation row and writes the claim."""
 
+    routed = marks(project).routed
+
     async def build_for(_session: Any, op_id: str) -> Any:
-        return patch_builder('b8', state=None, text=ROUTED, expected_revision=None, op_id=op_id)
+        return patch_builder('b8', state=None, text=routed, expected_revision=None, op_id=op_id)
 
     done = await human.run_one(
         project,
@@ -221,7 +224,7 @@ async def export_line(project: uuid.UUID, ids: SimpleNamespace) -> tuple[str, bo
         photo_items=1,
         region_status='detected',
     )
-    held = any(STEM in str(vars(b)) for b in record.boxes)
+    held = any(marks(project).stem in str(vars(b)) for b in record.boxes)
     return _line(row, record), held
 
 
@@ -235,7 +238,7 @@ async def failing_write(project: uuid.UUID, ids: SimpleNamespace) -> IntegrityEr
                     'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
                     'VALUES (:box, :project, NULL, 1, :marker)'
                 ),
-                {'box': ids.box, 'project': project, 'marker': f'{STEM}8'},
+                {'box': ids.box, 'project': project, 'marker': marks(project).failed},
             )
         except IntegrityError as exc:
             return exc
@@ -282,7 +285,7 @@ def handler_text(error: IntegrityError, project: uuid.UUID, ids: SimpleNamespace
     here (row security, see the first test), so this is built from the real primary message and the
     row that was written: it is the shape the redaction of ``DETAIL`` exists for, and the vehicle that
     carries the marker into the raw log and a job message."""
-    row = f'({ids.box}, {project}, null, 1, {STEM}8)'
+    row = f'({ids.box}, {project}, null, 1, {marks(project).failed})'
     return f'{error.orig}\nDETAIL:  Failing row contains {row}.'
 
 
@@ -310,7 +313,7 @@ def read_paths(project: uuid.UUID, ids: SimpleNamespace) -> Paths:
         journal.exception('job_handler_failed job_id=%s', uuid.uuid4())
     journal.error('job_handler_failed with the detail of the database: %s', detail)
     access = logging.getLogger(app_logging.ACCESS_LOGGER)
-    path = f'/curation/projects/p/crops?region_text={STEM}9&limit=5'
+    path = f'/curation/projects/p/crops?region_text={marks(project).searched}&limit=5'
     access.info('%s - "%s %s HTTP/%s" %d', '10.0.0.1:5000', 'GET', path, '1.1', 200)
     return Paths(
         line=line,
@@ -328,9 +331,10 @@ def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_the_error_withh
     https://www.postgresql.org/docs/current/ddl-rowsecurity.html): a violation that has the marker in
     its row reports neither the row nor the marker, whatever a handler prints."""
     project, _photo, _row = planted
+    stem = marks(project).stem
     ids = plant_real_paths(project)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        found = tables_holding(conn)
+        found = tables_holding(conn, stem)
         secured = conn.execute(
             'SELECT relrowsecurity AND relforcerowsecurity FROM pg_class '
             "WHERE oid = 'box_texts'::regclass"
@@ -342,36 +346,38 @@ def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_the_error_withh
     error = asyncio.run(failing_write(project, ids))
     detail = reported_detail(error)
     assert 'Failing row contains' not in f'{error.orig} {detail}'
-    assert STEM not in f'{error.orig} {detail}'
+    assert stem not in f'{error.orig} {detail}'
 
 
 def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds_the_marker(
     planted: Any, pg_env: Any, logs: Taps
 ) -> None:
     project, photo_key, row = planted
+    own = marks(project)
+    stem = own.stem
     ids = plant_real_paths(project)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        assert tables_holding(conn) == STORING, 'the marker is not planted: nothing to purge'
+        assert tables_holding(conn, stem) == STORING, 'the marker is not planted: nothing to purge'
     paths = read_paths(project, ids)
     # The controls: a handler's text with the row reaches a tap that does not scrub (the raw one) with
     # the marker, and re-raised it would carry the marker into a job message. The database itself
     # sends no row (the first test), the engine hides the statement's parameters and the logger cuts
     # the query string: the traceback and the access line never held the marker.
-    assert STEM in logs.raw.getvalue(), 'the control: the unscrubbed log holds the marker'
-    assert STEM in paths.detail, 'the control: the text a handler could re-raise holds the marker'
-    assert f'{STEM}9' not in logs.raw.getvalue(), 'the access log kept the query string'
+    assert stem in logs.raw.getvalue(), 'the control: the unscrubbed log holds the marker'
+    assert stem in paths.detail, 'the control: the text a handler could re-raise holds the marker'
+    assert own.searched not in logs.raw.getvalue(), 'the access log kept the query string'
     asyncio.run(run_chunk(project, photo_key, row))
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        assert tables_holding(conn) == set()
+        assert tables_holding(conn, stem) == set()
     assert set(asyncio.run(holders(project)).values()) == {0}
     asyncio.run(search_refused(project))
     rendered = logs.app.getvalue()
     assert rendered.strip(), 'nothing was rendered: the log check proved nothing'
-    assert STEM not in rendered
+    assert stem not in rendered
     assert 'DETAIL:' in rendered, 'the detail line was not logged: the scrub proved nothing'
-    assert STEM not in paths.line
-    assert STEM not in paths.message
-    assert STEM not in paths.wrapped
+    assert stem not in paths.line
+    assert stem not in paths.message
+    assert stem not in paths.wrapped
     assert paths.message.startswith('IntegrityError: ')
     assert 'SQLSTATE' in paths.message
     assert paths.wrapped.startswith('RuntimeError: ')

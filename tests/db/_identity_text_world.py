@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 import pytest
@@ -26,9 +26,29 @@ from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
 
-STEM = 'ZZ99QQ8'
-"""What every planted marker starts with: a scan for the stem finds all of them."""
-READ, DRAWN, TYPED, LINE, UNDONE = (f'{STEM}{n}' for n in '12345')
+class Marks(NamedTuple):
+    """The markers of one world, all starting with its stem: a scan for the stem finds every one."""
+
+    stem: str
+    read: str
+    drawn: str
+    typed: str
+    line: str
+    undone: str
+    voted: str
+    routed: str
+    failed: str
+    searched: str
+
+
+def marks(project: uuid.UUID) -> Marks:
+    """The markers of the project's world. The stem is ``ZZ`` and six hex digits of the project id, so
+    no other test's rows (the database is shared, and a scan reads every project) ever hold it; a
+    marker stays within the reading profile's charset and length (``[A-Z0-9]``, at most 10)."""
+    stem = f'ZZ{project.hex[:6].upper()}'
+    return Marks(stem, *(f'{stem}{n}' for n in '123456789'))
+
+
 ITEM_BOX = (0.1, 0.1, 0.9, 0.9)
 MACHINE = (0.2, 0.2, 0.4, 0.4)
 DRAWN_AT = (0.6, 0.6, 0.8, 0.8)
@@ -128,7 +148,7 @@ async def plant_undone_typing(project: uuid.UUID, photo_key: int, item_key: int,
     the typed claim and its withdraw both stay in the log, and the withdraw must survive a purge.
     The item is folded afterwards, as every write of a claim is: ``region_revision`` counts the claims
     of the box layer, so a stale fold would make the purge's refold look like it raised it."""
-    typed = BoxTextSet(item_bbox=ITEM_BOX, text=UNDONE, region_seq=1)
+    typed = BoxTextSet(item_bbox=ITEM_BOX, text=marks(project).undone, region_seq=1)
     async with async_session_factory()() as session, project_tx(session, project):
         [typed_id] = await append_claims(
             session,
@@ -156,12 +176,13 @@ async def plant(
 ) -> None:
     """In ``raw``: a worker's reading of a machine box, a drawn box with text that is moved afterwards,
     and a typed reading of a drawn box."""
-    texts = [{'reader': 'ocr', 'analyser_id': reader, 'text': READ, 'confidence': 0.9}]
+    own = marks(project)
+    texts = [{'reader': 'ocr', 'analyser_id': reader, 'text': own.read, 'confidence': 0.9}]
     created = BoxCreated(
-        item_bbox=ITEM_BOX, bbox=DRAWN_AT, state='accepted', text=DRAWN, region_seq=1
+        item_bbox=ITEM_BOX, bbox=DRAWN_AT, state='accepted', text=own.drawn, region_seq=1
     )
     blank = BoxCreated(item_bbox=ITEM_BOX, bbox=TYPED_AT, state='accepted', region_seq=1)
-    typed = BoxTextSet(item_bbox=ITEM_BOX, text=TYPED, region_seq=1)
+    typed = BoxTextSet(item_bbox=ITEM_BOX, text=own.typed, region_seq=1)
     moved = BoxMoved(item_bbox=ITEM_BOX, bbox=DRAWN_MOVED, region_seq=1)
     async with async_session_factory()() as session, project_tx(session, project):
         prepared = await prepare_region_write(
@@ -200,12 +221,12 @@ def planted(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, uuid.UUID]:
         conn.execute(
             'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
             'VALUES (%s, %s, %s, 0, %s, %s::real[])',
-            (project, photo_key, reader, LINE, LINE_BOX),
+            (project, photo_key, reader, marks(project).line, LINE_BOX),
         )
         conn.execute(
             'INSERT INTO photo_search (photo_key, project_id, doc) '
             "VALUES (%s, %s, to_tsvector('simple', %s))",
-            (photo_key, project, LINE),
+            (photo_key, project, marks(project).line),
         )
         row = conn.execute(
             'INSERT INTO erasure_jobs (project_id, subject_kind, state) '
@@ -236,6 +257,6 @@ sees them: the copy is read through its function)."""
 async def holders(project: uuid.UUID) -> dict[str, int]:
     async with async_session_factory()() as session, project_tx(session, project):
         return {
-            name: int((await session.execute(text(q), {'m': STEM})).scalar_one())
+            name: int((await session.execute(text(q), {'m': marks(project).stem})).scalar_one())
             for name, q in SINKS.items()
         }
