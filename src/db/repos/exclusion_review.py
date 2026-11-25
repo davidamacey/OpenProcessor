@@ -59,10 +59,12 @@ _ROWS_OF_PHOTOS = text(
     'ORDER BY c.photo_key, c.score DESC, c.candidate_key'
 ).bindparams(bindparam('photos', type_=_KEYS))
 
-# The newest audit row of each rule (ix_exclusion_audit_rule).
+# The newest audit row of each rule: one index entry per rule (ix_exclusion_audit_rule), not the whole
+# history of the rule that DISTINCT ON would read.
 _LAST_AUDIT = text(
-    'SELECT DISTINCT ON (a.rule_key) a.rule_key, a.run_at, a.sweep_state FROM exclusion_audit a '
-    'WHERE a.rule_key = ANY(:rules) ORDER BY a.rule_key, a.run_at DESC, a.audit_key DESC'
+    'SELECT r.rule_key, a.run_at, a.sweep_state FROM unnest(CAST(:rules AS bigint[])) AS r(rule_key) '
+    'CROSS JOIN LATERAL (SELECT x.run_at, x.sweep_state FROM exclusion_audit x '
+    'WHERE x.rule_key = r.rule_key ORDER BY x.run_at DESC, x.audit_key DESC LIMIT 1) a'
 ).bindparams(bindparam('rules', type_=_KEYS))
 
 # The enabled person rules of the library (at most 200 rules: the project's foreign-key index).
