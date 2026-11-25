@@ -367,7 +367,7 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
     drawn again after "Select all", a screen opened afresh), and a tag is only an index into one
     reading of the page, so the page is read again and each control takes the next unclaimed
     element with the same role and name. A control with no twin gets tag -1 (gone)."""
-    fresh = collect_controls.inspect_page(page, focus_reveal=False)['controls']
+    fresh = collect_controls.inspect_page(page, lean=True)['controls']
     for control in controls:
         key = (control['role'], control['name'])
         twin = next((f for f in fresh if (f['role'], f['name']) == key), None)
@@ -416,7 +416,7 @@ def press_all(
     deadline = clock() + budget_s
     page.evaluate(WATCH_JS)
     start_url = page.url
-    controls = collect_controls.inspect_page(page, focus_reveal=False)['controls'][:max_controls]
+    controls = collect_controls.inspect_page(page, lean=True)['controls'][:max_controls]
     records = []
     for position, control in enumerate(controls):
         if clock() >= deadline:
@@ -432,11 +432,13 @@ def press_all(
             or record['closed_on_escape'] is False
             or not _same_address(page.url, start_url)
         )
+        pressed_at = time.monotonic()
         if left_page and reopen is not None:
             page, log = reopen()
             page.evaluate(WATCH_JS)
             _retag(page, controls[position + 1 :])
-        # Where a slow view's time went: the press, plus the page opened again after it.
+        # Where a slow view's time went: the press, and the page opened again after it.
+        record['reopen_ms'] = round((time.monotonic() - pressed_at) * 1000)
         record['elapsed_ms'] = round((time.monotonic() - started) * 1000)
     return records
 

@@ -61,7 +61,7 @@ VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
 
 INSPECT_JS = """
-() => {
+(lean) => {
   const SELECTOR = [
     'button', 'a[href]', 'input:not([type=hidden])', 'select', 'textarea', 'summary',
     '[role=button]', '[role=link]', '[role=tab]', '[role=menuitem]', '[role=menuitemradio]',
@@ -161,6 +161,19 @@ INSPECT_JS = """
   };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
+    // Pressing needs only what it acts on; the measurements below (boxes, styles, the pixel scan of
+    // a stretched target) cost more the more controls a page has and are the look audit's.
+    if (lean) {
+      return {
+        audit_id: index,
+        element: describe(el),
+        role: roleOf(el),
+        name: nameOf(el),
+        scroll_region: scrollRegion(el),
+        pressed: el.getAttribute('aria-pressed') === 'true',
+        enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+      };
+    }
     const own = el.getBoundingClientRect();
     // Pressing a field's label presses the field, so the target is the larger of the two boxes.
     const wrap = el.labels && el.labels[0] && visible(el.labels[0])
@@ -199,6 +212,7 @@ INSPECT_JS = """
       clipped: clipped(el),
     };
   });
+  if (lean) return { controls };
   const clippedText = [...document.querySelectorAll('body *')]
     .filter((el) => visible(el) && !visuallyHidden(el) && text(el) && !el.children.length
       && clipped(el))
@@ -225,15 +239,20 @@ FOCUS_REVEAL_WAIT_MS = 600
 """How long a control hidden at rest may take to show after focus (a CSS opacity transition)."""
 
 
-def inspect_page(page: Any, *, focus_reveal: bool = True) -> dict[str, Any]:
+def inspect_page(page: Any, *, focus_reveal: bool = True, lean: bool = False) -> dict[str, Any]:
     """What the page's controls look like and sound like; no judgment.
 
     `focus_reveal=False` skips the keyboard-focus check of controls hidden at rest, which costs up
     to a second and a half for each kind of hidden control; only the audit of how the controls look
     needs its answer (`hover_only`), pressing them does not.
+
+    `lean=True` returns only the controls, each with the fields pressing reads (`audit_id`,
+    `element`, `role`, `name`, `scroll_region`, `pressed`, `enabled`): no sizes, no clipped text, no
+    focus check. Pressing reads the page again after every screen it leaves, and the full
+    measurement of a page with a thousand controls took seconds each time.
     """
-    data: dict[str, Any] = page.evaluate(INSPECT_JS)
-    if focus_reveal:
+    data: dict[str, Any] = page.evaluate(INSPECT_JS, lean)
+    if focus_reveal and not lean:
         _clear_focus_revealed(page, data['controls'])
     return data
 
