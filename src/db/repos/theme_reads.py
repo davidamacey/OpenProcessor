@@ -8,8 +8,9 @@ over ``photo_state s`` with their bound ``params``), so no statement here decide
 
 Statements and the index each uses (the plan tests are ``tests/db/test_theme_plans.py``):
 
-* T1 ``person_groups``: ``pk_membership_state`` (the meanings' matches), ``ix_faces_photo_key``, the primary
-  keys of ``face_state``, ``photo_state`` and ``entity_state``.
+* T1 ``person_groups``: ``pk_membership_state`` (the meanings' matches), then per photo in scope
+  ``ix_faces_photo_key`` and the primary key of ``face_state`` (a grouped lateral, so the planner cannot
+  hash-join a scan of every face), and the primary keys of ``photo_state`` and ``entity_state``.
 * T2 ``place_groups``: ``pk_membership_state``, the primary keys of ``photo_state`` and ``photo_places``.
 * T3 ``generic_groups``: ``pk_membership_state`` and the primary key of ``photo_state``.
 * T4 ``scoped_photos``: ``pk_membership_state`` for the meaning's photos and, for a person,
@@ -73,18 +74,23 @@ async def person_groups(
     if not meaning_keys:
         return []
     sql = (
-        'WITH g AS (SELECT m.entity_key AS meaning_key, fs.person_entity_key AS person_key, '  # nosec B608  constant fragments; values are bound
+        'WITH g AS (SELECT m.entity_key AS meaning_key, pp.person_key, '  # nosec B608  constant fragments; values are bound
         'es.name AS person_name, count(DISTINCT m.subject_key) AS n, '
         'min(s.taken_local) AS first_taken, max(s.taken_local) AS last_taken '
         f'{_MEANING_PHOTOS}'
-        'JOIN faces f ON f.photo_key = m.subject_key '
+        # The grouped lateral is evaluated once per photo in scope (it cannot be flattened into a
+        # join), so the faces are read by ix_faces_photo_key and the primary key of face_state, never
+        # by a scan of every face of the library.
+        'JOIN LATERAL (SELECT fs.person_entity_key AS person_key FROM faces f '
         'JOIN face_state fs ON fs.face_key = f.face_key '
-        'JOIN entity_state es ON es.entity_key = fs.person_entity_key '
+        'WHERE f.photo_key = m.subject_key AND fs.person_state = ANY(:owning) '
+        'GROUP BY fs.person_entity_key) pp ON true '
+        'JOIN entity_state es ON es.entity_key = pp.person_key '
         "WHERE m.entity_key = ANY(CAST(:meanings AS bigint[])) AND m.subject_kind = 'photo' "
-        'AND m.project_id = :project AND fs.person_state = ANY(:owning) '
+        'AND m.project_id = :project '
         "AND es.kind = 'person' AND es.name IS NOT NULL AND es.merged_into IS NULL AND NOT es.hidden"
         f'{and_conjuncts(where)} '
-        'GROUP BY m.entity_key, fs.person_entity_key, es.name HAVING count(DISTINCT m.subject_key) >= :min) '
+        'GROUP BY m.entity_key, pp.person_key, es.name HAVING count(DISTINCT m.subject_key) >= :min) '
         'SELECT meaning_key, person_key, person_name, n, first_taken, last_taken FROM '
         '(SELECT g.*, row_number() OVER (PARTITION BY meaning_key ORDER BY n DESC, person_key) AS rn '
         'FROM g) r WHERE rn <= :top ORDER BY meaning_key, rn'
