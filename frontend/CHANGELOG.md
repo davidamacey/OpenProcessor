@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Video bytes through Cropwright's nginx cost the proxy more work than they need: with `proxy_buffering off` nginx reads the upstream in one memory page (4k or 8k) at a time, so a 4 MB range took about 500 read and write rounds, and the proxy used 3 cores for 20 players. The video location now reads 64k at a time (`proxy_buffer_size 64k`).
 - Focus did not return to "Name this person" after its dialog closed: the name field takes focus as the dialog mounts, before the dialog's focus trap ran, so the trap took the field for the opener and restored focus to an element that was gone. `Modal` reads the opener while it is created and hands it to `trapFocus` (`returnTo`), so every dialog with an autofocused field returns focus to what opened it.
 - Settings, Region profiles scrolled the whole page sideways at 800 and 430 px: the hidden "Actions" column label of the profiles table is absolutely positioned and its scrolling box was not, so it sat at the far end of the table outside the clip. The profile, prompt-pack and open-vocabulary tables are positioned like the other scrolling tables, and a scan test (`scrollRegions.scan.test.ts`) fails on a focusable scroller that is not.
 - The field help beside a preset's body scrolls inside a box the keyboard could not reach (axe `scrollable-region-focusable`); it is a named, focusable group now.

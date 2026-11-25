@@ -126,6 +126,8 @@ describe('docker-entrypoint.sh input validation', () => {
     );
     expect(video![1]).toContain('proxy_pass $api_upstream;');
     expect(video![1]).toContain('proxy_buffering off;');
+    // with buffering off this is the most nginx reads from the upstream at once
+    expect(video![1]).toContain('proxy_buffer_size 64k;');
     expect(video![1]).toContain('proxy_read_timeout 300s;');
     expect(video![1]).toContain('proxy_connect_timeout 10s;');
     expect(video![1]).toContain('proxy_set_header Host $http_host;');

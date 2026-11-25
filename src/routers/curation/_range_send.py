@@ -28,7 +28,15 @@ def first_range_scope(scope: Scope) -> Scope:
 
 
 class SingleRangeFileResponse(FileResponse):
-    """A ``FileResponse`` that answers the first range of a multi-range request."""
+    """A ``FileResponse`` that answers the first range of a multi-range request.
+
+    Starlette reads and sends a file ``chunk_size`` bytes at a time (64 KiB by default), one ASGI
+    message and one thread hop each. A video range is megabytes, so the larger chunk costs about
+    a third of the CPU per byte (measured on 64 MB through the app's two ``BaseHTTPMiddleware``
+    layers: 0.50 s against 0.14 s) and leaves the event loop to the next request's first byte.
+    """
+
+    chunk_size = 1024 * 1024
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         await super().__call__(first_range_scope(scope), receive, send)

@@ -1126,6 +1126,12 @@ services:
     environment:
       <<: *media-env
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      # ffmpeg's CUDA filters ship as PTX that the driver compiles at start; its on-disk cache is
+      # `~/.nv/ComputeCache` and the child process has no HOME (`ffmpeg.child_env`), so every run
+      # paid the compile. A named path (CUDA_* reaches the child) keeps it for the container's life.
+      # https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_transcode"]
       interval: 30s
