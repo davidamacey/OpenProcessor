@@ -72,6 +72,14 @@ def _vectors(n: int) -> np.ndarray:
 
 PLACEHOLDER = b'\x11\x22\x33'
 
+# the sums of the 2048 x 1536 picture a 4000 x 3000 frame is fitted to: pixels, Laplacian sum and
+# sum of squares (sharpness 25.0), dark and bright counts (an eighth and three eighths: exposure 0.375)
+_QUALITY_PIXELS = 2048 * 1536
+QUALITY_SUMS = np.array(
+    [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
+    np.int64,
+)
+
 
 def _answer(
     plan: wire.EnginePlan,
@@ -114,6 +122,8 @@ def _answer(
                 wire.OCR_OVERFLOW: np.array([0], np.int32),
             }
         )
+    if plan.runs('signals') and failed != 'signals':
+        out[wire.QUALITY_SUMS] = QUALITY_SUMS
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 
@@ -164,7 +174,7 @@ async def test_a_library_stage_reads_the_faces_and_the_text_of_the_answer(
         [0.025, 0.0333333, 0.125, 0.0666667], abs=1e-6
     )
     assert calls.plans[0].runs('faces')
-    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr'})
+    assert calls.tolerated[0] == frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
 
 @pytest.mark.asyncio
@@ -296,6 +306,7 @@ class LibraryWrites:
     def __init__(self, record: Any) -> None:
         self.record = record
         self.faces: list[dict[str, Any]] = []
+        self.signals: list[dict[str, Any]] = []
         self.text: dict[int, list[dict[str, Any]]] = {}
         self.refreshed: list[int] = []
         self.states: list[int] = []
@@ -303,13 +314,18 @@ class LibraryWrites:
         self.face_keys: dict[str, int] = {}
 
     async def upsert_results(self, _s: Any, _p: Any, writes: Any) -> int:
-        [write] = writes
-        assert write.table == 'faces'
-        self.record.calls.append(('upsert_faces', len(write.rows)))
-        for row in write.rows:
-            self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
-            self.face_keys.setdefault(row['face_id'].hex, self.record._key())
-        return len(write.rows)
+        for write in writes:
+            if write.table == 'photo_signals':
+                if write.rows:
+                    self.record.calls.append(('upsert_signals', len(write.rows)))
+                self.signals += [dict(r) for r in write.rows]
+                continue
+            assert write.table == 'faces'
+            self.record.calls.append(('upsert_faces', len(write.rows)))
+            for row in write.rows:
+                self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
+                self.face_keys.setdefault(row['face_id'].hex, self.record._key())
+        return sum(len(w.rows) for w in writes)
 
     async def face_keys_by_id(self, _s: Any, _p: Any, ids: Any) -> dict[str, int]:
         self.record.calls.append(('face_keys_by_id', list(ids)))
@@ -501,8 +517,10 @@ async def test_the_library_writes_run_inside_the_one_group_before_its_ledger(
 ) -> None:
     await commit_group(_service(), [_photo('one', _library_answer())])
     names = [name for name, _ in record_rows.calls]
-    assert names.count('record_ledger') == 1
-    ledger_at = names.index('record_ledger')
+    # the pending face rows right after the insert, the group's ledger after the library writes
+    assert names.count('record_ledger') == 2
+    assert names.index('record_ledger') == names.index('insert_photos') + 1
+    ledger_at = len(names) - 1 - names[::-1].index('record_ledger')
     for step in ('upsert_faces', 'lock_faces', 'store_face_states', 'put_photo_text', 'refresh'):
         assert names.index('insert_photos') < names.index(step) < ledger_at
     assert (
@@ -539,6 +557,35 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_grouping'} == {grouping}
     # a failed branch stores no face of that photo
     assert {f['photo_key'] for f in writes.faces} == {k['d']}
+
+
+@pytest.mark.asyncio
+async def test_a_new_library_photo_with_no_library_answer_has_both_face_rows_pending(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    """INTERFACE section 7 (the M7 ruling): every path that adds a photo to a library writes its
+    ``face_detector`` and ``face_grouping`` rows in the same transaction, so the hidden set of a
+    person rule finds a photo not yet checked through the open rows of the ledger."""
+    bare = _photo('bare', None)
+    [outcome] = await commit_group(_service(), [bare])
+    assert outcome.result.status == 'success'
+    assert writes.faces == []
+    key = record_rows.photo_keys[bare.ctx.image_id]
+    assert _ledger(record_rows, 'face_detector') == {key: ('pending', None)}
+    assert _ledger(record_rows, 'face_grouping') == {key: ('pending', None)}
+    face_analyser = record_rows.analysers[('face_detector', 'scrfd_10g_bnkps_uint8', '1')]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_detector'} == {
+        face_analyser
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_workspace_photo_gets_no_face_ledger_row(
+    record_rows: Any, bound_workspace
+) -> None:
+    await commit_group(_service(), [_photo('work', None)])
+    assert record_rows.photo_keys
+    assert not [e for e in record_rows.ledger if e.kind in ('face_detector', 'face_grouping')]
 
 
 @pytest.mark.asyncio
@@ -643,16 +690,6 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
         for k in record_rows.analysers
         if k[0] in ('face_detector', 'text_reader', 'face_grouping')
     ]
-
-
-@pytest.mark.asyncio
-async def test_a_library_photo_with_no_library_answer_gets_no_library_rows(
-    record_rows: Any, writes: LibraryWrites, bound_library
-) -> None:
-    [outcome] = await commit_group(_service(), [_photo('bare', None)])
-    assert outcome.result.status == 'success'
-    assert writes.faces == []
-    assert not [e for e in record_rows.ledger if e.kind in ('face_detector', 'face_grouping')]
 
 
 class _StopError(Exception):

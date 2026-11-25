@@ -6,9 +6,10 @@
 
 Run R7 (``docs/research/identity_text_eval.md``) measured two readers on the public OpenALPR end-to-end set
 (444 photos, one text file each). This script measures the same set again through the product: it sets the
-library's text mode to ``raw``, saves and activates the given region profile with ``identity_text`` on,
-imports the set's rectangles as region boxes, re-reads them and scores each reader with the metrics of R7's
-``score.py``. The bars are not moved: the script reports what R7's rules give and whether each reader's exact
+library's text mode to ``raw``, saves and activates the given region profile with ``identity_text`` on and
+the recogniser of one reader (a profile revision per reader), imports the set's rectangles as region boxes,
+re-reads them (``POST region_text/reread``, whose answer is a job reference) and scores each reader with the
+metrics of R7's ``score.py``. The bars are not moved: the script reports what R7's rules give and whether each reader's exact
 match falls inside the 95 % Wilson interval of R7's row for that reader.
 
 Registered before any score (the constants below; never moved, a missed expectation is recorded with its cause):
@@ -31,10 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -46,12 +44,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench._eval_api import HttpApi, paged, wait_job
 from scripts.research.identity_text import score
 from scripts.research.identity_text.read_plates import photo_path
 from src.domain.region_text import normalize
 
 
-API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
 EXIT_OK = 0
 EXIT_MISSED = 1
 EXIT_UNREGISTERED = 2
@@ -63,16 +61,16 @@ EXIT_ROUTE = 6
 REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
 TODAYS = 'todays'
-LINE_READER = 'line_reader'  # the value of the profile field ``text_recognizer`` that lane T1 adds
+LINE_READER = 'line_reader'  # the value of the profile field ``text_recognizer`` that lane T1 added
+OCR_READER = (
+    'ocr'  # the ``reader`` of ``POST region_text/reread``: the profile's recogniser, not the VLM
+)
 DEFAULT_API = 'http://127.0.0.1:4603'
 DEFAULT_ROW = 'cct-s-v2-global-model'  # the R7 row that the line reader is held to
 MATCH_TOLERANCE = 0.002  # normalised box edge, covers the rounding of a stored box
 JOB_TIMEOUT_S = 3600.0
-JOB_POLL_S = 5.0
-HTTP_TIMEOUT_S = 60.0
 PAGE_LIMIT = 500
 JOB_DONE = frozenset({'completed', 'completed_with_errors'})
-JOB_FAILED = frozenset({'failed', 'cancelled', 'interrupted'})
 
 # R7's rows: (exact, n) on all 444 photos and per region (results table and "By region" of
 # docs/research/identity_text_eval.md; region counts are the reported rates times the region sizes).
@@ -334,85 +332,50 @@ def passed(report: dict[str, Any]) -> bool:
 # ------------------------------------------------------------------ the product's routes
 
 
-class RouteError(Exception):
-    def __init__(self, status: int, route: str) -> None:
-        super().__init__(f'{route} answered {status}')
-        self.status = status
-        self.route = route
+def _status(exc: httpx.HTTPStatusError) -> int:
+    return exc.response.status_code
 
 
-class Api:
-    """The project's routes over one HTTP client; tests replace ``request``."""
-
-    def __init__(self, base: str, project: str, client: httpx.Client | None = None) -> None:
-        self.prefix = f'{API_PREFIX}/projects/{project}'
-        self.client = client or httpx.Client(base_url=base, timeout=HTTP_TIMEOUT_S)
-
-    def request(
-        self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None
-    ) -> Any:
-        resp = self.client.request(method, f'{self.prefix}{path}', json=body, params=params)
-        if resp.status_code >= 400:
-            raise RouteError(resp.status_code, f'{method} {path}')
-        return resp.json()
+def wait_for(api: HttpApi, job_id: str) -> None:
+    """Wait for a job with the shared client's ``wait_job``; a job that ended badly raises
+    ``RuntimeError`` and one that outlived ``JOB_TIMEOUT_S`` raises ``TimeoutError``."""
+    try:
+        status = wait_job(api, job_id, JOB_TIMEOUT_S)
+    except SystemExit as exc:
+        raise TimeoutError(str(exc)) from exc
+    if status not in JOB_DONE:
+        raise RuntimeError(f'job {job_id} ended {status}')
 
 
-def wait_job(
-    api: Api,
-    job_id: str,
-    *,
-    timeout: float = JOB_TIMEOUT_S,
-    poll: float = JOB_POLL_S,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-) -> None:
-    """Poll ``GET /jobs/{id}`` until it ends; ``TimeoutError`` after ``timeout`` seconds."""
-    deadline = clock() + timeout
-    while True:
-        job = api.request('GET', f'/jobs/{job_id}')
-        if job['status'] in JOB_DONE:
-            return
-        if job['status'] in JOB_FAILED:
-            raise RuntimeError(f'job {job_id} ended {job["status"]}')
-        if clock() >= deadline:
-            raise TimeoutError(f'job {job_id} did not finish in {timeout:.0f} s')
-        sleep(poll)
+def set_policy_raw(api: HttpApi) -> None:
+    """``PUT identity_text/policy`` to ``raw`` (the first PUT creates the row: its revision reads 0
+    before; ``off`` reads nothing)."""
+    current = api.get('/identity_text/policy')
+    api.put('/identity_text/policy', {'mode': 'raw', 'expected_revision': current['revision']})
 
 
-def set_policy_raw(api: Api) -> None:
-    """``PUT identity_text/policy`` to ``raw`` (the first PUT creates the row; ``off`` reads nothing)."""
-    current = api.request('GET', '/identity_text/policy')
-    api.request(
-        'PUT',
-        '/identity_text/policy',
-        {'mode': 'raw', 'expected_revision': current.get('revision')},
-    )
-
-
-def save_profile(api: Api, profile: dict[str, Any]) -> str:
-    """Save the profile with ``identity_text`` on and activate it; returns its name."""
+def save_profile(api: HttpApi, profile: dict[str, Any], recogniser: dict[str, Any]) -> None:
+    """Save the profile with ``identity_text`` on and the recogniser of one reader, and activate it.
+    Each reader is its own profile revision: ``text_recognizer`` is a profile field, not a request."""
     name: str = profile['name']
     body = {k: v for k, v in profile.items() if k != 'name' and not k.startswith('_')}
+    body.update(recogniser)
     body['identity_text'] = True
     try:
-        doc = api.request(
-            'POST', '/region_profiles', {'name': name, 'description': '', 'body': body}
-        )
-    except RouteError as exc:
-        if exc.status != 409:
+        doc = api.post('/region_profiles', {'name': name, 'description': '', 'body': body})
+    except httpx.HTTPStatusError as exc:
+        if _status(exc) != 409:
             raise
-        current = api.request('GET', f'/region_profiles/{name}')
-        doc = api.request(
-            'PUT',
+        current = api.get(f'/region_profiles/{name}')
+        doc = api.put(
             f'/region_profiles/{name}',
             {'expected_revision': current['revision'], 'body': body},
         )
-    api.request('POST', f'/region_profiles/{name}/activate', {'revision': doc.get('revision')})
-    return name
+    api.post(f'/region_profiles/{name}/activate', {'revision': doc.get('revision')})
 
 
 def import_rectangles(
-    api: Api, work: Path, data: Path, coco: dict[str, Any], class_name: str
+    api: HttpApi, work: Path, data: Path, coco: dict[str, Any], class_name: str
 ) -> None:
     work.mkdir(parents=True, exist_ok=True)
     annotations = work / 'annotations.json'
@@ -426,52 +389,56 @@ def import_rectangles(
         'mapping': [{'dataset_class': class_name, 'action': 'region'}],
         'options': {'source_tag': 'identity_text_eval'},
     }
-    job = api.request('POST', '/datasets/imports', request)
+    job = api.post('/datasets/imports', request)
     if not job.get('reused') and job.get('job_id'):
-        wait_job(api, job['job_id'])
+        wait_for(api, job['job_id'])
 
 
-def list_crops(api: Api) -> list[dict[str, Any]]:
-    crops: list[dict[str, Any]] = []
-    cursor: str | None = None
-    while True:
-        params: dict[str, Any] = {'limit': PAGE_LIMIT}
-        if cursor:
-            params['cursor'] = cursor
-        page = api.request('GET', '/crops', params=params)
-        crops.extend(page['crops'])
-        cursor = page.get('next_cursor')
-        if not cursor:
-            return crops
+def list_crops(api: HttpApi) -> list[dict[str, Any]]:
+    return list(paged(api, '/crops', 'crops', limit=PAGE_LIMIT))
 
 
-def reread(api: Api, reader: str | None) -> None:
-    """``POST region_text/reread``; ``reader`` is the profile's ``text_recognizer`` override or None."""
-    body = {'text_recognizer': reader} if reader else {}
-    job = api.request('POST', '/region_text/reread', body)
-    wait_job(api, job['job_id'])
+def reread(api: HttpApi) -> None:
+    """``POST region_text/reread`` over every item with the profile's own recogniser (reader ``ocr``);
+    it answers a ``JobRefWire``, whose ``id`` is the job to wait on."""
+    job = api.post('/region_text/reread', {'filter': None, 'reader': OCR_READER})
+    wait_for(api, job['id'])
 
 
-def run(args: argparse.Namespace, api: Api) -> dict[str, Any]:
+def reader_recognisers(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The profile fields of each reader the file offers: today's recogniser always, and the line
+    reader when the file names its model and version."""
+    out: dict[str, dict[str, Any]] = {TODAYS: {'text_recognizer': 'ocr'}}
+    model, version = profile.get('text_line_reader_model'), profile.get('text_line_reader_version')
+    if model and version:
+        out[LINE_READER] = {
+            'text_recognizer': LINE_READER,
+            'text_line_reader_model': model,
+            'text_line_reader_version': version,
+        }
+    return out
+
+
+def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
     """Set up through the routes, read with each reader the profile offers, score. Raises on a refusal."""
     profile = json.loads(Path(args.profile).read_text())
     class_name = class_name_of(profile)
     truth = load_truth(args.data)
     try:
         set_policy_raw(api)
-    except RouteError as exc:
-        if exc.status == 422:
-            raise PolicyRefusedError(exc.status) from exc
+    except httpx.HTTPStatusError as exc:
+        if _status(exc) == 422:
+            raise PolicyRefusedError(_status(exc)) from exc
         raise
-    save_profile(api, profile)
-    import_rectangles(api, args.work, args.data, build_coco(truth, class_name), class_name)
-    readers: list[tuple[str, str | None]] = [(TODAYS, None)]
-    if 'text_recognizer' in profile:
-        readers.append((LINE_READER, LINE_READER))
+    imported = False
     reads: dict[str, dict[str, tuple[str, str | None]]] = {}
     matched: dict[str, tuple[str, str]] | None = None
-    for reader, override in readers:
-        reread(api, override)
+    for reader, recogniser in reader_recognisers(profile).items():
+        save_profile(api, profile, recogniser)
+        if not imported:
+            import_rectangles(api, args.work, args.data, build_coco(truth, class_name), class_name)
+            imported = True
+        reread(api)
         crops = list_crops(api)
         matched = matched or match_crops(crops, truth)
         if len(matched) != len(truth):
@@ -525,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f'refused: {exc}', file=sys.stderr)
         return EXIT_UNREGISTERED
     try:
-        report = run(args, Api(args.api, args.project))
+        report = run(args, HttpApi(args.api, args.project))
     except PolicyRefusedError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_POLICY
@@ -535,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
     except (TimeoutError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_JOB
-    except (RouteError, httpx.HTTPError) as exc:
+    except httpx.HTTPError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_ROUTE
     if args.out:

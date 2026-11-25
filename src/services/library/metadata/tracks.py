@@ -61,6 +61,7 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
+from src.services.library.exclusion_filters import view_filter
 
 
 if TYPE_CHECKING:
@@ -266,7 +267,8 @@ def _card(row: Mapping[str, Any]) -> TrackCard:
 async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: TracksQuery) -> Tracks:
     """One page of the track cards in range, newest first; the first page counts, later pages carry the
     total in their cursor. Raises :class:`ValueError` for a bad ``from``/``to`` and
-    :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor."""
+    :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor. A track an exclusion
+    rule covers is left out whole (``ViewFilter.tracks``)."""
     time_from = parse_bound(query.time_from, end=False)
     time_to = parse_bound(query.to, end=True)
     state = None if query.cursor is None else decode_cursor_state(query.cursor, TRACK_SORT)
@@ -274,10 +276,13 @@ async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: Track
         None if query.cursor is None else cursor_carry(query.cursor, sort_id=TRACK_SORT.sort_id)
     )
     async with project_tx(session, project_id):
+        view = await view_filter(session, project_id)
         total = (
             Total(carried['total'], carried['total_capped'], carried['total_unknown'])
             if carried
-            else await track_total(session, project_id, time_from, time_to)
+            else await track_total(
+                session, project_id, time_from, time_to, view.tracks, view.params
+            )
         )
         rows = await tracks_page(
             session,
@@ -286,6 +291,8 @@ async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: Track
             time_to=time_to,
             after=None if state is None else state.after,
             limit=query.limit + 1,
+            view=view.tracks,
+            view_params=view.params,
         )
     kept, next_cursor = split_rows(rows, TRACK_SORT, query.limit, total.as_wire())
     return Tracks(
@@ -302,14 +309,15 @@ async def track_detail(
 ) -> Track | None:
     """The card, line, one page of points and the photos along a track, or ``None`` for a track that is
     not this project's. Two statements for the points and the photos; the card, the line and the
-    video's id come with the first."""
+    video's id come with the first. A track an exclusion rule covers is ``None`` too."""
     after_seq = (
         -1
         if query.points_cursor is None
         else int(decode_cursor(query.points_cursor, sort_id=POINTS_CURSOR_SORT)[0])
     )
     async with project_tx(session, project_id):
-        row = await track_by_id(session, project_id, track_id)
+        view = await view_filter(session, project_id)
+        row = await track_by_id(session, project_id, track_id, view.tracks, view.params)
         if row is None:
             return None
         points = await points_page(
@@ -321,6 +329,8 @@ async def track_detail(
             box=(row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']),
             start_utc=row['start_utc'],
             end_utc=row['end_utc'],
+            view=view.where,
+            view_params=view.params,
         )
     page = points[: query.limit]
     more = len(points) > query.limit
@@ -359,13 +369,19 @@ async def list_videos(session: AsyncSession, project_id: uuid.UUID, query: PageQ
         None if query.cursor is None else cursor_carry(query.cursor, sort_id=VIDEO_SORT.sort_id)
     )
     async with project_tx(session, project_id):
+        view = await view_filter(session, project_id)
         total = (
             Total(carried['total'], carried['total_capped'], carried['total_unknown'])
             if carried
-            else await video_total(session, project_id)
+            else await video_total(session, project_id, view.videos, view.params)
         )
         rows = await videos_page(
-            session, project_id, after=None if state is None else state.after, limit=query.limit + 1
+            session,
+            project_id,
+            after=None if state is None else state.after,
+            limit=query.limit + 1,
+            view=view.videos,
+            view_params=view.params,
         )
     kept, next_cursor = split_rows(rows, VIDEO_SORT, query.limit, total.as_wire())
     return Videos(

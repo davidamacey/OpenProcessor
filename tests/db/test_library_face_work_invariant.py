@@ -1,0 +1,201 @@
+"""Every path that adds a photo to a library writes its two face ledger rows in the same transaction
+(INTERFACE section 7, the M7 ruling), so the hidden set of a person rule names every photo not yet
+checked for faces through the open rows of the ledger and never reads the library for a missing
+one. The paths are pinned offline by ``tests/library/test_library_photo_writers.py``:
+
+- library ingest (``commit_group`` -> ``store_new_photos``), with and without the engine's library
+  answer;
+- the shared insert itself, as combine's page step calls it (``store_new_photos``);
+- combine and send to project into a library are refused (``require_existing_target``).
+
+Pending the wave run: ``.venv/bin/python -m pytest -m db tests/db/test_library_face_work_invariant.py
+-q --no-cov``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from types import SimpleNamespace
+from typing import Any, cast
+
+import numpy as np
+import pytest
+from sqlalchemy import text
+
+from src.config import DetectionProfile
+from src.config.project_context import bind_project
+from src.core.exceptions import RequestRejectedError
+from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.photos import NewPhoto
+from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.content_ref import ContentRef
+from src.domain.embedding_spaces import Role, Target
+from src.domain.embedding_state import EMBEDDED
+from src.domain.fold_state import FoldSettings
+from src.domain.results import DEFAULT_PRECEDENCE
+from src.services.curation import ingest_index
+from src.services.curation.ingest_index import (
+    ImageContext,
+    PreparedImage,
+    commit_group,
+    store_new_photos,
+)
+from src.services.curation.ingest_library import LibraryAnswer
+from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
+from src.services.curation.item_doc import DetectedItem
+from src.services.near_duplicates.content_key import content_image_id
+from src.services.projects.combine.target import require_existing_target
+from src.services.projects.registry import ProjectRegistry, set_project_registry
+from src.services.record.apply import FoldContext
+from tests.projects.conftest import aseed_project
+
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+
+DETECTOR = ('det-a', '1')
+CONTEXT = FoldContext(FoldSettings(DETECTOR[0], DEFAULT_PRECEDENCE), lambda _readings: None)
+
+# The photos of the library missing either face row (the primary key of analysis_ledger per photo).
+_MISSING = text(
+    'SELECT count(*) FROM photos p WHERE p.project_id = :p AND (SELECT count(*) FROM analysis_ledger l '
+    "WHERE l.photo_key = p.photo_key AND l.kind IN ('face_detector', 'face_grouping')) < 2"
+)
+_ROWS = text(
+    'SELECT l.kind, l.state, count(*) FROM analysis_ledger l JOIN photos p USING (photo_key) '
+    "WHERE p.project_id = :p AND l.kind IN ('face_detector', 'face_grouping') GROUP BY 1, 2"
+)
+
+
+def _service() -> Any:
+    async def location_policy() -> str:
+        return 'drop'
+
+    return SimpleNamespace(
+        profile=DetectionProfile(
+            name='primary',
+            detector_model=DETECTOR[0],
+            detector_version=DETECTOR[1],
+            assigns_class=True,
+            input_size=640,
+            confidence_floor=0.25,
+        ),
+        later_profiles=(),
+        policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
+        location_policy=location_policy,
+        recipe=curation_recipe(),
+    )
+
+
+def _prepared(seed: str, dims: dict[Target, int], library: LibraryAnswer | None) -> PreparedImage:
+    """One decoded library photo with one detected car; ``library`` is the engine's face and text
+    answer (``None``: the frame carried none)."""
+    content = ContentRef.of_bytes(f'face-work-{seed}'.encode())
+    item = DetectedItem(
+        bbox_pixel=(10.0, 10.0, 50.0, 60.0),
+        score=0.9,
+        class_id=1,
+        class_name='car',
+        box_detector=DETECTOR[0],
+        box_detector_version=DETECTOR[1],
+    )
+    item.pe_embedding = np.full(dims[Target.ITEM], 0.5, np.float32)
+    item.embedding_state = EMBEDDED
+    ctx = ImageContext(
+        image_id=content_image_id(content.imohash),
+        image_path=f'/p/{seed}.jpg',
+        created=True,
+        width=400,
+        height=300,
+        imohash=content.imohash,
+        content=content,
+        source='upload',
+        gpu_frame=cast(
+            'Any',
+            SimpleNamespace(
+                frame=1,
+                storage_key=f'up/{seed}.jpg',
+                grid_key='grid.jpg',
+                thumbhash=b'th',
+                library=library,
+            ),
+        ),
+        decode_route='gpu',
+    )
+    return PreparedImage(
+        ctx,
+        [item],
+        [uuid.uuid4().hex],
+        [[0.1, 0.1, 0.2, 0.2]],
+        100.0,
+        [50.0],
+        np.ones(dims[Target.FRAME], np.float32),
+        [],
+    )
+
+
+@pytest.fixture
+def library(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A library made as a real one is (its spaces and vector tables), bound."""
+
+    async def _context(_session: Any, _project: Any) -> FoldContext:
+        return CONTEXT
+
+    monkeypatch.setattr(ingest_index, 'fold_context', _context)
+
+    async def _make() -> Any:
+        record = await aseed_project(
+            f'facework{uuid.uuid4().hex[:8]}', vector_tables=True, kind='library'
+        )
+        async with async_session_factory()() as session, deployment_tx(session, 'dims'):
+            spaces = await list_spaces(session, record.id, live_only=True)
+        return record, {s.target: s.dim for s in spaces if s.role is Role.PRIMARY}
+
+    record, dims = asyncio.run(_make())
+    registry = ProjectRegistry()
+    set_project_registry(registry)
+    asyncio.run(registry.ensure_fresh())
+    with bind_project(record):
+        yield SimpleNamespace(record=record, dims=dims)
+
+
+async def _read(statement: Any, project: uuid.UUID) -> list[Any]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return list((await session.execute(statement, {'p': project})).all())
+
+
+async def _shared_insert(record: Any) -> None:
+    photo = NewPhoto(uuid.uuid4().hex, os.urandom(16), os.urandom(32), 'p/shared.jpg', 10, 4, 3, 1, 'gpu', 'upload')  # fmt: skip
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        answer = await store_new_photos(session, record.id, record.lock_key or 0, [photo])
+    assert answer.stored
+
+
+def test_a_library_ingest_leaves_both_face_rows_for_every_new_photo(library: Any) -> None:
+    skipped = LibraryAnswer(None, None, 'skipped', None)
+    outcomes = asyncio.run(
+        commit_group(
+            _service(),
+            [_prepared('answered', library.dims, skipped), _prepared('bare', library.dims, None)],
+        )
+    )
+    assert [o.result.status for o in outcomes] == ['success', 'success']
+    rows = asyncio.run(_read(_ROWS, library.record.id))
+    assert sorted((k, s, n) for k, s, n in rows) == [
+        ('face_detector', 'pending', 1),
+        ('face_detector', 'skipped', 1),
+        ('face_grouping', 'pending', 2),
+    ]
+
+
+def test_no_write_path_leaves_a_library_photo_without_its_face_rows(library: Any) -> None:
+    asyncio.run(commit_group(_service(), [_prepared('one', library.dims, None)]))
+    asyncio.run(_shared_insert(library.record))
+    with pytest.raises(RequestRejectedError) as refused:
+        asyncio.run(require_existing_target(library.record.slug))
+    assert refused.value.detail['error'] == 'target_is_library'
+    [(photos,)] = asyncio.run(_read(text('SELECT count(*) FROM photos WHERE project_id = :p'), library.record.id))  # fmt: skip
+    [(missing,)] = asyncio.run(_read(_MISSING, library.record.id))
+    assert (photos, missing) == (2, 0)

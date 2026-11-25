@@ -45,6 +45,7 @@ from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
 from src.domain.region_boxes import has_human_text, new_box_placeholder
+from src.domain.region_text import text_tier
 from src.domain.text_consensus import (
     TEXT_CHOICE_OCR_ONLY,
     TEXT_CHOICE_VLM_INVALID,
@@ -202,6 +203,10 @@ async def apply_region_text(
     )
     _drop_region_text(doc)
     doc.update(fields)
+    if fields.get('text'):
+        doc['text_tier'] = text_tier(
+            fields['text'], fields.get('text_conf_char_min'), profile.text_confident_char_min
+        )
 
 
 def _box_with_resolved_text(box: RegionBox, doc: dict[str, Any]) -> RegionBox:
@@ -354,6 +359,7 @@ def apply_text_hint_fallback(
     doc['text_raw'] = text
     doc['text_source'] = TEXT_SOURCE_OCR
     doc.update(reading_fields(text, ocr_reader(profile), profile.text_confusables))
+    doc['text_tier'] = text_tier(text, None, profile.text_confident_char_min)
     doc['text_confidence'] = confidence
     doc['text_choice'] = (
         TEXT_CHOICE_VLM_INVALID if doc.get('text_vlm_invalid') else TEXT_CHOICE_OCR_ONLY

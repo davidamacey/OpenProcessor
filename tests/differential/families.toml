@@ -113,10 +113,11 @@ paths = [
 name = "regions"
 contract = "curation"
 slice = "R7"
-# the region stage; ingest/region_drain is more specific than the ingest prefix
+# the region stage and the text on its boxes; ingest/region_drain is more specific than the ingest prefix
 paths = [
   "/curation/projects/{project}/regions/*",
   "/curation/projects/{project}/region_stage/*",
+  "/curation/projects/{project}/identity_text/*",
   "/curation/projects/{project}/ingest/region_drain",
 ]
 
@@ -174,6 +175,7 @@ paths = [
   "/curation/projects/{project}/ingest_profiles/*",
   "/curation/projects/{project}/cluster_profiles/*",
   "/curation/projects/{project}/near_dup_profiles/*",
+  "/curation/projects/{project}/meaning_sets/*",
   "/curation/serving_profiles/*",
   "/curation/vlm/*",
   "/curation/projects/{project}/vlm/endpoints/*",

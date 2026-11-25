@@ -1,0 +1,177 @@
+"""The library settings: the one reader of ``project_settings.library`` and the ``{L}/settings`` answers.
+
+The keys live in one JSON column of the project's settings row, so the row's revision is the
+settings' revision (a write of any settings column moves it). Every other lane reads a key through
+:func:`read_values`; no other module reads the column (``tests/library/test_library_settings.py``
+scans for it). A key a person never set reads as its default.
+
+``home_place`` is stored as the ``place`` filter value (``country:PT``, ``admin1:PT.14`` or
+``locality:<geonames_id>``) and served as a ``PlaceRef``. ``home_place_suggestion`` is a machine key
+the events job writes beside the person's keys (it is not a setting a person patches).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, get_args
+
+from src.db.repos import (
+    library_calendar as calendar_repo,
+    library_events as events_repo,
+    library_place_reads,
+    settings as repo,
+)
+from src.db.repos.config_base import RevisionConflictError
+from src.db.session import project_tx
+from src.domain.country_names import country_name
+from src.domain.place_keys import parse_place_key
+from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch, VlmTitles
+from src.schemas.curation.library_organise import PlaceRef
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+TITLE_LANGUAGES = ('en',)
+"""The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
+_NULLABLE = frozenset({'home_place', 'holiday_country', 'holiday_subdivision'})
+
+
+@dataclass(frozen=True)
+class LibraryValues:
+    """Every library setting with its default for a key never set, and the row's revision."""
+
+    language: str = 'en'
+    home_place: str | None = None
+    holiday_country: str | None = None
+    holiday_subdivision: str | None = None
+    memories_enabled: bool = True
+    vlm_titles: str = 'off'
+    calendar_store_descriptions: bool = False
+    hide_low_quality: bool = False
+    body_link: bool = False
+    home_place_suggestion: str | None = None
+    revision: int = 0
+
+
+_KEYS = frozenset(LibraryValues.__dataclass_fields__) - {'revision'}
+
+
+def language_options() -> list[str]:
+    return list(TITLE_LANGUAGES)
+
+
+def values_of(stored: Mapping[str, Any], revision: int = 0) -> LibraryValues:
+    """The settings of a stored ``library`` object: its known keys over the defaults."""
+    return LibraryValues(**{k: v for k, v in stored.items() if k in _KEYS}, revision=revision)
+
+
+def _invalid(message: str, valid: list[str] | None = None) -> Exception:
+    extra = {} if valid is None else {'valid_ids': valid}
+    return rejection(422, 'invalid_request', message, **extra)
+
+
+def _checked(name: str, value: Any) -> Any:
+    if value is None:
+        if name not in _NULLABLE:
+            raise _invalid(f'{name}: null is not a value of this setting')
+        return None
+    if name == 'language' and value not in TITLE_LANGUAGES:
+        raise _invalid(f'language: {value!r} is not shipped', language_options())
+    if name == 'vlm_titles' and value not in get_args(VlmTitles):
+        raise _invalid(f'vlm_titles: {value!r} is not a choice', list(get_args(VlmTitles)))
+    if name == 'home_place':
+        try:
+            parse_place_key(value)
+        except ValueError as exc:
+            raise _invalid(str(exc)) from exc
+    return value
+
+
+def patched(stored: Mapping[str, Any], body: LibrarySettingsPatch) -> dict[str, Any]:
+    """The stored object with the fields ``body`` names changed; every other key stays."""
+    out = dict(stored)
+    for name in sorted(body.model_fields_set - {'expected_revision'}):
+        out[name] = _checked(name, getattr(body, name))
+    return out
+
+
+async def read_values(session: AsyncSession, project_id: uuid.UUID) -> LibraryValues:
+    """The library settings of the project, in the caller's project transaction. The reader every
+    lane uses."""
+    row = await repo.get_settings(session, project_id)
+    return LibraryValues() if row is None else values_of(row.library, row.revision)
+
+
+async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:
+    """The wire reference of a place key with the place's name; the key's own text names a place the
+    data set does not hold."""
+    if key is None:
+        return None
+    parsed = parse_place_key(key)
+    if parsed.level == 'country':
+        return PlaceRef(key=key, name=country_name(parsed.country or ''))
+    if parsed.level == 'admin1':
+        pair = (parsed.country or '', parsed.admin1 or '')
+        names = await library_place_reads.admin1_names(session, [pair])
+        return PlaceRef(key=key, name=names.get(pair, pair[1]))
+    found = await events_repo.locality_names(session, [parsed.geonames_id or 0])
+    return PlaceRef(key=key, name=found.get(parsed.geonames_id or 0, key))
+
+
+async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings:
+    return LibrarySettings(
+        language=values.language,
+        language_options=language_options(),
+        home_place=await place_ref(session, values.home_place),
+        home_place_suggestion=await place_ref(session, values.home_place_suggestion),
+        holiday_country=values.holiday_country,
+        holiday_subdivision=values.holiday_subdivision,
+        memories_enabled=values.memories_enabled,
+        vlm_titles=values.vlm_titles,
+        calendar_store_descriptions=values.calendar_store_descriptions,
+        hide_low_quality=values.hide_low_quality,
+        body_link=values.body_link,
+        revision=values.revision,
+    )
+
+
+async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> LibrarySettings:
+    """``GET {L}/settings``."""
+    async with project_tx(session, project_id):
+        return await _wire(session, await read_values(session, project_id))
+
+
+async def patch_settings(
+    session: AsyncSession, project_id: uuid.UUID, body: LibrarySettingsPatch
+) -> LibrarySettings:
+    """``PATCH {L}/settings``: 422 for a value outside its choices, 409 ``revision_conflict`` when
+    ``expected_revision`` is not the row's revision."""
+    async with project_tx(session, project_id):
+        row = await repo.get_settings(session, project_id, for_update=True)
+        stored = {} if row is None else row.library
+        new = patched(stored, body)
+        try:
+            saved = await repo.put_settings(
+                session,
+                project_id,
+                expected_revision=body.expected_revision,
+                changes={'library': new},
+            )
+        except RevisionConflictError as exc:
+            raise rejection(
+                409,
+                'revision_conflict',
+                'the library settings changed since you loaded them',
+                current_revision=exc.current_revision,
+            ) from exc
+        if values_of(stored).calendar_store_descriptions and not (
+            values_of(saved.library).calendar_store_descriptions
+        ):
+            # data minimisation: entries Google does not resend would keep their text for good
+            await calendar_repo.clear_descriptions(session, project_id)
+        return await _wire(session, values_of(saved.library, saved.revision))

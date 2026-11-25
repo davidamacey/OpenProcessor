@@ -27,6 +27,13 @@ CLUSTER = uuid.UUID(int=4001)
 MOVED = uuid.UUID(int=4002)
 
 
+class _Rows(list[_Row]):
+    """What a statement answers: the rows, and the one row a primary-key read asks for."""
+
+    def one_or_none(self) -> _Row | None:
+        return self[0] if self else None
+
+
 class _Session:
     """Answers the statement whose text holds a fragment with that fragment's rows."""
 
@@ -34,15 +41,15 @@ class _Session:
         self.statements: list[str] = []
         self._answers = answers
 
-    async def execute(self, statement: Any, params: Any = None) -> list[_Row]:
+    async def execute(self, statement: Any, params: Any = None) -> _Rows:
         del params
         compiled = statement.compile(dialect=postgresql.dialect())
         text = ' '.join(str(compiled).split())
         self.statements.append(text)
         for fragment, rows in self._answers.items():
             if fragment in text:
-                return [_Row(**r) for r in rows]
-        return []
+                return _Rows(_Row(**r) for r in rows)
+        return _Rows()
 
     def reads(self, fragment: str) -> list[str]:
         return [s for s in self.statements if fragment in s]
@@ -136,7 +143,7 @@ def test_a_page_reads_each_provenance_family_once_by_set() -> None:
         assert len(session.reads(fragment)) == 1, fragment
     assert 'analyser_id = ANY' in session.reads('FROM analysers')[0]
     # the page's reads, then the project's item spaces: the page has no import and no space
-    assert len(session.statements) == 20
+    assert len(session.statements) == 21
 
 
 def test_the_records_carry_their_analysers_claim_note_draw_and_placement() -> None:

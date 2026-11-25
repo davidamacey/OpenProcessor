@@ -31,3 +31,10 @@ LIBRARY_CORE_ENSURE = 36
 # pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33
+LIBRARY_EVENTS = 64
+# pg_try_advisory_xact_lock(61, <project lock_key>): the 15-minute calendar tick of one library project.
+LIBRARY_CALENDAR_SYNC = 61
+# pg_advisory_xact_lock(60, hashtext(<project id>)): every write of a library's exclusion rules and
+# every switch of its location policy, taken first in the transaction, so the 200-rule cap and the
+# "no place rule under drop" refusal hold against a concurrent writer.
+LIBRARY_EXCLUSION_RULES = 60

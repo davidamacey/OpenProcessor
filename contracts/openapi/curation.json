@@ -949,6 +949,26 @@
         "title": "AlbumReorderRequest",
         "type": "object"
       },
+      "AlbumSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``album``: the album, by wire id.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id"
+        ],
+        "title": "AlbumSubject",
+        "type": "object"
+      },
       "Albums": {
         "additionalProperties": false,
         "examples": [
@@ -1111,6 +1131,68 @@
           "set"
         ],
         "title": "AnnotationsRequest",
+        "type": "object"
+      },
+      "AnnualDateSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``annual_date``: a date of every year (``month`` and ``day``, widened by\n``span_days``) or a holiday of the library's country (``holiday``), never both.",
+        "examples": [
+          {
+            "day": 24,
+            "month": 12,
+            "span_days": 1
+          }
+        ],
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "holiday": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "span_days": {
+            "default": 0,
+            "description": "Days after the date the rule also covers; 0 is that day.",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Span Days",
+            "type": "integer"
+          }
+        },
+        "title": "AnnualDateSubject",
         "type": "object"
       },
       "ApiErrorResponse": {
@@ -2277,6 +2359,77 @@
           "outcomes"
         ],
         "title": "AuditReport",
+        "type": "object"
+      },
+      "AuditRow": {
+        "additionalProperties": false,
+        "description": "One sweep or nightly check of a rule: counts only, never ids or names.",
+        "examples": [
+          {
+            "face_model": "arcface_r100@1",
+            "n_candidates": 9,
+            "n_pending_faces": 0,
+            "n_photos_excluded": 412,
+            "n_reviewed": 3,
+            "run_at": "2026-11-24T08:00:00Z",
+            "sweep_state": "done",
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "face_model": {
+            "title": "Face Model",
+            "type": "string"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_pending_faces": {
+            "title": "N Pending Faces",
+            "type": "integer"
+          },
+          "n_photos_excluded": {
+            "title": "N Photos Excluded",
+            "type": "integer"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "run_at": {
+            "title": "Run At",
+            "type": "string"
+          },
+          "sweep_state": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Sweep State",
+            "type": "string"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_at",
+          "n_photos_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_pending_faces",
+          "thresholds",
+          "face_model",
+          "sweep_state"
+        ],
+        "title": "AuditRow",
         "type": "object"
       },
       "AuditStartRequest": {
@@ -5346,6 +5499,516 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CalendarAccount": {
+        "additionalProperties": false,
+        "description": "A connected calendar. It never carries a secret, a token or a key.",
+        "examples": [
+          {
+            "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+            "display_name": "anna@example.org",
+            "last_sync_at": "2026-11-24T06:00:00Z",
+            "provider": "google",
+            "sources_enabled": 2,
+            "status": "active"
+          }
+        ],
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "ics_file",
+              "ics_url",
+              "caldav"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "sources_enabled": {
+            "description": "How many of its calendars are switched on.",
+            "title": "Sources Enabled",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "needs_reauth",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "provider",
+          "display_name",
+          "status",
+          "last_sync_at",
+          "last_error",
+          "sources_enabled"
+        ],
+        "title": "CalendarAccount",
+        "type": "object"
+      },
+      "CalendarAccounts": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "accounts": [
+              {
+                "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+                "display_name": "anna@example.org",
+                "last_sync_at": "2026-11-24T06:00:00Z",
+                "provider": "google",
+                "sources_enabled": 2,
+                "status": "active"
+              }
+            ],
+            "google_client_configured": true,
+            "labels": {
+              "match_states": {
+                "suggested": "New"
+              },
+              "providers": {
+                "google": "Google"
+              },
+              "states": {
+                "active": "On"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "google_client_configured": {
+            "description": "False until the owner has set the Google client; the screen then says so.",
+            "title": "Google Client Configured",
+            "type": "boolean"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/CalendarLabels"
+          }
+        },
+        "required": [
+          "accounts",
+          "google_client_configured",
+          "labels"
+        ],
+        "title": "CalendarAccounts",
+        "type": "object"
+      },
+      "CalendarDisconnect": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "n_events_deleted": 0,
+            "n_matches_deleted": 0,
+            "revoked": true
+          }
+        ],
+        "properties": {
+          "n_events_deleted": {
+            "title": "N Events Deleted",
+            "type": "integer"
+          },
+          "n_matches_deleted": {
+            "title": "N Matches Deleted",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked",
+          "n_events_deleted",
+          "n_matches_deleted"
+        ],
+        "title": "CalendarDisconnect",
+        "type": "object"
+      },
+      "CalendarEventRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "all_day": true,
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "end": "2026-06-14",
+            "event_type": "birthday",
+            "source_title": "Family",
+            "start": "2026-06-13",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "source_title": {
+            "title": "Source Title",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date for an all-day entry, else a local date-time.",
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "summary",
+          "start",
+          "end",
+          "all_day",
+          "event_type",
+          "source_title"
+        ],
+        "title": "CalendarEventRow",
+        "type": "object"
+      },
+      "CalendarEvents": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "all_day": true,
+                "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                "end": "2026-06-14",
+                "event_type": "birthday",
+                "source_title": "Family",
+                "start": "2026-06-13",
+                "summary": "Anna`s birthday"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventRow"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "events"
+        ],
+        "title": "CalendarEvents",
+        "type": "object"
+      },
+      "CalendarLabels": {
+        "additionalProperties": false,
+        "description": "The words of the calendar codes, keyed by code: an account kind, an account state, a match state.",
+        "examples": [
+          {
+            "match_states": {
+              "suggested": "New"
+            },
+            "providers": {
+              "google": "Google"
+            },
+            "states": {
+              "active": "On"
+            }
+          }
+        ],
+        "properties": {
+          "match_states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Match States",
+            "type": "object"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "object"
+          },
+          "states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "providers",
+          "states",
+          "match_states"
+        ],
+        "title": "CalendarLabels",
+        "type": "object"
+      },
+      "CalendarMatchRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "state": "accepted",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "state"
+        ],
+        "title": "CalendarMatchRef",
+        "type": "object"
+      },
+      "CalendarSource": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": true,
+            "last_synced_at": "2026-11-24T06:00:00Z",
+            "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
+            "time_zone": "Europe/Lisbon",
+            "title": "Family"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "title",
+          "enabled",
+          "time_zone",
+          "last_synced_at"
+        ],
+        "title": "CalendarSource",
+        "type": "object"
+      },
+      "CalendarSourceToggle": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": false,
+            "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "enabled"
+        ],
+        "title": "CalendarSourceToggle",
+        "type": "object"
+      },
+      "CalendarSources": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "sources": [
+              {
+                "enabled": true,
+                "last_synced_at": "2026-11-24T06:00:00Z",
+                "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
+                "time_zone": "Europe/Lisbon",
+                "title": "Family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "CalendarSources",
+        "type": "object"
+      },
+      "CalendarSourcesPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/calendar/accounts/{account_id}/sources``.",
+        "examples": [
+          {
+            "sources": [
+              {
+                "enabled": false,
+                "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarSourceToggle"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "CalendarSourcesPatch",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -6664,6 +7327,28 @@
           "aug_target_max"
         ],
         "title": "ClassStatsThresholds",
+        "type": "object"
+      },
+      "ClassSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``class``: a detector class, by name (never by index).",
+        "examples": [
+          {
+            "class_name": "car"
+          }
+        ],
+        "properties": {
+          "class_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Class Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class_name"
+        ],
+        "title": "ClassSubject",
         "type": "object"
       },
       "ClassUpdateRequest": {
@@ -9025,7 +9710,21 @@
               "audit_precision_low",
               "not_a_queue",
               "project_predates_record",
-              "embedded_track"
+              "embedded_track",
+              "google_client_missing",
+              "calendar_secrets_unavailable",
+              "calendar_state_unavailable",
+              "oauth_state_invalid",
+              "oauth_scope_missing",
+              "oauth_cancelled",
+              "oauth_exchange_failed",
+              "oauth_account_mismatch",
+              "calendar_needs_reauth",
+              "holiday_rule_not_available",
+              "person_has_exclusion_rules",
+              "place_rules_enabled",
+              "location_policy_drop",
+              "text_rule_invalid"
             ],
             "title": "Error",
             "type": "string"
@@ -12217,6 +12916,36 @@
         "title": "DatasetUploadLimits",
         "type": "object"
       },
+      "DateRangeSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``date_range``: photos taken from one local date to another, both included.",
+        "examples": [
+          {
+            "from": "2019-06-01",
+            "to": "2019-06-30"
+          }
+        ],
+        "properties": {
+          "from": {
+            "description": "First local date, `YYYY-MM-DD`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "Last local date, `YYYY-MM-DD`; not before `from`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "DateRangeSubject",
+        "type": "object"
+      },
       "DeleteBlockingIssue": {
         "description": "One reason a delete is refused (delta 11: structured, not bare\ncodes).",
         "properties": {
@@ -13746,6 +14475,331 @@
         "title": "EvalDatasetList",
         "type": "object"
       },
+      "Event": {
+        "additionalProperties": false,
+        "description": "``GET {L}/events/{event_id}``.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "chapters": [
+              {
+                "end_local": "2026-06-13T12:30:00",
+                "photo_count": 31,
+                "start_local": "2026-06-13T10:02:00"
+              }
+            ],
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31,
+                "share": 0.8
+              }
+            ],
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/EventChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meanings": {
+            "description": "Best score first; `[]` while meanings are off.",
+            "items": {
+              "$ref": "#/components/schemas/EventMeaning"
+            },
+            "maxItems": 10,
+            "title": "Meanings",
+            "type": "array"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match",
+          "chapters",
+          "meanings"
+        ],
+        "title": "Event",
+        "type": "object"
+      },
+      "EventCard": {
+        "additionalProperties": false,
+        "description": "One event or trip in a list.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match"
+        ],
+        "title": "EventCard",
+        "type": "object"
+      },
+      "EventChapter": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "end_local": "2026-06-13T12:30:00",
+            "photo_count": 31,
+            "start_local": "2026-06-13T10:02:00"
+          }
+        ],
+        "properties": {
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_local",
+          "end_local",
+          "photo_count"
+        ],
+        "title": "EventChapter",
+        "type": "object"
+      },
+      "EventMeaning": {
+        "additionalProperties": false,
+        "description": "A thing on an event or a memory (``meanings`` of the detail answers).",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31,
+            "share": 0.8
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Group mode: the share of the event`s photos that match alone; null on a memory.",
+            "title": "Share"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score",
+          "share"
+        ],
+        "title": "EventMeaning",
+        "type": "object"
+      },
       "EventPublishAck": {
         "properties": {
           "ok": {
@@ -13792,6 +14846,79 @@
         "title": "EventStreamStats",
         "type": "object"
       },
+      "Events": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "calendar_match": {
+                  "state": "accepted",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "end_local": "2026-06-13T18:40:00",
+                "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                "kind": "event",
+                "photo_count": 84,
+                "place_label": "Sintra, Portugal",
+                "start_local": "2026-06-13T10:02:00",
+                "title": "Saturday in Sintra"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventCard"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "events"
+        ],
+        "title": "Events",
+        "type": "object"
+      },
       "EventsAccepted": {
         "description": "What one notification did. ``received`` = ``queued`` + ``duplicates`` + ``ignored``.",
         "properties": {
@@ -13819,6 +14946,60 @@
           "ignored"
         ],
         "title": "EventsAccepted",
+        "type": "object"
+      },
+      "EventsRebuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/events/rebuild``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "scope": "incremental"
+          }
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "incremental",
+              "full"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "EventsRebuildRequest",
+        "type": "object"
+      },
+      "EvidenceWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "A face matches",
+            "value": "face"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "EvidenceWord",
         "type": "object"
       },
       "ExcludeReasonEntry": {
@@ -13912,6 +15093,795 @@
           "reason_label"
         ],
         "title": "ExcludedBy",
+        "type": "object"
+      },
+      "ExclusionCoverage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions/{rule_id}/coverage``: never says done while photos are waiting.",
+        "examples": [
+          {
+            "audit": [
+              {
+                "face_model": "arcface_r100@1",
+                "n_candidates": 9,
+                "n_pending_faces": 0,
+                "n_photos_excluded": 412,
+                "n_reviewed": 3,
+                "run_at": "2026-11-24T08:00:00Z",
+                "sweep_state": "done",
+                "thresholds": {
+                  "t_exclude": 0.42
+                }
+              }
+            ],
+            "last_sweep_at": "2026-11-24T08:00:00Z",
+            "last_sweep_state": "done",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_reviewed": 3,
+            "n_waiting_faces": 0,
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "last_sweep_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep At"
+          },
+          "last_sweep_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep State"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Excluded"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "n_waiting_faces": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Waiting Faces"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "waiting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why photos wait without end (face detection is off), for a person rule; else null.",
+            "title": "Waiting Note"
+          }
+        },
+        "required": [
+          "n_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_waiting_faces",
+          "waiting_note",
+          "last_sweep_at",
+          "last_sweep_state",
+          "thresholds",
+          "audit"
+        ],
+        "title": "ExclusionCoverage",
+        "type": "object"
+      },
+      "ExclusionCreated": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``: the rule, and the sweep job a person rule starts.",
+        "examples": [
+          {
+            "rule": {
+              "enabled": true,
+              "level": "hide",
+              "n_candidates": 9,
+              "n_excluded": 412,
+              "n_waiting": 0,
+              "revision": 3,
+              "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+              "subject": {
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              },
+              "subject_kind": "person",
+              "subject_label": "Ana",
+              "updated_at": "2026-11-24T08:00:00Z"
+            },
+            "sweep_job_id": "job-31"
+          }
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/ExclusionRule"
+          },
+          "sweep_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that needs no sweep.",
+            "title": "Sweep Job Id"
+          }
+        },
+        "required": [
+          "rule",
+          "sweep_job_id"
+        ],
+        "title": "ExclusionCreated",
+        "type": "object"
+      },
+      "ExclusionOptions": {
+        "additionalProperties": false,
+        "description": "The words the exclusion screens show for each code of the closed sets, in their order.",
+        "examples": [
+          {
+            "evidence": [
+              {
+                "label": "A face matches",
+                "value": "face"
+              }
+            ],
+            "levels": [
+              {
+                "help": "Photos are removed from every view.",
+                "label": "Hide",
+                "value": "hide"
+              }
+            ],
+            "subject_kinds": [
+              {
+                "help": "Photos of one person.",
+                "label": "Person",
+                "value": "person"
+              }
+            ],
+            "sweep_states": [
+              {
+                "label": "Finished",
+                "value": "done"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceWord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/LevelWord"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "subject_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindWord"
+            },
+            "title": "Subject Kinds",
+            "type": "array"
+          },
+          "sweep_states": {
+            "items": {
+              "$ref": "#/components/schemas/SweepStateWord"
+            },
+            "title": "Sweep States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "subject_kinds",
+          "evidence",
+          "sweep_states"
+        ],
+        "title": "ExclusionOptions",
+        "type": "object"
+      },
+      "ExclusionPreview": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "by_surface": {
+              "search": 412,
+              "timeline": 412
+            },
+            "n_candidates": 9,
+            "n_waiting": 0
+          }
+        ],
+        "properties": {
+          "by_surface": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Photos the rule would leave out, by surface; null where the count ran over its time budget (unknown).",
+            "title": "By Surface",
+            "type": "object"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Waiting"
+          }
+        },
+        "required": [
+          "by_surface",
+          "n_candidates",
+          "n_waiting"
+        ],
+        "title": "ExclusionPreview",
+        "type": "object"
+      },
+      "ExclusionPreviewRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/preview``: what a rule would do, before it is saved. ``subject`` is\nthe model of ``subject_kind``.",
+        "examples": [
+          {
+            "level": "hide",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionPreviewRequest",
+        "type": "object"
+      },
+      "ExclusionResetRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/reset``: deletes every rule; the person confirms the count they saw.",
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule count the person saw; required unless a dry run.",
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "ExclusionResetRequest",
+        "type": "object"
+      },
+      "ExclusionResetResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "dry_run": true,
+            "n_rules_deleted": 4
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "n_rules_deleted": {
+            "description": "What a dry run would delete, or what was deleted.",
+            "title": "N Rules Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_rules_deleted"
+        ],
+        "title": "ExclusionResetResponse",
+        "type": "object"
+      },
+      "ExclusionRule": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": true,
+            "level": "hide",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_waiting": 0,
+            "revision": 3,
+            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person",
+            "subject_label": "Ana",
+            "updated_at": "2026-11-24T08:00:00Z"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "n_candidates": {
+            "description": "Photos waiting for a decision under this rule.",
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the rule leaves out of what it covers; null when the count ran over its time budget (unknown).",
+            "title": "N Excluded"
+          },
+          "n_waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos not yet processed, so not yet judged by the rule; null when unknown.",
+            "title": "N Waiting"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "subject_label": {
+            "description": "Served: the person's name or \"Unnamed person\", the class name, the holiday name.",
+            "title": "Subject Label",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "subject_kind",
+          "subject",
+          "subject_label",
+          "level",
+          "enabled",
+          "note",
+          "n_excluded",
+          "n_candidates",
+          "n_waiting",
+          "revision",
+          "updated_at"
+        ],
+        "title": "ExclusionRule",
+        "type": "object"
+      },
+      "ExclusionRuleCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``.",
+        "examples": [
+          {
+            "level": "hide",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionRuleCreate",
+        "type": "object"
+      },
+      "ExclusionRulePatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/exclusions/{rule_id}``: only what is sent changes; a `note` sent as null clears it.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "level": "block"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "show_less",
+                  "block",
+                  "hide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ExclusionRulePatch",
+        "type": "object"
+      },
+      "ExclusionRules": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion\nscreens show for the levels, the kinds of subject, the evidence and the sweep results.",
+        "examples": [
+          {
+            "options": {
+              "evidence": [
+                {
+                  "label": "A face matches",
+                  "value": "face"
+                }
+              ],
+              "levels": [
+                {
+                  "help": "Photos are removed from every view.",
+                  "label": "Hide",
+                  "value": "hide"
+                }
+              ],
+              "subject_kinds": [
+                {
+                  "help": "Photos of one person.",
+                  "label": "Person",
+                  "value": "person"
+                }
+              ],
+              "sweep_states": [
+                {
+                  "label": "Finished",
+                  "value": "done"
+                }
+              ]
+            },
+            "rules": [
+              {
+                "enabled": true,
+                "level": "hide",
+                "n_candidates": 9,
+                "n_excluded": 412,
+                "n_waiting": 0,
+                "revision": 3,
+                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+                "subject": {
+                  "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+                },
+                "subject_kind": "person",
+                "subject_label": "Ana",
+                "updated_at": "2026-11-24T08:00:00Z"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExclusionOptions"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules",
+          "options"
+        ],
+        "title": "ExclusionRules",
         "type": "object"
       },
       "ExistingProjectTarget": {
@@ -15820,6 +17790,51 @@
         "title": "GlobalHealthResponse",
         "type": "object"
       },
+      "GoogleCompleteRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/complete``: `400 oauth_state_invalid` or\n`400 oauth_scope_missing` when refused.",
+        "examples": [
+          {
+            "redirected_url": "http://127.0.0.1:41555/?state=b7c1&code=4%2F0A"
+          }
+        ],
+        "properties": {
+          "redirected_url": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Redirected Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirected_url"
+        ],
+        "title": "GoogleCompleteRequest",
+        "type": "object"
+      },
+      "GoogleStartRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/start``.",
+        "examples": [
+          {}
+        ],
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set to reconnect that account.",
+            "title": "Account Id"
+          }
+        },
+        "title": "GoogleStartRequest",
+        "type": "object"
+      },
       "GroupingRunRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/grouping/runs``: answers a ``JobRefWire``.",
@@ -16071,6 +18086,263 @@
           "min_test_per_class"
         ],
         "title": "HoldoutStats",
+        "type": "object"
+      },
+      "IdentityTextGroup": {
+        "additionalProperties": false,
+        "description": "The items whose boxes carry one folded text (readings of tier partial or confident).",
+        "examples": [
+          {
+            "first_indexed_at": "2026-06-02T08:14:00Z",
+            "last_indexed_at": "2026-06-02T08:16:30Z",
+            "n_items": 14,
+            "representative": {
+              "bbox_norm": [
+                0.42,
+                0.55,
+                0.61,
+                0.63
+              ],
+              "box_id": "b2",
+              "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+              "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+              "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+            },
+            "text": "AB0112XYZ987"
+          }
+        ],
+        "properties": {
+          "first_indexed_at": {
+            "title": "First Indexed At",
+            "type": "string"
+          },
+          "last_indexed_at": {
+            "title": "Last Indexed At",
+            "type": "string"
+          },
+          "n_items": {
+            "description": "Items with a box of this text.",
+            "title": "N Items",
+            "type": "integer"
+          },
+          "representative": {
+            "$ref": "#/components/schemas/RepresentativeBox"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folded text; null unless the effective mode is `raw`.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "n_items",
+          "first_indexed_at",
+          "last_indexed_at",
+          "representative"
+        ],
+        "title": "IdentityTextGroup",
+        "type": "object"
+      },
+      "IdentityTextGroups": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``.",
+        "examples": [
+          {
+            "effective_mode": "raw",
+            "groups": [
+              {
+                "first_indexed_at": "2026-06-02T08:14:00Z",
+                "last_indexed_at": "2026-06-02T08:16:30Z",
+                "n_items": 14,
+                "representative": {
+                  "bbox_norm": [
+                    0.42,
+                    0.55,
+                    0.61,
+                    0.63
+                  ],
+                  "box_id": "b2",
+                  "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+                  "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+                  "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+                },
+                "text": "AB0112XYZ987"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "effective_mode": {
+            "description": "The mode the page was read under; `off` answers no group.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Groups in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "effective_mode",
+          "groups"
+        ],
+        "title": "IdentityTextGroups",
+        "type": "object"
+      },
+      "IdentityTextWord": {
+        "additionalProperties": false,
+        "description": "The words of one id: what a button or a chip says, and the one line under it.",
+        "examples": [
+          {
+            "help": "The whole text is the same.",
+            "label": "Exact"
+          }
+        ],
+        "properties": {
+          "help": {
+            "description": "One line of help; empty when the id needs none.",
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "description": "Sentence case, no full stop.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "help"
+        ],
+        "title": "IdentityTextWord",
+        "type": "object"
+      },
+      "IdentityTextWords": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the\nwire, and the two sentences of an empty screen. A screen renders these and holds no word of its\nown; an id this answer lacks is shown as its humanised id.",
+        "examples": [
+          {
+            "matches": {
+              "exact": {
+                "help": "The whole text is the same.",
+                "label": "Exact"
+              }
+            },
+            "modes": {
+              "off": {
+                "help": "No text is read.",
+                "label": "Off"
+              },
+              "raw": {
+                "help": "Text is stored.",
+                "label": "Store the text"
+              }
+            },
+            "no_photos_sentence": "No photo has this text.",
+            "off_sentence": "Text on objects is not stored",
+            "tiers": {
+              "partial": {
+                "help": "Not every character.",
+                "label": "Partial"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "matches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By match id (`exact`, `fuzzy`, `fragment`): how a search matches.",
+            "title": "Matches",
+            "type": "object"
+          },
+          "modes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By `IdentityTextMode` id (`off`, `raw`): the privacy mode picker.",
+            "title": "Modes",
+            "type": "object"
+          },
+          "no_photos_sentence": {
+            "description": "What a text search says when no photo has the text.",
+            "title": "No Photos Sentence",
+            "type": "string"
+          },
+          "off_sentence": {
+            "description": "The title of a screen that shows nothing because the mode is `off`.",
+            "title": "Off Sentence",
+            "type": "string"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By tier id (`confident`, `partial`, `none`): how sure a reading is.",
+            "title": "Tiers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "modes",
+          "matches",
+          "tiers",
+          "off_sentence",
+          "no_photos_sentence"
+        ],
+        "title": "IdentityTextWords",
         "type": "object"
       },
       "ImageCard": {
@@ -22243,6 +24515,47 @@
         "title": "KeywordsRequest",
         "type": "object"
       },
+      "KindWord": {
+        "additionalProperties": false,
+        "description": "The words of one kind of subject: its label and the photos it names.",
+        "examples": [
+          {
+            "help": "Photos of one person.",
+            "label": "Person",
+            "value": "person"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "KindWord",
+        "type": "object"
+      },
       "LabelOp": {
         "description": "One recorded bulk label or move. Class ids are never served: identity is the name.",
         "properties": {
@@ -22764,6 +25077,43 @@
         "title": "LatencyStats",
         "type": "object"
       },
+      "LevelWord": {
+        "additionalProperties": false,
+        "description": "The words of one level: its label and what it does to the photos a rule covers.",
+        "examples": [
+          {
+            "help": "Photos are removed from every view.",
+            "label": "Hide",
+            "value": "hide"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "LevelWord",
+        "type": "object"
+      },
       "LibraryFilter": {
         "additionalProperties": false,
         "description": "The query parameters of every library list; each term narrows the list.",
@@ -22831,6 +25181,21 @@
             ],
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
           },
           "favourite": {
             "anyOf": [
@@ -23046,6 +25411,21 @@
             ],
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -23443,6 +25823,263 @@
           }
         },
         "title": "LibrarySelection",
+        "type": "object"
+      },
+      "LibrarySettings": {
+        "additionalProperties": false,
+        "description": "``GET {L}/settings``.",
+        "examples": [
+          {
+            "body_link": false,
+            "calendar_store_descriptions": false,
+            "hide_low_quality": false,
+            "holiday_country": "PT",
+            "home_place_suggestion": {
+              "key": "country:PT",
+              "name": "Portugal"
+            },
+            "language": "en",
+            "language_options": [
+              "en"
+            ],
+            "memories_enabled": true,
+            "revision": 3,
+            "vlm_titles": "off"
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "title": "Body Link",
+            "type": "boolean"
+          },
+          "calendar_store_descriptions": {
+            "title": "Calendar Store Descriptions",
+            "type": "boolean"
+          },
+          "hide_low_quality": {
+            "title": "Hide Low Quality",
+            "type": "boolean"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2.",
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home_place_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most frequent night-time place; read only, set only by the person."
+          },
+          "language": {
+            "description": "A code of `language_options`.",
+            "title": "Language",
+            "type": "string"
+          },
+          "language_options": {
+            "description": "The language codes of the title files this build ships; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Language Options",
+            "type": "array"
+          },
+          "memories_enabled": {
+            "title": "Memories Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "vlm_titles": {
+            "enum": [
+              "off",
+              "hosted_text_only"
+            ],
+            "title": "Vlm Titles",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "language_options",
+          "home_place",
+          "home_place_suggestion",
+          "holiday_country",
+          "holiday_subdivision",
+          "memories_enabled",
+          "vlm_titles",
+          "calendar_store_descriptions",
+          "hide_low_quality",
+          "body_link",
+          "revision"
+        ],
+        "title": "LibrarySettings",
+        "type": "object"
+      },
+      "LibrarySettingsPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/settings``: a field left out is unchanged; `home_place`, `holiday_country` and\n`holiday_subdivision` set to null are cleared. A stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "language": "en",
+            "memories_enabled": false
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Link"
+          },
+          "calendar_store_descriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Store Descriptions"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hide_low_quality": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hide Low Quality"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `place` filter value, or null.",
+            "title": "Home Place"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "memories_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memories Enabled"
+          },
+          "vlm_titles": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlm Titles"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "LibrarySettingsPatch",
         "type": "object"
       },
       "LibrarySummary": {
@@ -25536,6 +28173,234 @@
           "source"
         ],
         "title": "MatrixModel",
+        "type": "object"
+      },
+      "MeaningGroup": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "group": "theme",
+            "label": "Themes"
+          }
+        ],
+        "properties": {
+          "group": {
+            "description": "The `group` of the items that sit under this heading.",
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "description": "The heading in the library's language.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "label"
+        ],
+        "title": "MeaningGroup",
+        "type": "object"
+      },
+      "MeaningItem": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 420,
+            "count_capped": false,
+            "group": "theme",
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "threshold": "measured"
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "More than `count`; the count stops at 10,000.",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "threshold": {
+            "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
+            "enum": [
+              "measured",
+              "phrase_floor"
+            ],
+            "title": "Threshold",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "group",
+          "count",
+          "count_capped",
+          "threshold"
+        ],
+        "title": "MeaningItem",
+        "type": "object"
+      },
+      "MeaningPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "groups": [
+              {
+                "group": "theme",
+                "label": "Themes"
+              }
+            ],
+            "items": [
+              {
+                "count": 420,
+                "count_capped": false,
+                "group": "theme",
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "threshold": "measured"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "groups",
+          "next_cursor"
+        ],
+        "title": "MeaningPage",
+        "type": "object"
+      },
+      "MeaningStatus": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "last_run_at": "2026-11-24T01:30:00Z",
+            "model": "pe_core_l14_336@1",
+            "n_meanings": 96,
+            "n_not_measured": 4,
+            "reason": "Things are measured for this library's image model.",
+            "state": "on"
+          }
+        ],
+        "properties": {
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`key@version` of the encoder; null while off.",
+            "title": "Model"
+          },
+          "n_meanings": {
+            "title": "N Meanings",
+            "type": "integer"
+          },
+          "n_not_measured": {
+            "title": "N Not Measured",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "A served sentence; says why meanings are off.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "model",
+          "n_meanings",
+          "n_not_measured",
+          "last_run_at"
+        ],
+        "title": "MeaningStatus",
         "type": "object"
       },
       "MediaFilter": {
@@ -27780,6 +30645,53 @@
           "name"
         ],
         "title": "NotCoveredClass",
+        "type": "object"
+      },
+      "OAuthStart": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+            "browser_hint": "loopback",
+            "expires_at": "2026-11-24T09:10:00Z",
+            "redirect_uri": "http://127.0.0.1:41555",
+            "state": "b7c1"
+          }
+        ],
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "browser_hint": {
+            "enum": [
+              "loopback",
+              "paste"
+            ],
+            "title": "Browser Hint",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url",
+          "state",
+          "redirect_uri",
+          "expires_at",
+          "browser_hint"
+        ],
+        "title": "OAuthStart",
         "type": "object"
       },
       "ObjectCount": {
@@ -30217,6 +33129,26 @@
         "title": "PersonPatch",
         "type": "object"
       },
+      "PersonSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``person``: the person, by wire id.",
+        "examples": [
+          {
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "PersonSubject",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -30729,6 +33661,89 @@
         "title": "PhotoFileWire",
         "type": "object"
       },
+      "PhotoMeaning": {
+        "additionalProperties": false,
+        "description": "One thing a photo shows (``GET {L}/photos/{photo_id}/meanings``); every kind is listed.",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score"
+        ],
+        "title": "PhotoMeaning",
+        "type": "object"
+      },
+      "PhotoMeanings": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "meanings": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoMeaning"
+            },
+            "title": "Meanings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meanings"
+        ],
+        "title": "PhotoMeanings",
+        "type": "object"
+      },
       "PhotoNeighbours": {
         "additionalProperties": false,
         "examples": [
@@ -31124,6 +34139,76 @@
           "name"
         ],
         "title": "PlaceRef",
+        "type": "object"
+      },
+      "PlaceSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``place``: a country, a region or a locality by code, or a box, never both.",
+        "examples": [
+          {
+            "admin1": "14",
+            "country_code": "PT"
+          }
+        ],
+        "properties": {
+          "admin1": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin1"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "West, south, east, north.",
+            "title": "Bbox"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "locality": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A geonames id.",
+            "title": "Locality"
+          }
+        },
+        "title": "PlaceSubject",
         "type": "object"
       },
       "PlaceWire": {
@@ -35309,6 +38394,11 @@
             "title": "Human Detector Version",
             "type": "string"
           },
+          "identity_text": {
+            "default": false,
+            "title": "Identity Text",
+            "type": "boolean"
+          },
           "input_size": {
             "default": 640,
             "title": "Input Size",
@@ -35389,6 +38479,11 @@
             "default": "",
             "title": "Text Charset",
             "type": "string"
+          },
+          "text_confident_char_min": {
+            "default": 0.0,
+            "title": "Text Confident Char Min",
+            "type": "number"
           },
           "text_confusables": {
             "additionalProperties": {
@@ -39037,6 +42132,63 @@
           "status"
         ],
         "title": "ReloadPromotedResponse",
+        "type": "object"
+      },
+      "RepresentativeBox": {
+        "additionalProperties": false,
+        "description": "One box that stands for a group: where to draw it and how to open the group.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b2",
+            "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+            "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+            "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "crop_id": {
+            "description": "The item the box belongs to.",
+            "title": "Crop Id",
+            "type": "string"
+          },
+          "same_text_as": {
+            "description": "`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.",
+            "title": "Same Text As",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "crop_id",
+          "box_id",
+          "bbox_norm",
+          "thumbnail_url",
+          "same_text_as"
+        ],
+        "title": "RepresentativeBox",
         "type": "object"
       },
       "ReprocessFilter": {
@@ -46588,6 +49740,35 @@
         "title": "SuggestItem",
         "type": "object"
       },
+      "SweepStateWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "Finished",
+            "value": "done"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SweepStateWord",
+        "type": "object"
+      },
       "TableCell": {
         "properties": {
           "text": {
@@ -47070,6 +50251,28 @@
           "selection"
         ],
         "title": "TextRequest",
+        "type": "object"
+      },
+      "TextSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``text``: photos whose text read in the picture holds the phrase.",
+        "examples": [
+          {
+            "text": "invoice"
+          }
+        ],
+        "properties": {
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextSubject",
         "type": "object"
       },
       "TimelineBucket": {
@@ -59733,7 +62936,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -59747,7 +62950,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -59769,7 +62972,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -59782,7 +62985,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },
@@ -61157,7 +64360,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -61171,7 +64374,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -61193,7 +64396,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -61206,7 +64409,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },
@@ -65510,6 +68713,124 @@
         "summary": "Curation Health",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/groups": {
+      "get": {
+        "description": "The groups of one folded text each, in folded-text order, holding readings of tier partial\nor confident. A group opens through the crops list with its representative's `same_text_as`.\nNo group while the effective mode is `off`.",
+        "operationId": "list_identity_text_groups_curation_projects__project__identity_text_groups_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextGroups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Identity Text Groups",
+        "tags": [
+          "Curation",
+          "Text on objects"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/words": {
+      "get": {
+        "description": "The label and help line of every mode, match kind and tier, and the two sentences of an\nempty text screen.",
+        "operationId": "get_identity_text_words_curation_projects__project__identity_text_words_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextWords"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identity Text Words",
+        "tags": [
+          "Curation",
+          "Text on objects"
         ]
       }
     },
@@ -70788,6 +74109,1565 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/calendar/accounts": {
+      "get": {
+        "description": "The connected calendars with their state, and `google_client_configured`: false until the owner\nhas placed the Google client file, so the screen can say what is missing.",
+        "operationId": "list_calendar_accounts_curation_projects__project__library_calendar_accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Accounts",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/google/complete": {
+      "post": {
+        "description": "Finish the sign-in from the address Google sent the person back to (the loopback redirect, or\nthe address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired\nor foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`\nwhen the person cancelled.",
+        "operationId": "complete_google_sign_in_curation_projects__project__library_calendar_accounts_google_complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Google Sign In",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/google/start": {
+      "post": {
+        "description": "Begin a Google sign-in and answer the consent address; `account_id` reconnects that account.\n`409 google_client_missing` until the owner has set up the client; the state lives ten minutes.",
+        "operationId": "start_google_sign_in_curation_projects__project__library_calendar_accounts_google_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Google Sign In",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/{account_id}": {
+      "delete": {
+        "description": "Revoke the account's Google grant and delete its secret. `purge=false` keeps the stored entries\nas a frozen snapshot; `purge=true` also deletes the calendars, entries and matches and answers the\ncounts. `dry_run=true` deletes nothing and answers the counts a purge would delete, for the\nconfirmation dialog. `revoked` is false when Google could not be reached: remove the app in your\nGoogle account then.",
+        "operationId": "disconnect_calendar_account_curation_projects__project__library_calendar_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also delete the stored events and matches.",
+            "in": "query",
+            "name": "purge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also delete the stored events and matches.",
+              "title": "Purge",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Counts only: delete nothing.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Counts only: delete nothing.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarDisconnect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Calendar Account",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/{account_id}/sources": {
+      "get": {
+        "description": "The account's calendars, each switched on or off. A new sign-in lists them all switched off.",
+        "operationId": "list_calendar_sources_curation_projects__project__library_calendar_accounts__account_id__sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarSources"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Sources",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      },
+      "patch": {
+        "description": "Switch calendars on or off. The sync reads the calendars that are on; the entries of one that is\nswitched off stay stored and are left out of every list. 404 for a calendar the account does not hold.",
+        "operationId": "patch_calendar_sources_curation_projects__project__library_calendar_accounts__account_id__sources_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSourcesPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarSources"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Calendar Sources",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/{account_id}/sync": {
+      "post": {
+        "description": "Sync the account's switched-on calendars now (the 15-minute tick starts the same job). 409\n`calendar_needs_reauth` until the person reconnects, 409 `job_busy` while one of its syncs runs.",
+        "operationId": "sync_calendar_account_curation_projects__project__library_calendar_accounts__account_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Calendar Account",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/events": {
+      "get": {
+        "description": "The entries of the switched-on calendars that start between `from` and `to` (ISO dates,\ninclusive, at most 800 days), in start order; a recurring entry is listed by its stored\noccurrences, as Google listed them at the last sync. A timed entry is at its\nown local time, an all-day one a date; a private entry's title is a served word.",
+        "operationId": "list_calendar_events_curation_projects__project__library_calendar_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date, inclusive.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "ISO date, inclusive.",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date, inclusive.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "ISO date, inclusive.",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Events",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events": {
+      "get": {
+        "description": "The events and trips with a photo the filter keeps, newest first; `kind` narrows to one of\nthem. Each count and cover is of the photos a person can see.",
+        "operationId": "list_library_events_curation_projects__project__library_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
+            "description": "Events and trips when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "event",
+                    "trip"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events and trips when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Events"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Events",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/rebuild": {
+      "post": {
+        "description": "Queue the events job: `incremental` takes the photos not yet grouped, `full` groups the whole\nlibrary again and keeps each event whose photos overlap by half. 409 `job_busy` while one runs.",
+        "operationId": "rebuild_library_events_curation_projects__project__library_events_rebuild_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventsRebuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Library Events",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/{event_id}": {
+      "get": {
+        "description": "One event or trip with a chapter for each day of its visible photos (404 for an unknown one\nor one with no visible photo).",
+        "operationId": "get_library_event_curation_projects__project__library_events__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Event",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions": {
+      "get": {
+        "description": "Every rule of the library, oldest first, with what it leaves out and what still waits.",
+        "operationId": "list_exclusions_curation_projects__project__library_exclusions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exclusions",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "post": {
+        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday (`holiday_rule_not_available`), or a\nlibrary that holds 200 rules already.",
+        "operationId": "create_exclusion_curation_projects__project__library_exclusions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionRuleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/preview": {
+      "post": {
+        "description": "How many photos the rule would leave out of the views (`views`), out of memories, featured\nphotos, slideshows and renders (`created`), and out of a send to a project (`send_to_project`),\nbefore it is saved; `n_waiting` counts the photos not yet checked for faces.",
+        "operationId": "preview_exclusion_curation_projects__project__library_exclusions_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/reset": {
+      "post": {
+        "description": "Delete every rule; a dry run counts them. Everything the rules left out comes back.",
+        "operationId": "reset_exclusions_curation_projects__project__library_exclusions_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Exclusions",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}": {
+      "delete": {
+        "description": "Delete the rule: everything it left out comes back on the next read. `op_id` is the\noperation to undo, which brings the rule and the decisions made under it back.",
+        "operationId": "delete_exclusion_curation_projects__project__library_exclusions__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "get": {
+        "description": "One rule with the revision to edit against.",
+        "operationId": "get_exclusion_curation_projects__project__library_exclusions__rule_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "patch": {
+        "description": "Change the level, switch the rule on or off, or change its note.",
+        "operationId": "patch_exclusion_curation_projects__project__library_exclusions__rule_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionRulePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}/coverage": {
+      "get": {
+        "description": "What the rule covers, its candidates, the photos decided, the photos not yet checked for\nfaces, and its newest sweeps (null sweep fields while it has none).",
+        "operationId": "exclusion_coverage_curation_projects__project__library_exclusions__rule_id__coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exclusion Coverage",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/faces/{face_id}/thumbnail": {
       "get": {
         "description": "The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels\nlong. Written once on its first request and kept; no database session is open while the image\nengine works, a busy engine answers 503 with `Retry-After`.",
@@ -71260,6 +76140,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -72025,6 +76947,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "description": "The map zoom; cells are finer at higher zoom.",
             "in": "query",
             "name": "zoom",
@@ -72083,6 +77047,349 @@
         "tags": [
           "Curation",
           "Library map"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings": {
+      "get": {
+        "description": "The things that hold photos, most photos first, with their headings. A count is the photos\nthe library shows (capped at 10,000: `count_capped`). Without `kind`: themes and settings.",
+        "operationId": "list_meanings_curation_projects__project__library_meanings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`theme` and `setting` when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "theme",
+                      "event_kind",
+                      "utility",
+                      "setting"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`theme` and `setting` when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meanings",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/status": {
+      "get": {
+        "description": "Whether things are on for this library, with a served sentence that says why not. It is worked\nout from the document and the library's image model; nothing is stored for it.",
+        "operationId": "get_meanings_status_curation_projects__project__library_meanings_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meanings Status",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/{meaning_id}": {
+      "get": {
+        "description": "One thing as the list serves it: its label and its count. 404 for an unknown one.",
+        "operationId": "get_meaning_curation_projects__project__library_meanings__meaning_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meaning",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/{meaning_id}/photos": {
+      "get": {
+        "description": "The photos recognised as the thing, newest first, inside the library's view (a hidden photo\nnever shows). `bucket` is empty: it is one list.",
+        "operationId": "list_meaning_photos_curation_projects__project__library_meanings__meaning_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meaning Photos",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/{meaning_id}/photos/{photo_id}": {
+      "delete": {
+        "description": "\"Not this\": take a wrong match away, as one operation `keyword_tag` that undo brings back. The\nremoval stays after every re-run. 404 when the photo is not a match of the thing.",
+        "operationId": "remove_meaning_photo_curation_projects__project__library_meanings__meaning_id__photos__photo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Meaning Photo",
+        "tags": [
+          "Curation",
+          "Library things"
         ]
       }
     },
@@ -73653,6 +78960,48 @@
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
             }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
           }
         ],
         "responses": {
@@ -74617,6 +79966,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
             "in": "query",
             "name": "context",
@@ -74701,6 +80092,86 @@
         "tags": [
           "Curation",
           "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{photo_id}/meanings": {
+      "get": {
+        "description": "What one photo was recognised as, best score first; every kind unless `kind` is given.",
+        "operationId": "get_photo_meanings_curation_projects__project__library_photos__photo_id__meanings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Every kind when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "theme",
+                      "event_kind",
+                      "utility",
+                      "setting"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Every kind when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoMeanings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Meanings",
+        "tags": [
+          "Curation",
+          "Library things"
         ]
       }
     },
@@ -75146,6 +80617,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -75700,6 +81213,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "q",
             "required": false,
@@ -75869,6 +81424,102 @@
         "summary": "Send Selection To Project",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/settings": {
+      "get": {
+        "description": "The library's settings with their defaults, the language codes this build ships and the place\nthe photos suggest as home.",
+        "operationId": "get_library_settings_curation_projects__project__library_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings named in the body. 422 for a language the build does not ship, a place that\nis not a `place` filter value or a null for a setting that has none; 409 `revision_conflict` when\n`expected_revision` is behind.",
+        "operationId": "patch_library_settings_curation_projects__project__library_settings_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
         ]
       }
     },
@@ -76698,6 +82349,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -77167,6 +82860,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -77623,6 +83358,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -78144,6 +83921,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -80284,6 +86103,274 @@
         "tags": [
           "Curation",
           "Map"
+        ]
+      }
+    },
+    "/curation/projects/{project}/meaning_sets": {
+      "get": {
+        "operationId": "list_meaning_set_curation_projects__project__meaning_sets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchConfigList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meaning Set",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/meaning_sets/schema": {
+      "get": {
+        "operationId": "schema_meaning_set_curation_projects__project__meaning_sets_schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchConfigSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schema Meaning Set",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/meaning_sets/{name}": {
+      "delete": {
+        "operationId": "delete_meaning_set_curation_projects__project__meaning_sets__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Expected Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Meaning Set",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      },
+      "get": {
+        "operationId": "get_meaning_set_curation_projects__project__meaning_sets__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchConfigDoc"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meaning Set",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      },
+      "put": {
+        "operationId": "put_meaning_set_curation_projects__project__meaning_sets__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchConfigPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchConfigDoc"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Meaning Set",
+        "tags": [
+          "Curation",
+          "Library things"
         ]
       }
     },

@@ -23,6 +23,7 @@ import psycopg
 import pytest
 from _research_seed import make_project, primary_field
 
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import (
     core_cluster_reads as cluster_reads,
     core_people_reads as reads,
@@ -30,6 +31,8 @@ from src.db.repos import (
     gallery_state as gs,
 )
 from src.db.repos.person_faces import OWNING
+from src.domain.library_visibility import ActiveRule
+from src.services.library.exclusion_filters import view_filter_of
 
 
 pytestmark = pytest.mark.db
@@ -91,6 +94,7 @@ def planner(pg):
                 'ks': people.person_keys[:100],
                 'states': list(OWNING),
                 'limit': 1000,
+                'hidden': people.person_keys[:5],
                 'project': people.project,
                 'keys': people.face_keys[:100],
                 'group_kind': 'library_people_group',
@@ -172,9 +176,11 @@ def _scaled_run(conn: Any, project: uuid.UUID, world: cw.ClusterWorld) -> uuid.U
         'now(), 1, false, false, false FROM generate_series(1, %s) g',
         (first, project, first, MEMBERS),
     )
+    # one photo a minute from 2020-01-01, so a rule on that day hides 1,439 of them
     conn.execute(
-        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
-        'SELECT %s + g, %s, 1, now() FROM generate_series(1, %s) g',
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        "SELECT %s + g, %s, timestamp '2020-01-01' + g * interval '1 minute', 1, now() "
+        'FROM generate_series(1, %s) g',
         (first, project, MEMBERS),
     )
     conn.execute(
@@ -326,3 +332,24 @@ def test_each_cluster_read_uses_its_index_and_never_scans_its_table(
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
     if 'members' in case:
         assert 'Sort' not in plan, f'{case} sorts instead of walking the index:\n{plan}'
+
+
+def test_the_cluster_sizes_in_view_cost_what_the_rule_hides(cluster_planner) -> None:
+    """Under a rule hiding one day (1,439 of the run's 60,000 photos) the sizes of the clusters and
+    the live items of a category read the photos the rule hides through its own index
+    (``ix_photo_state_taken``) and never scan the run's memberships, ``item_state``, ``photo_state``
+    or the kept summary."""
+    conn, params = cluster_planner
+    rule = ActiveRule(None, 'date_range', 'hide', {'from': '2020-01-01', 'to': '2020-01-01'})
+    view = view_filter_of(
+        LibraryScope(project_id=params['p'], location_policy='store', exclusion_rules=(rule,))
+    )
+    cases = (
+        ('clusters of a category by size in view', cluster_reads._hidden_counts(view.left_out)),
+        ('the live items of a category in view', cluster_reads._hidden_items(view.left_out)),
+    )  # fmt: skip
+    for case, statement in cases:
+        plan = explain(conn, _psycopg(statement), {**params, **view.params})
+        assert 'ix_photo_state_taken' in plan, f'{case}:\n{plan}'
+        for table in ('cluster_memberships', 'item_state', 'photo_state', 'sum_cluster_class'):
+            assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'

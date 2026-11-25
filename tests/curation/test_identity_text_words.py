@@ -1,0 +1,58 @@
+"""The words of text on an object are served, one answer, and hold every id of the wire's literals."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, get_args
+
+import pytest
+
+from curation.crops_route_fakes import crops_client
+from src.domain.region_text import TEXT_TIERS, TextMatch
+from src.schemas.curation.library_identity_text import IdentityTextMode, IdentityTextWords
+from src.services.curation.identity_text_words import identity_text_words
+
+
+BASE = '/curation/projects/default/identity_text'
+
+
+def test_the_answer_holds_every_id_of_the_wires_literals() -> None:
+    words = identity_text_words()
+
+    assert set(words.modes) == set(get_args(IdentityTextMode))
+    assert set(words.matches) == set(get_args(TextMatch))
+    assert set(words.tiers) == set(TEXT_TIERS)
+
+
+def test_every_id_has_a_sentence_case_label_without_a_full_stop_and_a_help_line() -> None:
+    words = identity_text_words()
+
+    for group in (words.modes, words.matches, words.tiers):
+        for word in group.values():
+            assert word.label
+            assert word.label[0].isupper()
+            assert not word.label.endswith('.')
+            assert word.help.endswith('.')
+
+
+def test_the_two_sentences_of_an_empty_screen_are_served() -> None:
+    words = identity_text_words()
+
+    assert words.off_sentence == 'Text on objects is not stored'
+    assert words.no_photos_sentence == 'No photo has this text.'
+
+
+def test_no_word_says_plate() -> None:
+    assert 'plate' not in json.dumps(identity_text_words().model_dump()).lower()
+
+
+@pytest.fixture
+def client() -> Any:
+    return crops_client()
+
+
+def test_the_route_serves_the_answer_with_no_session(client: Any) -> None:
+    res = client.get(f'{BASE}/words')
+
+    assert res.status_code == 200
+    assert IdentityTextWords.model_validate(res.json()) == identity_text_words()

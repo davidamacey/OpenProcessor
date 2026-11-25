@@ -28,5 +28,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.library_trash_expire': TaskQueues.PERIODIC,
     'op.periodic.library_source_scan': TaskQueues.PERIODIC,
     'op.periodic.library_places': TaskQueues.PERIODIC,
+    'op.periodic.library_events': TaskQueues.PERIODIC,
+    'op.periodic.library_calendar': TaskQueues.PERIODIC,
     'op.periodic.project_size_reconcile': TaskQueues.PERIODIC,
 }

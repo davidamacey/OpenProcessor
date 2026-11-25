@@ -1,0 +1,97 @@
+"""The one hook every stored reading of text on an object passes.
+
+The mode a library gets is the lower of its policy row and the deployment ceiling
+(``src.config.identity_text``); a library with no row reads as ``off``. Under ``off`` nothing is
+stored, shown or searched. The mode applies to the regions of a profile that marks them as identity
+text (``DetectionProfile.identity_text``); a profile that does not is unaffected. The policy
+writes, the purge and the redaction belong to the policy route's lane, which calls this hook.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.config.identity_text import effective_mode
+from src.db.repos.identity_text_policies import read_policy
+from src.db.session import project_tx
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.config.detection_profile import DetectionProfile
+    from src.config.identity_text import IdentityTextMode
+
+
+class IdentityTextOffError(ValueError):
+    """Text on an object was asked for while the library's effective mode is ``off`` (400
+    ``identity_text_off``)."""
+
+    code = 'identity_text_off'
+
+    def __init__(self) -> None:
+        super().__init__('Text on objects is not stored in this library, so it cannot be searched.')
+
+
+async def project_mode(session: AsyncSession, project_id: uuid.UUID) -> IdentityTextMode:
+    """The library's effective mode. Runs inside the caller's ``project_tx``."""
+    row = await read_policy(session, project_id)
+    return effective_mode(None if row is None else row.mode)
+
+
+def marks_identity_text(profile: DetectionProfile | None) -> bool:
+    return profile is not None and profile.identity_text
+
+
+def text_admitted(mode: IdentityTextMode, *, marked: bool) -> bool:
+    """Whether a reading may be read, stored, shown or searched: always for regions that are not
+    identity text, and for those only while the mode is not ``off``."""
+    return mode != 'off' or not marked
+
+
+def admitted_readings[Reading](
+    mode: IdentityTextMode, readings: Sequence[Reading], *, marked: bool
+) -> list[Reading]:
+    """The readings to store: all of them, or none while the mode is ``off`` for identity text."""
+    return list(readings) if text_admitted(mode, marked=marked) else []
+
+
+def require_text_admitted(mode: IdentityTextMode, *, marked: bool) -> None:
+    """Raises:
+    IdentityTextOffError: the mode is ``off`` for identity text.
+    """
+    if not text_admitted(mode, marked=marked):
+        raise IdentityTextOffError
+
+
+async def require_search_allowed(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Refuse a search of text on an object while the mode is ``off`` for the active profile.
+
+    Raises:
+        IdentityTextOffError: the mode is ``off`` for identity text.
+    """
+    async with project_tx(session, project_id):
+        mode = await project_mode(session, project_id)
+    require_text_admitted(mode, marked=active_profile_marks_identity_text())
+
+
+def active_profile_marks_identity_text() -> bool:
+    """:func:`marks_identity_text` of the bound project's active region profile."""
+    from src.services.detection.profile_registry import get_active_region_profile
+
+    return marks_identity_text(get_active_region_profile())
+
+
+__all__ = [
+    'IdentityTextOffError',
+    'active_profile_marks_identity_text',
+    'admitted_readings',
+    'marks_identity_text',
+    'project_mode',
+    'require_search_allowed',
+    'require_text_admitted',
+    'text_admitted',
+]

@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
+import dataclasses
+import datetime as dt
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from src.config.faces import require_faces
 from src.core.db_session import get_db
-from src.db.repos import library_people_reads as library_reads
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import core_people_reads, core_reads, library_people_reads as library_reads
 from src.routers.core_binding import bind_core
 from src.services import core_face_thumbs, core_people
 from src.services.curation import derived_files
+from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import faces as library_faces
 
 
@@ -112,6 +119,65 @@ def test_a_person_delete_is_a_queued_job_with_the_counts_known_before(
     assert erased.json()['faces_unassigned'] is None
 
 
+def _stub_delete(monkeypatch: pytest.MonkeyPatch, rules: tuple[Any, ...]) -> list[str]:
+    """``delete_person`` around the person 5 under ``rules`` (the library's enabled rules); the
+    jobs it started."""
+    from src.db.queries.library_filter.objects import LibraryScope
+
+    started: list[str] = []
+    person = SimpleNamespace(entity_key=5, person_id=uuid.UUID(PID))
+
+    async def live(_p: object, _ids: list[str]) -> list[Any]:
+        return [person]
+
+    async def count(_p: object, _k: int) -> int:
+        return 3
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield None
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: object, _p: object) -> Any:
+        yield
+
+    async def scope(_s: object, project: uuid.UUID, **_k: Any) -> LibraryScope:
+        return LibraryScope(project_id=project, location_policy='store', exclusion_rules=rules)
+
+    async def start(_s: object, kind: str, *_a: Any, **_k: Any) -> Any:
+        started.append(kind)
+        return SimpleNamespace(job=SimpleNamespace(id='job-1'))
+
+    monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people.edits, 'live_people', live)
+    monkeypatch.setattr(core_people, '_face_count', count)
+    monkeypatch.setattr(core_people, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(core_people, 'project_tx', tx)
+    monkeypatch.setattr(core_people, 'library_scope', scope)
+    monkeypatch.setattr(core_people, 'start_job', start)
+    return started
+
+
+@pytest.mark.parametrize('delete_faces', [False, True])
+def test_a_person_a_rule_names_is_not_deleted(
+    monkeypatch: pytest.MonkeyPatch, delete_faces: bool
+) -> None:
+    """With its faces kept the rule would cover nothing; with them erased the rule would name no
+    person and still list itself: forget is the one act that removes a person and its rules."""
+    from src.domain.library_visibility import ActiveRule
+
+    rule = ActiveRule(1, 'person', 'block', {'entity_key': 4}, person_key=5)
+    started = _stub_delete(monkeypatch, (rule,))
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(core_people.delete_person(PID, delete_faces=delete_faces))
+    assert raised.value.status_code == 409
+    assert raised.value.detail['error'] == 'person_has_exclusion_rules'
+    assert started == []
+    other = ActiveRule(2, 'person', 'hide', {'entity_key': 6}, person_key=6)
+    _stub_delete(monkeypatch, (other,))
+    assert asyncio.run(core_people.delete_person(PID, delete_faces=delete_faces)).job_id == 'job-1'
+
+
 def test_a_merge_of_a_person_into_itself_is_400(client: TestClient) -> None:
     resp = client.post('/persons/merge', json={'source_person_id': PID, 'target_person_id': PID})
     assert resp.status_code == 400
@@ -191,16 +257,12 @@ def test_a_face_without_a_stored_crop_has_no_thumbnail_and_no_engine_call(
     assert asyncio.run(core_face_thumbs.stored_thumbnails([])) == {}
 
 
-def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import contextlib
-    import datetime as dt
-    from types import SimpleNamespace
-    from typing import Any
+HIDE_VIEW = ViewFilter(where=('s.hidden = false',), params={'xv_1': 1})
 
-    from src.db.repos import core_people_reads, core_reads
 
+def _stub_detail(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]:
+    """The reads of ``person_detail`` stubbed around the person 5 with two faces, on photos 10 and
+    11 (only 10 is stored); the view arguments each count and page read got, in order."""
     person = SimpleNamespace(
         entity_key=5, person_id=uuid.UUID(int=5), name='Ana', cover_face_id=None
     )
@@ -210,6 +272,7 @@ def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
         10, uuid.UUID(int=10), 'mine-10', {'image_path': '/a/10.jpg'}, 64, 48, 5,
         dt.datetime(2026, 1, 1, tzinfo=dt.UTC), b'', 'k',
     )  # fmt: skip
+    seen: list[Any] = []
 
     @contextlib.asynccontextmanager
     async def tx(_s: object, _p: object) -> Any:
@@ -218,10 +281,12 @@ def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
     async def require(_s: object, _p: object, _id: str) -> Any:
         return person
 
-    async def counts(_s: object, _p: object, _k: list[int]) -> dict[int, int]:
+    async def counts(_s: object, _p: object, _k: list[int], *view: Any) -> dict[int, int]:
+        seen.append(('counts', *view))
         return {5: 2}
 
-    async def faces(*_a: object) -> list[Any]:
+    async def faces(*args: Any) -> list[Any]:
+        seen.append(('faces', *args[4:]))
         return [kept, lost]
 
     async def photos(_s: object, _p: object, _k: list[int]) -> dict[int, Any]:
@@ -230,16 +295,114 @@ def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
     async def thumbs(_f: list[Any]) -> dict[str, str]:
         return {uuid.UUID(int=1).hex: 'dGh1bWI='}
 
+    async def the_view(_s: object, _p: object) -> ViewFilter:
+        return view
+
     monkeypatch.setattr(core_people, 'project_tx', tx)
     monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people, 'view_filter', the_view)
     monkeypatch.setattr(core_people.listing, 'require_person', require)
     monkeypatch.setattr(core_people.listing, 'person_wire', lambda p: str(p))
     monkeypatch.setattr(core_people.reads, 'face_counts_of_persons', counts)
     monkeypatch.setattr(core_people.reads, 'faces_of_person_page', faces)
     monkeypatch.setattr(core_people.photo_reads, 'photos_by_keys', photos)
     monkeypatch.setattr(core_people, 'stored_thumbnails', thumbs)
+    return seen
+
+
+def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_detail(monkeypatch, ViewFilter())
     detail = asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
     assert (detail.name, detail.face_count) == ('Ana', 2)
     [face] = detail.faces
     assert (face.image_id, face.image_path) == ('mine-10', '/a/10.jpg')
     assert (face.thumbnail_b64, face.quality) == ('dGh1bWI=', 0.7)
+
+
+def test_a_person_detail_counts_and_lists_the_faces_through_the_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _stub_detail(monkeypatch, HIDE_VIEW)
+    asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+    assert sorted(seen) == [
+        ('counts', HIDE_VIEW.where, HIDE_VIEW.params),
+        ('faces', HIDE_VIEW.where, HIDE_VIEW.params),
+    ]
+
+
+def test_a_person_a_hide_rule_names_is_404_as_in_the_people_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hidden = ViewFilter(where=HIDE_VIEW.where, params={}, hidden_persons=frozenset({5}))
+    seen = _stub_detail(monkeypatch, hidden)
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+    assert raised.value.status_code == 404
+    assert seen == []
+
+
+def test_the_cluster_result_counts_no_person_a_hide_rule_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit L4: ``n_persons`` is the people list's count; the run's own stored statistics carry no
+    id and stay as the run wrote them."""
+    asked: list[Any] = []
+    hidden = ViewFilter(hidden_persons=frozenset({9, 5}))
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: object, _p: object) -> Any:
+        yield
+
+    async def status(_s: object, _p: object) -> Any:
+        return SimpleNamespace(faces_total=40, faces_total_capped=False)
+
+    async def last(*_a: Any) -> tuple[str, dt.datetime]:
+        return 'job-9', dt.datetime(2026, 11, 23, 10, tzinfo=dt.UTC)
+
+    async def persons(_s: object, _p: object, skipped: list[int]) -> int:
+        asked.append(skipped)
+        return 6
+
+    async def the_view(_s: object, _p: object) -> ViewFilter:
+        return hidden
+
+    monkeypatch.setattr(core_people, 'project_tx', tx)
+    monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people, 'view_filter', the_view)
+    monkeypatch.setattr(core_people.grouping, 'status', status)
+    monkeypatch.setattr(core_people.reads, 'last_grouping_job', last)
+    monkeypatch.setattr(core_people.reads, 'persons_with_photos', persons)
+    result = asyncio.run(core_people.grouping_result(None))  # type: ignore[arg-type]
+    assert result is not None
+    assert (result.n_persons, asked) == (6, [[5, 9]])
+
+
+def test_the_person_list_takes_its_covers_and_counts_through_the_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    covered = uuid.UUID(int=8)
+    row = {
+        'entity_key': 5, 'entity_id': uuid.UUID(int=5), 'name': 'Ana', 'hidden': False,
+        'member_count': 3, 'revision': 1, 'state': 'active', 'cover_face_id': covered,
+    }  # fmt: skip
+    seen = _stub_detail(monkeypatch, HIDE_VIEW)
+
+    async def page(*_a: Any, **_k: Any) -> list[Any]:
+        return [row]
+
+    async def viewed(_s: object, _p: object, view: ViewFilter, rows: list[Any]) -> list[Any]:
+        assert view is HIDE_VIEW
+        return [dataclasses.replace(r, cover_face_id=None) for r in rows]
+
+    async def covers(_s: object, _p: object, ids: list[uuid.UUID]) -> dict[Any, Any]:
+        assert ids == []
+        return {}
+
+    monkeypatch.setattr(core_people.library_reads, 'people_page', page)
+    monkeypatch.setattr(core_people.listing, 'viewed_rows', viewed)
+    monkeypatch.setattr(core_people.reads, 'faces_by_ids', covers)
+    [person] = asyncio.run(core_people.list_persons(None, 10))  # type: ignore[arg-type]
+    assert (person.reference_face_id, person.reference_thumbnail) == (None, None)
+    assert seen == [('counts', HIDE_VIEW.where, HIDE_VIEW.params)]

@@ -5,8 +5,16 @@
  */
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type { Person } from '$contracts/ts/libraryWire';
-import { newRulePath } from '$lib/components/library/exclusions/exclusionLabels';
 import { libraryHref } from '$lib/library/libraryUrl';
+
+/** The exact page of the rule form that prefills a subject. */
+export function newRulePath(
+  kind: 'person' | 'class',
+  subject: string,
+): `/library/exclusions?${string}` {
+  const params = new URLSearchParams({ new: kind, [kind]: subject });
+  return `/library/exclusions?${params.toString()}`;
+}
 
 export function excludePersonItems(person: Person): MenuItem[] {
   return [

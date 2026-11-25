@@ -15,7 +15,9 @@ from src.config.job_kinds import (
     gpu_train,
     infra,
     library_albums,
+    library_calendar,
     library_erasure,
+    library_events,
     library_metadata,
     library_organise,
     library_people,
@@ -64,6 +66,8 @@ _MODULES = (
     library_albums,
     library_send,
     library_places,
+    library_events,
+    library_calendar,
 )
 
 

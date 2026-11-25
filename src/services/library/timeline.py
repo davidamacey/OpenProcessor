@@ -29,6 +29,7 @@ from src.db.queries.library_filter import (
     row_sql,
     summary_buckets_sql,
 )
+from src.db.queries.library_filter.exclusions import hidden_months_sql
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.photo_reads import pin_image_ids
@@ -337,22 +338,28 @@ async def _summary_rows(
     built: query.BuiltList,
     vis: Sequence[int],
     granularity: str,
+    left_out: Mapping[dt.date, int],
 ) -> tuple[list[_Row], int]:
-    """The dated buckets and the undated count from ``sum_timeline_now``; the first and last time of
-    each non-empty bucket by two index probes in one statement."""
+    """The dated buckets and the undated count from ``sum_timeline_now``, less the photos a view
+    takes out of each month (``left_out``, by the month's first day; ``UNDATED_BUCKET`` for the
+    photos with no date); the first and last time of each non-empty bucket by two index probes in
+    one statement."""
     found = await session.execute(
         text(summary_buckets_sql('sum_vis')), {'sum_project': project_id, 'sum_vis': list(vis)}
     )
     counts: dict[dt.datetime, int] = {}
     undated = 0
     for bucket, n in found.all():
+        left = int(n) - left_out.get(bucket, 0)
         if bucket == UNDATED_BUCKET:
-            undated = int(n)
+            undated = max(left, 0)
+            continue
+        if left <= 0:
             continue
         start = dt.datetime.combine(
             dt.date(bucket.year, 1 if granularity == 'year' else bucket.month, 1), dt.time()
         )
-        counts[start] = counts.get(start, 0) + int(n)
+        counts[start] = counts.get(start, 0) + left
     if not counts:
         return [], undated
     bounds = await session.execute(
@@ -386,7 +393,9 @@ async def timeline_buckets(
     """The buckets of the timeline, newest first, with ``undated`` last when it holds a photo.
 
     A filter that is a visibility list only reads the month summary (exact; ``year`` sums its
-    months); any other filter, and ``day``, groups the photos the builder keeps in one statement.
+    months), less per month the photos a view of hide rules takes out (``query.hidden_of``: read at a
+    cost that follows the hidden photos, not the library); any other filter, and ``day``, groups the
+    photos the builder keeps in one statement.
 
     Raises:
         FilterNotMovedError, ValueError: a pending field or a malformed value (400).
@@ -396,9 +405,20 @@ async def timeline_buckets(
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, f)
         built = query.build(scope, spec)
-        vis = query.summary_vis_of(spec)
-        if vis is not None and q.granularity != 'day':
-            rows, undated = await _summary_rows(session, project_id, built, vis, q.granularity)
+        vis = query.summary_vis_of(scope, spec)
+        day = q.granularity == 'day'
+        hidden = None if vis is not None or day else query.hidden_of(scope, spec)
+        left_out: dict[dt.date, int] = {}
+        if hidden is not None:
+            vis = hidden.vis
+            found = await session.execute(
+                text(hidden_months_sql(hidden.candidates, hidden.where)), dict(hidden.params)
+            )
+            left_out = {bucket: int(n) for bucket, n in found.all()}
+        if vis is not None and not day:
+            rows, undated = await _summary_rows(
+                session, project_id, built, vis, q.granularity, left_out
+            )
         else:
             rows, undated = await _grouped_rows(session, built, q.granularity)
     buckets = [

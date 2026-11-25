@@ -106,6 +106,7 @@ export interface CalendarAccount {
 export interface CalendarAccounts {
   accounts: CalendarAccount[];
   google_client_configured: boolean;
+  labels: CalendarLabels;
 }
 
 export interface CalendarDisconnect {
@@ -116,6 +117,7 @@ export interface CalendarDisconnect {
 
 export interface CalendarDisconnectQuery {
   purge: boolean;
+  dry_run: boolean;
 }
 
 export interface CalendarEventRow {
@@ -141,6 +143,12 @@ export interface CalendarEventsQuery {
   limit: number;
   from: string;
   to: string;
+}
+
+export interface CalendarLabels {
+  providers: Record<string, string>;
+  states: Record<string, string>;
+  match_states: Record<string, string>;
 }
 
 export interface CalendarMatch {
@@ -346,6 +354,8 @@ export interface CullingSuggestionsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface DateRangeSubject {
@@ -426,11 +436,18 @@ export interface EventsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   kind: string | null;
 }
 
 export interface EventsRebuildRequest {
   scope: string;
+}
+
+export interface EvidenceWord {
+  value: string;
+  label: string;
 }
 
 export interface ExcludedBy {
@@ -462,10 +479,11 @@ export interface ExclusionCandidates {
 }
 
 export interface ExclusionCoverage {
-  n_excluded: number;
+  n_excluded: number | null;
   n_candidates: number;
   n_reviewed: number;
-  n_waiting_faces: number;
+  n_waiting_faces: number | null;
+  waiting_note: string | null;
   last_sweep_at: string | null;
   last_sweep_state: string | null;
   thresholds: Record<string, number>;
@@ -482,10 +500,17 @@ export interface ExclusionDecisionRequest {
   decision: string;
 }
 
+export interface ExclusionOptions {
+  levels: LevelWord[];
+  subject_kinds: KindWord[];
+  evidence: EvidenceWord[];
+  sweep_states: SweepStateWord[];
+}
+
 export interface ExclusionPreview {
-  by_surface: Record<string, number>;
+  by_surface: Record<string, number | null>;
   n_candidates: number;
-  n_waiting: number;
+  n_waiting: number | null;
 }
 
 export interface ExclusionPreviewRequest {
@@ -512,9 +537,9 @@ export interface ExclusionRule {
   level: string;
   enabled: boolean;
   note: string | null;
-  n_excluded: number;
+  n_excluded: number | null;
   n_candidates: number;
-  n_waiting: number;
+  n_waiting: number | null;
   revision: number;
   updated_at: string;
 }
@@ -535,6 +560,7 @@ export interface ExclusionRulePatch {
 
 export interface ExclusionRules {
   rules: ExclusionRule[];
+  options: ExclusionOptions;
 }
 
 export interface ExistingProjectTarget {
@@ -604,6 +630,8 @@ export interface FacetsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   fields: string[];
   limit: number;
 }
@@ -733,6 +761,19 @@ export interface IdentityTextPolicyUpdate {
   expected_revision: number;
 }
 
+export interface IdentityTextWord {
+  label: string;
+  help: string;
+}
+
+export interface IdentityTextWords {
+  modes: Record<string, IdentityTextWord>;
+  matches: Record<string, IdentityTextWord>;
+  tiers: Record<string, IdentityTextWord>;
+  off_sentence: string;
+  no_photos_sentence: string;
+}
+
 export interface ItemFilter {
   class_names: string[];
   exclude_class_names: string[];
@@ -841,6 +882,18 @@ export interface KeywordsRequest {
   dry_run: boolean;
 }
 
+export interface KindWord {
+  value: string;
+  label: string;
+  help: string;
+}
+
+export interface LevelWord {
+  value: string;
+  label: string;
+  help: string;
+}
+
 export interface LibraryFilter {
   taken_from: string | null;
   taken_to: string | null;
@@ -863,6 +916,8 @@ export interface LibraryFilter {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface LibraryOpResponse {
@@ -961,6 +1016,7 @@ export interface MeaningItem {
   group: string;
   count: number;
   count_capped: boolean;
+  threshold: string;
 }
 
 export interface MeaningPage {
@@ -1208,6 +1264,8 @@ export interface NeighboursQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   context: string;
 }
 
@@ -1338,6 +1396,8 @@ export interface PersonPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface PersonSubject {
@@ -1512,6 +1572,8 @@ export interface PlacesQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   level: string;
   parent: string | null;
 }
@@ -1628,30 +1690,6 @@ export interface RepresentativeBox {
   same_text_as: string;
 }
 
-export interface ReviewFaceCard {
-  face_id: string;
-  image_id: string;
-  thumbnail_url: string;
-  score: number | null;
-  state: string;
-  quality: number | null;
-  rule_id: string | null;
-}
-
-export interface ReviewFaces {
-  next_cursor: string | null;
-  total: number;
-  total_capped: boolean;
-  total_unknown: boolean;
-  faces: ReviewFaceCard[];
-}
-
-export interface ReviewFacesQuery {
-  cursor: string | null;
-  limit: number;
-  person_id: string | null;
-}
-
 export interface RuleCondition {
   field: string;
   op: string;
@@ -1718,6 +1756,8 @@ export interface SearchQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   q: string | null;
   example_image_id: string | null;
 }
@@ -1883,6 +1923,8 @@ export interface StacksQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface SuggestItem {
@@ -1893,6 +1935,11 @@ export interface SuggestItem {
 
 export interface SuggestQuery {
   q: string;
+}
+
+export interface SweepStateWord {
+  value: string;
+  label: string;
 }
 
 export interface TextRequest {
@@ -1944,6 +1991,8 @@ export interface TimelineBucketsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   granularity: string;
 }
 
@@ -1989,6 +2038,8 @@ export interface TimelineLocateQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -2040,6 +2091,8 @@ export interface TimelinePhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   bucket: string;
   order: string;
 }

@@ -6,7 +6,8 @@
    */
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { AuditRow, ExclusionCoverage } from '$contracts/ts/libraryWire';
-  import { SWEEP_STATE_LABELS } from '$lib/components/library/exclusions/exclusionLabels';
+  import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
+  import { formatCount } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
 
@@ -17,9 +18,12 @@
 
   const when = (iso: string): string => new Date(iso).toLocaleString();
   const stateLabel = (state: string | null): string =>
-    state === null ? 'Not run yet' : (SWEEP_STATE_LABELS[state] ?? state);
+    state === null ? 'Not run yet' : exclusionWords.sweepState(state);
+  $effect(() => {
+    void exclusionWords.ensure();
+  });
 
-  const FACTS = $derived<[string, number][]>([
+  const FACTS = $derived<[string, number | null][]>([
     ['Photos left out', coverage.n_excluded],
     ['Photos to review', coverage.n_candidates],
     ['Photos reviewed', coverage.n_reviewed],
@@ -51,7 +55,7 @@
 </script>
 
 <div data-testid="coverage">
-  {#if coverage.n_waiting_faces > 0}
+  {#if coverage.n_waiting_faces != null && coverage.n_waiting_faces > 0}
     <p
       class="mb-3 rounded-card border border-warn-line bg-warn-soft p-3 text-body text-warn-text"
       role="status"
@@ -63,12 +67,21 @@
       {coverage.n_waiting_faces === 1 ? 'it' : 'them'}. It is not finished until they are.
     </p>
   {/if}
+  {#if coverage.waiting_note}
+    <p
+      class="mb-3 rounded-card border border-warn-line bg-warn-soft p-3 text-body text-warn-text"
+      role="status"
+      data-testid="coverage-waiting-note"
+    >
+      {coverage.waiting_note}
+    </p>
+  {/if}
   <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="coverage-facts">
     {#each FACTS as [label, n] (label)}
       <div class="surface p-3">
         <dt class="text-meta text-fg-3">{label}</dt>
         <dd class="text-kpi font-semibold text-fg-1 tabular-nums">
-          {n.toLocaleString()}
+          {formatCount(n)}
         </dd>
       </div>
     {/each}

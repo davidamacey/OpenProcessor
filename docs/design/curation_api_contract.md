@@ -904,7 +904,8 @@ profile's `text_reader`:
   `true` or `false` when both valid readings exist, else `null`.
 - `text_choice` is why the chosen reading won: `readers_agree`,
   `vlm_preferred`, `vlm_only`, `ocr_only`, `ocr_mode`, `vlm_invalid`,
-  `no_valid_reading` (`text` is `null`) or `human`.
+  `no_valid_reading` (`text` is `null`), `vote` (a vote over the frames of one object won) or
+  `human`.
 - `text_vlm_invalid` says why a VLM reading is not text: `placeholder`,
   `no_reading`, `sequence`, `charset`, `too_short`, `too_long`, `format`.
 - The rules and the choice values are served as `text_rules` and
@@ -3056,7 +3057,7 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 ## Text on an object: wire models and routes
 
 The models are in `src/schemas/curation/library_identity_text.py`; the routes are workspace routes under
-`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library), and none of them is built yet. The
+`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET identity_text/groups` and `GET identity_text/words` are built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
 mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
 
@@ -3064,19 +3065,21 @@ mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project
 |---|---|---|
 | `GET identity_text/policy` | none | `IdentityTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
 | `PUT identity_text/policy` | `IdentityTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `IdentityTextPolicy`; `409 revision_conflict` and `422 identity_text_mode_above_ceiling` carry `IdentityTextErrorDetail`; the first call of a project creates its row |
-| `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` (folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); only confident readings; no group while the effective mode is `off` |
+| `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
+| `GET identity_text/words` | none | `IdentityTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
 | `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter` and an optional `reader` mode; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `POST region_text/vote` | `RegionTextVoteRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `GET region_text/runs` | `PageQuery` | `RegionTextRuns`: runs with codes and counts, never a reading |
 
-A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`. The box wire (`region_boxes[]` and a
-test-run candidate) gains `text_tier`, `text_frames`, `text_frames_agree` and `text_vote_id`, all `null` until a vote fills them;
+A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`, and answers `400 identity_text_off` to a text search while the effective mode is `off` for a project whose active region profile has `identity_text` set. The box wire (`region_boxes[]` and a
+test-run candidate) gains `text_tier` (`partial` or `none` today: no profile ships a confident cut), `text_frames`, `text_frames_agree` and `text_vote_id` (the last three `null` until a vote fills them), and carries no `text*` field at all while the effective mode is `off` for such a project;
 `text_norm` and `text_fold` stay storage-only.
 
 ## Library wire models: curate (lane W-B, chapter 5)
 
 The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
-`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet. `{L}` is
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes other than `sweep`, `candidates` and `decide` are served, the
+stack and culling routes are not yet. `{L}` is
 `/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
 
 | Route | Request | Response |
@@ -3091,7 +3094,6 @@ The models of exclusions, stacks and assisted culling are in `src/schemas/curati
 | `GET {L}/exclusions/{rule_id}/candidates` | `PageQuery` | `ExclusionCandidates` |
 | `POST {L}/exclusions/{rule_id}/candidates/decide` | `ExclusionDecisionRequest` | `LibraryOpResponse` |
 | `POST {L}/exclusions/reset` | `ExclusionResetRequest` | `ExclusionResetResponse` |
-| `GET {L}/review/faces` | `ReviewFacesQuery` | `ReviewFaces` (a `FaceCard` and its `rule_id`) |
 | `GET {L}/stacks` | `StacksQuery` (the library filter and the page) | `Stacks` |
 | `GET {L}/stacks/{group_id}` | | `Stack` |
 | `POST {L}/stacks/{group_id}/top` | `StackTopRequest` (with `expected_revision`) | `Stack` |
@@ -3107,6 +3109,35 @@ name), `TextSubject`, `DateRangeSubject` (`from`, `to`), `AnnualDateSubject` (`m
 (`country_code`, `admin1`, `locality`, or `bbox`) and `AlbumSubject` (`album_id`); a subject that is not the model of its kind is refused.
 A `PATCH` changes only what is sent (`note: null` clears the note). `ExclusionResetRequest` and `POST {L}/trash/empty` work alike: the person
 confirms the count they saw unless it is a dry run.
+
+### Exclusion rules: refusals, unknown counts and what the surfaces read
+
+Error codes of the exclusion routes (the `ErrorCode` list of `src/schemas/curation/config_common.py`):
+
+| Status, code | When |
+|---|---|
+| 422 `holiday_rule_not_available` | a yearly date given by a holiday |
+| 422 `text_rule_invalid` | a text rule whose text has no word to match, or only `-word` terms (create and preview) |
+| 422 `location_policy_drop` | a place rule made or turned on while the location policy is `drop` |
+| 409 `place_rules_enabled` | the location policy switched to `drop` while an enabled place rule exists |
+| 409 `already_undone` | a second undo of one `exclusion_rule_delete` operation (the status is re-read under a row lock) |
+| 409 `person_has_exclusion_rules` | core `DELETE /persons/{person_id}`, with or without `delete_faces`, while an enabled rule names the person; forgetting the person removes both |
+
+`ExclusionRule.n_excluded`, `n_waiting`, `ExclusionCoverage.n_excluded`, `n_waiting_faces` and the values of
+`ExclusionPreview.by_surface` and `n_waiting` are `int | null`: each is counted from its rule's own index in a
+2 second budget and is `null` when it ran over. `ExclusionCoverage.waiting_note` is a served sentence (or
+`null`) given for a person rule while `OP_FACES_ENABLED=false`.
+
+What the other surfaces serve under a hide rule: `GET {L}/people/{person_id}` answers 404 for a person a rule
+names and counts its faces in view (the writes of people answer with the page whatever the rules say);
+`GET {L}/albums` leaves out an album a rule names and an album whose members are all hidden, its `total`
+likewise, ordered by the stored `member_count`; the search suggestions leave out the classes, keywords and
+text a rule names; the core `GET /persons/{person_id}` answers 404 for a hidden person and
+`grouping_result.n_persons` leaves hidden persons out; a track (video or GPX) overlapping a hidden date
+range or meeting a hidden place is dropped from the track lists; the near-duplicate run statistics
+(`dedup_groups`, `grouped_members`, `largest_group`) are the run's own numbers and carry no id. A send to
+project applies the rules again when it copies a page and counts the photos they take in
+`n_left_out_by_rules`.
 
 ### Library filter: stacks and quality
 

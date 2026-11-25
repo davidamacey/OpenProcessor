@@ -33,6 +33,7 @@ GOOGLE_ID = 'acct-google'
 ICS_ID = 'acct-ics'
 SOURCE_FAMILY = 'src-family'
 SOURCE_WORK = 'src-work'
+SENTENCE_CANCELLED = 'The Google sign-in was cancelled; nothing was connected.'
 SENTENCE_STALE_SIGN_IN = 'That sign-in has expired. Press Connect Google Calendar to start again.'
 SENTENCE_STALE_SETTINGS = 'The settings changed since you opened them. Reload and try again.'
 

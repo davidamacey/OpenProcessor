@@ -41,6 +41,7 @@ SETTINGS_COLUMNS = (
     'search',
     'location_policy',
     'training_set',
+    'library',
 )
 
 
@@ -54,6 +55,7 @@ class SettingsRow:
     search: dict[str, Any] | None
     location_policy: str
     training_set: dict[str, Any] | None
+    library: dict[str, Any]
     revision: int
     updated_at: dt.datetime
     updated_by: str
@@ -100,6 +102,7 @@ def _settings_row(row: ProjectSettings) -> SettingsRow:
         row.search,
         row.location_policy,
         row.training_set,
+        row.library,
         row.revision,
         row.updated_at,
         row.updated_by,
@@ -116,6 +119,22 @@ async def get_settings(
         stmt = stmt.with_for_update()
     row = (await session.execute(stmt)).scalar_one_or_none()
     return None if row is None else _settings_row(row)
+
+
+async def merge_library_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Mapping[str, Any], *, by: str
+) -> None:
+    """Merge machine-written keys into the ``library`` column without moving the revision: a job's
+    note (the suggested home place) never makes a person's open settings screen stale. The row is
+    created when the project has none."""
+    await session.execute(
+        pg_insert(ProjectSettings)
+        .values(project_id=project_id, library=dict(keys), updated_by=by)
+        .on_conflict_do_update(
+            index_elements=['project_id'],
+            set_={'library': ProjectSettings.library.op('||')(dict(keys))},
+        )
+    )
 
 
 async def put_settings(

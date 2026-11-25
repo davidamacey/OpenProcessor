@@ -67,6 +67,10 @@ class BoxReading:
     conf_char_min: float | None
     jurisdiction: str | None
     jurisdiction_conf: float | None
+    tier: str | None = None
+    vote_id: uuid.UUID | None = None
+    n_frames: int | None = None
+    n_agree: int | None = None
 
 
 TextConsensus = Callable[[Sequence[BoxReading]], MachineText | None]
@@ -214,7 +218,8 @@ async def load_item_inputs(
         select(
             BoxText.box_key, BoxText.reader, BoxText.text, BoxText.text_raw, BoxText.text_frame,
             BoxText.invalid, BoxText.confidence, BoxText.conf_char_min, BoxText.jurisdiction,
-            BoxText.jurisdiction_conf, Analyser.name.label('analyser_name'),
+            BoxText.jurisdiction_conf, BoxText.tier, BoxText.vote_id, BoxText.n_frames,
+            BoxText.n_agree, Analyser.name.label('analyser_name'),
             Analyser.version.label('analyser_version'),
         )
         .join(RegionBox, RegionBox.box_key == BoxText.box_key)
@@ -226,6 +231,7 @@ async def load_item_inputs(
             BoxReading(
                 r.reader, r.analyser_name, r.analyser_version, r.text, r.text_raw, r.text_frame,
                 r.invalid, r.confidence, r.conf_char_min, r.jurisdiction, r.jurisdiction_conf,
+                r.tier, r.vote_id, r.n_frames, r.n_agree,
             )
         )  # fmt: skip
     claims = await load_claims_for_items(session, keys)

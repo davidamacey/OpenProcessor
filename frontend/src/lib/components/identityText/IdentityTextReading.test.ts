@@ -1,16 +1,26 @@
 /**
  * `<IdentityTextReading>`: what the box panel says about a reading that a vote over the frames of
  * one object decided: the confidence tier, how many frames agree, and the vote id behind a button.
- * It draws nothing for a box without these fields (no vote, or text not stored).
+ * It draws nothing for a box without these fields (no vote, or text off).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IdentityTextReading from './IdentityTextReading.svelte';
+import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
 import { makeSlotBox } from '$lib/test/fixtures/slotBox';
 import type { SlotBox } from '$lib/annotations/types';
 
+vi.mock('$lib/api_identityText', async () => {
+  const { WORDS_FIXTURE } = await import('$lib/identityText/wordsFixture');
+  return { getIdentityTextWords: vi.fn().mockResolvedValue(WORDS_FIXTURE) };
+});
+
 let target: HTMLDivElement | undefined;
 let instance: unknown;
+
+beforeEach(() => {
+  identityTextWords.reset();
+});
 
 afterEach(() => {
   if (instance) unmount(instance);
@@ -33,9 +43,9 @@ function render(over: Partial<SlotBox>): HTMLDivElement {
 const words = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 describe('the reading of a box', () => {
-  it('says the tier and how many frames agree', () => {
+  it('says the served words of the tier and how many frames agree', async () => {
     const el = render({ textTier: 'confident', textFrames: 6, textFramesAgree: 5 });
-    expect(words(el)).toContain('Reading confidence: Confident');
+    await vi.waitFor(() => expect(words(el)).toContain('Reading confidence: Sure'));
     expect(words(el)).toContain('5 of 6 frames agree');
   });
 

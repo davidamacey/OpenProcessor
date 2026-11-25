@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The groups of text on an object: items whose boxes carry one text, largest group first. A
+   * The groups of text on an object: items whose boxes carry one text, in the order of the texts. A
    * card shows one picture of the group, its text and its count, and opens the group's photos.
    * Texts, counts and dates are the server's; while the mode is off the server answers no group
    * and the list says nothing is stored.
@@ -81,7 +81,7 @@
   />
 {:else}
   <p class="mb-3 text-meta text-fg-2" data-testid="groups-total">
-    {pluralTotal(pager.total, pager.totalCapped, 'group')}, largest first
+    {pluralTotal(pager.total, pager.totalCapped, 'group')}, in text order
   </p>
   <ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="groups-grid">
     {#each pager.items as group (group.representative.same_text_as)}

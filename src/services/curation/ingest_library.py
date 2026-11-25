@@ -1,8 +1,8 @@
 """What ingest stores for a library project besides objects: faces, their vectors and states, the
-photo's whole-photo text, its search row and the ledger rows that say which photos went through
+photo's sharpness and exposure, its whole-photo text, its search row and the ledger rows that say which photos went through
 which analyser.
 
-The engine stage reads the engine's face and text answers into a :class:`LibraryAnswer` with the
+The engine stage reads the engine's face, text and quality answers into a :class:`LibraryAnswer` with the
 parsers the public routes use (:func:`~src.services.engine_inference.face_result`,
 :func:`~src.services.engine_inference.ocr_result`); :func:`store_library` writes it in the group's
 transaction of :func:`~src.services.curation.ingest_index.commit_group`, after the photos, items
@@ -21,6 +21,7 @@ from src.db.repos.analysers import (
     face_detector_analyser,
     face_grouping_analyser,
     photo_text_analyser,
+    signals_analyser,
 )
 from src.db.repos.faces import face_keys_by_id, lock_faces
 from src.db.repos.gallery_state import store_face_states
@@ -28,8 +29,10 @@ from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.text_search import put_photo_text
 from src.db.repos.vectors import VectorRow, insert_vectors
+from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
+from src.domain.quality_signals import QualityValues, photo_quality
 from src.domain.wire_ids import to_uuid
 from src.services.engine_inference import (
     FACE_CONFIDENCE,
@@ -42,7 +45,7 @@ from src.services.engine_inference import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,8 +53,8 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
 
 #: The engine branches a library photo tolerates failing: the photo is still stored, the face
-#: ledger row says ``failed`` and no text rows are written.
-LIBRARY_BRANCHES = frozenset({'faces', 'face_embed', 'ocr'})
+#: ledger row says ``failed``, no text rows are written and no ``photo_signals`` row is made.
+LIBRARY_BRANCHES = frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
 FaceStatus = Literal['done', 'failed', 'skipped']
 
@@ -69,6 +72,9 @@ class LibraryAnswer:
     faces_status: FaceStatus
     faces_reason: str | None = None
     """The engine's reason when ``faces_status`` is ``failed``."""
+    signals: QualityValues | None = None
+    """The photo's sharpness and exposure; ``None`` when the plan did not ask for the ``signals``
+    branch or it failed."""
 
 
 def is_library() -> bool:
@@ -104,7 +110,14 @@ def library_answer(
         if not text_on or eng.branch_error('ocr')
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
-    return LibraryAnswer(faces, text, status, reason)
+    return LibraryAnswer(faces, text, status, reason, _signals(eng))
+
+
+def _signals(eng: Engine) -> QualityValues | None:
+    """The values of the ``signals`` branch's ``quality_sums``, ``None`` when it did not run."""
+    if eng.branch_error('signals') or wire.QUALITY_SUMS not in eng.outputs:
+        return None
+    return photo_quality(eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(), eng.width, eng.height)
 
 
 def encoder_targets() -> tuple[Target, ...]:
@@ -129,6 +142,8 @@ class LibraryAnalysers:
     face: int
     text: int
     grouping: int
+    signals: int | None
+    """``None`` when no photo of the group carries signals."""
 
 
 @dataclass(frozen=True)
@@ -140,6 +155,8 @@ class LibraryRows:
     """Face id to its vector."""
     text: dict[int, list[dict[str, Any]]]
     """Photo key to its whole-photo lines; absent when the text branch did not run."""
+    signals: list[dict[str, Any]]
+    """One ``photo_signals`` row per photo whose answer carries the signals."""
     ledger: list[LedgerEntry]
 
 
@@ -157,12 +174,13 @@ def _face_rows(
     if faces is None:
         return [], []
     rows = []
-    for i, (box, marks, score, quality) in enumerate(
+    for i, (box, marks, score, quality, sharp) in enumerate(
         zip(
             faces['face_boxes'],
             faces['face_landmarks'],
             faces['face_scores'],
             faces['face_quality'],
+            faces['face_sharpness'],
             strict=True,
         )
     ):
@@ -175,6 +193,7 @@ def _face_rows(
                 'landmarks': marks,
                 'det_score': score,
                 'quality': quality,
+                'sharpness': sharp,
                 'yaw_deg': yaw_deg(marks, photo.width, photo.height),
                 'eyes_open': None,
                 'side_px': side_px(box, photo.width, photo.height),
@@ -214,19 +233,52 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}
     ledger: list[LedgerEntry] = []
+    signals: list[dict[str, Any]] = []
     for photo in photos:
         rows, vecs = _face_rows(photo, analysers.face)
         faces += rows
         vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
         if photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
+        values = photo.answer.signals
+        if values is not None:
+            if analysers.signals is None:
+                raise ValueError('a photo carries signals but the group has no signals analyser')
+            signals.append(
+                {
+                    'photo_key': photo.photo_key,
+                    'analyser_id': analysers.signals,
+                    'sharpness': values.sharpness,
+                    'exposure': values.exposure,
+                }
+            )
         status = photo.answer.faces_status
         reason = photo.answer.faces_reason if status == 'failed' else None
         if status == 'skipped':
             reason = 'faces_disabled'
         ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
         ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
-    return LibraryRows(faces, vectors, text, ledger)
+    return LibraryRows(faces, vectors, text, signals, ledger)
+
+
+async def pending_face_work(session: AsyncSession, photo_keys: Iterable[int]) -> list[LedgerEntry]:
+    """Both face ledger rows ``pending`` for photos new to the bound library.
+
+    Every path that adds a photo to a library writes them in its transaction (INTERFACE section 7,
+    through :func:`~src.services.curation.ingest_index.store_new_photos`), so the hidden set of a
+    person rule finds each photo not yet checked for faces through ``ix_analysis_ledger_open`` and
+    never reads the library for a row that is not there. :func:`store_library` then records the
+    face branch's answer over the first row; a photo the engine gave no library answer keeps both
+    ``pending``.
+    """
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    kinds = (
+        ('face_detector', await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))),
+        ('face_grouping', await face_grouping_analyser(session)),
+    )
+    return [LedgerEntry(key, kind, analyser, 'pending') for key in keys for kind, analyser in kinds]
 
 
 async def store_library(
@@ -236,8 +288,8 @@ async def store_library(
     face_space: SpaceRow,
     photos: Sequence[LibraryPhoto],
 ) -> list[LedgerEntry]:
-    """Write the faces, face vectors and states, whole-photo text and search rows of the group's
-    new library photos, in the caller's transaction; the ledger entries for the caller to record.
+    """Write the faces (with their sharpness), face vectors and states, the photos' sharpness and
+    exposure, whole-photo text and search rows of the group's new library photos, in the caller's transaction; the ledger entries for the caller to record.
 
     The faces are new in this transaction, so nothing else holds them; their lock (rank 7, the
     last) is taken before their state is folded, as :func:`store_face_states` requires.
@@ -248,9 +300,14 @@ async def store_library(
         await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
         await photo_text_analyser(session, ocr_spec()),
         await face_grouping_analyser(session),
+        await signals_analyser(session) if any(p.answer.signals for p in photos) else None,
     )
     rows = library_rows(photos, analysers)
-    await upsert_results(session, project, [ResultWrite('faces', rows.faces)])
+    await upsert_results(
+        session,
+        project,
+        [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
+    )
     keys = await face_keys_by_id(session, project, [face_id.hex for face_id in rows.vectors])
     await insert_vectors(
         session,

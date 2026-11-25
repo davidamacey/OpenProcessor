@@ -12,11 +12,10 @@
   import { apiErrorText } from '$lib/api_errors';
   import { createExclusion } from '$lib/api_libraryExclusions';
   import {
-    LEVELS,
-    SUBJECT_KINDS,
+    exclusionWords,
     type Level,
     type SubjectKind,
-  } from '$lib/components/library/exclusions/exclusionLabels';
+  } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import RulePreview from '$lib/components/library/exclusions/RulePreview.svelte';
   import {
     emptyDraft,
@@ -41,8 +40,11 @@
   let failure = $state('');
 
   const request = $derived(requestOf(draft));
-  const kind = $derived(SUBJECT_KINDS.find((k) => k.value === draft.kind));
-  const level = $derived(LEVELS.find((l) => l.value === draft.level));
+  const kindHelp = $derived(exclusionWords.kindHelp(draft.kind));
+  const levelHelp = $derived(exclusionWords.levelHelp(draft.level));
+  $effect(() => {
+    void exclusionWords.ensure();
+  });
 
   function chooseKind(next: string): void {
     // A new kind starts empty: nothing typed for another kind is carried across.
@@ -86,11 +88,11 @@
         onchange={(e) => chooseKind(e.currentTarget.value)}
         data-testid="rule-kind"
       >
-        {#each SUBJECT_KINDS as k (k.value)}
+        {#each exclusionWords.kinds as k (k.value)}
           <option value={k.value}>{k.label}</option>
         {/each}
       </select>
-      {#if kind}<span class="mt-1 block text-caption text-fg-3">{kind.help}</span>{/if}
+      {#if kindHelp}<span class="mt-1 block text-caption text-fg-3">{kindHelp}</span>{/if}
     </label>
 
     {#key draft.kind}
@@ -104,12 +106,12 @@
         label="How much to exclude"
         showLabel
         value={draft.level}
-        options={LEVELS.map((l) => ({ value: l.value, label: l.label }))}
+        options={exclusionWords.levels.map((l) => ({ value: l.value, label: l.label }))}
         onchange={(v) => (draft.level = v as Level)}
       />
-      {#if level}
+      {#if levelHelp}
         <p class="mt-1 text-caption text-fg-3" data-testid="rule-level-help">
-          {level.help}
+          {levelHelp}
         </p>
       {/if}
     </div>

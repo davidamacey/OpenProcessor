@@ -134,7 +134,13 @@ def _reads_box_text(monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
             raise outcome
         return str(outcome)
 
+    async def allowed(_session: object, _project: object) -> None:
+        return None
+
     monkeypatch.setattr(_crop_params, 'same_text_key', key)
+    monkeypatch.setattr(
+        _crop_params, 'require_search_allowed', allowed
+    )  # tests/curation/test_identity_text_crops_gate.py
     monkeypatch.setattr(_crop_params, 'current_project_id', uuid.uuid4)
 
 

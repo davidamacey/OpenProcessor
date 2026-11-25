@@ -306,11 +306,22 @@ class MemoryTimeline(Base):
 
 
 class CalendarAccount(Base):
-    """A connected calendar account; the secret is sealed (``secret_key_id`` names the key)."""
+    """A connected calendar account; the secret is sealed (``secret_key_id`` names the key).
+
+    ``provider_subject`` is the provider's stable id of the person (Google's OpenID ``sub``) and is what
+    makes two sign-ins one account; ``display_name`` is the address, shown and never compared.
+    """
 
     __tablename__ = 'calendar_accounts'
     __table_args__ = (
         UniqueConstraint('project_id', 'account_id', name='uq_calendar_accounts_account_id'),
+        Index(
+            'uq_calendar_accounts_google_identity',
+            'provider_subject',
+            'project_id',
+            unique=True,
+            postgresql_where=text("provider = 'google'"),
+        ),
         check('provider', in_list('provider', CALENDAR_PROVIDERS)),
         check('status', in_list('status', CALENDAR_ACCOUNT_STATES)),
     )
@@ -320,6 +331,7 @@ class CalendarAccount(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
     provider: Mapped[str]
     display_name: Mapped[str]
+    provider_subject: Mapped[str | None]
     status: Mapped[str]
     secret_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
     secret_key_id: Mapped[str | None]
@@ -351,6 +363,8 @@ class CalendarSource(Base):
     time_zone: Mapped[str]
     sync_token: Mapped[str | None]
     full_synced_at: Mapped[dt.datetime | None]
+    instances_from: Mapped[dt.datetime | None]
+    instances_to: Mapped[dt.datetime | None]
 
 
 class CalendarEvent(Base):
@@ -358,7 +372,12 @@ class CalendarEvent(Base):
 
     ``ix_calendar_events_start`` and ``ix_calendar_events_date`` serve the window reads of
     ``GET calendar/events`` and of the matching (timed entries, all-day entries);
-    ``uq_calendar_events_source_external`` is the upsert key of a sync and serves the foreign key."""
+    ``recurrence`` holds the RRULE, RDATE and EXDATE lines of a recurring entry (the master, which a
+    read leaves out: its occurrences are stored as entries of their own, listed by Google, with
+    ``recurring_event_id`` set to the master) and ``ix_calendar_events_recurring`` finds the masters of a
+    calendar when the window of its occurrences is widened;
+    ``uq_calendar_events_source_external`` is the upsert key of a sync and serves the foreign key.
+    ``calendar_sources.instances_from`` and ``instances_to`` are the window the occurrences were listed for."""
 
     __tablename__ = 'calendar_events'
     __table_args__ = (
@@ -366,6 +385,18 @@ class CalendarEvent(Base):
         UniqueConstraint('source_key', 'external_id', name='uq_calendar_events_source_external'),
         fk_index('calendar_events', 'person_entity_key', partial=True),
         Index('ix_calendar_events_start', 'project_id', 'start_at'),
+        Index(
+            'ix_calendar_events_instances',
+            'source_key',
+            'recurring_event_id',
+            postgresql_where=text('recurring_event_id IS NOT NULL'),
+        ),
+        Index(
+            'ix_calendar_events_recurring',
+            'project_id',
+            'calendar_event_key',
+            postgresql_where=text('recurrence IS NOT NULL'),
+        ),
         Index(
             'ix_calendar_events_date',
             'project_id',
@@ -385,6 +416,7 @@ class CalendarEvent(Base):
     external_id: Mapped[str]
     recurring_event_id: Mapped[str | None]
     original_start: Mapped[dt.datetime | None]
+    recurrence: Mapped[list[str] | None] = mapped_column(ARRAY(Text()))
     summary: Mapped[str]
     description: Mapped[str | None]
     location_text: Mapped[str | None]

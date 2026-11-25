@@ -9,6 +9,7 @@ import dataclasses
 import re
 
 import pytest
+from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE
 
 from src.config import DetectionProfile
 
@@ -108,6 +109,8 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'TEXT_PLACEHOLDERS': 'XX11, YY22',
         'TEXT_REJECT_SEQUENCES': 'true',
         'TEXT_CONFUSABLES': '{"O": "0", "I": "1"}',
+        'IDENTITY_TEXT': 'true',
+        'TEXT_CONFIDENT_CHAR_MIN': '0.95',
         'SEGMENTER_TEXT_PROMPT': 'env prompt',
         'SECONDARY_SHAPE_GROUPS': 'group_a,group_b',
         'PARENT_CLASSES': 'car, Bus',
@@ -183,6 +186,8 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_placeholders == frozenset({'XX11', 'YY22'})
     assert profile.text_reject_sequences is True
     assert profile.text_confusables == {'O': '0', 'I': '1'}
+    assert profile.identity_text is True
+    assert profile.text_confident_char_min == 0.95
     assert profile.segmenter_text_prompt == 'env prompt'
     assert profile.secondary_shape_groups == frozenset({'group_a', 'group_b'})
     assert profile.assigns_class is True
@@ -230,3 +235,8 @@ def test_two_distinct_profiles_are_independent() -> None:
     assert region_a.text_hint_aspect_min != box.text_hint_aspect_min
     assert box.secondary_shape_groups == frozenset({'small_box', 'large_box'})
     assert region_a.secondary_shape_groups == frozenset()
+
+
+def test_the_shipped_example_marks_its_regions_as_identity_text_with_no_confident_tier() -> None:
+    assert EXAMPLE_LICENSE_PLATE_PROFILE.identity_text is True
+    assert EXAMPLE_LICENSE_PLATE_PROFILE.text_confident_char_min == 0.0

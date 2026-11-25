@@ -13,8 +13,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
-from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter import filter_conjuncts
 from src.db.repos import library_map_reads as reads, photo_reads
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -41,10 +39,10 @@ async def library_map_meta(
     async with project_tx(session, project_id):
         scope = await query.library_scope(session, project_id)
         policy = scope.location_policy or DEFAULT_LOCATION_POLICY
-        binder = Binder()
-        where = filter_conjuncts(LibraryFilterSpec(), scope, binder)
-        params = binder.params
-        located, unlocated, extent = await reads.counts_and_extent(session, where, params)
+        built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+        located, unlocated, extent = await reads.counts_and_extent(
+            session, built.where, built.params
+        )
     return map_cells.meta_of(
         policy,
         located,

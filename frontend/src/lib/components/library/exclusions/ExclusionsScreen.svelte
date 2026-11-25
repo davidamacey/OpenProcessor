@@ -23,6 +23,7 @@
     announceRuleAdded,
     setRuleEnabled,
   } from '$lib/components/library/exclusions/exclusionActs';
+  import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import ResetDialog from '$lib/components/library/exclusions/ResetDialog.svelte';
   import RuleEditor from '$lib/components/library/exclusions/RuleEditor.svelte';
   import RuleRow from '$lib/components/library/exclusions/RuleRow.svelte';
@@ -40,7 +41,9 @@
   async function load(quiet = false): Promise<void> {
     if (!quiet) status = 'loading';
     try {
-      rules = (await getExclusions()).rules;
+      const answer = await getExclusions();
+      exclusionWords.keep(answer.options);
+      rules = answer.rules;
       status = 'ready';
     } catch (e) {
       error = e;

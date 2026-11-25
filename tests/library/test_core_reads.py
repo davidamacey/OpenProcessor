@@ -166,7 +166,7 @@ def test_the_word_search_ranks_photos_and_reads_each_best_line(world: PeopleWorl
     _line(world, stop, 1, 'STOP sign ahead')
 
     async def search(session: Any, *, exact: bool, query: str) -> Any:
-        kwargs = {'exact': exact}
+        kwargs: dict[str, Any] = {'exact': exact}
         hits = await reads.ocr_hits(
             session, world.project, query, min_score=0.0, limit=10, **kwargs
         )

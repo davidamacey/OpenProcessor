@@ -265,7 +265,7 @@ async def test_the_summary_and_the_grouped_path_agree(
 ) -> None:
     for granularity in ('month', 'year'):
         summary = await _buckets(world, granularity=granularity)
-        monkeypatch.setattr(timeline.query, 'summary_vis_of', lambda _spec: None)
+        monkeypatch.setattr(timeline.query, 'summary_vis_of', lambda _scope, _spec: None)
         grouped = await _buckets(world, granularity=granularity)
         monkeypatch.undo()
         assert summary == grouped

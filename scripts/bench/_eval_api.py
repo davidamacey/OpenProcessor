@@ -62,6 +62,11 @@ class HttpApi:
         r.raise_for_status()
         return r.json()
 
+    def put(self, path: str, body: dict[str, Any]) -> Any:
+        r = self._client.put(self._prefix + path, json=body)
+        r.raise_for_status()
+        return r.json()
+
 
 def judge(bar: Bar, k: int, n: int, identities: int) -> dict[str, Any]:
     """The rate of ``k`` in ``n`` against ``bar``: ``verdict`` is pass, fail or too_few."""

@@ -59,9 +59,7 @@
   }
 
   const hrefOf = (t: PhotoMeaning): string =>
-    libraryHref(
-      `/library/things/${encodeURIComponent(t.meaning_id)}?label=${encodeURIComponent(t.label)}`,
-    );
+    libraryHref(`/library/things/${encodeURIComponent(t.meaning_id)}`);
 </script>
 
 <section class="px-4 py-3" aria-labelledby="info-things" data-testid="things-in-photo">

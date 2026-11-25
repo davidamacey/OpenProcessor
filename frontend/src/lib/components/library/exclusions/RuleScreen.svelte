@@ -30,11 +30,9 @@
     setRuleLevel,
   } from '$lib/components/library/exclusions/exclusionActs';
   import {
-    LEVELS,
-    kindLabel,
-    levelLabel,
+    exclusionWords,
     levelTone,
-  } from '$lib/components/library/exclusions/exclusionLabels';
+  } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
@@ -87,7 +85,10 @@
     await loadCoverage();
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    void exclusionWords.ensure();
+  });
 
   async function change(
     run: (r: ExclusionRule) => Promise<ExclusionRule | null>,
@@ -143,12 +144,12 @@
   {:else}
     <PageHeader
       title={rule.subject_label}
-      description="{kindLabel(rule.subject_kind)} rule, changed {new Date(
+      description="{exclusionWords.kind(rule.subject_kind)} rule, changed {new Date(
         rule.updated_at,
       ).toLocaleDateString()}"
     >
       {#snippet meta()}
-        <Chip tone={levelTone(rule!.level)}>{levelLabel(rule!.level)}</Chip>
+        <Chip tone={levelTone(rule!.level)}>{exclusionWords.level(rule!.level)}</Chip>
         {#if !rule!.enabled}<Chip icon="eye-off">Off</Chip>{/if}
       {/snippet}
       {#snippet actions()}
@@ -174,11 +175,14 @@
             label="How much to exclude"
             showLabel
             value={rule.level}
-            options={LEVELS.map((l) => ({ value: l.value, label: l.label }))}
+            options={exclusionWords.levels.map((l) => ({
+              value: l.value,
+              label: l.label,
+            }))}
             onchange={(v) => void change((r) => setRuleLevel(r, v))}
           />
           <p class="mt-1 text-caption text-fg-3" data-testid="rule-level-help">
-            {LEVELS.find((l) => l.value === rule!.level)?.help}
+            {exclusionWords.levelHelp(rule!.level)}
           </p>
         </div>
         <label

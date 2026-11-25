@@ -10,12 +10,17 @@ parameters, so a resumed job copies what the dry run counted.
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    import uuid
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    KeepPhotos = Callable[[AsyncSession, uuid.UUID, Sequence[int]], Awaitable[list[int]]]
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,10 @@ class SendSelection:
     existing_target: bool
     """The target was there before the send (it is not built or settled by the job)."""
     n_left_out_by_rules: int = 0
+    keep: KeepPhotos | None = field(default=None, compare=False)
+    """The keys of a page that may still leave the source, read again when the page is copied (the
+    library's created clauses as the rules are then: INTERFACE section 7, audit L6); ``None`` keeps
+    every key. Not a job parameter: the job that runs the send sets it."""
 
     def page(self, after: int, limit: int) -> tuple[tuple[int, ...], bool]:
         """The next up to ``limit`` keys above ``after``, and whether no key is left after them."""

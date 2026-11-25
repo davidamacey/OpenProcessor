@@ -7,6 +7,7 @@ from __future__ import annotations
 from calendar_stub import (
     GOOGLE_AUTH_HOST,
     GOOGLE_ID,
+    SENTENCE_CANCELLED,
     SENTENCE_STALE_SIGN_IN,
     SOURCE_WORK,
     STATE,
@@ -257,6 +258,32 @@ def test_the_return_from_google_on_the_root_page_ends_on_the_calendars_page(stub
     assert path.endswith('/library/calendar/accounts/google/complete')
     assert STATE in body['redirected_url'] and 'code=4%2F0A' in body['redirected_url']
     assert 'code' not in page.url
+
+
+def test_a_sign_in_cancelled_at_google_ends_on_calendars_with_the_servers_sentence(
+    stub, page, app_url
+):
+    serve_calendar(stub)
+    stub.on(
+        'POST',
+        r'/library/calendar/accounts/google/complete$',
+        (400, {'detail': {'error': 'oauth_cancelled', 'message': SENTENCE_CANCELLED}}),
+    )
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/?error=access_denied&state={STATE}')
+    expect(page.get_by_test_id('calendars-page')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text(SENTENCE_CANCELLED)).to_be_visible()
+    assert page.url.endswith('/p/holiday/library/calendars')
+    assert 'error=access_denied' in _writes(stub, 'POST')[-1][1]['redirected_url']
+
+
+def test_a_return_no_library_can_finish_carries_no_sign_in_query_on(stub, page, app_url):
+    serve_calendar(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}/?state=nowhere.Zr9kPq&code=4%2F0A')
+    page.wait_for_url('**/dashboard', timeout=ACTION_TIMEOUT_MS)
+    assert 'state' not in page.url and 'code' not in page.url
+    assert _writes(stub, 'POST') == []
 
 
 def test_a_loading_page_draws_the_rows_not_a_blank(stub, page, app_url):

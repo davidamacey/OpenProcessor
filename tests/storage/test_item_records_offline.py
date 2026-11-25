@@ -44,6 +44,13 @@ class _Row:
             raise AttributeError(name) from None
 
 
+class _Rows(list[_Row]):
+    """What a statement answers: the rows, and the one row a primary-key read asks for."""
+
+    def one_or_none(self) -> _Row | None:
+        return self[0] if self else None
+
+
 class _Session:
     """Answers the statements in the order the loader sends them (state first, then each family)."""
 
@@ -51,11 +58,11 @@ class _Session:
         self.statements: list[str] = []
         self._answers = list(answers)
 
-    async def execute(self, statement: Any, params: Any = None) -> list[_Row]:
+    async def execute(self, statement: Any, params: Any = None) -> _Rows:
         compiled = statement.compile(dialect=postgresql.dialect())
         self.statements.append(' '.join(str(compiled).split()))
         rows = self._answers.pop(0) if self._answers else []
-        return [_Row(**r) for r in rows]
+        return _Rows(_Row(**r) for r in rows)
 
 
 def _state_row(item_key: int, photo_key: int = 100) -> dict[str, Any]:
@@ -115,13 +122,16 @@ def test_no_keys_means_no_statement() -> None:
 def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
     session = _Session([_state_row(1), _state_row(2), _state_row(3)])
     _run(session, [1, 2, 3])
-    # state, 11 families, the near-dup groups, the photos' provenance and combine claims, and the
-    # serving placements and the project's item spaces; no analyser, class-claim, draw, import or
-    # vector statement for a page that names none
-    assert len(session.statements) == 17
+    # state, 11 families, the near-dup groups, the photos' provenance and combine claims, the
+    # serving placements and the project's item spaces, and the project's text policy (one row by
+    # its key); no analyser, class-claim, draw, import or vector statement for a page that names none
+    assert len(session.statements) == 18
     for statement in session.statements:
         assert (
-            '= ANY' in statement or 'unnest(' in statement or 'FROM embedding_spaces' in statement
+            '= ANY' in statement
+            or 'unnest(' in statement
+            or 'FROM embedding_spaces' in statement
+            or 'FROM identity_text_policies' in statement
         )
     assert sum('FROM photo_provenance' in s for s in session.statements) == 1
     assert sum('FROM claims' in s for s in session.statements) == 1
@@ -249,7 +259,10 @@ def test_boxes_carry_their_readings_and_a_box_without_a_key_has_none() -> None:
         'score': 0.9, 'detector': 'd', 'detector_version': '1', 'source': None, 'bbox_correct': None,
         'confidence': None, 'rejection_reason': None, 'text': 'ABC', 'text_source': 'vlm',
         'text_choice': None, 'text_disagreement': None, 'text_fold': 'abc', 'ordinal': 0,
-        'detected_at': NOW,
+        'detected_at': NOW, 'text_frame': 'abc', 'text_tier': 'partial',
+        'text_reader': 'paddleocr_rec_trt_uint8', 'text_reader_version': '1',
+        'text_conf_char_min': 0.8, 'text_frames': None, 'text_frames_agree': None,
+        'text_vote_id': None,
     }  # fmt: skip
     claimed_only = {**box, 'box_id': 'b2', 'box_key': None, 'ordinal': 1}
     reading = {
@@ -262,4 +275,8 @@ def test_boxes_carry_their_readings_and_a_box_without_a_key_has_none() -> None:
     record = _run(session, [1])[0]
     assert [b.box_id for b in record.boxes] == ['b1', 'b2']
     assert [t.reader for t in record.boxes[0].texts] == ['ocr']
+    assert (record.boxes[0].text_tier, record.boxes[0].text_reader) == (
+        'partial',
+        'paddleocr_rec_trt_uint8',
+    )
     assert record.boxes[1].texts == ()

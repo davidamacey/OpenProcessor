@@ -43,12 +43,13 @@ _IMPORT_TO_DIST = {
     'PIL': 'Pillow',
     'yaml': 'pyyaml',
     'sklearn': 'scikit-learn',
-    'google': 'protobuf',
+    'google': 'google-auth',
     'faiss': 'faiss-gpu-cu12',
     'cupy': 'cupy-cuda13x',
     'onnxruntime': 'onnxruntime-gpu',
     'umap': 'umap-learn',
     'exiftool': 'pyexiftool',
+    'google_auth_oauthlib': 'google-auth-oauthlib',
     # facebookresearch/perception_models installs a top-level `core`
     # package under the `perception_models` pip distribution name --
     # see the verification note in src/clients/pe_encoder.py.

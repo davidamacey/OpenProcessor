@@ -83,6 +83,61 @@ A project is a `workspace` (labelling and training, the default) or a `library` 
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
 `PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
 
+## Exclusion rules
+
+A library can keep a person, a kind of object, a text read in the picture, a date range, a date of
+every year, a place or an album out of what it shows and makes. Each rule has a level: `hide` takes
+its photos out of every view (timeline, albums, smart albums, places, map, search, facets, trash) and
+hides the person from the people list; `block` keeps them in the views but out of everything the library
+makes (memories, featured photos, slideshows, renders) and out of a send to a project; `show_less` only
+makes them less likely as a memory's cover. A rule applies on the next request and is fully reversible.
+While a person rule exists, a photo whose faces are not yet detected and grouped is treated as covered
+(the rule fails closed), and the rule's counts say how many photos still wait.
+
+`GET /curation/projects/{project}/library/exclusions` lists the rules with their counts (at most 200
+per library); `POST .../library/exclusions` adds one; `GET`, `PATCH` (with `expected_revision`, 409
+`revision_conflict` on a stale one) and `DELETE .../library/exclusions/{rule_id}` read, change and
+delete one. A delete is an operation in `GET .../library/operations`; its undo brings the rule and the
+decisions made under it back. `POST .../library/exclusions/preview` counts what an unsaved rule would
+leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{rule_id}/coverage`
+says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
+rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
+422 `holiday_rule_not_available` for now. A text rule needs a word it can match: a text with no word
+(punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
+lists the rules that cover it (`excluded_by`); a photo, its preview and its faces still open by id at
+every level.
+
+A second undo of the same delete answers 409 `already_undone`. An undo brings back the rule and refolds
+every photo with a live decision under it, including a decision made while the delete ran; the rule's
+review candidates are not brought back, so a photo only a candidate covered shows again until a search for more
+photos runs.
+
+Counts are measured inside a 2 second budget. When one runs over, `n_excluded`, `n_waiting`,
+`n_waiting_faces` and the numbers of a preview are `null` (unknown), never 0, and the screen says "Too many
+to count quickly". A person rule's coverage carries `waiting_note` while face detection is off in the
+deployment: the photos wait for faces that will not come until it is turned on.
+
+A place rule needs the location policy to store places. Switching the policy to `drop` is refused (409
+`place_rules_enabled`) while an enabled place rule exists, and a place rule cannot be made or turned on
+under `drop` (422 `location_policy_drop`). A video track or GPX track whose time overlaps a hidden date
+range, or whose area meets a hidden place, leaves the track lists whole.
+
+The inference API's `DELETE /persons/{person_id}` is refused (409 `person_has_exclusion_rules`), with or
+without `delete_faces`, while an enabled rule names the person: forgetting the person is the one act that
+removes a person and its rules together. A full regrouping keeps the key of a person a rule names.
+
+A `hide` rule also reaches the counts and names that would tell a hidden photo exists: a person with
+no photo in view leaves the people list, and a place, an album or a person whose photos are all hidden
+is not suggested. A person a hide rule names answers 404 on its page (`GET .../library/people/{person_id}`),
+as on the list; the merge, edit and split of people still answer with the page. A person's counts and
+faces count only the photos in view. The album list leaves out an album a hide rule names and an album
+whose photos are all hidden (it stays ordered by its stored photo count, which includes hidden photos).
+The search suggestions leave out the class, keyword and text a hide rule names. Send to project checks
+the rules again when it copies each page, so a rule turned on after the request still applies and the
+photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists (a video has no faces, objects, text,
+place or album rows, so the other kinds do not cover it). The inference API's searches, clusters and
+duplicates over the built-in `core` library honour its rules the same way.
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
@@ -172,6 +227,24 @@ How regions are found inside an item. Data, stored per project, no built-in defa
 Every item holds its regions as one list, `region_boxes`. Edit routes, states, and
 box-level browse and clustering:
 [Multi-box regions](../docs-site/docs/guides/multi-box-regions.mdx).
+
+## Text on objects
+
+A region profile with `identity_text` set marks its regions as text on an object (a registration
+mark, a serial number). The project's mode then decides what happens to a reading: `off` reads,
+stores, shows, searches and exports no text, and `raw` stores it as text. A project gets the lower
+of its own setting and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; a value
+other than `off` or `raw` refuses startup), and a project with no setting of its own gets `off`. A
+profile that does not set `identity_text` is not affected.
+
+Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
+is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
+sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/{project}/identity_text/groups`
+lists the folded texts of `partial` and `confident` readings in folded-text order; a group opens in
+the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group, a
+box carries no `text*` field, and the crops list answers `400 identity_text_off` to `region_text` and
+`same_text_as`. `GET /curation/projects/{project}/identity_text/words` serves the labels, help lines
+and empty-screen sentences the screens show for the modes, match kinds and tiers.
 
 ## Prompt packs
 
@@ -501,6 +574,156 @@ you show the photos. The fetch needs the network; a recorded Commons answer driv
 tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest), and the Map view
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
 current filter) shows the real positions.
+
+## Calendars
+
+A photo library can connect a Google calendar, so a trip or a birthday in your calendar can name the
+event your photos make. The connection is read-only: it asks Google for the list of your calendars and
+for their events, and never writes to either.
+
+**Set up once (the owner, in your own Google Cloud project).**
+
+1. Enable the Google Calendar API. On the OAuth consent screen choose user type External, give the app a
+   name, add the two read-only scopes `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and
+   `https://www.googleapis.com/auth/calendar.events.readonly`, and **publish** the app so its status is
+   "In production". A consent screen left in "Testing" makes Google expire the connection after 7 days.
+   An app for personal use does not need Google's verification; you click through the "unverified app"
+   screen once.
+2. Create an OAuth client of type **Desktop app** and download its JSON.
+3. Save it as `google_oauth_client.json` in `secrets/library/` (the folder `./openprocessor start` makes,
+   mode 700; the stack mounts it read-only, `OP_LIBRARY_SECRETS_DIR`). Until the file is there
+   `GET {L}/calendar/accounts` says `google_client_configured: false` and
+   `POST {L}/calendar/accounts/google/start` answers `409 google_client_missing`.
+
+**Connect.** `POST {L}/calendar/accounts/google/start` answers the Google consent address. Google sends the
+browser back to `http://127.0.0.1:<Cropwright port>/` (`OP_CROPWRIGHT_PORT`, default 5184), where Cropwright
+finishes the sign-in with `POST {L}/calendar/accounts/google/complete`. If your browser is on another
+computer than the one that runs OpenProcessor, that address does not load there: the answer says
+`browser_hint: "paste"`, and you paste the address from the browser's address bar into Cropwright. The sign-in
+is good for ten minutes and for one use (`400 oauth_state_invalid` otherwise); leaving a box unticked is
+`400 oauth_scope_missing` and cancelling is `400 oauth_cancelled`. Your calendars are listed, all switched
+off until you pick.
+
+**Pick calendars and sync.** `GET {L}/calendar/accounts/{account_id}/sources` lists the calendars and
+`PATCH {L}/calendar/accounts/{account_id}/sources` switches them on or off. Every 15 minutes a job
+(`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
+read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`
+runs it now. A rate limit or a Google server error is retried with a growing wait; when Google drops the
+sync token (`410`) the calendar's entries are read again from scratch. If Google ends the connection, or the
+stored secret can no longer be opened, the account becomes `needs_reauth`, a `calendar.needs_reauth` event
+reaches the project's event feed and the sync of that account stops until it is reconnected. Only a title,
+place, start, end, kind, status and visibility of an entry are stored (never who is invited);
+the description is stored only when the library setting `calendar_store_descriptions` is on; turning it off
+deletes the descriptions already stored, in the same write as the setting.
+
+**The list.** `GET {L}/calendar/events?from=&to=` lists the entries of the switched-on calendars that start
+between two dates (inclusive, at most 800 days), in start order, a page at a time. A timed entry is shown
+at its own local time, an all-day entry as a date. A recurring entry (a birthday that repeats every year) is
+listed by its occurrences: when a calendar is synced, Google is asked for the occurrences of each recurring
+entry from your oldest photo (a year back when the library has none) to a year ahead, and each is stored as an
+entry of its own, so an occurrence you cancelled or moved in Google is as Google lists it. At most 2,000
+occurrences are kept per recurring entry; the sync reports a rule that lists more as `capped`. The title of a private entry is shown as "Private". The
+accounts answer carries the words for the account kinds, account states and match states
+(`labels`), so a screen shows no word of its own.
+
+**Reconnect.** When Google ends the connection (you removed the app in your Google account, or it sat
+unused for six months) the account is `needs_reauth`. Call `start` again with that `account_id`: the new
+connection replaces the secret and keeps the calendars and entries. Signing in to a different Google
+account than the one being reconnected is refused (`409 oauth_account_mismatch`).
+
+**What is stored.** Only the refresh token, encrypted (Fernet, AES-128-CBC with an HMAC) under the key in
+`secrets/library/token_key`; the short-lived access token is never stored. The database holds ciphertext,
+so a backup of it is useless without the key file; back the key file up apart from the database. A restore
+without the key file cannot read any account: they all ask to be reconnected. To rotate the key, put a new
+Fernet key on the first line of `token_key` and keep the old lines below it.
+
+**Who is connected.** The sign-in also asks for the basic `openid` scope. Google then sends a signed
+identity token, which OpenProcessor checks against Google's published certificates, and an account is the
+person's stable Google id in it (`sub`), not the calendar address: an address change at Google keeps the same
+account, and the reconnect of one account by another person is refused (`409 oauth_account_mismatch`). A
+sign-in whose identity token is missing or does not check out is refused (`502 oauth_exchange_failed`).
+
+**Disconnect.** `DELETE {L}/calendar/accounts/{account_id}` revokes the grant at Google and deletes the
+secret; the stored entries stay as a frozen snapshot. Google's revoke ends every connection of that person
+for the app, so when the same Google person is also connected in another library (or another account), no
+revoke is sent: only the local secret is deleted and the answer says `revoked: false`; the last connection
+of the person sends it. With `purge=true` it also deletes the account's
+calendars, entries and matches and answers how many it deleted. `dry_run=true` deletes nothing and
+answers the counts a purge would delete, for the confirmation. `revoked: false` means Google could not be
+reached: the local secret is gone either way, and you can remove the app in your Google account's
+security page.
+## Library settings
+
+A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
+The answer gives every key with its default for a key never set: `language` (default `en`; the answer lists the
+codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
+`home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
+`vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
+and the `revision`. A `PATCH` names the keys to change and the `expected_revision` it read; a stale revision
+answers `409 revision_conflict`. `home_place` is set by the person only, as a `place` filter value
+(`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
+project's settings row, so its revision is the settings' revision; this route is separate from
+`GET,PUT /curation/projects/{project}/settings` (the strategy defaults).
+
+## Events and trips
+
+The library groups its photos into events (a birthday afternoon, a hike) and trips (several days away from
+home) by time and place alone, and keeps an event's identity when new photos arrive.
+
+- `GET /curation/projects/{project}/library/events` lists the events and trips that have a photo the filter keeps,
+  newest first (`kind` narrows to one kind, the library filter narrows the photos); each card has the served
+  `title`, the local `start_local` and `end_local`, `photo_count`, `cover_url` (the first visible photo by time)
+  and `place_label`. A photo a person cannot see (hidden, archived, in the trash, or left out by a rule) is not
+  counted, and an event of such photos only is not listed.
+- `GET /curation/projects/{project}/library/events/{event_id}` adds one chapter for each local day of the visible
+  photos. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
+  scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
+  a new group by at least half keeps its id).
+- Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).
+
+The rules: a new event starts after a gap in time that is large against the local shooting rate (the PhotoTOC rule
+with `K = log 17` and a window of 10 photos either side; a gap under 30 minutes never splits and one of 12 hours
+always does), and where consecutive photos with a position are more than 50 km apart with a gap above 30 minutes.
+An event of fewer than 3 photos joins its nearer neighbour when the gap is within 2 hours and no place boundary
+lies between. Time zones and daylight saving never split an event: gaps are measured on the UTC time (a photo
+with none takes the clock offset of the photo before it). A trip is a run of events more than 100 km from the home
+place that touches at least two local days. With the location policy `drop` there are no places, centres or trips;
+with `store_coarse` an event's centre is rounded like the positions. The home place is the person's `home_place`;
+until one is set the photos suggest it once (the place with most night-time photos, 22:00 to 06:00), shown in the
+settings answer as `home_place_suggestion` and never used as a setting by itself.
+
+A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
+affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or
+position is edited later, or an erased photo's event count, is picked up by the next `full` rebuild.
+
+## Things in a photo library
+
+A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The
+screens call them things. A thing is a few plain phrases ("a beach", "sand and sea") that the
+library's image model compares with each photo's vector; a photo matches when its best phrase scores
+at least the thing's measured threshold for that model, scores above its contrast phrases, and passes
+its guards (detector class names, no camera make, enough text, no faces). Nothing is stored for
+whether things are on: `GET {L}/meanings/status` answers it from the document and the library's image
+model, with a sentence that says why when it is off.
+
+The things are one document, `default`, of the config kind `meaning_set`
+(`GET`, `PUT` and `DELETE /curation/projects/{project}/meaning_sets/{name}`, the body's schema at
+`.../meaning_sets/schema`). Each entry has a name that never changes, a kind (`theme`, `event_kind`,
+`utility`, `setting`), labels per language (English is required), 2 to 5 phrases, up to 3 contrast
+phrases and thresholds per image model (`<model_key>@<version>`); a document holds at most 300
+things. A thing with no threshold of its own for the model uses the encoder's general limit and is
+served with `threshold: phrase_floor` (the screen can say it is not measured); with neither it is
+not scored. The labels and headings are served in the library's `language`, else English.
+
+`GET {L}/meanings` lists the things that hold photos (themes and settings unless `kind` says
+otherwise) with their counts, `GET {L}/meanings/{meaning_id}` is one of them,
+`GET {L}/meanings/{meaning_id}/photos` lists its photos through the library's filter and views (a
+hidden photo never comes back through a thing), `GET {L}/photos/{photo_id}/meanings` lists what one
+photo was recognised as, and `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` takes a wrong
+match away as one operation that undo brings back; the removal stays after every re-run. A typed search
+that equals a thing's name, label or phrase also lists that thing's best photos (up to 200). While
+things are on, a photo that is a utility photo (a screenshot, a document, a receipt), or that the
+build has not looked at yet, is kept out of created outputs (memories, featured photos, slideshows).
 
 ## Export and training
 

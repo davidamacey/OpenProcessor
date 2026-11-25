@@ -391,6 +391,9 @@ services:
       # the directory (mode 700) before the first `up`, or Docker creates it
       # root-owned.
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
+      # The calendar token key and the owner's Google client file (OP_LIBRARY_SECRETS_DIR); the
+      # installer makes the directory and the key (secrets_control_plane.sh).
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       # G-08: worked-example region profiles / bake-off baselines
       # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
       # examples/ ships baked into the image (see Dockerfile) for this
@@ -398,6 +401,10 @@ services:
       # writable-checkout mount for hot-reload editing.
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
+      # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
+      - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
       - OP_STORAGE_URL=file:///data/store
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -1050,7 +1057,9 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       - OP_STORAGE_URL=file:///data/store
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1065,6 +1074,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -1437,6 +1447,7 @@ services:
       # with a writable-checkout mount.
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;

@@ -56,6 +56,29 @@ def match_fields(text: str | None, confusables: Mapping[str, str]) -> dict[str, 
     return {'text_norm': norm, 'text_fold': fold(norm, confusables)}
 
 
+TIER_CONFIDENT = 'confident'
+TIER_PARTIAL = 'partial'
+TIER_NONE = 'none'
+TEXT_TIERS: tuple[str, ...] = (TIER_CONFIDENT, TIER_PARTIAL, TIER_NONE)
+
+
+def text_tier(text: str | None, conf_char_min: float | None, confident_char_min: float) -> str:
+    """The confidence tier of one reading (run R7's rule, ``assign_tier`` of
+    ``scripts/research/identity_text/score.py``): ``none`` for no text, ``confident`` when the weakest
+    character is at least ``confident_char_min``, else ``partial``. A cut of 0.0 is the profile's
+    "no confident tier", and a reading with no per-character probability (a VLM's) is never confident.
+    """
+    if not text or not text.strip():
+        return TIER_NONE
+    if (
+        confident_char_min > 0.0
+        and conf_char_min is not None
+        and conf_char_min >= confident_char_min
+    ):
+        return TIER_CONFIDENT
+    return TIER_PARTIAL
+
+
 FRAGMENT_MIN_CHARS = 3
 """pg_trgm extracts no trigram from a shorter fragment, so its search would read every row."""
 VARIANT_MAX_ALPHABET = 40

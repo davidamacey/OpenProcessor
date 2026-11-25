@@ -33,9 +33,15 @@ LIBRARY_OPERATION_KINDS = (
     'face_confirm',
     'media_trash',
     'media_restore',
+    'exclusion_rule_delete',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+EXCLUSION_RULE_DELETE = 'exclusion_rule_delete'
+"""An exclusion rule deleted: undone by recreating the rule with its ``rule_id`` and refolding the photos
+decided under it, never by a claim walk (a rule is not a claim). ``params`` hold ``rule`` (its columns),
+``photo_keys`` (the photos decided under it) and ``n_photos``."""
 
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
@@ -122,6 +128,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'face_confirm': _fixed('Confirmed faces on {photos}'),
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
+    EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from src.db.repos import (
     claims,
@@ -28,6 +29,7 @@ from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation import near_duplicates as wire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import rejection, start_job
+from src.services.library.exclusion_filters import keys_kept_by, view_filter
 from src.services.near_duplicates import member_views, pending
 from src.services.near_duplicates.profiles import NoActiveProfileError, active_profile
 
@@ -43,6 +45,9 @@ KIND_FOR_MODE = {'full': 'near_dup_score', 'incremental': 'near_dup_rescore'}
 
 
 def run_view(run: repo.RunRow) -> wire.NearDupRunView:
+    """A run as it was written. Its counts (``dedup_groups``, ``grouped_members``, ``largest_group``)
+    are statistics of the scoring run, not a list: they carry no id and name no photo, so the
+    exclusion rules do not reach them. The groups and members the routes list are in view."""
     return wire.NearDupRunView(
         id=str(run.id), level=run.level, mode=run.mode, status=run.status, space=run.space,
         algorithm_version=run.algorithm_version, profile_revision=run.profile_revision,
@@ -164,6 +169,54 @@ def _encode_cursor(row: repo.GroupSummaryRow) -> str:
     return _make_cursor(row.member_count, row.lineage_id)
 
 
+MIN_GROUP_SIZE = 2
+"""A group shows while at least this many of its members are in view."""
+
+
+async def visible_members(
+    session: AsyncSession, project: uuid.UUID, level: wire.Level, members: list[int]
+) -> set[int]:
+    """The members whose photo the library's exclusion rules keep in view (all of them while no
+    hide-level rule is enabled): two set reads."""
+    view = await view_filter(session, project)
+    if not view.applies:
+        return set(members)
+    photos = await repo.member_photo_keys(session, project, level, members)
+    kept = set(await keys_kept_by(session, view, sorted(set(photos.values()))))
+    return {m for m, p in photos.items() if p in kept}
+
+
+def _regrouped(row: repo.GroupSummaryRow, kept: list[int]) -> repo.GroupSummaryRow:
+    """A group as its members in view make it: their number, and the closest of them to the stored
+    representative when that one is out of view (``kept`` closest first)."""
+    rep = row.representative_id if row.representative_id in kept else kept[0]
+    return dataclasses.replace(row, member_count=len(kept), representative_id=rep)
+
+
+async def viewed_groups(
+    session: AsyncSession,
+    project: uuid.UUID,
+    level: wire.Level,
+    run_id: uuid.UUID,
+    purpose: wire.Purpose,
+    rows: list[repo.GroupSummaryRow],
+) -> list[repo.GroupSummaryRow]:
+    """A page of groups with the members a hide rule keeps out of view taken out: a group with fewer
+    than :data:`MIN_GROUP_SIZE` left is not shown. Unchanged while no hide rule is enabled; else
+    three set reads for the page."""
+    if not rows or not (await view_filter(session, project)).applies:
+        return rows
+    members = await repo.lineage_members(session, run_id, [r.lineage_id for r in rows], purpose)
+    every = [m for ms in members.values() for m in ms]
+    kept = await visible_members(session, project, level, every)
+    out = []
+    for r in rows:
+        shown = [m for m in members.get(r.lineage_id, []) if m in kept]
+        if len(shown) >= MIN_GROUP_SIZE:
+            out.append(_regrouped(r, shown))
+    return out
+
+
 async def groups(
     session: AsyncSession,
     project: uuid.UUID,
@@ -188,14 +241,14 @@ async def groups(
             session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
             after=after, limit=limit + 1,
         )  # fmt: skip
-        page = rows[:limit]
+        page = await viewed_groups(session, project, level, current.id, purpose, rows[:limit])
         wire_ids = await repo.member_wire_ids(
             session, project, level, [r.representative_id for r in page]
         )
     more = len(rows) > limit
     return wire.NearDupGroupPage(
         items=[_summary_view(level, r, wire_ids) for r in page],
-        next_cursor=_encode_cursor(page[-1]) if more else None,
+        next_cursor=_encode_cursor(rows[limit - 1]) if more else None,
         empty_reason=None
         if rows or cursor
         else empty_reason_text(
@@ -248,7 +301,14 @@ async def group(
                 found = await repo.group_with_members(session, current.id, group_id, purpose)
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
-        summary, keyed = found
+        summary, every = found
+        kept = await visible_members(session, project, level, [m for m, _r, _c in every])
+        keyed = [k for k in every if k[0] in kept]
+        if len(keyed) < len(every):
+            if len(keyed) < MIN_GROUP_SIZE:
+                raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
+            summary = _regrouped(summary, [m for m, _r, _c in keyed])
+            keyed = [(m, m == summary.representative_id, c) for m, _r, c in keyed]
         wire_ids = await repo.member_wire_ids(session, project, level, [m for m, _r, _c in keyed])
         members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
         representative = wire_ids[summary.representative_id]
@@ -299,7 +359,9 @@ async def decisions(
     cursor: str | None,
     limit: int,
 ) -> wire.NearDupDecisionPage:
-    """The pinned pairs, newest first."""
+    """The pinned pairs, newest first; a pair with a member the library's exclusion rules hide is
+    not served (its ids and thumbnails would show the photo), so a page may hold fewer than
+    ``limit``."""
     before = _decode_decision_cursor(cursor)
     if member_id is not None:
         _check_members(member_id)
@@ -307,12 +369,35 @@ async def decisions(
         rows = await verdicts.page_verdicts(
             session, project, level=level, member=member_id, before=before, limit=limit + 1
         )
-    page = rows[:limit]
+        page = rows[:limit]
+        shown = await _pairs_in_view(session, project, page)
     last = page[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
-        items=[_decision_view(r) for r in page],
+        items=[_decision_view(r) for r in shown],
         next_cursor=None if last is None else _make_cursor(last.claim_id),
     )
+
+
+async def _pairs_in_view(
+    session: AsyncSession, project: uuid.UUID, rows: list[verdicts.VerdictRow]
+) -> list[verdicts.VerdictRow]:
+    """The pairs whose two members the view keeps (all of them while no hide rule is enabled); a
+    member that is gone counts as out of view. Per level: one key read and the two of
+    :func:`visible_members`."""
+    if not rows or not (await view_filter(session, project)).applies:
+        return rows
+    kept: set[tuple[str, str]] = set()
+    for level in sorted({r.level for r in rows}):
+        ids = sorted({m for r in rows if r.level == level for m in (r.first, r.second)})
+        if level == 'image':
+            keys = await photos.photo_keys_by_image_id(session, project, ids)
+        else:
+            keys = await items.item_keys_by_crop_id(session, project, ids)
+        shown = await visible_members(
+            session, project, cast('wire.Level', level), list(keys.values())
+        )
+        kept |= {(level, m) for m, k in keys.items() if k in shown}
+    return [r for r in rows if (r.level, r.first) in kept and (r.level, r.second) in kept]
 
 
 async def _lock_pair(

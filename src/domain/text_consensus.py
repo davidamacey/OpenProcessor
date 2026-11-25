@@ -47,6 +47,7 @@ class OcrReading(Protocol):
 # Where a region's stored text came from (the box's ``text_source``).
 TEXT_SOURCE_OCR = 'ocr'
 TEXT_SOURCE_VLM = 'vlm'
+TEXT_SOURCE_VOTE = 'vote'
 
 TEXT_READER_VLM = 'vlm'
 TEXT_READER_OCR = 'ocr'
@@ -73,6 +74,7 @@ TEXT_CHOICE_OCR_MODE = 'ocr_mode'
 TEXT_CHOICE_VLM_INVALID = 'vlm_invalid'
 TEXT_CHOICE_NONE = 'no_valid_reading'
 TEXT_CHOICE_HUMAN = 'human'
+TEXT_CHOICE_VOTE = 'vote'
 TEXT_CHOICES: tuple[str, ...] = (
     TEXT_CHOICE_AGREE,
     TEXT_CHOICE_VLM_PREFERRED,
@@ -82,10 +84,12 @@ TEXT_CHOICES: tuple[str, ...] = (
     TEXT_CHOICE_VLM_INVALID,
     TEXT_CHOICE_NONE,
     TEXT_CHOICE_HUMAN,
+    TEXT_CHOICE_VOTE,
 )
 
 # The reader name stored for a VLM reading (an OCR reading stores its Triton model name).
 VLM_READER = 'vlm'
+VOTE_READER = 'vote'
 
 
 @dataclass(frozen=True)
@@ -172,6 +176,8 @@ def resolve_region_text(
     normalizer: TextNormalizer,
     confusables: Mapping[str, str],
     rules: TextRules | None = None,
+    vote: OcrReading | None = None,
+    vote_reader: Reader | None = None,
 ) -> dict[str, Any]:
     """Region text fields for one detected region, keyed by the box
     attribute name (``text``, ``text_raw``, ``text_source``, …).
@@ -191,6 +197,11 @@ def resolve_region_text(
     reading. Keys with no value are omitted so a write never clears a
     field it has nothing to say about. ``none`` (a text-free profile)
     resolves to ``{}`` whatever the readers said.
+
+    A ``vote`` (the stored ``vote`` row of a box, read through ``vote_reader``) that passes the
+    rules ranks above both readers in every mode: its text is the box's text, ``text_source``
+    is ``vote`` and ``text_choice`` is ``vote``. A vote with no valid text is no vote. The
+    readers' own agreement (``text_disagreement``, ``text_vlm``, ``text_ocr``) is still reported.
     """
     validate_text_reader(mode)
     if not reads_text(mode):
@@ -215,8 +226,14 @@ def resolve_region_text(
     if disagree is not None:
         out['text_disagreement'] = disagree
 
+    vote_text = _valid_vote_text(vote, rules)
     use_ocr = bool(ocr_text) and (mode == TEXT_READER_OCR or not vlm_valid)
-    if use_ocr and ocr is not None and ocr_text:
+    if vote is not None and vote_reader is not None and vote_text:
+        out['text'] = vote_text
+        out['text_source'] = TEXT_SOURCE_VOTE
+        out.update(reading_fields(vote_text, vote_reader, confusables, vote.char_min))
+        out['text_confidence'] = vote.confidence
+    elif use_ocr and ocr is not None and ocr_text:
         out['text'] = ocr_text
         out['text_source'] = TEXT_SOURCE_OCR
         out.update(reading_fields(ocr_text, ocr_reader, confusables, ocr.char_min))
@@ -234,6 +251,7 @@ def resolve_region_text(
         vlm_invalid=vlm_invalid,
         rejected=bool(vlm_invalid) or ocr_rejected,
         disagree=disagree,
+        voted=bool(vote_text and vote_reader is not None),
     )
     if choice is not None:
         out['text_choice'] = choice
@@ -244,6 +262,14 @@ def resolve_region_text(
     return out
 
 
+def _valid_vote_text(vote: OcrReading | None, rules: TextRules | None) -> str | None:
+    """The vote's text when it is text under ``rules``, else ``None`` (no vote)."""
+    text = vote.text if vote is not None else None
+    if text and rules is not None and rules.invalid_reason(text) is not None:
+        return None
+    return text or None
+
+
 def _text_choice(
     mode: str,
     *,
@@ -252,8 +278,11 @@ def _text_choice(
     vlm_invalid: str | None,
     rejected: bool,
     disagree: bool | None,
+    voted: bool,
 ) -> str | None:
     """Why the chosen reading won; ``None`` when no reader said anything."""
+    if voted:
+        return TEXT_CHOICE_VOTE
     if use_ocr:
         if mode == TEXT_READER_OCR and vlm_valid:
             return TEXT_CHOICE_OCR_MODE

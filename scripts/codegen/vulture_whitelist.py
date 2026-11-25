@@ -198,8 +198,6 @@ _.ExclusionResetRequest  # src/schemas/curation/library_curate.py: wire model of
 _.ExclusionResetResponse  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
 _.ExclusionCandidates  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.ExclusionDecisionRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
-_.ReviewFaces  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
-_.ReviewFacesQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.Stacks  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.StacksQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.Stack  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
@@ -223,3 +221,14 @@ _.music_credit  # src/domain/memory_timeline.py: the end card line of a track: f
 _.frame_timeline  # src/domain/framing.py: crop, pan and zoom and matched cuts of a timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
 _.fits_preset  # src/domain/framing.py: the blurred-fill test the renderer reads: first caller lane L-C4b (chapter 5); entry removed by that lane
 _.photo_subjects  # src/services/library/memory_subjects.py: the stored boxes of a photo list: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.show_less_weight  # src/domain/library_visibility.py: the weight of a photo a show-less exclusion rule covers, as a memory cover or key photo: first caller lane L-C3a (chapter 5); entry removed by that lane
+_.score_photos  # src/domain/meanings.py: the scoring rule of the meanings build: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.matches  # src/domain/meanings.py: the match rule of one photo: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.group_matches  # src/domain/meanings.py: the match rule of an event: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.guards_hold  # src/domain/meanings.py: the guards of a meaning on given facts: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.resolve_limits  # src/domain/meanings.py: the thresholds of a meaning for a model: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.utility_clause  # src/db/queries/library_filter/meanings.py: keeps utility and unseen photos out of a created output: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
+_.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among given photos: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
+_.meanings_of_events  # src/db/repos/meaning_reads.py: the meanings of a batch of events (statement R6): first caller lane L-C7b (chapter 5); entry removed by that lane

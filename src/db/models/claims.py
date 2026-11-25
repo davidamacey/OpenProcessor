@@ -86,6 +86,12 @@ class Claim(Base):
                 "subject_kind = 'entity' AND kind NOT IN ('member_added', 'member_removed')"
             ),
         ),
+        # the photos of the live decisions that name one exclusion rule (0020)
+        Index(
+            'ix_claims_exclusion_rule',
+            text("(payload ->> 'rule_id')"),
+            postgresql_where=text("kind IN ('exclusion_forced', 'exclusion_released')"),
+        ),
         Index(
             'uq_claims_withdraws',
             'withdraws_claim_id',

@@ -18,7 +18,7 @@
   import { resolveApiUrl } from '$lib/api';
   import { getExclusion, getExclusionCandidates } from '$lib/api_libraryExclusions';
   import { CandidateQueue } from '$lib/components/library/exclusions/candidateQueue.svelte';
-  import { EVIDENCE_LABELS } from '$lib/components/library/exclusions/exclusionLabels';
+  import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { formatTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -68,6 +68,9 @@
       reg('review.queue.prev', () => queue.prev()),
     ];
     return () => offs.forEach((off) => off());
+  });
+  $effect(() => {
+    void exclusionWords.ensure();
   });
 </script>
 
@@ -148,7 +151,7 @@
         <ul class="mb-4 flex flex-col gap-1" data-testid="review-evidence">
           {#each current.evidence as ev, i (i)}
             <li class="flex items-baseline justify-between gap-4 text-body">
-              <span class="text-fg-1">{EVIDENCE_LABELS[ev.kind] ?? ev.kind}</span>
+              <span class="text-fg-1">{exclusionWords.evidence(ev.kind)}</span>
               <span class="text-fg-2 tabular-nums">{percent.format(ev.score)}</span>
             </li>
           {/each}

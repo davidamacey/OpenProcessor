@@ -24,7 +24,6 @@ from src.schemas.curation.library_curate import (
     ExclusionRuleCreate,
     ExclusionRulePatch,
     PlaceSubject,
-    ReviewFaceCard,
     StackMakeRequest,
     StackMember,
     StacksQuery,
@@ -36,7 +35,6 @@ from src.schemas.curation.library_organise import (
     PhotoTile,
     sample,
 )
-from src.schemas.curation.library_people import FaceCard
 
 
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
@@ -83,7 +81,6 @@ def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
     pages = [m for m in WIRE_MODELS if issubclass(m, CountedPage)]
     assert {m.__name__ for m in pages} == {
         'ExclusionCandidates',
-        'ReviewFaces',
         'Stacks',
         'CullingSuggestions',
     }
@@ -243,14 +240,14 @@ def test_resetting_the_rules_needs_the_count_seen_unless_a_dry_run() -> None:
         ExclusionResetRequest.model_validate({})
 
 
-# --- review of faces --------------------------------------------------------
+# --- no review of faces -----------------------------------------------------
 
 
-def test_a_review_face_is_a_face_card_with_the_rule_and_is_not_a_copy() -> None:
-    assert issubclass(ReviewFaceCard, FaceCard)
-    assert set(ReviewFaceCard.model_fields) == set(FaceCard.model_fields) | {'rule_id'}
-    assert 'class FaceCard' not in Path(wire.__file__).read_text(encoding='utf-8')
-    assert wire.ReviewFacesQuery.model_validate({'person_id': 'p1', 'limit': 10}).person_id == 'p1'
+def test_no_screen_reads_a_review_of_faces_so_the_wire_holds_none() -> None:
+    """The exclusion screens review a rule's candidates (``ExclusionCandidates``); nothing calls a
+    ``GET {L}/review/faces``, so its models are not on the wire (no dead route)."""
+    assert {'ReviewFaces', 'ReviewFaceCard', 'ReviewFacesQuery'}.isdisjoint(vars(wire))
+    assert 'FaceCard' not in Path(wire.__file__).read_text(encoding='utf-8')
 
 
 # --- stacks -----------------------------------------------------------------

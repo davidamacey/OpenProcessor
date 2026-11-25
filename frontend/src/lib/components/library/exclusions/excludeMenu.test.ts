@@ -5,11 +5,30 @@ import ExcludedInfo from '$lib/components/library/exclusions/ExcludedInfo.svelte
 import {
   excludeClassItems,
   excludePersonItems,
+  newRulePath,
 } from '$lib/components/library/exclusions/excludeMenu';
 import { SLOTS } from '$lib/library/slots';
 import { mountUi } from '$lib/test/mountUi';
 
 vi.mock('$lib/projectPaths', () => ({ projectHref: (p: string) => `/p/holiday${p}` }));
+
+// served words unlike any the build could hold, so a word on screen can only have been served
+const { getExclusions } = vi.hoisted(() => ({
+  getExclusions: vi.fn(async () => ({
+    rules: [],
+    options: {
+      levels: [
+        { value: 'show_less', label: 'Fewer', help: 'Served.' },
+        { value: 'block', label: 'Barred', help: 'Served.' },
+        { value: 'hide', label: 'Hide', help: 'Served.' },
+      ],
+      subject_kinds: [],
+      evidence: [],
+      sweep_states: [],
+    },
+  })),
+}));
+vi.mock('$lib/api_libraryExclusions', () => ({ getExclusions }));
 
 const person = {
   person_id: 'p1',
@@ -28,6 +47,15 @@ function photo(excluded_by: PhotoDetail['excluded_by']): PhotoDetail {
 }
 
 describe('the Exclude entries', () => {
+  it('build the link that opens the rule form with a subject filled in', () => {
+    expect(newRulePath('person', 'p 1')).toBe(
+      '/library/exclusions?new=person&person=p+1',
+    );
+    expect(newRulePath('class', 'widget')).toBe(
+      '/library/exclusions?new=class&class=widget',
+    );
+  });
+
   it('link to the exclusions page with the subject filled in', () => {
     expect(excludePersonItems(person)).toMatchObject([
       { label: 'Exclude…', href: '/p/holiday/library/exclusions?new=person&person=p1' },
@@ -72,10 +100,10 @@ describe('the excluded banner and the info panel section', () => {
     );
   });
 
-  it('list each rule with its level in the info panel', () => {
+  it('list each rule with its served level word in the info panel', async () => {
     const section = mountUi(ExcludedInfo, { photo: photo(rules) });
     const links = [...section.querySelectorAll('li a')].map((a) => a.textContent);
     expect(links).toEqual(['Ana', 'Dated 1 to 30 June']);
-    expect(section.textContent).toContain('Block');
+    await vi.waitFor(() => expect(section.textContent).toContain('Barred'));
   });
 });

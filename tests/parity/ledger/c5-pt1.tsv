@@ -1,0 +1,1 @@
+tests/scripts/test_identity_text_eval.py::test_wait_job_is_bounded	python: tests/scripts/test_identity_text_eval.py::test_a_job_that_outlives_its_bound_or_ends_badly_stops_the_run

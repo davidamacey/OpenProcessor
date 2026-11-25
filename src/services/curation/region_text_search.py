@@ -15,6 +15,11 @@ from src.db.repos.item_reads import resolve_scope
 from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
 from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
+from src.services.curation.identity_text_mode import (
+    marks_identity_text,
+    project_mode,
+    require_text_admitted,
+)
 from src.services.detection.profile_registry import region_profile_or_neutral
 
 
@@ -109,9 +114,16 @@ async def resolve_box_text(
     form reads its candidates (X7) and keeps the folds within distance 1, so what reaches the page
     is one equality on X33. Runs inside the caller's ``project_tx``.
 
+    Every search by text on an object passes here, so the project's ``off`` mode is checked here
+    and not only in one route (the region lists, review tabs, cohorts and POST-body filters too).
+
     Raises:
+        IdentityTextOffError: the mode is ``off`` for a profile that marks identity text.
         TextTooShortError, FuzzyNotSupportedError, ValueError: as ``box_text_query``.
     """
+    require_text_admitted(
+        await project_mode(session, project_id), marked=marks_identity_text(profile)
+    )
     q = box_text_query(text, match, profile.text_confusables, profile.text_charset)
     if q.fragment is not None:
         keys = await fragment_item_keys(session, q.fragment)

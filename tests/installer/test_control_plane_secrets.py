@@ -28,6 +28,7 @@ FILES = (
     'valkey/password',
     'valkey/valkey.conf',
     'flower/auth',
+    'library/token_key',
 )
 WRAPPED = ('od', 'tr', 'head', 'base64', 'cat', 'mkdir', 'chmod', 'install', 'printf', 'tee', 'mv')
 
@@ -79,7 +80,7 @@ def test_fresh_install_creates_every_file_at_600_in_700_directories(tmp_path: Pa
         assert path.is_file(), rel
         assert _mode(path) == 0o600, rel
         assert path.stat().st_size > 8, rel
-    for d in ('secrets', 'secrets/postgres', 'secrets/valkey', 'secrets/flower'):
+    for d in ('secrets', 'secrets/postgres', 'secrets/valkey', 'secrets/flower', 'secrets/library'):
         assert _mode(tmp_path / d) == 0o700, d
 
 
@@ -92,6 +93,20 @@ def test_the_three_postgres_passwords_differ_and_the_valkey_conf_matches_its_pas
     assert len(pgs) == 3
     assert vals['valkey/valkey.conf'] == f'requirepass {vals["valkey/password"]}\n'
     assert vals['flower/auth'].count(':') == 1
+
+
+def test_the_calendar_token_key_is_one_fernet_key_and_a_rerun_keeps_it(tmp_path: Path) -> None:
+    from cryptography.fernet import Fernet
+
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    key_file = tmp_path / 'secrets' / 'library' / 'token_key'
+    first = key_file.read_text()
+    assert first.count('\n') == 1
+    Fernet(first.strip().encode())  # raises ValueError unless 32 url-safe base64 bytes
+    (tmp_path / 'secrets' / 'library' / 'google_oauth_client.json').write_text('{}')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert key_file.read_text() == first
+    assert (tmp_path / 'secrets' / 'library' / 'google_oauth_client.json').read_text() == '{}'
 
 
 def test_a_rerun_keeps_every_value(tmp_path: Path) -> None:

@@ -8,15 +8,19 @@
   import Chip from '$components/ui/Chip.svelte';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
   import {
-    levelLabel,
+    exclusionWords,
     levelTone,
-  } from '$lib/components/library/exclusions/exclusionLabels';
+  } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
     photo: PhotoDetail;
   }
   let { photo }: Props = $props();
+
+  $effect(() => {
+    if (photo.excluded_by.length > 0) void exclusionWords.ensure();
+  });
 </script>
 
 {#if photo.excluded_by.length > 0}
@@ -39,7 +43,7 @@
               ) as '/',
             )}>{r.reason_label}</a
           >
-          <Chip tone={levelTone(r.level)}>{levelLabel(r.level)}</Chip>
+          <Chip tone={levelTone(r.level)}>{exclusionWords.level(r.level)}</Chip>
         </li>
       {/each}
     </ul>

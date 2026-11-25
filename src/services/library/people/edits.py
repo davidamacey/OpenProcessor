@@ -83,7 +83,7 @@ async def live_people(project: uuid.UUID, person_ids: Sequence[str]) -> list[rea
 
 async def _page(project: uuid.UUID, person_id: uuid.UUID) -> Person:
     async with async_session_factory()() as session:
-        return await listing.person_detail(session, project, listing.person_wire(person_id))
+        return await listing.person_page(session, project, listing.person_wire(person_id))
 
 
 async def _one(

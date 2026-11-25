@@ -77,7 +77,8 @@ async def aseed_project(
 
     ``vector_tables``: the project is made as a real one is (its three default spaces in the create
     transaction, then their vector tables), so ingest and vector writes into it do not refuse as
-    ``project_predates_record``."""
+    ``project_predates_record``. A ``kind`` column is the project's kind at the create too, so a
+    library gets its face space."""
     from sqlalchemy import update
 
     from src.db.models.projects import Project
@@ -89,7 +90,12 @@ async def aseed_project(
     row = await run_repo(
         'seed a test project',
         create_with_default_spaces if vector_tables else repo.create_project,
-        new_project_for(slug, display_name=slug.title(), status='active'),
+        new_project_for(
+            slug,
+            display_name=slug.title(),
+            status='active',
+            kind=columns.get('kind', 'workspace'),
+        ),
     )
     if vector_tables:
         await create_vector_tables(record_from_row(row))

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import random
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -21,13 +22,18 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import new_project, seed_plan_world
+from _library_gf_seed import builder_for, library_photos, library_project
 from _research_seed import make_project
 from sqlalchemy import event, text
 
+from src.db.repos.photo_state import store_photo_states
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
+from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import ExclusionDecision
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE
+from src.services.record import human
 from src.services.record.apply import FoldContext, apply
 from src.services.record.rebuild import rebuild_states
 
@@ -324,3 +330,60 @@ async def test_the_chunk_reads_items_by_key_range_and_the_families_by_item_key(
         assert not large, f'{statement}\n{plan}'
         if 'FROM items' in statement and 'item_key >' in statement:
             assert 'pk_items' in plan, plan
+
+
+EXCLUSION_CLAIMS = 1_000
+EXCLUSION_PHOTOS = 12
+EXCLUSION_RULES = 3
+
+
+async def test_a_thousand_random_exclusion_claims_rebuild_to_the_same_decisions(
+    pg: PgDatabase,
+) -> None:
+    """Forced and released decisions under three rules, a tenth of the operations undone; the
+    ``photo_exclusions`` rows dropped and refolded from the claims alone are the rows the writers
+    left."""
+    rng = random.Random(20261124)
+    project = library_project(pg, 'excl-rebuild')
+    photos = await library_photos(project, EXCLUSION_PHOTOS)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        rules = [
+            row[0]
+            for row in conn.execute(
+                'INSERT INTO exclusion_rules (project_id, subject_kind, subject, level, revision) '
+                "SELECT %s, 'text', jsonb_build_object('text', 'r' || i), 'hide', 1 "
+                'FROM generate_series(1, %s) i RETURNING rule_id',
+                (project, EXCLUSION_RULES),
+            ).fetchall()
+        ]
+    written = 0
+    while written < EXCLUSION_CLAIMS:
+        kind = rng.choice((ClaimKind.EXCLUSION_FORCED, ClaimKind.EXCLUSION_RELEASED))
+        keys = rng.sample(photos, rng.randint(1, EXCLUSION_PHOTOS))
+        done = await human.run_gallery_act(
+            project,
+            kind='annotate',
+            params={},
+            photo_keys=keys,
+            build_for=builder_for(kind, ExclusionDecision(rule_id=rng.choice(rules))),
+        )
+        written += len(keys)
+        if rng.random() < 0.1:
+            await human.undo_gallery_operation(project, done.op_id)
+
+    def decisions() -> list[tuple[Any, ...]]:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            return conn.execute(
+                'SELECT photo_key, rule_key, decision FROM photo_exclusions '
+                'WHERE project_id = %s ORDER BY 1, 2',
+                (project,),
+            ).fetchall()
+
+    before = decisions()
+    assert before
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM photo_exclusions WHERE project_id = %s', (project,))
+    assert decisions() == []
+    async with _session(project) as s:
+        await store_photo_states(s, project, photos)
+    assert decisions() == before

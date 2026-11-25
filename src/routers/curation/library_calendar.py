@@ -1,0 +1,197 @@
+"""Curation router sub-module: the library's calendar connection (``{L}`` is ``/library`` of a project).
+
+``GET {L}/calendar/accounts`` lists the connected calendars and says whether the owner has set up the
+Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-in (with ``account_id``
+set it reconnects that account: there is no other reconnect route) and answers the consent address;
+``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
+to. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+
+``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
+without echoing that body (:class:`_NoEchoRoute`).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Annotated
+
+from fastapi import Depends, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from src.config.project_context import current_project, current_project_id
+from src.core.db_session import DbSessionDep
+from src.core.wire_json import WireRoute
+from src.routers.curation._api_error import api_error
+from src.routers.curation._common import router
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_calendar import (
+    CalendarAccount,
+    CalendarAccounts,
+    CalendarDisconnect,
+    CalendarDisconnectQuery,
+    CalendarEvents,
+    CalendarEventsQuery,
+    CalendarSources,
+    CalendarSourcesPatch,
+    GoogleCompleteRequest,
+    GoogleStartRequest,
+    OAuthStart,
+)
+from src.services.curation.list_cursor import CursorError
+from src.services.library.calendar import accounts, events, sources
+from src.services.library.scope import require_library
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+    from typing import Any
+
+    from fastapi import Request, Response
+
+TAG = 'Library calendar'
+LIBRARY = [Depends(require_library)]
+
+
+class _NoEchoRoute(WireRoute):
+    """A route whose 422 names the failing fields and says why, but never echoes the input: FastAPI's
+    default 422 repeats the offending value, and here that value is an address holding a sign-in code
+    (https://fastapi.tiangolo.com/how-to/custom-request-and-route/)."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                shown = [
+                    {'type': e['type'], 'loc': e['loc'], 'msg': e['msg']} for e in exc.errors()
+                ]
+                return JSONResponse(status_code=422, content={'detail': shown})
+
+        return guarded
+
+
+@router.get(
+    '/library/calendar/accounts',
+    response_model=CalendarAccounts,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_accounts(session: DbSessionDep) -> CalendarAccounts:
+    """The connected calendars with their state, and `google_client_configured`: false until the owner
+    has placed the Google client file, so the screen can say what is missing."""
+    return await accounts.list_accounts(session, current_project_id())
+
+
+@router.post(
+    '/library/calendar/accounts/google/start',
+    response_model=OAuthStart,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def start_google_sign_in(body: GoogleStartRequest, session: DbSessionDep) -> OAuthStart:
+    """Begin a Google sign-in and answer the consent address; `account_id` reconnects that account.
+    `409 google_client_missing` until the owner has set up the client; the state lives ten minutes."""
+    return await accounts.start_google(
+        session, current_project_id(), current_project().record.slug, body.account_id
+    )
+
+
+async def complete_google_sign_in(
+    body: GoogleCompleteRequest, session: DbSessionDep
+) -> CalendarAccount:
+    """Finish the sign-in from the address Google sent the person back to (the loopback redirect, or
+    the address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired
+    or foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`
+    when the person cancelled."""
+    return await accounts.complete_google(
+        session, current_project_id(), current_project().record.slug, body.redirected_url
+    )
+
+
+router.add_api_route(
+    '/library/calendar/accounts/google/complete',
+    complete_google_sign_in,
+    methods=['POST'],
+    response_model=CalendarAccount,
+    tags=[TAG],
+    dependencies=LIBRARY,
+    route_class_override=_NoEchoRoute,
+)
+
+
+@router.delete(
+    '/library/calendar/accounts/{account_id}',
+    response_model=CalendarDisconnect,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def disconnect_calendar_account(
+    account_id: str, q: Annotated[CalendarDisconnectQuery, Query()], session: DbSessionDep
+) -> CalendarDisconnect:
+    """Revoke the account's Google grant and delete its secret. `purge=false` keeps the stored entries
+    as a frozen snapshot; `purge=true` also deletes the calendars, entries and matches and answers the
+    counts. `dry_run=true` deletes nothing and answers the counts a purge would delete, for the
+    confirmation dialog. `revoked` is false when Google could not be reached: remove the app in your
+    Google account then."""
+    return await accounts.disconnect(
+        session, current_project_id(), account_id, purge=q.purge, dry_run=q.dry_run
+    )
+
+
+@router.get(
+    '/library/calendar/accounts/{account_id}/sources',
+    response_model=CalendarSources,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_sources(account_id: str, session: DbSessionDep) -> CalendarSources:
+    """The account's calendars, each switched on or off. A new sign-in lists them all switched off."""
+    return await sources.list_sources(session, current_project_id(), account_id)
+
+
+@router.patch(
+    '/library/calendar/accounts/{account_id}/sources',
+    response_model=CalendarSources,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def patch_calendar_sources(
+    account_id: str, body: CalendarSourcesPatch, session: DbSessionDep
+) -> CalendarSources:
+    """Switch calendars on or off. The sync reads the calendars that are on; the entries of one that is
+    switched off stay stored and are left out of every list. 404 for a calendar the account does not hold."""
+    return await sources.patch_sources(session, current_project_id(), account_id, body)
+
+
+@router.post(
+    '/library/calendar/accounts/{account_id}/sync',
+    status_code=202,
+    response_model=JobRefWire,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def sync_calendar_account(account_id: str, session: DbSessionDep) -> JobRefWire:
+    """Sync the account's switched-on calendars now (the 15-minute tick starts the same job). 409
+    `calendar_needs_reauth` until the person reconnects, 409 `job_busy` while one of its syncs runs."""
+    return await sources.start_sync(session, current_project_id(), account_id)
+
+
+@router.get(
+    '/library/calendar/events',
+    response_model=CalendarEvents,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_events(
+    q: Annotated[CalendarEventsQuery, Query()], session: DbSessionDep
+) -> CalendarEvents:
+    """The entries of the switched-on calendars that start between `from` and `to` (ISO dates,
+    inclusive, at most 800 days), in start order; a recurring entry is listed by its stored
+    occurrences, as Google listed them at the last sync. A timed entry is at its
+    own local time, an all-day one a date; a private entry's title is a served word."""
+    try:
+        return await events.list_events(session, current_project_id(), q)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc

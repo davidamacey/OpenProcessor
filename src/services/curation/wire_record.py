@@ -7,6 +7,7 @@ S9a deletes it; ``wire`` re-exports :func:`serialize_record` and :func:`serializ
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from src.domain import fold_locks as locks
@@ -33,6 +34,10 @@ from src.services.curation.geometry_wire import (
     LABEL_HUMAN,
     LABEL_IMPORT,
 )
+from src.services.curation.identity_text_mode import (
+    active_profile_marks_identity_text,
+    text_admitted,
+)
 from src.services.curation.wire import (
     REGION_WIRE_KEYS,
     _api_prefix,
@@ -54,6 +59,7 @@ from src.services.curation.wire_provenance import (
     score_provenance,
     vlm_provenance,
 )
+from src.services.detection.region_text import TEXT_BOX_ATTRS
 from src.utils.class_names import normalize_class_name
 
 
@@ -150,8 +156,23 @@ def _lock_label(record: ItemRecord, *, import_geometry: bool) -> str | None:
     return LABEL_HOLDOUT if s.holdout else None
 
 
-def record_box(box: BoxRecord) -> RegionBox:
-    """The ``RegionBox`` of a stored box: the folded state with its readings."""
+def text_shown(record: ItemRecord) -> bool:
+    """Whether the record's boxes may serve their readings: always, unless the active profile marks
+    its regions as identity text and the project's effective mode is ``off``."""
+    return text_admitted(record.text_mode, marked=active_profile_marks_identity_text())
+
+
+def record_box(box: BoxRecord, *, text_shown: bool) -> RegionBox:
+    """The ``RegionBox`` of a stored box: the folded state with its readings. With ``text_shown``
+    false (the mode of text on an object is ``off``) it carries no reading field at all."""
+    served = _record_box(box)
+    if text_shown:
+        return served
+    blank: dict[str, Any] = dict.fromkeys(TEXT_BOX_ATTRS)
+    return replace(served, **blank)
+
+
+def _record_box(box: BoxRecord) -> RegionBox:
     readings = {t.reader: t for t in box.texts}
     primary = readings.get(box.text_source or '') or next(iter(readings.values()), None)
     return RegionBox(
@@ -168,11 +189,16 @@ def record_box(box: BoxRecord) -> RegionBox:
         text=box.text,
         text_raw=primary.text_raw if primary else None,
         text_source=box.text_source,
-        text_frame=primary.text_frame if primary else None,
+        text_frame=box.text_frame,
         text_fold=box.text_fold,
         text_confidence=primary.confidence if primary else None,
-        text_conf_char_min=primary.conf_char_min if primary else None,
-        text_reader=primary.reader if primary else None,
+        text_conf_char_min=box.text_conf_char_min,
+        text_reader=box.text_reader,
+        text_reader_version=box.text_reader_version,
+        text_tier=box.text_tier,
+        text_frames=box.text_frames,
+        text_frames_agree=box.text_frames_agree,
+        text_vote_id=None if box.text_vote_id is None else to_wire(box.text_vote_id),
         text_vlm=readings['vlm'].text if 'vlm' in readings else None,
         text_ocr=readings['ocr'].text if 'ocr' in readings else None,
         text_choice=box.text_choice,
@@ -337,7 +363,7 @@ def serialize_record(
             'proposed_class_id': s.class_id,
             'proposed_class_name': raw_class or record.class_name or '',
         }
-    boxes = [record_box(b) for b in record.boxes]
+    boxes = [record_box(b, text_shown=text_shown(record)) for b in record.boxes]
     label_locked, editor_locked = _record_locks(record)
     import_geometry = locks.has_import_geometry(
         import_ids=[str(i) for i in s.import_ids or ()],
@@ -459,4 +485,10 @@ def serialize_record_detail(
     return item
 
 
-__all__ = ['record_box', 'serialize_record', 'serialize_record_detail', 'serialize_records']
+__all__ = [
+    'record_box',
+    'serialize_record',
+    'serialize_record_detail',
+    'serialize_records',
+    'text_shown',
+]

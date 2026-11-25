@@ -1,7 +1,7 @@
 """The indexes of revision 0020, each with the query that needs it.
 
-Two sit on tables a library already fills and on columns that exist (``membership_state``,
-``photo_signals``) and are built first, concurrently, each in its own autocommit block, so a failed build
+Three sit on tables a library already fills and on columns that exist (``membership_state``,
+``photo_signals``, ``claims``) and are built first, concurrently, each in its own autocommit block, so a failed build
 leaves nothing but a valid index and the revision can be run again (``src/db/migrations/concurrent.py``).
 The rest are on new tables, or on a column this revision adds (``box_texts.vote_id``), and are built in the
 revision's transaction. A foreign key that
@@ -23,6 +23,11 @@ CONCURRENT_INDEXES: tuple[str, ...] = (
     (
         'CREATE INDEX CONCURRENTLY ix_photo_signals_blur ON photo_signals (project_id, sharpness) '
         'WHERE sharpness IS NOT NULL'
+    ),
+    # L-B1: the photos of the live decisions that name one rule (the undo of a rule delete)
+    (
+        "CREATE INDEX CONCURRENTLY ix_claims_exclusion_rule ON claims ((payload ->> 'rule_id')) "
+        "WHERE kind IN ('exclusion_forced', 'exclusion_released')"
     ),
 )
 
@@ -65,6 +70,28 @@ INDEXES: tuple[str, ...] = (
     (
         'CREATE INDEX ix_calendar_events_date ON calendar_events (project_id, start_date) '
         'WHERE start_date IS NOT NULL'
+    ),
+    # L-C2a: the recurring entries (masters with a rule) of one calendar, whose occurrences the sync lists
+    # again when the library's window widens; WHERE project_id AND source_key = :source AND recurrence IS
+    # NOT NULL, a handful of rows beside every entry of a library
+    (
+        'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
+        '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
+    ),
+    # L-C2a: the occurrences of one recurring entry, WHERE source_key = :source AND recurring_event_id =
+    # ANY(:masters): the delete of a recurring entry's occurrences (a deleted master, or ones Google no
+    # longer lists)
+    (
+        'CREATE INDEX ix_calendar_events_instances ON calendar_events '
+        '(source_key, recurring_event_id) WHERE recurring_event_id IS NOT NULL'
+    ),
+    # L-C2a: one Google account per OpenID subject in a project, the key of a sign-in's INSERT ... ON CONFLICT,
+    # so two sign-ins at once make one row; WHERE provider = 'google' AND provider_subject = :sub AND project_id = :p.
+    # The subject leads so the deployment-wide check "does another account hold this person's grant" (a revoke
+    # at Google ends every project's grant of that person) reads it too: WHERE provider = 'google' AND provider_subject = :sub
+    (
+        'CREATE UNIQUE INDEX uq_calendar_accounts_google_identity ON calendar_accounts '
+        "(provider_subject, project_id) WHERE provider = 'google'"
     ),
     # L-C4b: the renders of a memory, newest first
     'CREATE INDEX ix_renders_memory ON renders (memory_entity_key, render_key DESC)',

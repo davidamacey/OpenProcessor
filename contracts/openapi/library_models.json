@@ -768,7 +768,18 @@
                 "status": "active"
               }
             ],
-            "google_client_configured": true
+            "google_client_configured": true,
+            "labels": {
+              "match_states": {
+                "suggested": "New"
+              },
+              "providers": {
+                "google": "Google"
+              },
+              "states": {
+                "active": "On"
+              }
+            }
           }
         ],
         "properties": {
@@ -783,11 +794,15 @@
             "description": "False until the owner has set the Google client; the screen then says so.",
             "title": "Google Client Configured",
             "type": "boolean"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/CalendarLabels"
           }
         },
         "required": [
           "accounts",
-          "google_client_configured"
+          "google_client_configured",
+          "labels"
         ],
         "title": "CalendarAccounts",
         "type": "object"
@@ -828,10 +843,17 @@
         "description": "``DELETE {L}/calendar/accounts/{account_id}``.",
         "examples": [
           {
+            "dry_run": false,
             "purge": false
           }
         ],
         "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Counts only: delete nothing.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "purge": {
             "default": false,
             "description": "Also delete the stored events and matches.",
@@ -1022,6 +1044,53 @@
           "to"
         ],
         "title": "CalendarEventsQuery",
+        "type": "object"
+      },
+      "CalendarLabels": {
+        "additionalProperties": false,
+        "description": "The words of the calendar codes, keyed by code: an account kind, an account state, a match state.",
+        "examples": [
+          {
+            "match_states": {
+              "suggested": "New"
+            },
+            "providers": {
+              "google": "Google"
+            },
+            "states": {
+              "active": "On"
+            }
+          }
+        ],
+        "properties": {
+          "match_states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Match States",
+            "type": "object"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "object"
+          },
+          "states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "providers",
+          "states",
+          "match_states"
+        ],
+        "title": "CalendarLabels",
         "type": "object"
       },
       "CalendarMatch": {
@@ -2701,6 +2770,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -2938,6 +3023,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -3464,6 +3565,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -3719,6 +3836,22 @@
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
           },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
+          },
           "visibility": {
             "default": "default",
             "description": "`default` leaves out archived, hidden and trashed photos.",
@@ -3758,6 +3891,36 @@
           "scope"
         ],
         "title": "EventsRebuildRequest",
+        "type": "object"
+      },
+      "EvidenceWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "A face matches",
+            "value": "face"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "EvidenceWord",
         "type": "object"
       },
       "ExcludedBy": {
@@ -4044,7 +4207,8 @@
             "n_waiting_faces": 0,
             "thresholds": {
               "t_exclude": 0.42
-            }
+            },
+            "waiting_note": null
           }
         ],
         "properties": {
@@ -4086,16 +4250,32 @@
             "type": "integer"
           },
           "n_excluded": {
-            "title": "N Excluded",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Excluded"
           },
           "n_reviewed": {
             "title": "N Reviewed",
             "type": "integer"
           },
           "n_waiting_faces": {
-            "title": "N Waiting Faces",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Waiting Faces"
           },
           "thresholds": {
             "additionalProperties": {
@@ -4103,6 +4283,18 @@
             },
             "title": "Thresholds",
             "type": "object"
+          },
+          "waiting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why photos wait without end (face detection is off), for a person rule; else null.",
+            "title": "Waiting Note"
           }
         },
         "required": [
@@ -4110,6 +4302,7 @@
           "n_candidates",
           "n_reviewed",
           "n_waiting_faces",
+          "waiting_note",
           "last_sweep_at",
           "last_sweep_state",
           "thresholds",
@@ -4204,6 +4397,78 @@
         "title": "ExclusionDecisionRequest",
         "type": "object"
       },
+      "ExclusionOptions": {
+        "additionalProperties": false,
+        "description": "The words the exclusion screens show for each code of the closed sets, in their order.",
+        "examples": [
+          {
+            "evidence": [
+              {
+                "label": "A face matches",
+                "value": "face"
+              }
+            ],
+            "levels": [
+              {
+                "help": "Photos are removed from every view.",
+                "label": "Hide",
+                "value": "hide"
+              }
+            ],
+            "subject_kinds": [
+              {
+                "help": "Photos of one person.",
+                "label": "Person",
+                "value": "person"
+              }
+            ],
+            "sweep_states": [
+              {
+                "label": "Finished",
+                "value": "done"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceWord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/LevelWord"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "subject_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindWord"
+            },
+            "title": "Subject Kinds",
+            "type": "array"
+          },
+          "sweep_states": {
+            "items": {
+              "$ref": "#/components/schemas/SweepStateWord"
+            },
+            "title": "Sweep States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "subject_kinds",
+          "evidence",
+          "sweep_states"
+        ],
+        "title": "ExclusionOptions",
+        "type": "object"
+      },
       "ExclusionPreview": {
         "additionalProperties": false,
         "examples": [
@@ -4219,9 +4484,16 @@
         "properties": {
           "by_surface": {
             "additionalProperties": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "description": "Photos the rule would leave out, by surface.",
+            "description": "Photos the rule would leave out, by surface; null where the count ran over its time budget (unknown).",
             "title": "By Surface",
             "type": "object"
           },
@@ -4230,8 +4502,15 @@
             "type": "integer"
           },
           "n_waiting": {
-            "title": "N Waiting",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Waiting"
           }
         },
         "required": [
@@ -4411,14 +4690,28 @@
             "type": "integer"
           },
           "n_excluded": {
-            "description": "Photos the rule leaves out of what it covers.",
-            "title": "N Excluded",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the rule leaves out of what it covers; null when the count ran over its time budget (unknown).",
+            "title": "N Excluded"
           },
           "n_waiting": {
-            "description": "Photos not yet processed, so not yet judged by the rule.",
-            "title": "N Waiting",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos not yet processed, so not yet judged by the rule; null when unknown.",
+            "title": "N Waiting"
           },
           "note": {
             "anyOf": [
@@ -4656,9 +4949,37 @@
       },
       "ExclusionRules": {
         "additionalProperties": false,
-        "description": "``GET {L}/exclusions``: every rule of the library (at most 200).",
+        "description": "``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion\nscreens show for the levels, the kinds of subject, the evidence and the sweep results.",
         "examples": [
           {
+            "options": {
+              "evidence": [
+                {
+                  "label": "A face matches",
+                  "value": "face"
+                }
+              ],
+              "levels": [
+                {
+                  "help": "Photos are removed from every view.",
+                  "label": "Hide",
+                  "value": "hide"
+                }
+              ],
+              "subject_kinds": [
+                {
+                  "help": "Photos of one person.",
+                  "label": "Person",
+                  "value": "person"
+                }
+              ],
+              "sweep_states": [
+                {
+                  "label": "Finished",
+                  "value": "done"
+                }
+              ]
+            },
             "rules": [
               {
                 "enabled": true,
@@ -4680,6 +5001,9 @@
           }
         ],
         "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExclusionOptions"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/ExclusionRule"
@@ -4689,7 +5013,8 @@
           }
         },
         "required": [
-          "rules"
+          "rules",
+          "options"
         ],
         "title": "ExclusionRules",
         "type": "object"
@@ -5094,6 +5419,22 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -5349,6 +5690,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -6004,7 +6361,7 @@
       },
       "IdentityTextGroup": {
         "additionalProperties": false,
-        "description": "The items whose boxes carry one folded text (confident readings only).",
+        "description": "The items whose boxes carry one folded text (readings of tier partial or confident).",
         "examples": [
           {
             "first_indexed_at": "2026-06-02T08:14:00Z",
@@ -6067,7 +6424,7 @@
       },
       "IdentityTextGroups": {
         "additionalProperties": false,
-        "description": "``GET {P}/identity_text/groups``: a page of groups, largest first; the page query is ``PageQuery``.",
+        "description": "``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``.",
         "examples": [
           {
             "effective_mode": "raw",
@@ -6297,6 +6654,111 @@
           "expected_revision"
         ],
         "title": "IdentityTextPolicyUpdate",
+        "type": "object"
+      },
+      "IdentityTextWord": {
+        "additionalProperties": false,
+        "description": "The words of one id: what a button or a chip says, and the one line under it.",
+        "examples": [
+          {
+            "help": "The whole text is the same.",
+            "label": "Exact"
+          }
+        ],
+        "properties": {
+          "help": {
+            "description": "One line of help; empty when the id needs none.",
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "description": "Sentence case, no full stop.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "help"
+        ],
+        "title": "IdentityTextWord",
+        "type": "object"
+      },
+      "IdentityTextWords": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the\nwire, and the two sentences of an empty screen. A screen renders these and holds no word of its\nown; an id this answer lacks is shown as its humanised id.",
+        "examples": [
+          {
+            "matches": {
+              "exact": {
+                "help": "The whole text is the same.",
+                "label": "Exact"
+              }
+            },
+            "modes": {
+              "off": {
+                "help": "No text is read.",
+                "label": "Off"
+              },
+              "raw": {
+                "help": "Text is stored.",
+                "label": "Store the text"
+              }
+            },
+            "no_photos_sentence": "No photo has this text.",
+            "off_sentence": "Text on objects is not stored",
+            "tiers": {
+              "partial": {
+                "help": "Not every character.",
+                "label": "Partial"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "matches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By match id (`exact`, `fuzzy`, `fragment`): how a search matches.",
+            "title": "Matches",
+            "type": "object"
+          },
+          "modes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By `IdentityTextMode` id (`off`, `raw`): the privacy mode picker.",
+            "title": "Modes",
+            "type": "object"
+          },
+          "no_photos_sentence": {
+            "description": "What a text search says when no photo has the text.",
+            "title": "No Photos Sentence",
+            "type": "string"
+          },
+          "off_sentence": {
+            "description": "The title of a screen that shows nothing because the mode is `off`.",
+            "title": "Off Sentence",
+            "type": "string"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By tier id (`confident`, `partial`, `none`): how sure a reading is.",
+            "title": "Tiers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "modes",
+          "matches",
+          "tiers",
+          "off_sentence",
+          "no_photos_sentence"
+        ],
+        "title": "IdentityTextWords",
         "type": "object"
       },
       "ItemFilter": {
@@ -7288,6 +7750,84 @@
         "title": "KeywordsRequest",
         "type": "object"
       },
+      "KindWord": {
+        "additionalProperties": false,
+        "description": "The words of one kind of subject: its label and the photos it names.",
+        "examples": [
+          {
+            "help": "Photos of one person.",
+            "label": "Person",
+            "value": "person"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "KindWord",
+        "type": "object"
+      },
+      "LevelWord": {
+        "additionalProperties": false,
+        "description": "The words of one level: its label and what it does to the photos a rule covers.",
+        "examples": [
+          {
+            "help": "Photos are removed from every view.",
+            "label": "Hide",
+            "value": "hide"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "LevelWord",
+        "type": "object"
+      },
       "LibraryFilter": {
         "additionalProperties": false,
         "description": "The query parameters of every library list; each term narrows the list.",
@@ -7359,6 +7899,22 @@
             "default": null,
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
           },
           "favourite": {
             "anyOf": [
@@ -7590,6 +8146,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -8375,7 +8947,8 @@
             "kind": "theme",
             "label": "Beach",
             "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
-            "name": "beach"
+            "name": "beach",
+            "threshold": "measured"
           }
         ],
         "properties": {
@@ -8413,6 +8986,15 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "threshold": {
+            "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
+            "enum": [
+              "measured",
+              "phrase_floor"
+            ],
+            "title": "Threshold",
+            "type": "string"
           }
         },
         "required": [
@@ -8422,7 +9004,8 @@
           "kind",
           "group",
           "count",
-          "count_capped"
+          "count_capped",
+          "threshold"
         ],
         "title": "MeaningItem",
         "type": "object"
@@ -8445,7 +9028,8 @@
                 "kind": "theme",
                 "label": "Beach",
                 "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
-                "name": "beach"
+                "name": "beach",
+                "threshold": "measured"
               }
             ],
             "next_cursor": null
@@ -8527,7 +9111,7 @@
             "model": "pe_core_l14_336@1",
             "n_meanings": 96,
             "n_not_measured": 4,
-            "reason": "Meanings are measured for this library`s encoder.",
+            "reason": "Things are measured for this library's image model.",
             "state": "on"
           }
         ],
@@ -10635,6 +11219,22 @@
             "title": "Context",
             "type": "string"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -10865,6 +11465,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -11693,6 +12309,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -11930,6 +12562,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -13269,6 +13917,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -13529,6 +14193,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -14461,207 +15141,6 @@
         "title": "RepresentativeBox",
         "type": "object"
       },
-      "ReviewFaceCard": {
-        "additionalProperties": false,
-        "description": "A face card with the rule that makes the face worth reviewing.",
-        "examples": [
-          {
-            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-            "quality": 0.88,
-            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
-            "score": 0.91,
-            "state": "confirmed",
-            "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
-          }
-        ],
-        "properties": {
-          "face_id": {
-            "title": "Face Id",
-            "type": "string"
-          },
-          "image_id": {
-            "title": "Image Id",
-            "type": "string"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quality"
-          },
-          "rule_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The exclusion rule of the face's person; null if none.",
-            "title": "Rule Id"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How close the face is to the person; null when unscored.",
-            "title": "Score"
-          },
-          "state": {
-            "enum": [
-              "unassigned",
-              "suggested",
-              "assigned",
-              "confirmed"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "thumbnail_url": {
-            "title": "Thumbnail Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "face_id",
-          "image_id",
-          "thumbnail_url",
-          "score",
-          "state",
-          "quality",
-          "rule_id"
-        ],
-        "title": "ReviewFaceCard",
-        "type": "object"
-      },
-      "ReviewFaces": {
-        "additionalProperties": false,
-        "description": "``GET {L}/review/faces``: faces of excluded people first.",
-        "examples": [
-          {
-            "faces": [
-              {
-                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
-                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-                "quality": 0.88,
-                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
-                "score": 0.91,
-                "state": "confirmed",
-                "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
-              }
-            ],
-            "next_cursor": null,
-            "total": 1,
-            "total_capped": false,
-            "total_unknown": false
-          }
-        ],
-        "properties": {
-          "faces": {
-            "items": {
-              "$ref": "#/components/schemas/ReviewFaceCard"
-            },
-            "title": "Faces",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as `cursor` for the next page; null at the end.",
-            "title": "Next Cursor"
-          },
-          "total": {
-            "description": "Photos in the list; at most 10,000 when `total_capped`.",
-            "title": "Total",
-            "type": "integer"
-          },
-          "total_capped": {
-            "default": false,
-            "description": "The list has more than `total`.",
-            "title": "Total Capped",
-            "type": "boolean"
-          },
-          "total_unknown": {
-            "default": false,
-            "description": "The count timed out; `total` means nothing.",
-            "title": "Total Unknown",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "next_cursor",
-          "total",
-          "total_capped",
-          "total_unknown",
-          "faces"
-        ],
-        "title": "ReviewFaces",
-        "type": "object"
-      },
-      "ReviewFacesQuery": {
-        "additionalProperties": false,
-        "examples": [
-          {
-            "limit": 100,
-            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
-          }
-        ],
-        "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The `next_cursor` of the previous page.",
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 200,
-            "maximum": 500,
-            "minimum": 1,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "person_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Narrows the review to one person.",
-            "title": "Person Id"
-          }
-        },
-        "title": "ReviewFacesQuery",
-        "type": "object"
-      },
       "RuleCondition": {
         "additionalProperties": false,
         "description": "One test of a rule: a field, an operator the schema lists for it, a value.",
@@ -15083,6 +15562,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "example_image_id": {
             "anyOf": [
               {
@@ -15346,6 +15841,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -16576,6 +17087,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -16814,6 +17341,22 @@
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
           },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
+          },
           "visibility": {
             "default": "default",
             "description": "`default` leaves out archived, hidden and trashed photos.",
@@ -16894,6 +17437,35 @@
           "q"
         ],
         "title": "SuggestQuery",
+        "type": "object"
+      },
+      "SweepStateWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "Finished",
+            "value": "done"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SweepStateWord",
         "type": "object"
       },
       "TextRequest": {
@@ -17163,6 +17735,22 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -17403,6 +17991,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -17682,6 +18286,22 @@
             "default": null,
             "title": "Date"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -17934,6 +18554,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -18209,6 +18845,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -18456,6 +19108,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",

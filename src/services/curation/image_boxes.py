@@ -10,7 +10,7 @@ from src.domain.region_boxes import is_locked_box
 from src.schemas.curation.images import BoxLabelKind, BoxTone, BoxView, DetectorView
 from src.services.curation.geometry_wire import region_box_lock_label
 from src.services.curation.wire import parse_xyxy, region_box_name
-from src.services.curation.wire_record import record_box, serialize_records
+from src.services.curation.wire_record import record_box, serialize_records, text_shown
 
 
 if TYPE_CHECKING:
@@ -73,8 +73,9 @@ def record_box_views(
                     detector_version=version or None,
                 )
             )
+        shown = text_shown(record)
         for ordinal, stored in enumerate(record.boxes, start=1):
-            box = record_box(stored)
+            box = record_box(stored, text_shown=shown)
             if (region_box := parse_xyxy(list(box.bbox_norm))) is None:
                 continue
             locked = is_locked_box(box)

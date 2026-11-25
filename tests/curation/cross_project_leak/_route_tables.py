@@ -31,6 +31,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',
     '/near_dup_profiles',
+    '/meaning_sets',
     '/embedding',
     '/location_policy',
     '/library/media',
@@ -39,8 +40,15 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # lane L-A5: albums; a delete hides the sweep's one album, so the isolation is proven in
     # tests/library/test_albums.py
     '/library/albums',
+    # lane L-C7a: the things of a library read tables under row-level security (see
+    # tests/db/test_meanings_plans.py)
+    '/library/meanings',
     '/library/people',
     '/library/faces',
+    # lane L-B1: exclusion rules; a delete removes the rule the other routes name, so the isolation
+    # is proven in tests/library/test_exclusion_surfaces.py (another library's rule is a 404 and in
+    # no list)
+    '/library/exclusions',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

@@ -7,6 +7,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   LibraryOpResponse,
+  MeaningItem,
   MeaningPage,
   MeaningStatus,
   PhotoMeanings,
@@ -35,6 +36,11 @@ export function getThings(
 /** `GET {L}/meanings/status`: on or off, with the served sentence that says why. */
 export function getThingsStatus(signal?: AbortSignal): Promise<MeaningStatus> {
   return apiFetch<MeaningStatus>(`${scoped()}/library/meanings/status`, {}, signal);
+}
+
+/** `GET {L}/meanings/{meaning_id}`: one thing as the page serves it; its label titles its photos. */
+export function getThing(thingId: string, signal?: AbortSignal): Promise<MeaningItem> {
+  return apiFetch<MeaningItem>(`${scoped()}/library/meanings/${id(thingId)}`, {}, signal);
 }
 
 /** `GET {L}/meanings/{meaning_id}/photos`: one thing's photos, paged by the served cursor. */
