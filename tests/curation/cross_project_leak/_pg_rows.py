@@ -45,6 +45,45 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
         "INSERT INTO erasure_jobs (project_id, subject_kind, state) VALUES (%s, 'project', 'done')",
         (project,),
     )
+    _seed_calendar(conn, project)
+
+
+def _seed_calendar(conn: Any, project: uuid.UUID) -> None:
+    """An account, one calendar, one entry and one match: the calendar tables of the library lane."""
+    account = _one(
+        conn.execute(
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "VALUES (%s, 'ics_file', 'sweep.ics', 'active') RETURNING account_key",
+            (project,),
+        )
+    )
+    source = _one(
+        conn.execute(
+            'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
+            "VALUES (%s, %s, 'sweep', 'Sweep', 'UTC') RETURNING source_key",
+            (project, account),
+        )
+    )
+    entry = _one(
+        conn.execute(
+            'INSERT INTO calendar_events (project_id, source_key, external_id, summary, time_zone, '
+            'event_type, status, visibility, updated_at) '
+            "VALUES (%s, %s, 'dinner', 'Dinner', 'UTC', 'default', 'confirmed', 'default', now()) "
+            'RETURNING calendar_event_key',
+            (project, source),
+        )
+    )
+    event = _one(
+        conn.execute(
+            "INSERT INTO entities (project_id, kind) VALUES (%s, 'event') RETURNING entity_key",
+            (project,),
+        )
+    )
+    conn.execute(
+        'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, '
+        "reasons, state) VALUES (%s, %s, %s, 0.5, '[]', 'suggested')",
+        (project, entry, event),
+    )
 
 
 def _profile(conn: Any, project: uuid.UUID) -> tuple[uuid.UUID, int]:

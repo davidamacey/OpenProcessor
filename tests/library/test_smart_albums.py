@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, exact_count_sql, rule_fields
 from src.db.session import async_session_factory, project_tx
+from src.domain.holidays import holiday_token
 from src.domain.library_filter import LibraryFilterSpec
 from src.routers.curation import library_timeline
 from src.schemas.curation.library_organise import PageQuery, TimelinePhotosQuery
@@ -226,6 +227,10 @@ async def test_not_of_each_condition_keeps_every_other_photo(world: dict[str, An
         'text': ('matches', 'harbour'),
         # an id no person holds matches no photo, so its NOT keeps every photo
         'person': ('contains_any', [str(uuid.uuid4())]),
+        'event': ('in', [str(uuid.uuid4())]),
+        'trip': ('in', [str(uuid.uuid4())]),
+        'holiday': ('in', [holiday_token('Good Friday', [403, 418])]),
+        'calendar_event': ('in', [str(uuid.uuid4())]),
     }
     assert set(samples) == set(rule_fields())
     for field, (op, value) in samples.items():

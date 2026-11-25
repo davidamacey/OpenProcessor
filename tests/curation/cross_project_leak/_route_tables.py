@@ -51,6 +51,11 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # is proven in tests/library/test_exclusion_surfaces.py (another library's rule is a 404 and in
     # no list)
     '/library/exclusions',
+    # lane L-C2: calendar accounts, sources, entries and matches need a signed-in Google account or a
+    # feed, so the world cannot seed a valid request for each. Another library's account is a 404 and
+    # its entries are in no list (tests/library/test_calendar_isolation.py); the rows of the four
+    # tables are hidden by row-level security (the rows seeded in _pg_rows.seed_flat_rows).
+    '/library/calendar',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

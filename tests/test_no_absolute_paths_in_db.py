@@ -48,6 +48,9 @@ NOT_STORAGE_KEYS = frozenset(
         'after_key',
         # the integer photo key a duplicate group's ranking chose as its best pick
         'auto_top_key',
+        # integer keys of a calendar account and of the person entity a birthday entry links to
+        'account_key',
+        'person_entity_key',
     }
 )
 
