@@ -14,10 +14,20 @@ import re
 
 REDACTED = '[redacted]'
 
-_LEAKING_LINES = re.compile(r'(\[parameters: |DETAIL:).*')
+# What ends a masked field: the next field of the error (PostgreSQL's own, SQLAlchemy's) or the heading
+# of a chained traceback. A reading with a line break prints on several lines, so the mask runs to
+# one of these (or the end of the text), not to the end of the line.
+_NEXT_FIELD = (
+    r'(?:HINT|DETAIL|CONTEXT|STATEMENT|LOCATION|SCHEMA NAME|TABLE NAME|COLUMN NAME|'
+    r'DATATYPE NAME|CONSTRAINT NAME):|\[SQL:|\[parameters:|\(Background on this error|'
+    r'Traceback \(most recent call last\)|The above exception|During handling of the above exception'
+)
+_LEAKING_FIELDS = re.compile(
+    rf'(\[parameters: |DETAIL:|CONTEXT:).*?(?=\n\s*(?:{_NEXT_FIELD})|\Z)', re.DOTALL
+)
 
 
 def scrub_leaking_lines(text: str) -> str:
-    """The text with the rest of every line that carries a statement's parameters or a database
-    error's DETAIL replaced by the mask."""
-    return _LEAKING_LINES.sub(lambda m: f'{m.group(1)}{REDACTED}', text)
+    """The text with a statement's parameters, a database error's ``DETAIL`` and its ``CONTEXT``
+    (which quotes data) replaced by the mask, each to the next field of the error or the end."""
+    return _LEAKING_FIELDS.sub(lambda m: f'{m.group(1)}{REDACTED}', text)

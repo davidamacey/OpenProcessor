@@ -60,13 +60,11 @@ def test_the_control_shows_the_error_text_holds_the_marker() -> None:
 
 
 def test_the_scrub_masks_the_detail_and_the_parameter_lines() -> None:
-    text = (
-        f'boom\n[parameters: {{"text": "{MARK}"}}]\nDETAIL:  Failing row contains (1, {MARK}).\nok'
-    )
+    text = f'boom\n[parameters: {{"text": "{MARK}"}}]\nDETAIL:  Failing row contains (1, {MARK}).\nHINT:  ok'
     out = scrub_leaking_lines(text)
     assert MARK not in out
     assert out.startswith('boom\n')
-    assert out.endswith('\nok')
+    assert out.endswith('\nHINT:  ok')
     assert f'DETAIL:{REDACTED}' in out
 
 
