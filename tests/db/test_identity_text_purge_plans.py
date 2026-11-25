@@ -182,7 +182,9 @@ def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
         )
         assert 'ix_items_photo_key' in plan, plan
         _no_seq_scan_of_big_tables(plan)
-        for table in ('item_state', 'detections', 'project_classes'):
+        # project_classes is not listed: a project's class list is tens of rows, and PostgreSQL reads
+        # such a table by a sequential scan by design.
+        for table in ('item_state', 'detections'):
             assert not re.search(rf'Seq Scan on {table}\b', plan), plan
     # The world holds a detection and a class for each of 100,000 items, ``car`` and ``truck`` a
     # quarter of the classes and a thirtieth of the proposal names each. The three tests of a class are

@@ -71,26 +71,30 @@ PHOTO_PAGE: Final = text(
 )
 
 # The items of the photos (ix_items_photo_key) in the purge's scope: every item when no class is
-# named, else an item whose class name (ix_item_state_class_updated, project_classes) or detector
-# proposal name (ix_detections_class_name) is one of the lower-case ``classes``, or that a claim ever
-# named so (ix_claims_photo; a class set and then moved away from, withdrawn ones too): the items
-# the region stage reads (``in_parent_classes``), whose boxes are the identity text the profile
-# marks, and whose readings outlive a relabel. The arrays are cast: an empty list reaches the server
-# with no type, and ``cardinality`` of an untyped parameter is a polymorphic position PostgreSQL
-# cannot resolve.
+# named, else an item whose class name (pk_item_state, project_classes) or detector proposal name
+# (uq_detections_item_analyser) is one of the lower-case ``classes``, or that a claim ever named so
+# (ix_claims_photo; a class set and then moved away from, withdrawn ones too): the items the region
+# stage reads (``in_parent_classes``), whose boxes are the identity text the profile marks, and
+# whose readings outlive a relabel. Each test is a scalar sub-query with ``LIMIT 1``, which
+# PostgreSQL plans per outer item and never hashes: an ``EXISTS`` inside an ``OR`` may become a
+# hashed sub-plan that reads every item of the project in the classes (a quarter of a library) on
+# each chunk, where the chunk's own keys bound this form. The arrays are cast: an empty list
+# reaches the server with no type, and ``cardinality`` of an untyped parameter is a polymorphic
+# position PostgreSQL cannot resolve.
 SCOPED_ITEMS: Final = text(
     'SELECT i.item_key FROM items i WHERE i.project_id = :project '  # nosec B608
     'AND i.photo_key = ANY(CAST(:photos AS bigint[])) '
     'AND (cardinality(CAST(:classes AS text[])) = 0 '
-    'OR EXISTS (SELECT 1 FROM item_state s JOIN project_classes k '
+    'OR (SELECT 1 FROM item_state s JOIN project_classes k '
     'ON k.project_id = s.project_id AND k.class_id = s.class_id '
     'WHERE s.project_id = :project AND s.item_key = i.item_key '
-    'AND lower(k.name) = ANY(CAST(:classes AS text[]))) '
-    'OR EXISTS (SELECT 1 FROM detections d WHERE d.project_id = :project '
-    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(CAST(:classes AS text[]))) '
-    'OR EXISTS (SELECT 1 FROM claims c WHERE c.project_id = :project AND c.photo_key = i.photo_key '
+    'AND lower(k.name) = ANY(CAST(:classes AS text[])) LIMIT 1) IS NOT NULL '
+    'OR (SELECT 1 FROM detections d WHERE d.project_id = :project '
+    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(CAST(:classes AS text[])) '
+    'LIMIT 1) IS NOT NULL '
+    'OR (SELECT 1 FROM claims c WHERE c.project_id = :project AND c.photo_key = i.photo_key '
     'AND c.subject_crop_id = i.crop_id '
-    "AND lower(c.payload ->> 'class_name') = ANY(CAST(:classes AS text[])))) "
+    "AND lower(c.payload ->> 'class_name') = ANY(CAST(:classes AS text[])) LIMIT 1) IS NOT NULL) "
     'ORDER BY i.item_key'
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('classes', type_=ARRAY(Text())))
 
