@@ -379,7 +379,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/capture_cases.py --check'
         language: system
         pass_filenames: false
-        files: ^(contracts/json/capture_cases\.json|native/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_cases\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
+        files: ^(contracts/json/capture_cases\.json|native/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_(cases|raw_file_tags)\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
 
       # The key rule of derived files (box id, crop variant, thumbnail table, store key): the Rust
       # engine and op_storage are held to the Python functions by cases.
