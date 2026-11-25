@@ -44,6 +44,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -490,3 +491,27 @@ def live_library(live_url: str) -> dict[str, Any]:
     except live_routes.LiveRoutesError as exc:
         skip_or_fail(f'live tier skipped: {exc}')
     return {'slug': row['slug'], 'prefix': row['prefix']}
+
+
+@pytest.fixture(scope='session')
+def live_workspace(live_url: str) -> dict[str, Any]:
+    """The workspace project the route sweep opens its non-library pages on: the one named by
+    `OP_CROPWRIGHT_LIVE_PROJECT`, else the first served workspace. `{slug, prefix}` as served."""
+    try:
+        row = live_routes.pick_project(
+            global_api_get(live_url, '/projects?limit=200'),
+            'workspace',
+            os.environ.get(live_routes.WORKSPACE_ENV) or None,
+        )
+    except live_routes.LiveRoutesError as exc:
+        skip_or_fail(f'live tier skipped: {exc}')
+    return {'slug': row['slug'], 'prefix': row['prefix']}
+
+
+@pytest.fixture(scope='module')
+def api(playwright: Any, live_url: str) -> Iterator[Any]:
+    """Playwright's `APIRequestContext` (https://playwright.dev/python/docs/api-testing) against the
+    deployment, with its login: the writes tier's way to call the API, multipart uploads included."""
+    ctx = playwright.request.new_context(base_url=live_url, extra_http_headers=_auth_headers())
+    yield ctx
+    ctx.dispose()
