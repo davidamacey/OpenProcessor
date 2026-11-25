@@ -16,6 +16,7 @@ from src.schemas.curation.assist_loop import LoopAudit, LoopBudget, LoopGate, Lo
 from src.schemas.curation.config_common import ActiveRef
 from src.schemas.curation.culling_profile import CullingProfileBody
 from src.schemas.curation.meaning_set import MeaningSetBody
+from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.schemas.curation.near_duplicates import NearDupProfileBody
 
 
@@ -153,6 +154,7 @@ RESEARCH_BODY_MODELS: dict[str, type[BaseModel]] = {
     'near_dup_profile': NearDupProfileBody,
     'meaning_set': MeaningSetBody,
     'culling_profile': CullingProfileBody,
+    'memories_profile': MemoriesProfileBody,
 }
 
 

@@ -3054,6 +3054,17 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 A calendar account answer never carries a secret or a token; a CalDAV password is a write-only `SecretStr`. The timeline document
 (`memory_timeline/1`) is one model for the `PUT` and the answer; its pan and zoom keys are `from` and `to`.
 
+The memories routes are served (`src/routers/curation/library_create.py`, services in `src/services/library/memories/`).
+`GET {L}/memories` pages on `ix_memory_details_period` (cursor `[period_start, entity_key]`, newest first) and sets `seen_at` on the
+cards it serves; a memory with no photo the rules let it show is not listed and answers `404 not_found`. `PATCH` writes one operation
+`memory_edit`: `title` an `entity_named` claim, `subtitle` an `entity_described` claim, `state` a `memory_state_set` claim; the
+`expected_revision` is the entity revision (`409 revision_conflict`). `POST .../photos/remove` writes one operation
+`memory_photos_remove` with a `member_removed` claim for each photo that is in the memory. `POST {L}/memories/build` answers a
+`JobRefWire` of `library_memories_build`, `409 memories_disabled` while `memories_enabled` is off. A machine memory is created in
+state `suggested`; `memory_details.reasons` is `{"subject": <stable identity of the candidate>, "items": [{label, value}]}`, the key a
+rebuild finds the stored memory by (`on_this_day:<date>`, `trip:<entity key>`, `event:<entity key>`, `person:<person key>`,
+`period:<month|year>:<first day>`).
+
 `GET {L}/memories/{memory_id}/timeline` and `PUT {L}/memories/{memory_id}/timeline` are served (`src/routers/curation/library_create.py`).
 `GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo is no longer eligible under
 the exclusion rules or is in the trash or hidden; `404 not_found`. `PUT` is the operation `memory_timeline_edit` (one `memory_timeline_set` claim, undone by the

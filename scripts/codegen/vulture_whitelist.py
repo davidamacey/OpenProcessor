@@ -157,12 +157,6 @@ _.CalendarMatches  # wire model of src/schemas/curation/library_calendar.py: fir
 _.CalendarMatchesQuery  # wire model of src/schemas/curation/library_calendar.py: first caller lane L-C2b (chapter 5); entry removed by that lane
 _.CalendarMatchResult  # wire model of src/schemas/curation/library_calendar.py: first caller lane L-C2b (chapter 5); entry removed by that lane
 _.CaldavRequest  # wire model of src/schemas/curation/library_calendar.py: first caller lane L-C6 (chapter 5); entry removed by that lane
-_.Memories  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.MemoriesQuery  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.MemoriesBuildRequest  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.Memory  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.MemoryPatch  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.MemoryPhotosRemoveRequest  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.MemoryFromPromptRequest  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3c (chapter 5); entry removed by that lane
 _.Featured  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3c (chapter 5); entry removed by that lane
 _.MemoryTimeline  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4a (chapter 5); entry removed by that lane
@@ -212,16 +206,13 @@ _.CullingApplyRequest  # src/schemas/curation/library_curate.py: wire model of t
 _.exclusion_forced  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
-_.memory_state_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's saved or dismissed state: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4b (chapter 5, the music lane builds the music seed); entry removed by that lane
 _.fits_preset  # src/domain/framing.py: the blurred-fill test the renderer reads: first caller lane L-C4b (chapter 5); entry removed by that lane
-_.show_less_weight  # src/domain/library_visibility.py: the weight of a photo a show-less exclusion rule covers, as a memory cover or key photo: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.score_photos  # src/domain/meanings.py: the scoring rule of the meanings build: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.matches  # src/domain/meanings.py: the match rule of one photo: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.group_matches  # src/domain/meanings.py: the match rule of an event: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.guards_hold  # src/domain/meanings.py: the guards of a meaning on given facts: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.resolve_limits  # src/domain/meanings.py: the thresholds of a meaning for a model: first caller lane L-C7b (chapter 5); entry removed by that lane
-_.utility_clause  # src/db/queries/library_filter/meanings.py: keeps utility and unseen photos out of a created output: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among given photos: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them

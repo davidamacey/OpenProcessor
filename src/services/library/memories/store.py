@@ -1,0 +1,155 @@
+"""Storing one memory: the entity, the generator's rows and the member edges, in one transaction.
+
+A new memory is a machine entity of kind ``memory`` in the state ``suggested`` titled by the winning title
+source; a rebuild keeps the entity (so a person's claims stay folded over the new base), rewrites the
+details, chapters, member details and the generator's edges, and refolds the entity so its cover follows
+the new ``cover`` row. A rebuild never renames the entity: its title is the first one the generator
+gave, or the person's. A photo a person took out stays out: the pool never held it, and a human
+``member_removed`` claim beats a machine edge when the pair is folded.
+
+Locks follow the storage design: the entity (rank 4), then the photos (rank 5).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_memory_writes as writes
+from src.db.repos.entities import lock_entities
+from src.db.repos.gallery_state import (
+    create_machine_entities,
+    store_entity_states,
+    store_memberships,
+)
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.results import ResultWrite, upsert_results
+from src.db.session import async_session_factory, project_tx
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.memory_selection import Pick, Selection
+    from src.services.library.memories.candidates import Candidate
+
+
+@dataclass(frozen=True)
+class MemoryPlan:
+    """Everything a memory is made of, decided before anything is written."""
+
+    candidate: Candidate
+    title: str
+    title_source: str
+    subtitle: str | None
+    mood: str
+    score: float
+    selection: Selection
+    chapter_titles: tuple[str, ...]
+    reasons: tuple[tuple[str, str], ...]
+
+
+def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
+    return [{'label': label, 'value': value} for label, value in pairs]
+
+
+def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict[str, Any]:
+    c = plan.candidate
+    return {
+        'entity_key': key,
+        'kind': c.kind,
+        'period_start': c.period_start,
+        'period_end': c.period_end,
+        'score': plan.score,
+        'mood': plan.mood,
+        'title_source': plan.title_source,
+        'subtitle': plan.subtitle,
+        'reasons': {'subject': c.subject, 'items': _items(plan.reasons)},
+        'generator_version': version,
+        'analyser_id': analyser_id,
+    }
+
+
+def _member_row(key: int, pick: Pick) -> dict[str, Any]:
+    return {
+        'entity_key': key,
+        'photo_key': pick.shot.photo_key,
+        'chapter_idx': pick.chapter,
+        'position': pick.position,
+        'role': pick.role,
+        'caption': None,
+        'reasons': _items(tuple((r.label, r.value) for r in pick.reasons)),
+    }
+
+
+async def _edges(
+    session: AsyncSession, project: uuid.UUID, key: int, analyser_id: int, wanted: set[int]
+) -> list[tuple[int, int]]:
+    """Make the generator's edges of the memory exactly ``wanted``; the (entity, photo) pairs to refold."""
+    stored = await writes.edge_photos(session, key)
+    touched = {p for p, a in stored if a != analyser_id or p not in wanted}
+    here = {p for p, a in stored if a == analyser_id}
+    await writes.delete_edges_except(session, key, analyser_id, wanted)
+    add = sorted(wanted - here)
+    if add:
+        await upsert_results(
+            session,
+            project,
+            [
+                ResultWrite(
+                    'entity_edges',
+                    [
+                        {
+                            'entity_key': key,
+                            'subject_kind': 'photo',
+                            'subject_key': p,
+                            'analyser_id': analyser_id,
+                            'weight': None,
+                        }
+                        for p in add
+                    ],
+                )
+            ],
+        )
+    return [(key, p) for p in sorted(touched | set(add))]
+
+
+async def write_memory(
+    project: uuid.UUID,
+    plan: MemoryPlan,
+    existing: int | None,
+    analyser_id: int,
+    version: str,
+) -> int:
+    """Write the memory (a new entity when ``existing`` is ``None``) in one transaction; its entity key."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        if existing is None:
+            (ref,) = await create_machine_entities(
+                session,
+                project,
+                'memory',
+                [(plan.title, {'analyser_id': analyser_id, 'state': 'suggested'})],
+            )
+            key = ref.entity_key
+        else:
+            key = existing
+        await lock_entities(session, [key])
+        held = set(await lock_photos(session, [p.shot.photo_key for p in plan.selection.picks]))
+        picks = [p for p in plan.selection.picks if p.shot.photo_key in held]
+        await writes.write_details(session, project, [_details(plan, key, analyser_id, version)])
+        await writes.replace_chapters(
+            session,
+            project,
+            [key],
+            [
+                {'entity_key': key, 'idx': i, 'title': t, 'caption': None}
+                for i, t in enumerate(plan.chapter_titles)
+            ],
+        )
+        await writes.replace_members(session, project, [key], [_member_row(key, p) for p in picks])
+        pairs = await _edges(session, project, key, analyser_id, {p.shot.photo_key for p in picks})
+        await store_memberships(session, project, pairs)
+        await store_entity_states(session, project, [key])
+    return key

@@ -1,0 +1,173 @@
+"""The memory title table: our own rows, filled from facts, never an empty title (INTERFACE section 13)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+
+from src.domain.memory_titles import (
+    ANY_EVENT_KIND,
+    PLAIN,
+    TABLE_DIR,
+    VARIANTS,
+    TitleTableError,
+    choose_variant,
+    fill_title,
+    join_list,
+    load_templates,
+    plural,
+)
+from src.services.library.settings import TITLE_LANGUAGES
+
+
+EN = load_templates('en')
+ALWAYS: dict[str, Any] = {'month': 5, 'year': 2024, 'n': 5, 'days': 9}
+
+# The 17 example rows of the plan: (kind, event kind, variant, facts, the title it fills to).
+EXAMPLES: list[tuple[str, str | None, str, dict[str, Any], str]] = [
+    ('event', 'hiking', 'plain', {}, 'Up the trail'),
+    ('event', 'hiking', 'place', {'place': 'Grasmere'}, 'Trails above Grasmere'),
+    ('event', 'beach_day', 'person', {'person': 'Ana'}, 'Salt air with Ana'),
+    (
+        'event',
+        'beach_day',
+        'group',
+        {'people': ['Ana', 'Ben', 'Kai']},
+        'Ana, Ben and Kai by the water',
+    ),
+    ('event', 'winter_sport', 'plain', {}, 'Cold air, fresh snow'),
+    ('event', 'dinner', 'person', {'person': 'Ben'}, 'Around the table with Ben'),
+    ('event', 'concert', 'place', {'place': 'Leeds'}, 'Live sound in Leeds'),
+    ('birthday', None, 'person', {'person': 'Kai'}, 'Candles for Kai'),
+    ('event', None, 'place', {'place': 'Porto', 'month': 5, 'year': 2024}, 'Porto, May 2024'),
+    ('event', None, 'two_places', {'place_a': 'Kyoto', 'place_b': 'Nara'}, 'Kyoto and Nara'),
+    ('trip', None, 'route', {'place_a': 'Lyon', 'place_b': 'Nice'}, 'From Lyon to Nice'),
+    ('trip', None, 'region', {'days': 9, 'region': 'Sicily'}, '9 days around Sicily'),
+    ('event', None, 'home', {'month': 3}, 'Close to home, March'),
+    ('on_this_day', None, 'plain', {'n': 5}, '5 years ago this week'),
+    ('person', None, 'person', {'person': 'Ana'}, 'Ana, year by year'),
+    (
+        'theme',
+        'snow',
+        'person',
+        {'person': 'Ben'},
+        'Ben and the snow, over the years',
+    ),
+    ('period', None, 'year', {'year': 2023}, '2023, looking back'),
+]
+
+
+@pytest.mark.parametrize(('kind', 'event_kind', 'variant', 'facts', 'title'), EXAMPLES)
+def test_the_example_rows_fill_to_their_examples(
+    kind: str, event_kind: str | None, variant: str, facts: dict[str, Any], title: str
+) -> None:
+    assert fill_title(kind, event_kind, variant, {**ALWAYS, **facts}, EN, 'en') == title
+
+
+def test_the_month_row_of_a_period_names_the_month() -> None:
+    facts = {'month': 6, 'year': 2023}
+    assert fill_title('period', None, 'month', facts, EN, 'en') == 'June 2023 in pictures'
+
+
+def test_a_missing_placeholder_falls_to_the_plain_row_never_to_an_empty_title() -> None:
+    assert fill_title('event', 'hiking', 'place', ALWAYS, EN, 'en') == 'Up the trail'
+    assert fill_title('event', 'dinner', 'person', ALWAYS, EN, 'en') == 'Around the table'
+    assert fill_title('event', 'unknown_kind', 'place', ALWAYS, EN, 'en') == 'May 2024'
+    assert (
+        fill_title('trip', None, 'region', {'month': 5, 'year': 2024}, EN, 'en') == 'Trip, May 2024'
+    )
+
+
+def test_an_empty_or_blank_fact_counts_as_missing() -> None:
+    facts = {**ALWAYS, 'person': '  ', 'people': []}
+    assert fill_title('event', 'dinner', 'person', facts, EN, 'en') == 'Around the table'
+
+
+def test_every_memory_kind_has_a_plain_row_that_fills_from_the_always_given_facts() -> None:
+    for kind, by_event in EN['rows'].items():
+        assert PLAIN in by_event[ANY_EVENT_KIND], kind
+        assert fill_title(kind, None, PLAIN, ALWAYS, EN, 'en')
+
+
+def test_every_event_kind_row_set_has_a_plain_row_and_known_variants() -> None:
+    for by_event in EN['rows'].values():
+        for event_kind, variants in by_event.items():
+            assert PLAIN in variants, event_kind
+            assert set(variants) <= set(VARIANTS), event_kind
+
+
+def test_no_row_leaves_a_placeholder_unfilled_when_every_fact_is_given() -> None:
+    every = {
+        **ALWAYS,
+        'place': 'P',
+        'place_a': 'A',
+        'place_b': 'B',
+        'person': 'X',
+        'people': ['X', 'Y'],
+        'region': 'R',
+    }
+    for kind, by_event in EN['rows'].items():
+        for event_kind, variants in by_event.items():
+            for variant in variants:
+                title = fill_title(kind, event_kind, variant, every, EN, 'en')
+                assert not re.search(r'[{}]', title), (kind, event_kind, variant)
+
+
+def test_a_kind_without_rows_and_another_language_are_refused() -> None:
+    with pytest.raises(TitleTableError, match='no rows'):
+        fill_title('nothing', None, PLAIN, ALWAYS, EN, 'en')
+    with pytest.raises(TitleTableError, match='not'):
+        fill_title('event', None, PLAIN, ALWAYS, EN, 'de')
+    with pytest.raises(TitleTableError, match='no memory title file'):
+        load_templates('xx')
+
+
+def test_lists_join_the_way_the_table_says() -> None:
+    assert join_list(['A'], EN) == 'A'
+    assert join_list(['A', 'B'], EN) == 'A and B'
+    assert join_list(['A', 'B', 'C'], EN) == 'A, B and C'
+    assert join_list(['A', 'B', 'C', 'D', 'E'], EN) == 'A, B and 3 more'
+
+
+def test_plural_forms() -> None:
+    assert plural(1, 'year', EN) == '1 year'
+    assert plural(5, 'year', EN) == '5 years'
+    assert fill_title('on_this_day', None, PLAIN, {**ALWAYS, 'n': 1}, EN, 'en') == (
+        '1 year ago this week'
+    )
+
+
+@pytest.mark.parametrize(
+    ('shares', 'place', 'variant'),
+    [
+        ({'Ana': 0.6}, 'Porto', 'person'),
+        ({'Ana': 0.5, 'Ben': 0.1}, None, 'person'),
+        ({'Ana': 0.4}, 'Porto', 'place'),
+        ({'Ana': 0.4}, None, 'plain'),
+        ({'Ana': 0.35, 'Ben': 0.3}, 'Porto', 'group'),
+        ({'Ana': 0.6, 'Ben': 0.35, 'Kai': 0.3}, None, 'group'),
+        ({'A': 0.3, 'B': 0.3, 'C': 0.3, 'D': 0.3}, 'Porto', 'place'),
+        ({}, None, 'plain'),
+    ],
+)
+def test_the_variant_rule(shares: dict[str, float], place: str | None, variant: str) -> None:
+    assert choose_variant(shares, place) == variant
+
+
+def test_every_shipped_language_has_a_file_with_the_keys_of_english() -> None:
+    def shape(table: dict[str, Any]) -> dict[str, Any]:
+        return {
+            'top': sorted(table),
+            'months': len(table['months']),
+            'list': sorted(table['list']),
+            'plurals': sorted(table['plurals']),
+            'rows': {k: sorted(v) for k, v in table['rows'].items()},
+        }
+
+    assert 'en' in TITLE_LANGUAGES
+    assert {p.stem for p in TABLE_DIR.glob('*.json')} == set(TITLE_LANGUAGES)
+    for code in TITLE_LANGUAGES:
+        assert shape(load_templates(code)) == shape(EN)
+        assert load_templates(code)['language'] == code

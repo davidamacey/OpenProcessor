@@ -1,0 +1,149 @@
+"""The pure parts of the memories build: what a title is made from, the chapter titles, the periods a
+build makes, the facts a score reads and the rows a memory is stored as. The statements are in
+``tests/db/test_memory_plans.py``; the build against a database is in ``test_memories_resume.py`` and
+``test_memory_edits_survive.py`` (pending the wave run).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_memory_reads as reads, library_memory_writes as writes
+from src.domain.memory_selection import Pick, Reason, Selection, Shot
+from src.domain.memory_titles import load_templates
+from src.services.library.memories import builder, shots, store, title_sources
+from src.services.library.memories.candidates import Candidate
+
+
+if TYPE_CHECKING:
+    import pytest
+
+
+NOW = dt.datetime(2026, 11, 24, 3, 0, tzinfo=dt.UTC)
+TEMPLATES = load_templates('en')
+
+
+def shot(
+    key: int, day: int, *, month: int = 6, people: frozenset[int] = frozenset(), weight: float = 1.0
+) -> Shot:
+    taken = dt.datetime(2019, month, day, 12, tzinfo=dt.UTC)
+    return Shot(key, taken, 0.8, weight, people=people)
+
+
+def pick(s: Shot, chapter: int, position: int = 0, role: str = 'member') -> Pick:
+    return Pick(s, chapter, position, role, (Reason('Cover', 'a clear photo'),))
+
+
+def candidate(kind: str = 'trip', **facts: Any) -> Candidate:
+    base = {'month': 6, 'year': 2019, 'days': 5} | facts
+    return Candidate(
+        kind,
+        f'{kind}:7',
+        dt.date(2019, 6, 10),
+        dt.date(2019, 6, 14),
+        40,
+        base,
+        entity_key=7,
+    )
+
+
+def pool_of(*named: tuple[int, str, int]) -> shots.Pool:
+    people = {
+        key: reads.PersonInPhoto(0, key, name, count, 0.1, 0.0, 0.0, 0.1, 0.1)
+        for key, name, count in named
+    }
+    return shots.Pool((), people)
+
+
+def test_one_chapter_takes_the_memory_title_and_many_are_named_by_their_month() -> None:
+    one = Selection((pick(shot(1, 1), 0), pick(shot(2, 2), 0, 1)), 1)
+    assert builder._chapter_titles(one, 'Summer', TEMPLATES) == ('Summer',)
+    two = Selection((pick(shot(1, 1), 0), pick(shot(2, 1, month=7), 1)), 2)
+    assert builder._chapter_titles(two, 'Summer', TEMPLATES) == ('June 2019', 'July 2019')
+
+
+def test_two_chapters_of_one_month_are_told_apart_by_their_date() -> None:
+    both = Selection((pick(shot(1, 1), 0), pick(shot(2, 20), 1)), 2)
+    assert builder._chapter_titles(both, 'Summer', TEMPLATES) == ('2019-06-01', '2019-06-20')
+
+
+def test_a_period_memory_is_titled_by_its_unit_and_a_person_memory_by_the_person() -> None:
+    chosen = Selection((pick(shot(1, 1), 0),), 1)
+    pool = pool_of()
+    month = candidate('period', unit='month')
+    assert builder._title_facts(month, pool, chosen, None, TEMPLATES, 'en').variant == 'month'
+    who = candidate('person', person='Ana')
+    assert builder._title_facts(who, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
+
+
+def test_two_named_people_in_a_third_of_the_photos_each_make_a_group_title() -> None:
+    chosen = Selection(tuple(pick(shot(k, 1, people=frozenset({1, 2})), 0, k) for k in range(3)), 1)
+    pool = shots.Pool(
+        tuple(p.shot for p in chosen.picks), pool_of((1, 'Ana', 300), (2, 'Ben', 250)).people
+    )
+    t = builder._title_facts(candidate('event'), pool, chosen, 'hiking', TEMPLATES, 'en')
+    assert t.variant == 'group'
+    assert t.facts['people'] == ['Ana', 'Ben']
+    assert t.event_kind == 'hiking'
+
+
+def test_the_table_answers_when_no_other_source_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    facts = title_sources.TitleFacts({'month': 6, 'year': 2019}, 'plain', None, TEMPLATES, 'en')
+    title, source = asyncio.run(title_sources.title_of(candidate('trip'), facts))
+    assert (title, source) == ('Trip, June 2019', 'template')
+
+    async def calendar(_c: Candidate, _t: title_sources.TitleFacts) -> tuple[str, str]:
+        return 'Anna’s birthday', 'calendar'
+
+    monkeypatch.setattr(title_sources, 'TITLE_SOURCES', (calendar, title_sources.from_table))
+    assert asyncio.run(title_sources.title_of(candidate('trip'), facts)) == (
+        'Anna’s birthday',
+        'calendar',
+    )
+
+
+def test_a_period_is_made_once_whatever_its_state_and_up_to_the_cap() -> None:
+    def month(day: int) -> Candidate:
+        start = dt.date(2019, day, 1)
+        end = dt.date(2019, day, 28)
+        return Candidate('period', f'period:month:{start}', start, end, 90, {'unit': 'month'})
+
+    def stored(c: Candidate, state: str) -> writes.StoredMemory:
+        return writes.StoredMemory(
+            1, 'period', c.subject, c.period_start, c.period_end, state, None
+        )
+
+    fresh = [month(m) for m in (5, 4, 3, 2)]
+    known = {c.subject: stored(c, 'suggested') for c in (month(9), month(8))}
+    made = builder._periods_to_make(fresh, known, 3)
+    assert [c.period_start.month for c in made] == [5]  # three may wait, two already do
+    dismissed = {month(5).subject: stored(month(5), 'dismissed')}
+    assert [c.period_start.month for c in builder._periods_to_make(fresh, dismissed, 3)] == [
+        4,
+        3,
+        2,
+    ]
+
+
+def test_a_pool_covered_by_a_show_less_rule_lowers_the_score() -> None:
+    c = candidate('trip')
+    history = writes.KindHistory(0, None)
+    pool = shots.Pool((shot(1, 1), shot(2, 2, weight=0.2)), {})
+    plain = builder._scoring_facts(c, history, NOW, shots.Pool((shot(1, 1), shot(2, 2)), {}))
+    less = builder._scoring_facts(c, history, NOW, pool)
+    assert (plain.show_less_penalty, less.show_less_penalty) == (0.0, 0.5)
+
+
+def test_a_memory_is_stored_with_its_subject_as_the_key_a_rebuild_finds_it_by() -> None:
+    chosen = Selection((pick(shot(1, 1), 0, 0, 'cover'),), 1)
+    plan = store.MemoryPlan(
+        candidate('trip'), 'Trip', 'template', '5 days', 'upbeat', 1.5, chosen, ('Trip',),
+        (('Photos', '40'),),
+    )  # fmt: skip
+    row = store._details(plan, 9, 3, 'memories/1')
+    assert row['reasons'] == {'subject': 'trip:7', 'items': [{'label': 'Photos', 'value': '40'}]}
+    assert (row['entity_key'], row['analyser_id'], row['title_source']) == (9, 3, 'template')
+    member = store._member_row(9, chosen.picks[0])
+    assert (member['role'], member['photo_key'], member['chapter_idx']) == ('cover', 1, 0)

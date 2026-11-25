@@ -1,0 +1,208 @@
+"""Reads that serve memories: the list page, one memory, its chapters, its eligible photos and covers.
+
+Every function takes a session inside ``project_tx``. A memory's photos are its ``membership_state`` rows
+(the generator's edges folded with a person's additions and removals), always joined to ``photo_state``
+under the eligibility conjuncts of :mod:`src.services.library.memories.eligibility`, so a rule added after
+the build removes a photo from every answer at once.
+
+Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
+
+* ``list_page``: ``ix_memory_details_period`` (project, newest period first, keyset), the primary keys of
+  ``entities`` and ``entity_state``. ``total``: the same index, counted up to a cap.
+* ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
+  and ``entity_state``.
+* ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
+* ``member_page``, ``eligible_covers``: the primary key of ``membership_state`` (leads with
+  ``entity_key``), the primary keys of ``photo_state`` and ``memory_member_details``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+TOTAL_CAP = 10_000
+_CARD = (
+    'SELECT d.entity_key, e.entity_id, d.kind, es.name, d.subtitle, es.description, d.period_start, '
+    'd.period_end, d.mood, d.title_source, d.reasons, es.state, d.seen_at, es.cover_photo_key, '
+    'es.revision FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+    'JOIN entity_state es ON es.entity_key = d.entity_key '
+)
+
+
+@dataclass(frozen=True)
+class MemoryRow:
+    entity_key: int
+    entity_id: uuid.UUID
+    kind: str
+    name: str | None
+    subtitle: str | None
+    description: str | None
+    period_start: dt.date
+    period_end: dt.date
+    mood: str | None
+    title_source: str
+    reasons: Any
+    state: str
+    seen_at: dt.datetime | None
+    cover_photo_key: int | None
+    revision: int
+
+
+@dataclass(frozen=True)
+class ChapterRow:
+    idx: int
+    title: str
+    caption: str | None
+
+
+@dataclass(frozen=True)
+class MemberRow:
+    """One eligible photo of a memory; the chapter columns are empty for a photo a person added."""
+
+    photo_key: int
+    chapter_idx: int | None
+    role: str | None
+    caption: str | None
+    reasons: Any
+
+
+_FILTERS = (
+    'AND (CAST(:state AS text) IS NULL OR es.state = CAST(:state AS text)) '
+    'AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
+)
+
+
+async def list_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    state: str | None,
+    kind: str | None,
+    after: tuple[dt.date, int] | None,
+    limit: int,
+) -> list[MemoryRow]:
+    """A page of memories, newest period first, after a keyset position."""
+    rows = await session.execute(
+        text(
+            f'{_CARD}WHERE d.project_id = :project {_FILTERS}'  # nosec B608  constant fragments; values are bound
+            'AND (CAST(:after_start AS date) IS NULL '
+            'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '
+            'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT :limit'
+        ),
+        {
+            'project': project,
+            'state': state,
+            'kind': kind,
+            'after_start': None if after is None else after[0],
+            'after_key': 0 if after is None else after[1],
+            'limit': limit,
+        },
+    )
+    return [MemoryRow(**dict(r._mapping)) for r in rows]
+
+
+async def total(
+    session: AsyncSession, project: uuid.UUID, *, state: str | None, kind: str | None
+) -> tuple[int, bool]:
+    """How many memories match, counted up to :data:`TOTAL_CAP`; whether there are more."""
+    value = (
+        await session.execute(
+            text(
+                'SELECT count(*) FROM (SELECT 1 FROM memory_details d '  # nosec B608  constant fragments; values are bound
+                'JOIN entity_state es ON es.entity_key = d.entity_key '
+                f'WHERE d.project_id = :project {_FILTERS}LIMIT :cap) c'
+            ),
+            {'project': project, 'state': state, 'kind': kind, 'cap': TOTAL_CAP + 1},
+        )
+    ).scalar_one()
+    return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
+
+
+async def memory_row(
+    session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID
+) -> MemoryRow | None:
+    """The memory with this wire id (``None`` for another library's or a different kind of entity)."""
+    row = (
+        await session.execute(
+            text(f'{_CARD}WHERE e.project_id = :project AND e.entity_id = :memory_id'),  # nosec B608  constant fragments; values are bound
+            {'project': project, 'memory_id': memory_id},
+        )
+    ).one_or_none()
+    return None if row is None else MemoryRow(**dict(row._mapping))
+
+
+async def chapters(session: AsyncSession, entity_key: int) -> list[ChapterRow]:
+    rows = await session.execute(
+        text(
+            'SELECT idx, title, caption FROM memory_chapters WHERE entity_key = :entity ORDER BY idx'
+        ),
+        {'entity': entity_key},
+    )
+    return [ChapterRow(r.idx, r.title, r.caption) for r in rows]
+
+
+def _and(where: Sequence[str]) -> str:
+    return ''.join(f' AND {w}' for w in where)
+
+
+async def member_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_key: int,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    limit: int,
+) -> list[MemberRow]:
+    """The first ``limit`` eligible photos of the memory in the generator's order (chapter, then place in
+    it), the photos a person added last."""
+    sql = (
+        'SELECT m.subject_key AS photo_key, d.chapter_idx, d.role, d.caption, d.reasons '  # nosec B608  constant fragments; values are bound
+        'FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        'LEFT JOIN memory_member_details d ON d.entity_key = m.entity_key AND d.photo_key = m.subject_key '
+        "WHERE m.entity_key = :entity AND m.project_id = :project AND m.subject_kind = 'photo'"
+        f'{_and(where)} '
+        'ORDER BY d.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key LIMIT :limit'
+    )
+    rows = await session.execute(
+        text(sql), {**params, 'entity': entity_key, 'project': project, 'limit': limit}
+    )
+    return [MemberRow(r.photo_key, r.chapter_idx, r.role, r.caption, r.reasons) for r in rows]
+
+
+async def eligible_covers(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[int, int]:
+    """One cover photo per memory, from its eligible photos: the person's chosen cover, else the
+    generator's cover, then its key photos, then the first photo in order."""
+    if not entity_keys:
+        return {}
+    sql = (
+        'SELECT DISTINCT ON (m.entity_key) m.entity_key, m.subject_key AS photo_key '  # nosec B608  constant fragments; values are bound
+        'FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        'JOIN entity_state es ON es.entity_key = m.entity_key '
+        'LEFT JOIN memory_member_details d ON d.entity_key = m.entity_key AND d.photo_key = m.subject_key '
+        "WHERE m.entity_key = ANY(CAST(:entities AS bigint[])) AND m.project_id = :project AND m.subject_kind = 'photo'"
+        f'{_and(where)} '
+        'ORDER BY m.entity_key, (m.subject_key = es.cover_photo_key) DESC, '
+        "CASE d.role WHEN 'cover' THEN 0 WHEN 'key' THEN 1 ELSE 2 END, "
+        'd.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key'
+    )
+    rows = await session.execute(
+        text(sql), {**params, 'entities': sorted(set(entity_keys)), 'project': project}
+    )
+    return {int(r.entity_key): int(r.photo_key) for r in rows}

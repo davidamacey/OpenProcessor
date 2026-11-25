@@ -206,6 +206,19 @@ async def face_grouping_analyser(session: AsyncSession) -> int:
     )
 
 
+MEMORIES_ANALYSER = 'library_memories'
+
+
+async def memories_analyser(
+    session: AsyncSession, *, version: str, params: Mapping[str, Any]
+) -> int:
+    """The analyser of the memories build (``memory_details.analyser_id`` and the memories' member
+    edges); the generator's version is its version, the profile numbers it chose with its parameters."""
+    return await get_or_create_analyser(
+        session, kind='memories', name=MEMORIES_ANALYSER, version=version, params=params
+    )
+
+
 GEOCODER = 'geonames_nearest'
 GEOCODER_VERSION = '1'
 

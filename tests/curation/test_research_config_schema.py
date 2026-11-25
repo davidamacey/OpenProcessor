@@ -27,6 +27,7 @@ PATHS = {
     'near_dup_profile': f'{SCOPED}/near_dup_profiles/schema',
     'meaning_set': f'{SCOPED}/meaning_sets/schema',
     'culling_profile': f'{SCOPED}/culling_profiles/schema',
+    'memories_profile': f'{SCOPED}/memories_profiles/schema',
 }
 
 

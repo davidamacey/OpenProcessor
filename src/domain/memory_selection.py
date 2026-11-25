@@ -1,0 +1,256 @@
+"""Which photos a memory holds (``30_p2c_create.md`` section 4.4): chapters by the adaptive gap rule, a
+quota per chapter that grows with the square root of its size, greedy maximal marginal relevance inside a
+chapter, every important person at least once, and a cover whose faces lie inside the safe area.
+
+Pure: a :class:`Shot` carries everything the choice reads. ``similarity`` is the larger of the frame
+cosine, a time kernel (``exp(-dt / 10 min)``) and the Jaccard of the people sets, so two photos of one
+moment never both make it unless nothing else is left.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import math
+import statistics
+from collections import defaultdict
+from dataclasses import dataclass, field
+from itertools import pairwise
+from typing import TYPE_CHECKING, Final
+
+import numpy as np
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+Rect = tuple[float, float, float, float]
+
+MIN_GAP: Final = dt.timedelta(minutes=30)
+GAP_FACTOR: Final = 3.0
+SHORT_POOL: Final = 12
+"""A pool shorter than this is one chapter."""
+MIN_CHAPTER: Final = 4
+MIN_CUT_CHAPTERS: Final = 2
+TIME_SCALE_S: Final = 600.0
+SAFE_AREA: Final[Rect] = (0.1, 0.1, 0.9, 0.9)
+"""Faces of a cover lie inside this part of the picture, so a crop to another shape keeps them."""
+LANDSCAPE_BONUS: Final = 1.15
+
+
+@dataclass(frozen=True)
+class Shot:
+    """One eligible photo of a candidate. ``quality`` is its ``q`` (0 to 1); ``weight`` is 1, or 0.2 when
+    a show-less rule covers it; ``vector`` is a unit vector of the frame space, when it has one."""
+
+    photo_key: int
+    taken: dt.datetime
+    quality: float
+    weight: float = 1.0
+    favourite: bool = False
+    people: frozenset[int] = frozenset()
+    landscape: bool = False
+    faces: tuple[Rect, ...] = ()
+    vector: np.ndarray | None = field(default=None, compare=False, hash=False)
+
+
+@dataclass(frozen=True)
+class Reason:
+    label: str
+    value: str
+
+
+@dataclass(frozen=True)
+class Pick:
+    shot: Shot
+    chapter: int
+    position: int
+    role: str
+    reasons: tuple[Reason, ...]
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The chosen photos by chapter, in time order, and the cover (also in ``picks``)."""
+
+    picks: tuple[Pick, ...]
+    chapters: int
+
+    @property
+    def cover(self) -> Pick:
+        return next(p for p in self.picks if p.role == 'cover')
+
+
+def chapters_of(shots: Sequence[Shot], max_chapters: int) -> list[list[Shot]]:
+    """Split by time at the largest gaps that are at least 30 minutes and three times the median gap, into
+    at most ``max_chapters`` chapters of at least four photos; a short pool is one chapter."""
+    ordered = sorted(shots, key=lambda s: (s.taken, s.photo_key))
+    if len(ordered) < SHORT_POOL or max_chapters < MIN_CUT_CHAPTERS:
+        return [ordered] if ordered else []
+    gaps = [(b.taken - a.taken, i + 1) for i, (a, b) in enumerate(pairwise(ordered))]
+    median = statistics.median(g.total_seconds() for g, _i in gaps)
+    floor = max(MIN_GAP.total_seconds(), GAP_FACTOR * median)
+    cuts: list[int] = []
+    for gap, i in sorted(gaps, reverse=True):
+        if gap.total_seconds() < floor or len(cuts) >= max_chapters - 1:
+            break
+        edges = sorted([0, *cuts, i, len(ordered)])
+        if min(b - a for a, b in pairwise(edges)) >= MIN_CHAPTER:
+            cuts.append(i)
+    bounds = [0, *sorted(cuts), len(ordered)]
+    return [ordered[a:b] for a, b in pairwise(bounds)]
+
+
+def quotas(sizes: Sequence[int], total: int) -> list[int]:
+    """Photos per chapter in proportion to the square root of its size (largest remainder), each chapter at
+    least one and at most its size, the sum at most ``total``."""
+    if not sizes or total <= 0:
+        return [0] * len(sizes)
+    total = min(total, sum(sizes))
+    roots = [math.sqrt(n) for n in sizes]
+    share = [total * r / sum(roots) for r in roots]
+    out = [min(n, max(1, int(s))) for n, s in zip(sizes, share, strict=True)]
+    order = sorted(range(len(sizes)), key=lambda i: share[i] - int(share[i]), reverse=True)
+    while sum(out) < total:
+        grown = False
+        for i in order:
+            if sum(out) < total and out[i] < sizes[i]:
+                out[i] += 1
+                grown = True
+        if not grown:
+            break
+    while sum(out) > total:
+        i = max(range(len(out)), key=lambda j: (out[j], sizes[j]))
+        if out[i] <= 1:
+            break
+        out[i] -= 1
+    return out
+
+
+def _sim_to(chosen: Shot, pool: Sequence[Shot], matrix: np.ndarray | None) -> np.ndarray:
+    """The similarity of every shot of ``pool`` to ``chosen``."""
+    seconds = np.array([abs((s.taken - chosen.taken).total_seconds()) for s in pool])
+    best = np.exp(-seconds / TIME_SCALE_S)
+    if matrix is not None and chosen.vector is not None:
+        best = np.maximum(best, matrix @ chosen.vector)
+    if chosen.people:
+        jac = np.array(
+            [
+                len(chosen.people & s.people) / len(chosen.people | s.people) if s.people else 0.0
+                for s in pool
+            ]
+        )
+        best = np.maximum(best, jac)
+    return best
+
+
+def mmr_pick(pool: Sequence[Shot], k: int, diversity: float) -> list[Shot]:
+    """Greedy maximal marginal relevance (Carbonell and Goldstein, 1998): repeatedly the shot with the
+    highest ``q*weight - diversity * max similarity to the chosen``; favourites first of equal value."""
+    if k <= 0 or not pool:
+        return []
+    have = all(s.vector is not None for s in pool)
+    matrix = np.stack([s.vector for s in pool if s.vector is not None]) if have else None
+    value = np.array([s.quality * s.weight + (0.01 if s.favourite else 0.0) for s in pool])
+    worst = np.zeros(len(pool))
+    left = np.ones(len(pool), dtype=bool)
+    chosen: list[Shot] = []
+    for _ in range(min(k, len(pool))):
+        merit = np.where(left, value - diversity * worst, -np.inf)
+        i = int(np.argmax(merit))
+        chosen.append(pool[i])
+        left[i] = False
+        worst = np.maximum(worst, _sim_to(pool[i], pool, matrix))
+    return chosen
+
+
+def _inside(face: Rect) -> bool:
+    return (
+        face[0] >= SAFE_AREA[0]
+        and face[1] >= SAFE_AREA[1]
+        and face[2] <= SAFE_AREA[2]
+        and face[3] <= SAFE_AREA[3]
+    )
+
+
+def cover_of(chosen: Sequence[Shot]) -> Shot:
+    """The cover: the favourite if the pool holds one, else the best quality, landscape preferred, and the
+    faces inside the safe area when any shot has them so."""
+
+    def rank(s: Shot) -> tuple[bool, float]:
+        return s.favourite, s.quality * s.weight * (LANDSCAPE_BONUS if s.landscape else 1.0)
+
+    safe = [s for s in chosen if all(_inside(f) for f in s.faces)]
+    return max(safe or chosen, key=rank)
+
+
+def _cover_people(
+    chosen: list[Shot], pool: Sequence[Shot], important: frozenset[int], k: int
+) -> list[Shot]:
+    """Swap in, for each important person the choice misses, their best shot in place of the weakest
+    shot that is not the only one of another important person."""
+    out = list(chosen)
+    for person in sorted(important):
+        if any(person in s.people for s in out):
+            continue
+        options = [s for s in pool if person in s.people and s not in out]
+        if not options:
+            continue
+        best = max(options, key=lambda s: s.quality * s.weight)
+        if len(out) < k:
+            out.append(best)
+            continue
+        spare = [
+            s
+            for s in out
+            if all(any(q in t.people for t in out if t is not s) for q in important & s.people)
+        ]
+        if spare:
+            out.remove(min(spare, key=lambda s: s.quality * s.weight))
+            out.append(best)
+    return out
+
+
+def select(
+    pool: Sequence[Shot],
+    *,
+    total: int,
+    diversity: float,
+    max_chapters: int,
+    important: frozenset[int] = frozenset(),
+) -> Selection:
+    """Choose up to ``total`` shots of ``pool``: chapters, a quota each, MMR inside a chapter, every
+    important person with a shot in the pool at least once, then the cover; each pick carries its reasons."""
+    chapters = chapters_of(pool, max_chapters)
+    sizes = [len(c) for c in chapters]
+    per = quotas(sizes, total)
+    chosen = [mmr_pick(c, q, diversity) for c, q in zip(chapters, per, strict=True)]
+    flat = _cover_people([s for c in chosen for s in c], pool, important, total)
+    where = {s.photo_key: i for i, c in enumerate(chapters) for s in c}
+    by_chapter: defaultdict[int, list[Shot]] = defaultdict(list)
+    for s in sorted(flat, key=lambda s: (s.taken, s.photo_key)):
+        by_chapter[where[s.photo_key]].append(s)
+    picks: list[Pick] = []
+    cover = cover_of(flat) if flat else None
+    for chapter, (_idx, shots) in enumerate(sorted(by_chapter.items())):
+        top = max(shots, key=lambda s: s.quality * s.weight)
+        for position, s in enumerate(shots):
+            picks.append(_pick(s, chapter, position, cover, top, important))
+    return Selection(tuple(picks), len(by_chapter))
+
+
+def _pick(
+    s: Shot, chapter: int, position: int, cover: Shot | None, top: Shot, important: frozenset[int]
+) -> Pick:
+    reasons: list[Reason] = []
+    if s.favourite:
+        reasons.append(Reason('Favourite', 'you hearted it'))
+    if s is top:
+        reasons.append(Reason('Best of its part', 'the sharpest and clearest'))
+    if s.people & important:
+        reasons.append(Reason('People you care about', 'an important person is in it'))
+    if not reasons:
+        reasons.append(Reason('Different from the others', 'adds a new moment'))
+    role = 'cover' if s is cover else ('key' if s.favourite or s is top else 'member')
+    if role == 'cover':
+        reasons.insert(0, Reason('Cover', 'a clear, well-framed photo'))
+    return Pick(s, chapter, position, role, tuple(reasons))

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import uuid
 from typing import Any
 
@@ -18,8 +19,13 @@ import pytest
 from _library_gf_seed import builder_for, library_photos, library_project
 from _storage_seed import analyser
 
-from src.db.repos.gallery_state import create_machine_entity, store_entity_states
-from src.db.repos.library_advanced_state import load_generator_covers, load_rule_keys
+from src.db.repos.claims import load_entity_claims
+from src.db.repos.gallery_state import create_machine_entity, store_entity_states, store_memberships
+from src.db.repos.library_advanced_state import (
+    load_generator_covers,
+    load_rule_keys,
+    store_memory_timelines,
+)
 from src.db.repos.photo_state import store_photo_states
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders_entity, claim_builders_library_advanced as adv
@@ -279,3 +285,152 @@ def test_the_rule_and_cover_reads_use_their_indexes(pg) -> None:
     assert 'uq_exclusion_rules_rule_id' in rule_plan
     assert 'pk_memory_member_details' in cover_plan
     assert 'Seq Scan' not in rule_plan + cover_plan
+
+
+MEMORY_CLAIMS = 1_000
+MEMORY_PHOTOS = 12
+GENERATED = 6
+"""Photos the generator's edges hold; a person adds and removes the others and these."""
+
+
+def _member_act(project: uuid.UUID, memory: int, photo: int, draft_for: Any) -> Any:
+    async def build(_session: Any, op_id: str) -> Any:
+        return lambda _seen: [draft_for(op_id)]
+
+    return asyncio.run(
+        asyncio.wait_for(
+            human.run_gallery_act(
+                project,
+                kind='annotate',
+                params={},
+                photo_keys=[photo],
+                entity_keys=[memory],
+                build_for=build,
+            ),
+            TIMEOUT_S,
+        )
+    )
+
+
+def _memory_rows(pg: Any, memory: int) -> dict[str, Any]:
+    return {
+        'state': _all(
+            pg,
+            'SELECT name, state, cover_photo_key, member_count FROM entity_state WHERE entity_key = %s',
+            memory,
+        ),
+        'members': _all(
+            pg,
+            'SELECT subject_key, source, position FROM membership_state WHERE entity_key = %s '
+            'ORDER BY subject_key',
+            memory,
+        ),
+        'timeline': _all(
+            pg, 'SELECT timeline, revision FROM memory_timelines WHERE entity_key = %s', memory
+        ),
+    }
+
+
+def test_a_thousand_random_memory_claims_rebuild_to_the_same_rows(pg) -> None:
+    """A save, a title, a timeline, an added and a removed photo, a tenth of the operations undone: the
+    entity state, the memberships and the timeline dropped and refolded from the claims and the
+    generator's edges alone are the rows the writers left."""
+    rng = random.Random(20261124)
+    project = library_project(pg, 'memory-rebuild')
+    photos = asyncio.run(library_photos(project, MEMORY_PHOTOS))
+    memory = _memory(pg, project, photos[0])
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        generator = analyser(conn, kind='memories', name='memory_generator')
+        for photo in photos[:GENERATED]:
+            conn.execute(
+                'INSERT INTO entity_edges (entity_key, subject_kind, subject_key, analyser_id) '
+                "VALUES (%s, 'photo', %s, %s)",
+                (memory, photo, generator),
+            )
+
+    async def refold_members() -> None:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await store_memberships(session, project, [(memory, p) for p in photos])
+
+    asyncio.run(asyncio.wait_for(refold_members(), TIMEOUT_S))
+    for i in range(MEMORY_CLAIMS):
+        photo = rng.choice(photos)
+        choice = rng.choice(('state', 'name', 'timeline', 'added', 'removed'))
+        if choice == 'state':
+            state = rng.choice(('suggested', 'saved', 'dismissed'))
+            done = _entity_act(
+                project, memory, lambda op, s=state: adv.memory_state_set(memory, state=s, op_id=op)
+            )
+        elif choice == 'name':
+            done = _entity_act(
+                project,
+                memory,
+                lambda op, n=f'name {i}': claim_builders_entity.entity_named(
+                    memory, name=n, op_id=op
+                ),
+            )
+        elif choice == 'timeline':
+            done = _entity_act(
+                project,
+                memory,
+                lambda op, n=i: adv.memory_timeline_set(memory, timeline={'n': n}, op_id=op),
+            )
+        elif choice == 'added':
+            done = _member_act(
+                project,
+                memory,
+                photo,
+                lambda op, p=photo: claim_builders_entity.member_added(
+                    memory, photo_key=p, photo_id='ab' * 16, op_id=op
+                ),
+            )
+        else:
+            done = _member_act(
+                project,
+                memory,
+                photo,
+                lambda op, p=photo: claim_builders_entity.member_removed(
+                    memory, photo_key=p, photo_id='ab' * 16, op_id=op
+                ),
+            )
+        if rng.random() < 0.1:
+            _undo(project, done.op_id)
+
+    before = _memory_rows(pg, memory)
+    assert before['members'], 'the walk left the memory some photos'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM memory_timelines WHERE entity_key = %s', (memory,))
+        conn.execute('DELETE FROM membership_state WHERE entity_key = %s', (memory,))
+        conn.execute(
+            "UPDATE entity_state SET name = NULL, state = 'suggested', cover_photo_key = NULL, "
+            'member_count = 0 WHERE entity_key = %s',
+            (memory,),
+        )
+    asyncio.run(asyncio.wait_for(refold_members(), TIMEOUT_S))
+    _refold_entity(project, memory)
+    assert _memory_rows(pg, memory) == before
+
+
+def test_the_timeline_writer_of_one_library_writes_nothing_for_another_librarys_memory(pg) -> None:
+    """Row-level security: the claims of a memory are invisible under another project's scope, so the
+    writer called there has nothing to fold and leaves the first library's timeline as it is."""
+    mine = library_project(pg, 'timeline-rls-a')
+    theirs = library_project(pg, 'timeline-rls-b')
+    (cover,) = asyncio.run(library_photos(mine, 1))
+    memory = _memory(pg, mine, cover)
+    _entity_act(
+        mine, memory, lambda op: adv.memory_timeline_set(memory, timeline={'shots': [1]}, op_id=op)
+    )
+    sql = 'SELECT timeline, revision FROM memory_timelines WHERE entity_key = %s'
+    assert _one(pg, sql, memory) == ({'shots': [1]}, 1)
+
+    async def write_from_theirs() -> tuple[dict[int, list[Any]], int]:
+        async with async_session_factory()() as session, project_tx(session, theirs):
+            seen = await load_entity_claims(session, [memory])
+            return seen, await store_memory_timelines(session, theirs, seen)
+
+    seen, written = asyncio.run(asyncio.wait_for(write_from_theirs(), TIMEOUT_S))
+    assert not any(seen.values())
+    assert written == 0
+    assert _one(pg, sql, memory) == ({'shots': [1]}, 1)
+    assert _one(pg, 'SELECT count(*) FROM memory_timelines WHERE project_id = %s', theirs) == (0,)

@@ -1,0 +1,218 @@
+"""Writes and bookkeeping reads of the memories build: the stored memories of a kind, what was made
+today, what the person already keeps, and the generator's rows (details, chapters, member details).
+
+Every function takes a session inside ``project_tx``. The generator writes one memory per transaction:
+the caller holds the memory's entity (rank 4) and then its photos (rank 5) first. A person's edits are
+claims folded by :func:`src.db.repos.gallery_state.store_entity_states`; nothing here touches them.
+
+Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
+
+* ``stored_page``: ``ix_memory_details_period (project_id, period_start DESC, entity_key DESC)``, keyset;
+  the primary keys of ``entity_state`` and ``entities`` for the state and the creation time.
+* ``created_since``, ``kind_history``, ``kept_photo_sets``: the same index over the project's memories,
+  then the primary keys of ``entity_state``, ``entities`` and ``memory_member_details``.
+* ``mark_seen``: the primary key of ``memory_details``.
+* ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
+* ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
+  ``replace_members``: the primary keys of ``memory_chapters`` and ``memory_member_details`` (both lead
+  with ``entity_key``).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import delete, insert, text
+
+from src.db.models.library_advanced import MemberDetail, MemoryChapter, MemoryDetail
+from src.db.repos.upserts import any_of, upsert_distinct
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+@dataclass(frozen=True)
+class StoredMemory:
+    entity_key: int
+    kind: str
+    subject: str | None
+    period_start: dt.date
+    period_end: dt.date
+    state: str
+    seen_at: dt.datetime | None
+
+
+@dataclass(frozen=True)
+class KindHistory:
+    """How a kind did with the person: how many were dismissed and when one was last seen."""
+
+    n_dismissed: int
+    last_seen: dt.datetime | None
+
+
+async def stored_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    kind: str,
+    after: tuple[dt.date, int] | None,
+    limit: int,
+) -> list[StoredMemory]:
+    """A page of the memories of ``kind``, newest period first, after a keyset position."""
+    rows = await session.execute(
+        text(
+            "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "
+            'd.period_end, s.state, d.seen_at FROM memory_details d '
+            'JOIN entity_state s ON s.entity_key = d.entity_key '
+            'WHERE d.project_id = :project AND d.kind = :kind '
+            'AND (CAST(:after_start AS date) IS NULL '
+            'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '
+            'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT :limit'
+        ),
+        {
+            'project': project,
+            'kind': kind,
+            'after_start': None if after is None else after[0],
+            'after_key': 0 if after is None else after[1],
+            'limit': limit,
+        },
+    )
+    return [StoredMemory(**dict(r._mapping)) for r in rows]
+
+
+async def created_since(session: AsyncSession, project: uuid.UUID, since: dt.datetime) -> int:
+    """The memories of a kind other than ``period`` that were made since ``since`` (the daily budget of
+    new memories counts them, so a resumed build does not offer more than one run would)."""
+    value = (
+        await session.execute(
+            text(
+                'SELECT count(*) FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+                "WHERE d.project_id = :project AND d.kind <> 'period' AND e.created_at >= :since"
+            ),
+            {'project': project, 'since': since},
+        )
+    ).scalar_one()
+    return int(value)
+
+
+async def kind_history(session: AsyncSession, project: uuid.UUID, kind: str) -> KindHistory:
+    """The dismissed count and the latest ``seen_at`` of the memories of ``kind``."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE s.state = 'dismissed') AS n_dismissed, "
+                'max(d.seen_at) AS last_seen FROM memory_details d '
+                'JOIN entity_state s ON s.entity_key = d.entity_key '
+                'WHERE d.project_id = :project AND d.kind = :kind'
+            ),
+            {'project': project, 'kind': kind},
+        )
+    ).one()
+    return KindHistory(int(row.n_dismissed), row.last_seen)
+
+
+async def kept_photo_sets(
+    session: AsyncSession, project: uuid.UUID, seen_since: dt.datetime
+) -> list[frozenset[int]]:
+    """The photos of every memory the person saved or saw since ``seen_since``, one set each: a new
+    memory that shares most of its photos with one of them is not offered."""
+    rows = await session.execute(
+        text(
+            'SELECT m.entity_key, m.photo_key FROM memory_details d '
+            'JOIN entity_state s ON s.entity_key = d.entity_key '
+            'JOIN memory_member_details m ON m.entity_key = d.entity_key '
+            "WHERE d.project_id = :project AND (s.state = 'saved' OR d.seen_at >= :since)"
+        ),
+        {'project': project, 'since': seen_since},
+    )
+    sets: dict[int, set[int]] = {}
+    for r in rows:
+        sets.setdefault(r.entity_key, set()).add(r.photo_key)
+    return [frozenset(photos) for photos in sets.values()]
+
+
+async def mark_seen(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int], now: dt.datetime
+) -> int:
+    """Set ``seen_at`` on the memories not seen yet; the rows changed."""
+    if not entity_keys:
+        return 0
+    result = await session.execute(
+        text(
+            'UPDATE memory_details SET seen_at = :now WHERE project_id = :project '
+            'AND entity_key = ANY(CAST(:keys AS bigint[])) AND seen_at IS NULL'
+        ),
+        {'now': now, 'project': project, 'keys': sorted(set(entity_keys))},
+    )
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def edge_photos(session: AsyncSession, entity_key: int) -> list[tuple[int, int]]:
+    """``(photo_key, analyser_id)`` of the machine edges of a memory (the primary key of
+    ``entity_edges`` leads with ``entity_key``)."""
+    rows = await session.execute(
+        text(
+            'SELECT subject_key, analyser_id FROM entity_edges '
+            "WHERE entity_key = :entity AND subject_kind = 'photo'"
+        ),
+        {'entity': entity_key},
+    )
+    return [(int(r.subject_key), int(r.analyser_id)) for r in rows]
+
+
+async def delete_edges_except(
+    session: AsyncSession, entity_key: int, analyser_id: int, keep: Sequence[int] | set[int]
+) -> int:
+    """Delete every edge of the memory but those of ``analyser_id`` to a photo in ``keep``: edges of an
+    older generator version go with it, so a new version never strands the old photos."""
+    result = await session.execute(
+        text(
+            "DELETE FROM entity_edges WHERE entity_key = :entity AND subject_kind = 'photo' "
+            'AND NOT (analyser_id = :analyser AND subject_key = ANY(CAST(:keep AS bigint[])))'
+        ),
+        {'entity': entity_key, 'analyser': analyser_id, 'keep': sorted(keep)},
+    )
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def write_details(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> int:
+    """Upsert ``memory_details`` rows (the generator's columns; ``seen_at`` is never written here); the
+    rows changed."""
+    return await upsert_distinct(
+        session, MemoryDetail, [{'project_id': project, **r} for r in rows], key=('entity_key',)
+    )
+
+
+async def replace_chapters(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_keys: Sequence[int],
+    rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """Make the chapters of the memories exactly ``rows`` (``entity_key``, ``idx``, ``title``,
+    ``caption``)."""
+    await session.execute(
+        delete(MemoryChapter).where(any_of(MemoryChapter.entity_key, entity_keys))
+    )
+    if rows:
+        await session.execute(insert(MemoryChapter), [{'project_id': project, **r} for r in rows])
+
+
+async def replace_members(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_keys: Sequence[int],
+    rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """Make the member details of the memories exactly ``rows`` (``entity_key``, ``photo_key``,
+    ``chapter_idx``, ``position``, ``role``, ``caption``, ``reasons``)."""
+    await session.execute(delete(MemberDetail).where(any_of(MemberDetail.entity_key, entity_keys)))
+    if rows:
+        await session.execute(insert(MemberDetail), [{'project_id': project, **r} for r in rows])

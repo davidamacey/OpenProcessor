@@ -15,9 +15,20 @@ from src.domain.library_operations import (
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 21
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 21
+    assert len(LIBRARY_OPERATION_KINDS) == 23
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 23
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
+
+
+def test_a_memory_edit_is_named_by_what_the_person_did() -> None:
+    line = OPERATION_SENTENCES['memory_edit']
+    assert line({'memory': 'm', 'state': 'saved'}) == 'Saved a memory'
+    assert line({'memory': 'm', 'state': 'dismissed'}) == 'Dismissed a memory'
+    assert line({'memory': 'm', 'title': 'Summer', 'state': 'saved'}) == 'Edited a memory'
+    assert line({'memory': 'm', 'subtitle': 'x'}) == 'Edited a memory'
+    assert OPERATION_SENTENCES['memory_photos_remove']({'n_photos': 3}) == (
+        'Removed 3 photos from a memory'
+    )
 
 
 def test_a_timeline_edit_is_a_library_operation_with_its_own_sentence() -> None:
