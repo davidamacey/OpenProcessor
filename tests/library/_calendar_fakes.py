@@ -177,6 +177,9 @@ class GoogleWorld:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> GoogleWorld:
         world = self
+        # ``functools.cache`` does not lock: two exchanges in threads at once would each make their own
+        # key, sign with one and publish the other, and the id token would be refused
+        _signing_pair('google')
 
         def request(_session: Any, method: str, url: str, **kwargs: Any) -> requests.Response:
             answer = world.handle(method, url, kwargs)
