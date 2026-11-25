@@ -10,6 +10,7 @@ import pytest
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import FAMILIES, LibraryScope, compile_rule, rule_fields
+from src.domain.holidays import holiday_token
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RuleError, validate_rule, values_of
 from src.domain.library_rules_schema import RuleFieldSpecRow
@@ -64,6 +65,10 @@ def _value(row: RuleFieldSpecRow) -> Any:
     if row.field == 'person':
         return [PERSON]
     if row.field in ('event', 'trip'):
+        return [PERSON]
+    if row.field == 'holiday':
+        return [holiday_token('Good Friday', [403, 418])]
+    if row.field == 'calendar_event':
         return [PERSON]
     return SAMPLES[row.value_kind]
 
