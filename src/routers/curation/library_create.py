@@ -40,8 +40,9 @@ LIBRARY = [Depends(require_library)]
 @router.get('/library/memories', response_model=Memories, tags=[TAG], dependencies=LIBRARY)
 async def list_memories(session: DbSessionDep, q: Annotated[MemoriesQuery, Query()]) -> Memories:
     """The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of
-    the photos the library's rules let a memory show now. A memory in the page is marked seen: `is_new`
-    is what it was before this call."""
+    the photos the library's rules let a memory show now, and `total` counts only the memories that have
+    at least one such photo. A memory in the page is marked seen: `is_new` is what it was before this
+    call."""
     try:
         return await detail.list_memories(session, current_project_id(), q)
     except CursorError as exc:

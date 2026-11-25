@@ -8,7 +8,9 @@ the build removes a photo from every answer at once.
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
 * ``list_page``: ``ix_memory_details_period`` (project, newest period first, keyset), the primary keys of
-  ``entities`` and ``entity_state``. ``total``: the same index, counted up to a cap.
+  ``entities`` and ``entity_state``. ``total``: the same index, counted up to a cap, with one probe of
+  the primary key of ``membership_state`` (leading ``entity_key``) and of ``photo_state`` per memory
+  for its eligible photo.
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
@@ -113,17 +115,32 @@ async def list_page(
 
 
 async def total(
-    session: AsyncSession, project: uuid.UUID, *, state: str | None, kind: str | None
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    state: str | None,
+    kind: str | None,
+    where: Sequence[str],
+    params: Mapping[str, Any],
 ) -> tuple[int, bool]:
-    """How many memories match, counted up to :data:`TOTAL_CAP`; whether there are more."""
+    """How many memories the list would serve, counted up to :data:`TOTAL_CAP`; whether there are more.
+
+    A memory counts only when at least one of its photos passes the eligibility conjuncts now, so the
+    number never includes a memory whose photos are all hidden by a rule, a trash or a stack (a count
+    never reveals what the list does not show)."""
+    sql = (
+        'SELECT count(*) FROM (SELECT 1 FROM memory_details d '  # nosec B608  constant fragments; values are bound
+        'JOIN entity_state es ON es.entity_key = d.entity_key '
+        # One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership.
+        'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
+        f'{_and(where)} LIMIT 1) shown ON true '
+        f'WHERE d.project_id = :project {_FILTERS}LIMIT :cap) c'
+    )
     value = (
         await session.execute(
-            text(
-                'SELECT count(*) FROM (SELECT 1 FROM memory_details d '  # nosec B608  constant fragments; values are bound
-                'JOIN entity_state es ON es.entity_key = d.entity_key '
-                f'WHERE d.project_id = :project {_FILTERS}LIMIT :cap) c'
-            ),
-            {'project': project, 'state': state, 'kind': kind, 'cap': TOTAL_CAP + 1},
+            text(sql),
+            {**params, 'project': project, 'state': state, 'kind': kind, 'cap': TOTAL_CAP + 1},
         )
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP

@@ -81561,7 +81561,7 @@
     },
     "/curation/projects/{project}/library/memories": {
       "get": {
-        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now. A memory in the page is marked seen: `is_new`\nis what it was before this call.",
+        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen: `is_new` is what it was before this\ncall.",
         "operationId": "list_memories_curation_projects__project__library_memories_get",
         "parameters": [
           {

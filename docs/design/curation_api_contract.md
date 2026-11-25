@@ -3056,7 +3056,8 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 
 The memories routes are served (`src/routers/curation/library_create.py`, services in `src/services/library/memories/`).
 `GET {L}/memories` pages on `ix_memory_details_period` (cursor `[period_start, entity_key]`, newest first) and sets `seen_at` on the
-cards it serves; a memory with no photo the rules let it show is not listed and answers `404 not_found`. `PATCH` writes one operation
+cards it serves; a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
+memory, up to the cap, so a count never reveals a hidden memory) and answers `404 not_found`. `PATCH` writes one operation
 `memory_edit`: `title` an `entity_named` claim, `subtitle` an `entity_described` claim, `state` a `memory_state_set` claim; the
 `expected_revision` is the entity revision (`409 revision_conflict`). `POST .../photos/remove` writes one operation
 `memory_photos_remove` with a `member_removed` claim for each photo that is in the memory. `POST {L}/memories/build` answers a

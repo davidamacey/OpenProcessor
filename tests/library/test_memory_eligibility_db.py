@@ -148,6 +148,26 @@ async def test_a_receipt_is_not_eligible_and_a_photo_the_meanings_have_not_seen_
     assert await pool(world) == set(world['keys']) - {receipt}
 
 
+async def test_a_memory_whose_photos_are_all_ineligible_is_neither_listed_nor_counted(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small_profile(monkeypatch)
+    async with bound(world):
+        await build(world, 'on_this_day')
+        async with async_session_factory()() as session:
+            before = await detail.list_memories(session, world['project'], MemoriesQuery(limit=10))
+        assert before.total == len(before.memories) == 1
+        _sql(
+            world['pg'],
+            'UPDATE photo_state SET archived = true WHERE project_id = %s',
+            world['project'],
+        )
+        async with async_session_factory()() as session:
+            after = await detail.list_memories(session, world['project'], MemoriesQuery(limit=10))
+        assert after.memories == []
+        assert (after.total, after.total_capped) == (0, False)
+
+
 async def test_a_receipt_and_an_archived_photo_are_left_out_of_the_served_timeline(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

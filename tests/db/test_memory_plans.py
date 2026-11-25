@@ -351,7 +351,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step(
                 'list total',
                 'ix_memory_details_period',
-                views.total(session, project, state=None, kind=None),
+                views.total(session, project, state=None, kind=None, where=where, params=params),
             )
             await step(
                 'memory by its id',
