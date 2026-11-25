@@ -22,6 +22,7 @@ export interface SendCounts {
   photos: number;
   items: number;
   left: number;
+  trashed: number;
   classes: { class_name: string; count: number }[];
 }
 
@@ -36,6 +37,7 @@ export function sumAnswers(answers: readonly SendToProjectResponse[]): SendCount
     photos: answers.reduce((n, a) => n + a.n_photos, 0),
     items: answers.reduce((n, a) => n + a.n_items, 0),
     left: answers.reduce((n, a) => n + a.n_left_out_by_rules, 0),
+    trashed: answers.reduce((n, a) => n + a.n_left_out_trashed, 0),
     classes: Object.entries(classes).map(([class_name, count]) => ({
       class_name,
       count,

@@ -507,6 +507,7 @@ class Sends:
     lib: Library
     jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
     left_out: int = 0
+    trashed: int = 0
     job_error: str | None = None
 
 
@@ -527,7 +528,7 @@ def serve_sends(stub: Any, total: int = 1204, n_months: int = 24) -> Sends:
 
     def send(request: Any, _match: Any) -> Any:
         body = request.post_data_json
-        photos = selected_photos(lib, body['selection']) - sends.left_out
+        photos = selected_photos(lib, body['selection']) - sends.left_out - sends.trashed
         items = photos * 2 if body['include_items'] else 0
         classes = (
             [
@@ -547,6 +548,7 @@ def serve_sends(stub: Any, total: int = 1204, n_months: int = 24) -> Sends:
             'n_items': items,
             'classes': classes,
             'n_left_out_by_rules': sends.left_out,
+            'n_left_out_trashed': sends.trashed,
             'job_id': job_id,
         }
 

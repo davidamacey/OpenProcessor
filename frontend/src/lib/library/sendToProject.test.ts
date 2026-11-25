@@ -13,6 +13,7 @@ const answer = (over: Record<string, unknown> = {}) => ({
   n_items: 3,
   classes: [{ class_name: 'dog', count: 2 }],
   n_left_out_by_rules: 0,
+  n_left_out_trashed: 0,
   job_id: null,
   ...over,
 });
@@ -43,6 +44,18 @@ describe('sumAnswers', () => {
       { class_name: 'dog', count: 3 },
       { class_name: 'cat', count: 4 },
     ]);
+  });
+});
+
+describe('sumAnswers, photos left out of the trash', () => {
+  it('adds the served trashed counts of every part, apart from the rules count', () => {
+    const total = sumAnswers([
+      answer({ n_left_out_trashed: 3 }),
+      answer({ n_left_out_trashed: 1, n_left_out_by_rules: 2 }),
+      answer(),
+    ] as never);
+    expect(total.trashed).toBe(4);
+    expect(total.left).toBe(2);
   });
 });
 
