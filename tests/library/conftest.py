@@ -18,8 +18,16 @@ from src.config.projects import ProjectRecord, new_project_record
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from fixtures.job_fixtures import FakeProducer
+
 # the database-tier seeds live in tests/db
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_broker(broker: FakeProducer) -> None:
+    """A photo erase ends by starting ``library_render_sweep``; the recording fake takes that
+    message so no test of this directory reaches a broker."""
 
 
 @pytest.fixture

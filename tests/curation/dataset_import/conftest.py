@@ -8,6 +8,14 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from fixtures.job_fixtures import FakeProducer
+
+
+@pytest.fixture(autouse=True)
+def _no_real_broker(broker: FakeProducer) -> None:
+    """An undo erases photos, which ends by starting ``library_render_sweep``; the recording fake
+    takes that message so no test of this directory reaches a broker."""
+
 
 @pytest.fixture(autouse=True)
 def _reset_region_profile_registry() -> Iterator[None]:
