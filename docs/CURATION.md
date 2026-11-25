@@ -327,8 +327,16 @@ the crop text lines and the photo lines on a box, refolds the boxes, and counts 
 after. It refuses unless that project's own mode is `off` and an active region profile marks identity
 text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
 pauses the project's region stage while it runs and resumes it after, and it excludes a re-read and a
-vote; there is no route for it. See
+vote; there is no route for it. An object is in the purge's scope by its current class or proposal or
+by any class a claim ever gave it, so a relabel does not hide its reading, and the claims of a photo
+that hold a reading are emptied whether their item still exists or not (an undone drawn box, an item a
+re-detect dropped). The scope is read again in every chunk. See
 [SECURITY.md](../SECURITY.md#privacy-text-on-objects) for what it does not reach.
+
+Going back to `raw` after a purge: a box where a person typed a reading keeps the person's decision.
+The purge removes the text and keeps the fact that a person typed it, so the box shows no text, no
+machine reading fills it and a vote skips it until a person types again. A drawn box whose text the
+purge removed has no typed reading, so a re-read fills it.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile

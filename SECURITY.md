@@ -204,18 +204,24 @@ key: a reading is plain text or it is not stored.
   project whose mode is not `off`) and a photo sent to another project. For logs and job rows this
   holds on three paths: every database engine hides statement parameters, so a failed write does not
   print its values; a failed job keeps the type and SQLSTATE of a database error and nothing else of
-  it; and the logging setup of the API and of every worker masks a reading by name, scrubs the
-  `[parameters: ...]` and `DETAIL:` lines of a database error after a traceback is formatted, and the
+  it; a validation error of a claim payload, a box edit or an item filter carries no input; and the
+  logging setup of the API, of the Celery workers and of the detection and VLM workers masks a reading
+  by name, scrubs the `[parameters: ...]`, `DETAIL:` and `CONTEXT:` fields of a database error (to the
+  next field, so a reading with a line break is masked whole) after a traceback is formatted, and the
   access log carries a request path without its query string (a search by text puts the reading
-  there). VLM requests carry crop pixels, as before.
+  there). The trainer, evaluator and export images log through their own setup and never read a
+  reading. An export made with a filter on text records that a text filter was used, never its value.
+  VLM requests carry crop pixels, as before.
 - **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
   `off`, a box a worker finds is stored with no text, a typed reading is refused, and a photo's
   text lines on a box are removed when the box is written.
 - **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
   every place that holds a reading; `--yes` removes them for the objects the active region profile
-  marks as identity text (its `parent_classes`; every item when it names none): the readings and their
-  search copy, the text of the claims that hold a typed reading or a drawn box's text, the crop text
-  lines and the photo lines on a box. A claim keeps its id and everything but its text, so a box keeps
+  marks as identity text (its `parent_classes`; every item when it names none, an item counting by its
+  current class or proposal or by any class a claim ever gave it): the readings and their search copy,
+  the text of the claims of those photos that hold a typed reading or a drawn box's text (withdrawn
+  claims and the claims of an item that no longer exists too), the crop text lines and the photo lines
+  on a box. A claim keeps its id and everything but its text, so a box keeps
   its place, state and lock, the item's box does not move and the undo history reads as before. It is a
   job of the library workers, one project at a time. It counts every place before and after and writes
   a counts-only row to the `privacy_purges` table, flagged `failed` when it stops early, and it pauses
