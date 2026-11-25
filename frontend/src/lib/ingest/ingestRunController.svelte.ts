@@ -20,7 +20,9 @@
  * *type*: a backend 413 parses as JSON (`typeof e.body === 'object'`); an
  * nginx 413 fails `res.json()` and falls back to `res.text()`
  * (`typeof e.body === 'string'`). This controller keys off `e.body`'s
- * type instead of `e.detail === null`.
+ * type instead of `e.detail === null`. The proxy's refusal is now JSON too
+ * (nginx.conf `@request_too_large`); its `code` (`PROXY_BODY_TOO_LARGE_CODE`)
+ * marks it, the backend's own 413 has none.
  */
 
 import { ApiError } from '$lib/api_errors';
@@ -36,7 +38,7 @@ import {
   planChunks,
   type OversizeFile,
 } from './uploadPlanner';
-import type { ResolvedIngestConfig } from './ingestConfig';
+import { PROXY_BODY_TOO_LARGE_CODE, type ResolvedIngestConfig } from './ingestConfig';
 import { createIngestResults, type IngestResults } from './ingestResults.svelte';
 import { toastStore } from '$stores/toast.svelte';
 
@@ -344,10 +346,14 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   }
 
   function handleTooLarge(chunk: Chunk, e: ApiError): void {
-    const isBackendStyle = e.body !== null && typeof e.body === 'object';
+    // The proxy's refusal is either nginx's own HTML page (an older image) or the JSON body
+    // the nginx config serves with the stable `code` below; the backend's per-file 413 has none.
+    const proxyRefusal =
+      typeof e.body === 'string' ||
+      (e.body as { code?: unknown } | null)?.code === PROXY_BODY_TOO_LARGE_CODE;
+    const isBackendStyle = e.body !== null && typeof e.body === 'object' && !proxyRefusal;
     if (!isBackendStyle) {
-      // nginx-style 413 — HTML body, not JSON. Stop the whole run;
-      // do not retry.
+      // The proxy's 413. Stop the whole run; do not retry.
       state = 'error';
       errorReason =
         `Upload rejected by the Cropwright proxy — request larger than ` +
