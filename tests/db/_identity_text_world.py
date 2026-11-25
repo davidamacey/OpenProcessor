@@ -1,5 +1,6 @@
 """Shared setup of the database tests of text on an object: a project whose active region profile marks
-its regions as such text, a policy writer and a one-item photo. Synthetic data only."""
+its regions as such text, a policy writer, a one-item photo, and a library that holds a marker in every
+sink the purge reaches. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -10,10 +11,29 @@ from typing import Any
 import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo
+from sqlalchemy import text
 
 from src.db.repos import config as config_repo
+from src.db.repos.claims import append_claims
 from src.db.repos.identity_text_policies import put_policy
+from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
+from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
+from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxTextSet
+from src.domain.claims import ClaimDraft, Subject
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
+
+
+STEM = 'ZZ99QQ8'
+"""What every planted marker starts with: a scan for the stem finds all of them."""
+READ, DRAWN, TYPED, LINE = (f'{STEM}{n}' for n in '1234')
+ITEM_BOX = (0.1, 0.1, 0.9, 0.9)
+MACHINE = (0.2, 0.2, 0.4, 0.4)
+DRAWN_AT = (0.6, 0.6, 0.8, 0.8)
+DRAWN_MOVED = (0.5, 0.5, 0.7, 0.7)
+TYPED_AT = (0.6, 0.1, 0.8, 0.3)
+LINE_BOX = [0.22, 0.22, 0.38, 0.30]
 
 
 @pytest.fixture
@@ -63,3 +83,107 @@ async def set_mode(project: uuid.UUID, mode: str) -> None:
         await put_policy(
             session, project, mode=mode, raw_retention_days=None, expected_revision=0, by='test'
         )
+
+
+async def to_off(project: uuid.UUID) -> None:
+    """``raw`` (revision 1, from :func:`set_mode`) to ``off``: what a purge follows."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        await put_policy(
+            session, project, mode='off', raw_retention_days=None, expected_revision=1, by='test'
+        )
+
+
+def claim(kind: ClaimKind, photo_key: int, crop: str, box_id: str, box: Any, payload: Any) -> Any:
+    subject = Subject(
+        SubjectKind.BOX, photo_key=photo_key, crop_id=crop, box_id=box_id, bbox=box, frame=1
+    )
+    return ClaimDraft(ActorKind.HUMAN, 'person', None, kind, subject, payload)
+
+
+async def plant(
+    project: uuid.UUID, photo_key: int, item_key: int, det: int, reader: int, crop: str
+) -> None:
+    """In ``raw``: a worker's reading of a machine box, a drawn box with text that is moved afterwards,
+    and a typed reading of a drawn box."""
+    texts = [{'reader': 'ocr', 'analyser_id': reader, 'text': READ, 'confidence': 0.9}]
+    created = BoxCreated(
+        item_bbox=ITEM_BOX, bbox=DRAWN_AT, state='accepted', text=DRAWN, region_seq=1
+    )
+    blank = BoxCreated(item_bbox=ITEM_BOX, bbox=TYPED_AT, state='accepted', region_seq=1)
+    typed = BoxTextSet(item_bbox=ITEM_BOX, text=TYPED, region_seq=1)
+    moved = BoxMoved(item_bbox=ITEM_BOX, bbox=DRAWN_MOVED, region_seq=1)
+    async with async_session_factory()() as session, project_tx(session, project):
+        prepared = await prepare_region_write(
+            session, [RegionItemResult(item_key, det, [NewBox(MACHINE, 'accepted', texts=texts)])]
+        )
+        await apply(
+            session,
+            project,
+            results=prepared.writes,
+            item_keys=prepared.item_keys,
+            context=await fold_context(session, project),
+        )
+        await append_claims(
+            session,
+            project,
+            [
+                claim(ClaimKind.BOX_CREATED, photo_key, crop, 'b8', DRAWN_AT, created),
+                claim(ClaimKind.BOX_CREATED, photo_key, crop, 'b7', TYPED_AT, blank),
+                claim(ClaimKind.BOX_TEXT_SET, photo_key, crop, 'b7', TYPED_AT, typed),
+                claim(ClaimKind.BOX_MOVED, photo_key, crop, 'b8', DRAWN_AT, moved),
+            ],
+        )
+        await apply(
+            session, project, item_keys=[item_key], context=await fold_context(session, project)
+        )
+
+
+@pytest.fixture
+def planted(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, uuid.UUID]:
+    """A library with a marker in every sink, its mode at ``off``: ``(project, photo_key, the row of
+    a running ``identity_text`` erasure job, which is the guard a purge chunk sets)``."""
+    project, item_key, det, reader, photo_key = seed_item(pg_env, world)
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        crop = conn.execute('SELECT crop_id FROM items WHERE item_key = %s', (item_key,)).fetchone()
+        assert crop is not None
+        conn.execute(
+            'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+            'VALUES (%s, %s, %s, 0, %s, %s::real[])',
+            (project, photo_key, reader, LINE, LINE_BOX),
+        )
+        conn.execute(
+            'INSERT INTO photo_search (photo_key, project_id, doc) '
+            "VALUES (%s, %s, to_tsvector('simple', %s))",
+            (photo_key, project, LINE),
+        )
+        row = conn.execute(
+            'INSERT INTO erasure_jobs (project_id, subject_kind, state) '
+            "VALUES (%s, 'identity_text', 'running') RETURNING id",
+            (project,),
+        ).fetchone()
+        assert row is not None
+    asyncio.run(set_mode(project, 'raw'))
+    asyncio.run(plant(project, photo_key, item_key, det, reader, crop[0].hex))
+    asyncio.run(to_off(project))
+    return project, photo_key, row[0]
+
+
+SINKS = {
+    'box_texts': "SELECT count(*) FROM box_texts WHERE text LIKE '%' || :m || '%'",
+    'box_state': "SELECT count(*) FROM box_state WHERE text LIKE '%' || :m || '%' "
+    "OR text_fold LIKE '%' || :m || '%'",
+    'claims': "SELECT count(*) FROM claims WHERE payload::text LIKE '%' || :m || '%'",
+    'text_lines': "SELECT count(*) FROM text_lines WHERE text LIKE '%' || :m || '%'",
+    'photo_search': "SELECT count(*) FROM photo_search WHERE upper(doc::text) LIKE '%' || :m || '%'",
+    'search_copy': 'SELECT count(*) FROM txt.fragment_items(:m, 10)',
+}
+"""The sinks the purge reaches, each as a count of the rows that hold the stem (as the application role
+sees them: the copy is read through its function)."""
+
+
+async def holders(project: uuid.UUID) -> dict[str, int]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return {
+            name: int((await session.execute(text(q), {'m': STEM})).scalar_one())
+            for name, q in SINKS.items()
+        }
