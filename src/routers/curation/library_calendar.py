@@ -4,7 +4,7 @@
 Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-in (with ``account_id``
 set it reconnects that account: there is no other reconnect route) and answers the consent address;
 ``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
-to. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+to. ``GET {L}/holidays`` lists the holidays of a year for the library's country. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
 
 ``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
 without echoing that body (:class:`_NoEchoRoute`).
@@ -35,10 +35,12 @@ from src.schemas.curation.library_calendar import (
     CalendarSourcesPatch,
     GoogleCompleteRequest,
     GoogleStartRequest,
+    Holidays,
+    HolidaysQuery,
     OAuthStart,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library.calendar import accounts, events, sources
+from src.services.library.calendar import accounts, events, holiday_list, sources
 from src.services.library.scope import require_library
 
 
@@ -195,3 +197,11 @@ async def list_calendar_events(
         return await events.list_events(session, current_project_id(), q)
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.get('/library/holidays', response_model=Holidays, tags=[TAG], dependencies=LIBRARY)
+async def list_holidays(q: Annotated[HolidaysQuery, Query()], session: DbSessionDep) -> Holidays:
+    """The holidays of `year` for the holiday country and region of the library settings, in date order;
+    an empty list with a null country while none is set, 422 `holiday_place_unsupported` when the set
+    country or region is not one the holiday data knows."""
+    return await holiday_list.holidays_of_year(session, current_project_id(), q.year)

@@ -133,6 +133,15 @@ google-auth==2.63.1
 google-auth-oauthlib==1.5.0
 oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
 
+# Calendar files and holidays (src/services/library/calendar/ics.py, src/domain/holidays.py): icalendar
+# reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
+# tzdata), holidays knows the public holidays per country.
+holidays==0.109
+icalendar==7.3.2
+recurring-ical-events==3.8.2
+tzdata==2026.6
+x-wr-timezone==2.0.1
+
 # The `db` tier (pytest -m db): one throwaway PostgreSQL (and Valkey) per session; needs Docker
 testcontainers[postgres,redis]==4.15.0
 

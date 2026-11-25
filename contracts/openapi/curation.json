@@ -9720,6 +9720,7 @@
               "oauth_exchange_failed",
               "oauth_account_mismatch",
               "calendar_needs_reauth",
+              "holiday_place_unsupported",
               "holiday_rule_not_available",
               "person_has_exclusion_rules",
               "place_rules_enabled",
@@ -18086,6 +18087,84 @@
           "min_test_per_class"
         ],
         "title": "HoldoutStats",
+        "type": "object"
+      },
+      "Holiday": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "date": "2026-04-25",
+            "name": "Freedom Day"
+          }
+        ],
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ],
+        "title": "Holiday",
+        "type": "object"
+      },
+      "Holidays": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "country": "PT",
+            "holidays": [
+              {
+                "date": "2026-04-25",
+                "name": "Freedom Day"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while no holiday country is set.",
+            "title": "Country"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/Holiday"
+            },
+            "title": "Holidays",
+            "type": "array"
+          },
+          "subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdivision"
+          }
+        },
+        "required": [
+          "country",
+          "subdivision",
+          "holidays"
+        ],
+        "title": "Holidays",
         "type": "object"
       },
       "IdentityTextGroup": {
@@ -76794,6 +76873,61 @@
         "tags": [
           "Curation",
           "Library timeline"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/holidays": {
+      "get": {
+        "description": "The holidays of `year` for the holiday country and region of the library settings, in date order;\nan empty list with a null country while none is set, 422 `holiday_place_unsupported` when the set\ncountry or region is not one the holiday data knows.",
+        "operationId": "list_holidays_curation_projects__project__library_holidays_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 2200,
+              "minimum": 1900,
+              "title": "Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holidays"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Holidays",
+        "tags": [
+          "Curation",
+          "Library calendar"
         ]
       }
     },

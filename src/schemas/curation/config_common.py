@@ -212,6 +212,7 @@ ErrorCode = Literal[
     'oauth_exchange_failed',
     'oauth_account_mismatch',
     'calendar_needs_reauth',
+    'holiday_place_unsupported',
     # the library's exclusion rules
     'holiday_rule_not_available',
     'person_has_exclusion_rules',

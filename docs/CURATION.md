@@ -653,6 +653,13 @@ answers the counts a purge would delete, for the confirmation. `revoked: false` 
 reached: the local secret is gone either way, and you can remove the app in your Google account's
 security page.
 
+**Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
+`holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
+date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.
+Two holidays on one date are two rows. With no country set the list is empty and `country` is null; a
+country or region the holiday data does not know answers `422 holiday_place_unsupported`. The dates come from
+the open-source `holidays` package; none is written in this repository.
+
 ## Memory slideshow timeline
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,
