@@ -24,11 +24,24 @@ from src.db.session import async_session_factory
 from src.domain.calendar_events import change_of
 from src.domain.calendar_remote import RemoteCalendar
 from src.schemas.curation.library_calendar import (
+    BirthdayLinkRequest,
     CalendarEventsQuery,
+    CalendarMatchesQuery,
     CalendarSourcesPatch,
     CalendarSourceToggle,
+    HolidaysQuery,
 )
-from src.services.library.calendar import accounts, events, secrets as calendar_secrets, sources
+from src.schemas.curation.library_create import LibrarySettingsPatch
+from src.services.library import settings
+from src.services.library.calendar import (
+    accounts,
+    birthdays,
+    events,
+    holiday_list,
+    matching,
+    secrets as calendar_secrets,
+    sources,
+)
 
 
 if TYPE_CHECKING:
@@ -194,3 +207,86 @@ def test_the_events_of_another_library_are_in_no_list(
     theirs = call(b, lambda s: events.list_events(s, b.project, query))
     assert [e.summary for e in mine.events] == ['Dinner']
     assert (theirs.events, theirs.total) == ([], 0)
+
+
+def _seed_match(a: PeopleWorld) -> str:
+    """The ``match_id`` of a suggested match of A's entry to an event of A."""
+    (event,) = a.sql(
+        "INSERT INTO entities (project_id, kind) VALUES (%s, 'event') RETURNING entity_key",
+        a.project,
+    )[0]
+    ((match_id,),) = a.sql(
+        'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, '
+        "reasons, state) SELECT project_id, calendar_event_key, %s, 0.5, '[]', 'suggested' "
+        'FROM calendar_events WHERE project_id = %s RETURNING match_id',
+        event,
+        a.project,
+    )
+    return str(match_id)
+
+
+def _held_match(a: PeopleWorld) -> list[tuple[Any, ...]]:
+    return a.sql(
+        'SELECT match_id, state, score FROM calendar_matches WHERE project_id = %s', a.project
+    )
+
+
+def _matches_of(w: PeopleWorld, state: str) -> Any:
+    query = CalendarMatchesQuery.model_validate({'state': state})
+    return call(w, lambda s: matching.list_matches(s, w.project, query))
+
+
+def _linker(w: PeopleWorld, entry_id: str, person: str | None) -> Callable[[Any], Awaitable[Any]]:
+    body = BirthdayLinkRequest(person_id=person)
+    return lambda s: birthdays.link_person(s, w.project, entry_id, body)
+
+
+def test_another_librarys_match_is_in_no_list_and_no_decision_reaches_it(
+    libraries: tuple[PeopleWorld, PeopleWorld],
+) -> None:
+    a, b = libraries
+    _seed_a(a)
+    match_id = _seed_match(a)
+    before = _held_match(a)
+    assert [r[1] for r in before] == ['suggested']
+    for state in ('suggested', 'accepted', 'rejected'):
+        theirs = _matches_of(b, state)
+        assert (theirs.matches, theirs.total) == ([], 0)
+    _refused(b, lambda s: matching.decide(s, b.project, match_id, 'accepted'), 404)
+    _refused(b, lambda s: matching.decide(s, b.project, match_id, 'rejected'), 404)
+    assert _held_match(a) == before
+
+
+def test_another_librarys_birthday_entry_cannot_be_linked_or_cleared(
+    libraries: tuple[PeopleWorld, PeopleWorld],
+) -> None:
+    a, b = libraries
+    _seed_a(a)
+    a.sql("UPDATE calendar_events SET event_type = 'birthday' WHERE project_id = %s", a.project)
+    ((entry_id,),) = a.sql(
+        'SELECT calendar_event_id FROM calendar_events WHERE project_id = %s', a.project
+    )
+    held = (
+        'SELECT calendar_event_id, event_type, person_entity_key FROM calendar_events '
+        'WHERE project_id = %s'
+    )
+    before = a.sql(held, a.project)
+    assert before[0][2] is None
+    for person in (None, str(uuid.uuid4())):
+        _refused(b, _linker(b, str(entry_id), person), 404)
+    assert a.sql(held, a.project) == before
+
+
+def test_the_holidays_of_a_library_are_those_of_its_own_settings(
+    libraries: tuple[PeopleWorld, PeopleWorld],
+) -> None:
+    a, b = libraries
+    start = a.run(lambda s: settings.read_values(s, a.project))
+    patch = LibrarySettingsPatch(holiday_country='PT', expected_revision=start.revision)
+    call(a, lambda s: settings.patch_settings(s, a.project, patch))
+    query = HolidaysQuery(year=2026)
+    mine = call(a, lambda s: holiday_list.holidays_of_year(s, a.project, query.year))
+    theirs = call(b, lambda s: holiday_list.holidays_of_year(s, b.project, query.year))
+    assert mine.country == 'PT'
+    assert mine.holidays
+    assert (theirs.country, theirs.holidays) == (None, [])
