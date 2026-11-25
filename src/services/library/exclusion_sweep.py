@@ -11,7 +11,8 @@ written. A repeat writes nothing: the upsert changes a row only when its score c
 one ``exclusion_audit`` row, counts only; a run that cannot start (a face model with no fitted
 thresholds, no face space) writes a ``failed`` row and fails the job with a code that names it.
 
-The fitted numbers are per face model (:mod:`src.domain.exclusion_thresholds`).
+The fitted numbers are per face model (:mod:`src.domain.exclusion_thresholds`). While the library setting
+``body_link`` is on, a finished sweep ends with the body link (:mod:`.exclusion_body_link`).
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ from src.services.embedding_spaces.resolve import embedding_space
 from src.services.face_identity.grouping import face_vectors, read_decisions, refusals
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import exclusions
+from src.services.library import exclusion_body_link as body_link, exclusions
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
 
@@ -154,6 +155,8 @@ async def sweep_rule(ctx: JobContext, project: uuid.UUID, rule_id: uuid.UUID) ->
             recorded = True
             return {'status': 'gone'}
         result = await _sweep(ctx, project, space, found)
+        if result['status'] == 'done':
+            result |= await body_link.link_bodies(ctx, project, found.rule_key, found.person_key)
         recorded = result['status'] != 'done'
         if not recorded:
             await _audit(project, rule_id, found, review.SWEEP_DONE)
