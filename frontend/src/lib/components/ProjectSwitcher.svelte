@@ -171,7 +171,7 @@
     onkeydown={onKeydown}
   >
     {#if current}
-      <span class="shrink-0" data-testid="project-switcher-kind">
+      <span class="shrink-0 md:max-lg:hidden" data-testid="project-switcher-kind">
         <Chip
           icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
           title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip

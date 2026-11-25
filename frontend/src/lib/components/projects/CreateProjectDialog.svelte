@@ -29,8 +29,10 @@
     open: boolean;
     admin: ProjectsAdmin;
     onclose: () => void;
+    /** The kind the dialog opens on (the space switch's create flow); a workspace by default. */
+    initialKind?: ProjectKind;
   }
-  let { open, admin, onclose }: Props = $props();
+  let { open, admin, onclose, initialKind = 'workspace' }: Props = $props();
 
   let kind = $state<ProjectKind>('workspace');
   let slug = $state('');
@@ -41,7 +43,7 @@
 
   $effect(() => {
     if (!open) return;
-    kind = 'workspace';
+    kind = initialKind;
     slug = '';
     displayName = '';
     description = '';

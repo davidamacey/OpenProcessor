@@ -1,10 +1,17 @@
 <script lang="ts">
   /**
    * The app's top bar: 48px, on the nav surface with elevation e2 and a backdrop blur. Left to
-   * right: the menu button (below 768px), the logo, the project switcher, the breadcrumb, the
+   * right: the menu button (below 768px), the logo, the space switch (Library | Workspace; in the
+   * drawer below 768px), the project switcher, the breadcrumb, the
    * grouped nav in the order of the loop (Dashboard | Data | Workspace | Data quality | Model | Settings; a group with several pages is a
    * menu), Resources and the API chip. Below 768px the nav moves into a left Drawer. Every
    * label, group and path comes from the one table in `$lib/projectPaths`.
+   *
+   * The bar is tight between 768px and 1280px, so it gives up the least needed first (the
+   * e2e `test_space_switch` measures that nothing overlaps or is cut at 768, 900, 1024 and
+   * 1280): the space switch is icons only below xl, the kind chip on the project button is left
+   * out between md and lg (the switch's icon and tooltip name the kind), the app name shows from
+   * xl, and the nav and the bar tighten their padding below xl.
    */
   import { page } from '$app/state';
   import { MediaQuery } from 'svelte/reactivity';
@@ -13,6 +20,7 @@
   import AppLogo from '$components/AppLogo.svelte';
   import ProjectSwitcher from '$components/ProjectSwitcher.svelte';
   import ResourcesMenu from '$components/ResourcesMenu.svelte';
+  import SpaceSwitch from '$components/shell/SpaceSwitch.svelte';
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -56,7 +64,7 @@
   );
 
   const ITEM =
-    'relative inline-flex h-12 items-center gap-1 px-3 text-control whitespace-nowrap hover:text-fg-1 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full';
+    'relative inline-flex h-12 items-center gap-1 px-1.5 text-control whitespace-nowrap lg:px-2 xl:px-3 hover:text-fg-1 after:absolute after:inset-x-1.5 lg:after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full';
   const itemClass = (active: boolean): string =>
     `${ITEM} ${active ? 'text-fg-1 after:bg-accent' : 'text-fg-2 after:bg-transparent'}`;
 
@@ -75,7 +83,7 @@
 </script>
 
 <header
-  class="relative z-40 flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface-nav px-4 shadow-e2 backdrop-blur-md md:px-gutter"
+  class="relative z-40 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface-nav px-4 xl:gap-3 shadow-e2 backdrop-blur-md xl:px-gutter"
 >
   <div class="md:hidden">
     <Button
@@ -99,10 +107,17 @@
     </button>
     <a
       href={resolve(projectHref('/dashboard'))}
-      class="hidden min-h-6 items-center hover:text-white lg:inline-flex">{appName}</a
+      class="hidden min-h-6 items-center hover:text-white xl:inline-flex">{appName}</a
     >
   </div>
 
+  <div class="shrink-0 max-md:hidden" data-testid="space-switch-bar">
+    <!-- icons only until xl: the bar also holds the app name and breadcrumb from lg -->
+    <div class="xl:hidden" data-testid="space-switch-compact">
+      <SpaceSwitch compact />
+    </div>
+    <div class="max-xl:hidden" data-testid="space-switch-wide"><SpaceSwitch /></div>
+  </div>
   <ProjectSwitcher />
 
   <AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
@@ -181,6 +196,9 @@
 
 {#if drawerOpen}
   <Drawer label="Navigation" onclose={() => (drawerOpen = false)}>
+    <div class="border-b border-line px-4 py-3" data-testid="drawer-space-switch">
+      <SpaceSwitch showLabel onnavigate={() => (drawerOpen = false)} />
+    </div>
     <nav aria-label="Primary (menu)" class="flex flex-col py-2" data-testid="drawer-nav">
       {#each navGroups as group (group.id)}
         {#if group.sections.length > 1}
