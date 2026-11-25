@@ -78,20 +78,15 @@ def run(
         asked.update(keys=list(keys), kinds=tuple(kinds))
         return rows
 
+    ld = k.get('loaded', loaded(('hiking', 'hiking'), ('mystery', None)))
     with pytest.MonkeyPatch.context() as m:
         m.setattr(captions.meaning_reads, 'meanings_of_photos', meanings_of_photos)
-        out = asyncio.run(
-            captions.chapter_captions(
-                SimpleNamespace(),  # type: ignore[arg-type]
-                uuid.uuid4(),
-                chosen,
-                titles,
-                title,
-                loaded=k.get('loaded', loaded(('hiking', 'hiking'), ('mystery', None))),
-                templates=TEMPLATES,
-                language='en',
-            )
+        read = asyncio.run(
+            captions.read_meanings(SimpleNamespace(), uuid.uuid4(), chosen, ld)  # type: ignore[arg-type]
         )
+    out = captions.chapter_captions(
+        read, chosen, titles, title, loaded=ld, templates=TEMPLATES, language='en'
+    )
     return out, asked
 
 
@@ -106,7 +101,7 @@ def test_each_chapter_is_worded_from_one_batch_read_of_the_meanings() -> None:
     out, asked = run(rows, chosen, ['July 2022', 'July 2022'], 'Summer')
     # hiking has a row in the table; "mystery" has none, so its chapter gets no caption
     assert out == ('Up the trail', None)
-    assert asked == {'keys': [1, 2, 3, 4], 'kinds': ('event_kind',)}
+    assert asked == {'keys': [1, 2, 3, 4], 'kinds': ('event_kind', 'theme', 'setting')}
 
 
 def test_a_caption_that_repeats_the_memory_title_or_the_chapter_title_is_left_out() -> None:

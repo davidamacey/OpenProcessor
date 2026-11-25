@@ -34,7 +34,6 @@ from src.domain.memory_selection import select
 from src.domain.memory_titles import load_templates
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.labeling import vlm_endpoints, vlm_factory, vlm_prompt_resolution
 from src.services.library import query, search, settings as library_settings
 from src.services.library.memories import shots
 from src.services.library.memories.builder import (
@@ -46,6 +45,7 @@ from src.services.library.memories.builder import (
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.job import memories_enabled
+from src.services.library.memories.labeler import active_labeler
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import title_of
 from src.services.rejections import rejection
@@ -176,22 +176,6 @@ def _checked(reply: Mapping[str, Any] | None) -> dict[str, Any] | None:
 async def rule_from(labeler: VlmLabeler, prompt: str, today: dt.date) -> dict[str, Any] | None:
     """Ask the model, with the words only, for a rule; ``None`` when it gave none that follows the schema."""
     return _checked(await labeler.ask_json(rule_system(today), prompt))
-
-
-async def active_labeler() -> VlmLabeler | None:
-    """The labeler of the bound project's active VLM endpoint; ``None`` when the project has none (or
-    its endpoint cannot be reached by policy: the words alone are then used)."""
-    try:
-        await vlm_endpoints.refresh_vlm_state()
-        endpoint = vlm_endpoints.active_vlm_endpoint()
-        if endpoint is None:
-            return None
-        return vlm_factory.labeler_for(
-            endpoint, vlm_prompt_resolution.active_prompt_pack(), usage_source=None
-        )
-    except vlm_endpoints.VlmEndpointUnavailableError as exc:
-        logger.info('prompt_memory_no_model', error=str(exc))
-        return None
 
 
 async def ask_rule(prompt: str, today: dt.date) -> dict[str, Any] | None:

@@ -179,9 +179,9 @@ def test_the_builder_takes_a_theme_memorys_mood_and_title_row_from_its_meaning()
         {'meaning': 'snow'},
         entity_key=SNOW,
     )
-    kind, moods = asyncio.run(builder._meaning_view(SimpleNamespace(), loaded, c))  # type: ignore[arg-type]
-    assert kind == 'snow'
-    assert moods == [(1.0, 'calm')]
+    view = asyncio.run(builder._meaning_view(SimpleNamespace(), loaded, c, 'en'))  # type: ignore[arg-type]
+    assert view.event_kind == 'snow'
+    assert view.moods == ((1.0, 'calm'),)
 
 
 def test_a_scoped_candidate_is_read_through_its_scope_not_its_meanings_photos(
