@@ -5,7 +5,8 @@
 at revision 0 (pure code: :mod:`src.domain.memory_timeline` and :mod:`src.domain.framing`; no picture
 is opened). The stored timeline is the person's and is not trusted: every read applies the library's
 exclusion rules as they are now (``created_photo_keys``, INTERFACE section 7), leaves out a shot whose
-photo is no longer eligible (or is gone), and frames the rest again for the shots the person has not set
+photo is no longer eligible (a rule covers it, it is in the trash or hidden, or it is gone; an archived
+photo stays), and frames the rest again for the shots the person has not set
 (``reframe_after_drop``); the stored row is not changed.
 
 ``PUT`` is one library operation (``memory_timeline_edit``) carrying one ``memory_timeline_set`` claim,
@@ -72,9 +73,11 @@ async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> 
 async def _eligible(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
 ) -> set[int]:
-    """The photos of ``photo_keys`` a created output may hold, under the rules as they are now."""
+    """The photos of ``photo_keys`` a created output may hold: the rules as they are now
+    (``created_photo_keys``), and not a photo a person put in the trash or hid."""
     scope = await query.library_scope(session, project, positions=False)
-    return set(await created_photo_keys(session, scope, list(photo_keys)))
+    allowed = await created_photo_keys(session, scope, list(photo_keys))
+    return set(await reads.shown_photo_keys(session, project, allowed))
 
 
 async def _subjects(
@@ -160,8 +163,8 @@ async def _require_eligible(
         raise rejection(
             422,
             'validation_failed',
-            f'{len(refused)} photo(s) of the timeline are not in this library or are left out of '
-            f'created outputs by an exclusion rule: {shown}',
+            f'{len(refused)} photo(s) of the timeline are not in this library, are in the trash '
+            f'or hidden, or are left out of created outputs by an exclusion rule: {shown}',
         )
 
 

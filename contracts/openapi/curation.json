@@ -78211,7 +78211,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/timeline": {
       "get": {
-        "description": "The slideshow timeline of a memory with the `revision` to edit against: the person's saved\nedit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule\nnow leaves out of created outputs is not served.",
+        "description": "The slideshow timeline of a memory with the `revision` to edit against: the person's saved\nedit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule\nnow leaves out of created outputs, or that is in the trash or hidden, is not served.",
         "operationId": "get_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_get",
         "parameters": [
           {
@@ -78262,7 +78262,7 @@
         ]
       },
       "put": {
-        "description": "Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.\n409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a\nphoto is not in the library or is left out of created outputs by an exclusion rule.",
+        "description": "Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.\n409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a\nphoto is not in the library, is in the trash or hidden, or is left out of created outputs by an\nexclusion rule.",
         "operationId": "put_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_put",
         "parameters": [
           {

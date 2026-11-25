@@ -32,7 +32,7 @@ LIBRARY = [Depends(require_library)]
 async def get_memory_timeline(session: DbSessionDep, memory_id: str) -> MemoryTimeline:
     """The slideshow timeline of a memory with the `revision` to edit against: the person's saved
     edit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule
-    now leaves out of created outputs is not served."""
+    now leaves out of created outputs, or that is in the trash or hidden, is not served."""
     return await timelines.get_timeline(session, current_project_id(), memory_id)
 
 
@@ -45,7 +45,8 @@ async def get_memory_timeline(session: DbSessionDep, memory_id: str) -> MemoryTi
 async def put_memory_timeline(memory_id: str, body: MemoryTimelineWrite) -> MemoryTimeline:
     """Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.
     409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a
-    photo is not in the library or is left out of created outputs by an exclusion rule."""
+    photo is not in the library, is in the trash or hidden, or is left out of created outputs by an
+    exclusion rule."""
     try:
         return await timelines.put_timeline(current_project_id(), memory_id, body)
     except RevisionConflictError as exc:

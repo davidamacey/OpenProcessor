@@ -138,6 +138,50 @@ def test_a_shot_excluded_after_the_save_is_not_served_and_the_edit_stays_stored(
     )
 
 
+def test_a_trashed_or_hidden_member_is_not_served_and_an_archived_one_is(
+    w: PeopleWorld, memory: str
+) -> None:
+    built = _get(w, memory)
+    saved = _put(w, memory, _document(built), 0)
+    stored = _stored(w, memory)
+    w.sql('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', w.photo(2))
+    w.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', w.photo(3))
+    w.sql('UPDATE photo_state SET archived = true WHERE photo_key = %s', w.photo(4))
+    served = _get(w, memory)
+    assert [i.image_id for i in served.timeline.items] == [
+        wire_id(w, w.photo(1)),
+        wire_id(w, w.photo(4)),
+    ]
+    assert served.revision == saved.revision == 1
+    assert _stored(w, memory) == stored
+
+
+def test_a_timeline_built_on_read_leaves_out_a_trashed_or_hidden_member(
+    w: PeopleWorld, memory: str
+) -> None:
+    w.sql('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', w.photo(1))
+    w.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', w.photo(4))
+    served = _get(w, memory)
+    assert served.revision == 0
+    assert [i.image_id for i in served.timeline.items] == [
+        wire_id(w, w.photo(2)),
+        wire_id(w, w.photo(3)),
+    ]
+
+
+@pytest.mark.parametrize('column', ['trashed_at = now()', 'hidden = true'])
+def test_a_put_naming_a_trashed_or_hidden_photo_is_refused_with_422(
+    w: PeopleWorld, memory: str, column: str
+) -> None:
+    built = _get(w, memory)
+    w.sql(f'UPDATE photo_state SET {column} WHERE photo_key = %s', w.photo(2))
+    with pytest.raises(RequestRejectedError) as refused:
+        _put(w, memory, _document(built), 0)
+    assert refused.value.status_code == 422
+    assert wire_id(w, w.photo(2)) in str(refused.value.detail)
+    assert _stored(w, memory) is None
+
+
 def test_a_put_that_names_an_ineligible_photo_is_refused_with_422(
     w: PeopleWorld, memory: str
 ) -> None:
