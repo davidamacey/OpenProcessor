@@ -42,25 +42,35 @@ GROUP_PAGE = 200
 _KEYS = ARRAY(BigInteger)
 _UUIDS = ARRAY(PG_UUID(as_uuid=True))
 
-_GROUPS_SQL = """
-WITH page AS (
-    SELECT g.id, g.lineage_id, g.member_count
-    FROM near_dup_runs r JOIN near_dup_groups g ON g.run_id = r.id AND g.purpose = 'dedup'
-    WHERE r.project_id = :project AND r.level = 'item' AND r.status = 'current'
-      AND g.member_count >= :min_frames {after}
-    ORDER BY g.member_count DESC, g.lineage_id
-    LIMIT :limit
+# The current item run is read first (``uq_near_dup_runs_current`` allows one), so the groups are an
+# index range of ``ix_near_dup_groups_run`` on a known run id, already in the order of the page; a join
+# with the run table left the planner a scan of every group.
+_CURRENT_RUN = (
+    "(SELECT r.id FROM near_dup_runs r WHERE r.project_id = :project AND r.level = 'item' "
+    "AND r.status = 'current')"
 )
+_GROUPS_OF_RUN = (
+    f'SELECT g.id, g.lineage_id, g.member_count FROM near_dup_groups g WHERE g.run_id = {_CURRENT_RUN} '  # nosec B608  constant fragments; values are bound
+    "AND g.purpose = 'dedup' AND g.member_count >= :min_frames"
+)
+_PAGE_ORDER = 'ORDER BY g.member_count DESC, g.lineage_id LIMIT :limit'
+# The keyset page is two ranges of the same index (the same count after the last lineage id, then the
+# smaller counts), each stopped at ``limit``; one ``OR`` filter would walk every group of the earlier
+# pages.
+_NEXT_PAGE = (
+    f'(SELECT * FROM (({_GROUPS_OF_RUN} AND g.member_count = :after_count '  # nosec B608  constant fragments; values are bound
+    f'AND g.lineage_id > :after_lineage {_PAGE_ORDER}) '
+    f'UNION ALL ({_GROUPS_OF_RUN} AND g.member_count < :after_count {_PAGE_ORDER})) u '
+    'ORDER BY u.member_count DESC, u.lineage_id LIMIT :limit)'
+)
+_GROUPS_SQL = """
+WITH page AS ({page})
 SELECT p.lineage_id, p.member_count, m.member_id AS item_key
 FROM page p JOIN near_dup_members m ON m.group_id = p.id
 ORDER BY p.member_count DESC, p.lineage_id, m.member_id
 """
-_AFTER = (
-    'AND (g.member_count < :after_count '
-    'OR (g.member_count = :after_count AND g.lineage_id > :after_lineage))'
-)
-GROUPS_FIRST = text(_GROUPS_SQL.format(after=''))
-GROUPS_NEXT = text(_GROUPS_SQL.format(after=_AFTER)).bindparams(
+GROUPS_FIRST = text(_GROUPS_SQL.format(page=f'{_GROUPS_OF_RUN} {_PAGE_ORDER}'))
+GROUPS_NEXT = text(_GROUPS_SQL.format(page=_NEXT_PAGE)).bindparams(
     bindparam('after_lineage', type_=PG_UUID(as_uuid=True))
 )
 READINGS = text(

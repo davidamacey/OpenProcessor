@@ -43,7 +43,9 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # tests/library/test_albums.py
     '/library/albums',
     # lane L-C7a: the things of a library read tables under row-level security (see
-    # tests/db/test_meanings_plans.py)
+    # tests/db/test_meanings_plans.py); the sweep cannot seed a thing for each request, so another
+    # library's thing is a 404 on every route with an id, and another library's photos are in no build,
+    # in tests/library/test_meanings_isolation.py
     '/library/meanings',
     '/library/people',
     '/library/faces',

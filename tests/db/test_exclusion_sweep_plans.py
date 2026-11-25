@@ -28,6 +28,10 @@ pytestmark = pytest.mark.db
 _PROBED = ('faces', 'face_state', 'exclusion_candidates', 'exclusion_audit', 'claims')
 _RULE = 910_000_001
 _STATES = ['assigned', 'confirmed']
+AUDITS = 3_000
+"""Audit rows of the rule: one for every sweep it has had, so the history is long."""
+OTHER_DECISIONS = 50_000
+"""Decisions of other persons beside the rule's person: the claims table is not the person's alone."""
 
 
 def _psycopg(statement: Any) -> str:
@@ -40,13 +44,18 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
      _psycopg(sweep._SEEDS), {'limit': 201}),
     ('the prototype faces of a person', 'pk_entity_edges|entity_edges_pkey',
      _psycopg(sweep._PROTOTYPES), {'limit': 200}),
-    ('the photos with the person close by in time', 'ix_photo_state_taken',
+    # a person with few faces: the planner starts from the person's faces (the person index) and tests
+    # each against the page's photos; with many it probes the capture-time range. Both are indexed.
+    ('the photos with the person close by in time',
+     'ix_photo_state_taken|ix_face_state_person_entity_key',
      _psycopg(sweep._CONTEXT_LINKED), {'window': 600}),
     ('the candidate write', 'uq_exclusion_candidates_rule_photo_evidence_face',
      'EXPLAIN-INSERT', {}),
     ('the review list of a rule', 'ix_exclusion_candidates_review',
      _psycopg(review._page_statement('')), {'limit': 51}),
-    ('the candidate rows of a page of photos', 'uq_exclusion_candidates_rule_photo_evidence_face',
+    # the photo index leads with the page's keys and the rule is a filter on the few rows of each photo
+    ('the candidate rows of a page of photos',
+     'uq_exclusion_candidates_rule_photo_evidence_face|ix_exclusion_candidates_photo',
      _psycopg(review._ROWS_OF_PHOTOS), {}),
     ('the newest audit of each rule', 'ix_exclusion_audit_rule',
      _psycopg(review._LAST_AUDIT), {}),
@@ -83,8 +92,8 @@ def planner(pg):
         conn.execute(
             'INSERT INTO exclusion_audit (project_id, rule_key, n_photos_excluded, n_candidates, '
             'n_reviewed, n_pending_faces, thresholds, face_model, sweep_state) SELECT %s, %s, 0, 0, 0, 0, '
-            "'{}'::jsonb, 'arcface_w600k_r50', 'done' FROM generate_series(1, 30)",
-            (project, _RULE),
+            "'{}'::jsonb, 'arcface_w600k_r50', 'done' FROM generate_series(1, %s)",
+            (project, _RULE, AUDITS),
         )
         conn.execute(
             'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
@@ -92,6 +101,16 @@ def planner(pg):
             "'face_confirmed', 'face', f.photo_key, f.face_id, %s, '{}'::jsonb FROM faces f "
             'WHERE f.project_id = %s ORDER BY f.face_key LIMIT 500',
             (person, project),
+        )
+        # a library's ledger holds the decisions of every person, not only this one's
+        conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+            "subject_face_id, subject_entity_key, payload) SELECT f.project_id, 'human', 'api', "
+            "'face_confirmed', 'face', f.photo_key, f.face_id, fs.person_entity_key, '{}'::jsonb "
+            'FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
+            'WHERE f.project_id = %s AND fs.person_entity_key IS NOT NULL AND fs.person_entity_key <> %s '
+            'ORDER BY f.face_key LIMIT %s',
+            (project, person, OTHER_DECISIONS),
         )
         for table in ('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims'):
             conn.execute(f'ANALYZE {table}')

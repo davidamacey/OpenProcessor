@@ -406,6 +406,19 @@ def _stage(method: str, path: str, item: int, **kwargs: Any) -> Any:
     return prepare
 
 
+def _no_text_write_job(env: LeakEnv, slug: str) -> None:
+    """The vote starts only when no job of the exclusive group ``region_text_write`` is active in the
+    project, and the sweep's own ``region_text/reread`` call (earlier in the route order) leaves one
+    queued: end it right before the vote, as a person would wait for it."""
+    with psycopg.connect(env.pg_conninfo, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'cancelled', owner = NULL, lease_expires_at = NULL, "
+            "finished_at = now() WHERE project_id = %s AND exclusive_group = 'region_text_write' "
+            'AND finished_at IS NULL',
+            (env.records[slug].id,),
+        )
+
+
 def _region_claim(env: Any, slug: str) -> None:
     """Item 3 holds a live region claim to undo: a whole-set verdict written the way the region
     routes record one (``set_region_status`` through ``run_act``, as one operation of its own)."""
@@ -483,6 +496,7 @@ PREPARE: dict[tuple[str, str], Any] = {
         ],
         _region_detected,
     ),
+    ('POST', '/region_text/vote'): _no_text_write_job,
     ('PUT', '/models/{model_name}/sharing'): _promoted_model,
     ('DELETE', '/models/{model_name}'): _promoted_model,
     ('POST', '/probe/cancel'): _running_job('probe'),

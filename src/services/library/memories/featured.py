@@ -17,6 +17,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import featured_reads as reads, library_memory_reads as eligible_reads
 from src.db.repos.photo_locks import lock_photos
 from src.db.session import async_session_factory, project_tx
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.memory_selection import mmr_pick
 from src.schemas.curation.library_create import Featured, FeaturedPhoto
 from src.services.jobs.bound import bound_job_project
@@ -127,13 +128,20 @@ def _years_ago(day: dt.date, taken_local: str | None) -> int | None:
 async def get_featured(
     session: AsyncSession, project: uuid.UUID, day: dt.date | None = None
 ) -> Featured:
-    """The photos featured today that the library's rules let a created output show now."""
+    """The photos featured today that the library's rules let a created output show now.
+
+    The strip is a photo list, so it keeps what ``query.build`` keeps for every other list (the view and
+    exclusion clauses, in one place) and, besides, what a memory may hold (the eligibility conjuncts)."""
     day = day or today_utc()
+    async with project_tx(session, project):
+        scope = await query.library_scope(session, project, positions=False)
+        view = query.build(scope, query.ListSpec(LibraryFilterSpec()))
     e = await eligibility(session, project)
     async with project_tx(session, project):
         keys = await reads.photos_of_day(session, project, day)
-        shown = await eligible_reads.eligible_among(session, project, keys, e.where, e.params)
-        scope = await query.library_scope(session, project, positions=False)
+        shown = await eligible_reads.eligible_among(
+            session, project, keys, [*view.where, *e.where], {**view.params, **e.params}
+        )
         tiles = await keyed_tiles_for(session, scope, [k for k in keys if k in shown])
     photos = []
     for _key, tile in tiles:

@@ -405,7 +405,9 @@ _EVENTS_OF = text(
     "WHERE m.project_id = :project AND m.subject_kind = 'photo' AND m.subject_key = ANY(:keys) "
     "AND es.kind IN ('event', 'trip') ORDER BY m.entity_key"
 ).bindparams(bindparam('keys', type_=_KEYS))
-# B6, how many members of each event match a meaning alone (the primary key of membership_state, twice)
+# B6, how many members of each event match a meaning alone: the members of the chunk's events and of the
+# group meanings, each read by entity key (ix_membership_state_weight) and joined by hash. Bounded by the
+# keys it is given (at most EVENT_CHUNK events, the group meanings), never by the library.
 _ALONE = text(
     'SELECT ev.entity_key AS event_key, mm.entity_key AS meaning_key, count(*) AS n '
     'FROM membership_state ev JOIN membership_state mm '
@@ -515,13 +517,20 @@ async def events_of_photos(
 
 
 def event_means_sql(vector_table: str) -> str:
-    """B6, the means: the members of each event from the primary key of ``membership_state``, their
-    vectors from the vector table's primary key; ``avg`` of a ``halfvec`` is a ``halfvec`` (pgvector)."""
+    """B6, the means: one aggregate per event, so the members of that event are read by their entity key
+    (an index of ``membership_state``) and each vector by the vector table's primary key; ``avg`` of a
+    ``halfvec`` is a ``halfvec`` (pgvector).
+
+    The aggregate is a ``LATERAL`` subquery on purpose: a join of all the events at once is planned from the
+    row estimate of ``membership_state``, which mixes huge meanings with small events, and it then chose a
+    hash join over a sequential scan of the whole vector table."""
     return (
-        'SELECT m.entity_key AS event_key, count(*) AS n, CAST(avg(v.embedding) AS real[]) AS mean '  # nosec B608  validated name
+        'SELECT e.event_key, s.n, s.mean FROM unnest(CAST(:events AS bigint[])) AS e(event_key) '
+        'CROSS JOIN LATERAL ('
+        'SELECT count(*) AS n, CAST(avg(v.embedding) AS real[]) AS mean '  # nosec B608  validated name
         f'FROM membership_state m JOIN {checked_table(vector_table)} v ON v.subject_key = m.subject_key '
-        "WHERE m.entity_key = ANY(:events) AND m.subject_kind = 'photo' AND v.project_id = :project "
-        'GROUP BY m.entity_key'
+        "WHERE m.entity_key = e.event_key AND m.subject_kind = 'photo' AND v.project_id = :project"
+        ') s WHERE s.n > 0'
     )
 
 

@@ -33,6 +33,9 @@ EVENT_SIZE_EVERY = 1000
 """An event holds the photos whose key plus its number is a multiple of this: 100 of the 100,000."""
 DIM = 64
 BATCH = 1_000
+MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
+"""The indexes that hold ``(entity_key, ..., subject_key)`` of a photo member: any of them answers the
+members of one entity without the table."""
 
 
 def _psycopg(statement: Any) -> str:
@@ -206,22 +209,31 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             ('entity_edges',),
             _psycopg(writes._EXISTING),
         ),
-        ('B4 delete edges', 'pk_entity_edges', ('entity_edges',), _psycopg(writes._DELETE)),
+        # the join key of a delete is the whole primary key; the planner probes the subject index instead
+        # (at most one edge per meaning of the photo) and filters the rest, which is as bounded
+        (
+            'B4 delete edges',
+            'pk_entity_edges|ix_entity_edges_subject',
+            ('entity_edges',),
+            _psycopg(writes._DELETE),
+        ),
         (
             'B6 events of photos',
             'ix_membership_state_subject',
             ('membership_state',),
             _psycopg(reads._EVENTS_OF),
         ),
+        # the members of the batch's events and of the group meanings, both read by entity key on the
+        # weight index (it holds the subject key); the planner joins them by hash, never by a table scan
         (
             'B6 members that match alone',
-            'pk_membership_state|ix_membership_state_subject',
+            'pk_membership_state|ix_membership_state_subject|ix_membership_state_weight',
             ('membership_state',),
             _psycopg(reads._ALONE),
         ),
         (
             'B6 event means',
-            'pk_membership_state',
+            MEMBERS_OF_ENTITY,
             ('membership_state', table),
             _psycopg(reads.event_means_sql(table)),
         ),
