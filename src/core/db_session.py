@@ -9,8 +9,8 @@ in the service, before the handler returns, so a failed commit is a 5xx and neve
 other streaming routes never declare it: a session held for the life of a stream would pin a
 pooled connection.
 
-A request that cannot get a connection in time is told to retry (503 ``database_busy`` with
-``Retry-After``); a request that cannot reach the database at all gets 503
+A request that cannot get a connection in time, or waits on a lock past the role's ``lock_timeout``,
+is told to retry (503 ``database_busy`` with ``Retry-After``); a request that cannot reach the database at all gets 503
 ``database_unavailable``. Neither is a 500, and neither is retried in-process.
 """
 
@@ -45,6 +45,8 @@ DbSessionDep = Annotated[AsyncSession, Depends(get_db, scope='function')]
 
 DATABASE_BUSY_RETRY_AFTER_SECONDS = 2
 DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+# PostgreSQL errcodes appendix, class 55: lock_not_available (``lock_timeout`` and ``NOWAIT``).
+_LOCK_NOT_AVAILABLE = '55P03'
 
 
 def _unavailable(code: str, detail: str, retry_after: int) -> JSONResponse:
@@ -67,12 +69,21 @@ async def database_busy_response(request: Request, exc: PoolTimeoutError) -> JSO
 
 
 async def database_unavailable_response(request: Request, exc: OperationalError) -> JSONResponse:
-    """The connection itself failed (refused, reset, host down).
+    """The connection itself failed (refused, reset, host down), or a lock wait ran out.
 
-    A server-side error such as a cancelled statement is a subclass of the driver's
+    A lock wait that hits the role's ``lock_timeout`` (SQLSTATE 55P03 ``lock_not_available``,
+    ``psycopg.errors.LockNotAvailable``) is overload like a pool wait: 503 ``database_busy``.
+    Any other server-side error, such as a cancelled statement, is a subclass of the driver's
     ``OperationalError`` and stays a 500: only the bare class and the connect timeout (a stalled
     connect, bounded by ``CONNECT_TIMEOUT_S``) mean no usable connection.
     """
+    if getattr(exc.orig, 'sqlstate', None) == _LOCK_NOT_AVAILABLE:
+        logger.warning('database_busy', path=request.url.path, error=str(exc.orig))
+        return _unavailable(
+            'database_busy',
+            'The database is busy; retry shortly',
+            DATABASE_BUSY_RETRY_AFTER_SECONDS,
+        )
     if type(exc.orig) not in (psycopg.OperationalError, psycopg.errors.ConnectionTimeout):
         raise exc
     logger.error('database_unavailable', path=request.url.path, error=str(exc.orig))
