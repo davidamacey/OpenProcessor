@@ -7,41 +7,12 @@ tests prove the conjuncts and the fail-closed paths without one.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import uuid
-from typing import Any
-
 import pytest
+from _eligibility_build import build
 
 from src.db.queries.library_filter.meanings import UTILITY_SQL
-from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_visibility import ActiveRule
 from src.services.library.memories import eligibility as elig
-
-
-PROJECT = uuid.UUID(int=5)
-
-
-def build(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    on: bool,
-    blur: float | None = 30.0,
-    rules: tuple[Any, ...] = (),
-) -> elig.Eligibility:
-    scope = LibraryScope(project_id=PROJECT, exclusion_rules=rules, blur_max=blur)
-
-    async def fake_scope(*_a: Any, **_k: Any) -> LibraryScope:
-        return scope
-
-    async def fake_on(*_a: Any, **_k: Any) -> bool:
-        return on
-
-    monkeypatch.setattr(elig.query, 'library_scope', fake_scope)
-    monkeypatch.setattr(elig, 'meanings_on', fake_on)
-    monkeypatch.setattr(elig, 'project_tx', lambda *_a: contextlib.nullcontext())
-    return asyncio.run(elig.eligibility(None, PROJECT))  # type: ignore[arg-type]
 
 
 def test_a_photo_must_be_shown_dated_processed_sharp_enough_and_the_top_of_its_stack(

@@ -18,6 +18,7 @@ from _memories_world import bound, build, meanings_off, small_profile
 from src.db.repos import library_memory_reads as reads
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_create import MemoriesQuery
+from src.services.library import timelines
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import eligibility
 
@@ -97,12 +98,9 @@ async def test_a_trashed_photo_is_not_eligible(world: dict[str, Any]) -> None:
     assert left == set(world['keys']) - {trashed}
 
 
-async def test_a_receipt_is_not_eligible_and_a_photo_the_meanings_have_not_seen_waits(
-    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    meanings_off(monkeypatch, on=True)
+def _a_receipt(world: dict[str, Any], receipt: int) -> int:
+    """A ``utility`` meaning that holds ``receipt``; the meanings analyser's key."""
     pg, project = world['pg'], world['project']
-    receipt = world['keys'][4]
     analyser = _analyser(pg, 'meanings')
     ((meaning,),) = _sql(
         pg,
@@ -126,15 +124,76 @@ async def test_a_receipt_is_not_eligible_and_a_photo_the_meanings_have_not_seen_
         project,
         receipt,
     )
-    assert await pool(world) == set()  # the meanings build has seen none of them yet
+    return analyser
+
+
+def _meanings_have_seen_every_photo(world: dict[str, Any], analyser: int) -> None:
     _sql(
-        pg,
+        world['pg'],
         'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
         "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
         analyser,
-        project,
+        world['project'],
     )
+
+
+async def test_a_receipt_is_not_eligible_and_a_photo_the_meanings_have_not_seen_waits(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meanings_off(monkeypatch, on=True)
+    receipt = world['keys'][4]
+    analyser = _a_receipt(world, receipt)
+    assert await pool(world) == set()  # the meanings build has seen none of them yet
+    _meanings_have_seen_every_photo(world, analyser)
     assert await pool(world) == set(world['keys']) - {receipt}
+
+
+async def test_a_memory_whose_photos_are_all_ineligible_is_neither_listed_nor_counted(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small_profile(monkeypatch)
+    async with bound(world):
+        await build(world, 'on_this_day')
+        async with async_session_factory()() as session:
+            before = await detail.list_memories(session, world['project'], MemoriesQuery(limit=10))
+        assert before.total == len(before.memories) == 1
+        _sql(
+            world['pg'],
+            'UPDATE photo_state SET archived = true WHERE project_id = %s',
+            world['project'],
+        )
+        async with async_session_factory()() as session:
+            after = await detail.list_memories(session, world['project'], MemoriesQuery(limit=10))
+        assert after.memories == []
+        assert (after.total, after.total_capped) == (0, False)
+
+
+async def test_a_receipt_and_an_archived_photo_are_left_out_of_the_served_timeline(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small_profile(monkeypatch)
+    by_id = {image_id: key for key, image_id in world['ids'].items()}
+    async with bound(world):
+        await build(world, 'on_this_day')
+        async with async_session_factory()() as session:
+            listed = await detail.list_memories(session, world['project'], MemoriesQuery(limit=10))
+        memory_id = listed.memories[0].memory_id
+        async with async_session_factory()() as session:
+            before = await timelines.get_timeline(session, world['project'], memory_id)
+        shots = [by_id[i.image_id] for i in before.timeline.items]
+        assert len(shots) >= 3
+        receipt, archived = shots[1], shots[2]
+
+        meanings_off(monkeypatch, on=True)
+        _meanings_have_seen_every_photo(world, _a_receipt(world, receipt))
+        _sql(world['pg'], 'UPDATE photo_state SET archived = true WHERE photo_key = %s', archived)
+
+        async with async_session_factory()() as session:
+            after = await timelines.get_timeline(session, world['project'], memory_id)
+        left = [by_id[i.image_id] for i in after.timeline.items]
+        assert receipt not in left
+        assert archived not in left
+        assert left == [k for k in shots if k not in (receipt, archived)]
 
 
 async def test_a_rule_added_after_the_build_removes_the_photo_from_the_served_memory(

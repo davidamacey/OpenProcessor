@@ -7,6 +7,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 
 * ``eligible_counts`` and ``eligible_members``: ``membership_state`` primary key (leading ``entity_key``),
   then ``photo_state`` primary key.
+* ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key).
 * ``photos_in_ranges`` and ``month_counts``: ``ix_photo_state_taken (project_id, taken_local DESC, ...)``.
 * ``taken_bounds``: the same index, read as a min and a max.
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset); ``median_event_size``
@@ -115,6 +116,28 @@ async def eligible_counts(
         text(sql), {**params, 'entities': sorted(set(entity_keys)), 'project': project}
     )
     return {r.entity_key: int(r.n) for r in rows}
+
+
+async def eligible_among(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[int]:
+    """The keys of ``photo_keys`` that pass the eligibility conjuncts now: a slideshow, a timeline and
+    a render keep exactly the photos a memory may hold."""
+    if not photo_keys:
+        return set()
+    sql = (
+        'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        'WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) AND s.project_id = :project'
+        f'{_and(where)}'
+    )
+    rows = await session.execute(
+        text(sql), {**params, 'keys': sorted(set(photo_keys)), 'project': project}
+    )
+    return {int(k) for k in rows.scalars()}
 
 
 async def eligible_members(

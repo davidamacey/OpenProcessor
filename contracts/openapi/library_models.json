@@ -11008,7 +11008,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the library has no track."
+            "description": "Null when the library has no analysed track yet (the starter tracks are fetched and analysed on first use)."
           }
         },
         "required": [

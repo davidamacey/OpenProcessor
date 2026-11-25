@@ -33,11 +33,13 @@ from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.db.repos import music_tracks, renders
 from src.db.repos.photos import PhotoRow, load_photos, photo_keys_by_image_id
+from src.db.session import async_session_factory
 from src.domain.content_ref import ContentRef
 from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import Timeline, drop_shots
 from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto, DerivedRenderError
+from src.services.library.memories.eligibility import EligibilityError, eligibility
 from src.services.library.render import assemble
 from src.services.library.render.crops import ShotWant, shot_box, shot_files
 from src.services.library.render.ffmpeg_graph import (
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.storage.roots import RootedStore
+    from src.services.library.memories.eligibility import Eligibility
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -63,6 +66,7 @@ PROGRESS_EVERY_S: Final = 2.0
 PROGRESS_WRITE_WAIT_S: Final = 5.0
 SENTENCES: Final = {
     'no_photos': 'no photo of this slideshow is left that the library may show',
+    'rules_unreadable': "the library's culling profile cannot be read, so no photo is known to be allowed",
     'photo_unreadable': 'a photo of this slideshow could not be read',
     'engine_busy': 'the photo engine was too busy to cut the pictures; try again',
     'music_missing': 'the music track of this slideshow was deleted',
@@ -107,13 +111,13 @@ def _derived(row: PhotoRow, store: RootedStore) -> DerivedPhoto:
 
 
 async def _kept(
-    session: AsyncSession, project: uuid.UUID, timeline: Timeline
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, timeline: Timeline
 ) -> tuple[Timeline, list[PhotoRow]]:
     """The timeline without the shots whose photo is gone or no longer eligible, and the photo of
     each remaining shot."""
     ids = [shot.image_id for shot in timeline.items]
     keys = await photo_keys_by_image_id(session, project, ids)
-    eligible = await eligible_photo_keys(session, project, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
     keep = [keys.get(image_id) in eligible for image_id in ids]
     if not any(keep):
         raise _failure('no_photos')
@@ -209,10 +213,15 @@ async def _render(
         raise ValueError('a render belongs to a project')
     encoder = await asyncio.to_thread(process_encoder)
     await ctx.progress(0, 100, 'preparing', counters={'encoder': encoder}, force=True)
+    try:
+        async with async_session_factory()() as session:
+            e = await eligibility(session, project)
+    except EligibilityError:
+        raise _failure('rules_unreadable') from None
     async with ctx.session() as session:
         if not await renders.mark_running(session, row.render_key):
             return {'skipped': 'the render ended or was deleted'}
-        timeline, photos = await _kept(session, project, Timeline.from_document(row.timeline))
+        timeline, photos = await _kept(session, project, e, Timeline.from_document(row.timeline))
         await renders.replace_members(
             session, project, row.render_key, [p.photo_key for p in photos]
         )

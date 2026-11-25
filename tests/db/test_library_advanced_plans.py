@@ -190,6 +190,15 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "WHERE project_id = %(p)s AND render_id = '00000000-0000-7000-8000-000000000001'"),
     ),
     (
+        'uq_renders_render_id',
+        'renders',
+        # renders.view: the render route reads one render by the wire id with the encoder of its job
+        ('SELECT r.render_key, r.status, r.n_photos, r.output_key, r.file_deleted_at, r.duration_s, '
+        "r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder FROM renders r "
+        'LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = %(p)s '
+        "AND r.render_id = '00000000-0000-7000-8000-000000000001'"),
+    ),
+    (
         'pk_render_members',
         'render_members',
         # renders.member_keys: the members of a page of renders (the sweep and the file route)
@@ -202,6 +211,39 @@ CASES: tuple[tuple[str, str, str], ...] = (
         ("UPDATE renders SET status = 'stale', stale_at = now(), file_deleted_at = now() "
         "WHERE render_key = ANY(%(keys)s) AND status = 'done' AND file_deleted_at IS NULL "
         'RETURNING render_key'),
+    ),
+    (
+        'uq_music_tracks_track_id',
+        'music_tracks',
+        # music_tracks.get and beats_key_of: one track by its wire id
+        ('SELECT music_track_key, track_id, title, artist, mood, licence, licence_url, attribution, '
+        'storage_key, duration_s, bpm, beats_key, analysed_at FROM music_tracks WHERE project_id = %(p)s '
+        "AND track_id = '00000000-0000-7000-8000-000000000001'"),
+    ),
+    (
+        'uq_music_tracks_track_id',
+        'music_tracks',
+        # music_tracks.add_missing: the starter files the library holds already (the project prefix)
+        ('SELECT storage_key FROM music_tracks WHERE project_id = %(p)s '
+        "AND storage_key = ANY(CAST(ARRAY['a', 'b', 'c'] AS text[]))"),
+    ),
+    (
+        'uq_music_tracks_track_id',
+        'music_tracks',
+        # music_tracks.add_if_room: the count of the library's tracks (an index-only read of the prefix)
+        'SELECT count(*) FROM music_tracks WHERE project_id = %(p)s',
+    ),
+    (
+        'pk_music_tracks',
+        'music_tracks',
+        # music_tracks.list_all: the library's tracks oldest first, at most the library's cap
+        'SELECT music_track_key FROM music_tracks WHERE project_id = %(p)s ORDER BY music_track_key LIMIT 500',
+    ),
+    (
+        'pk_music_tracks',
+        'music_tracks',
+        # music_tracks.delete
+        'DELETE FROM music_tracks WHERE music_track_key = %(rule)s',
     ),
     (
         'pk_event_meanings',
@@ -299,6 +341,12 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
         ),
         (
             'INSERT INTO render_members SELECT %(base)s / 1000 + 1 + (g / 10), %(base)s + g, %(p)s '
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            # far more tracks than a library may hold (500), so the plan is the harder case
+            'INSERT INTO music_tracks (project_id, title, artist, licence, licence_url, storage_key, '
+            "duration_s) SELECT %(p)s, 't' || g, 'a', 'cc0', 'u', %(base)s || '-' || g, 100 "
             'FROM generate_series(1, %(n)s) g'
         ),
         (

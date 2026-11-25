@@ -27,6 +27,7 @@ from src.db.repos.photos import PhotoRow
 from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import EndCard, Motion, Shot, Timeline, TitleCard
 from src.services.curation.derived_files import DerivedBusyError
+from src.services.library.memories.eligibility import Eligibility, EligibilityError
 from src.services.library.render import render_job
 from src.services.library.video import ffmpeg
 
@@ -103,6 +104,8 @@ class World:
         self.timeline = _timeline()
         self.status = 'queued'
         self.eligible = set(PHOTO_KEYS.values())
+        self.rules = Eligibility(('s.stands_for_the_rules',))
+        self.rules_unreadable = False
         self.members: list[int] = []
         self.done: dict[str, Any] | None = None
         self.failed = False
@@ -167,8 +170,18 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     async def keys_by_id(_s: Any, _p: Any, ids: list[str]) -> dict[str, int]:
         return {i: PHOTO_KEYS[i] for i in ids}
 
-    async def eligible(_s: Any, _p: Any, keys: list[int]) -> set[int]:
+    async def eligible(_s: Any, _p: Any, e: Eligibility, keys: list[int]) -> set[int]:
+        assert e is state.rules
         return set(keys) & state.eligible
+
+    async def rules(_s: Any, _p: Any) -> Eligibility:
+        if state.rules_unreadable:
+            raise EligibilityError('the stored culling profile cannot be read')
+        return state.rules
+
+    @asynccontextmanager
+    async def plain_session() -> Any:
+        yield None
 
     async def load_photos(_s: Any, _p: Any, keys: Any) -> list[PhotoRow]:
         return [_photo(i) for i, k in PHOTO_KEYS.items() if k in set(keys)]
@@ -189,6 +202,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(music_tracks, 'file_of', file_of)
     monkeypatch.setattr(render_job, 'photo_keys_by_image_id', keys_by_id)
     monkeypatch.setattr(render_job, 'eligible_photo_keys', eligible)
+    monkeypatch.setattr(render_job, 'eligibility', rules)
+    monkeypatch.setattr(render_job, 'async_session_factory', lambda: plain_session)
     monkeypatch.setattr(render_job, 'load_photos', load_photos)
     monkeypatch.setattr(render_job, 'shot_files', shot_files)
     monkeypatch.setattr(render_job, 'build_rooted_store', lambda _paths: state.store)
@@ -321,6 +336,16 @@ def test_a_render_with_no_allowed_photo_fails_without_a_file(world: World) -> No
     assert world.failed
     assert world.runs == []
     assert world.done is None
+
+
+def test_a_render_fails_closed_when_the_librarys_rules_cannot_be_read(world: World) -> None:
+    world.rules_unreadable = True
+    with pytest.raises(JobFailedError) as caught:
+        _run_job(world)
+    assert caught.value.code == 'rules_unreadable'
+    assert world.failed
+    assert world.runs == []
+    assert world.members == []
 
 
 def test_a_busy_engine_fails_the_render_with_a_code_the_person_can_act_on(world: World) -> None:

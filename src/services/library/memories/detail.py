@@ -4,7 +4,8 @@ Nothing a memory shows is trusted from the build. Every read applies the eligibi
 now (:func:`~src.services.library.memories.eligibility.eligibility`) to the memory's photos, in the
 statement that reads them, so a rule added after the build, a photo trashed or hidden since, or a person
 excluded since leaves a memory at once; a memory left with no eligible photo is not listed and answers
-404. The count, the cover and every photo come from those eligible photos. The list sets ``seen_at`` on
+404. The count, the cover and every photo come from those eligible photos, and ``total`` counts only the
+memories that have one (a count never reveals a memory the list does not show). The list sets ``seen_at`` on
 the memories it serves (``is_new`` is what it was before); ``meanings`` is empty until lane L-C3b.
 """
 
@@ -98,7 +99,9 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         counts = await eligible_reads.eligible_counts(session, project, keys, e.where, e.params)
         covers = await views.eligible_covers(session, project, keys, e.where, e.params)
         ids = await photo_reads.pin_image_ids(session, list(covers.values()))
-        total, capped = await views.total(session, project, state=q.state, kind=q.kind)
+        total, capped = await views.total(
+            session, project, state=q.state, kind=q.kind, where=e.where, params=e.params
+        )
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
         cards = [_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
         await writes.mark_seen(

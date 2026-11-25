@@ -460,6 +460,32 @@ LIBRARY_PREFIX = '/library/'
 # world's path parameters (``LibraryWorld.params()``).
 _RULE = {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
 _SMART_ALBUM = {'title': 'sweep-smart', 'kind': 'smart_album', 'rule': _RULE}
+
+
+def _timeline_document(image_id: str) -> dict[str, Any]:
+    """A saved slideshow of one shot: the whole photo for 2.4 seconds, no title card, no music."""
+    return {
+        'version': 1,
+        'preset': 'landscape_1080p',
+        'fps': 30,
+        'music': None,
+        'title_card': None,
+        'items': [
+            {
+                'image_id': image_id,
+                'start_s': 0.0,
+                'duration_s': 2.4,
+                'transition': 'cut',
+                'transition_s': 0.0,
+                'motion': {'from': [0.0, 0.0, 1.0, 1.0], 'to': [0.0, 0.0, 1.0, 1.0]},
+                'chapter_title': None,
+                'caption': None,
+            }
+        ],
+        'end_card': None,
+    }
+
+
 LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
     # lane L-A3: the timeline
     ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
@@ -501,6 +527,33 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     # lane L-A6: the library map and search suggestions
     ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
+    # lanes L-C3a, L-C4a: the world's one memory (revision 1, two eligible photos) and its timeline
+    ('PATCH', '/library/memories/{memory_id}'): lambda _p: {
+        'json': {'title': 'sweep-title', 'expected_revision': 1}
+    },
+    ('POST', '/library/memories/{memory_id}/photos/remove'): lambda p: {
+        'json': {'image_ids': [p['image_id']]}
+    },
+    ('PUT', '/library/memories/{memory_id}/timeline'): lambda p: {
+        'json': {'timeline': _timeline_document(p['image_id']), 'expected_revision': 0}
+    },
+    # lane L-C4b: a render of the world's memory (the render and its file are the world's own)
+    ('POST', '/library/memories/{memory_id}/renders'): lambda _p: {
+        'json': {'preset': 'landscape_1080p'}
+    },
+    # lane L-C4b: a track upload (the delete takes the world's own track, the list and the
+    # suggestion need nothing more)
+    ('POST', '/library/music'): lambda _p: {
+        'files': {
+            'file': ('sweep-upload.mp3', b'ID3\x04\x00\x00\x00\x00\x00\x00sweep', 'audio/mpeg')
+        },
+        'data': {
+            'title': 'sweep-upload',
+            'artist': 'sweep',
+            'licence': 'own',
+            'licence_url': 'https://example.org/own',
+        },
+    },
 }
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
@@ -513,5 +566,8 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ),
     ('POST', '/library/sidecars/export'): (
         'queues a job (a row of jobs); the sidecar files are made by the front in the store'
+    ),
+    ('POST', '/library/memories/build'): (
+        'queues a job (a row of jobs); the memories are made by the worker'
     ),
 }

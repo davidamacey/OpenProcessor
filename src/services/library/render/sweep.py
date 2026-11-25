@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.db.repos import renders
+from src.db.session import async_session_factory
+from src.services.library.memories.eligibility import eligibility
 from src.services.library.render import stale
 
 
@@ -34,11 +36,13 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     after = int((ctx.resume_from or {}).get('after', 0))
     scanned = swept = 0
     while not ctx.cancelled():
+        async with async_session_factory()() as session:
+            e = await eligibility(session, ctx.project_id)
         async with ctx.session() as session:
             page = await renders.files_page(session, ctx.project_id, after, PAGE)
             if not page:
                 break
-            doomed = await stale.stale_render_keys(session, ctx.project_id, page)
+            doomed = await stale.stale_render_keys(session, ctx.project_id, e, page)
         for render in page:
             if render.render_key in doomed:
                 await asyncio.to_thread(store.delete_prefix, render.output_key)

@@ -588,7 +588,10 @@ class MusicSuggested(LibraryResponse):
 
     model_config = example(track=sample(MusicTrack))
 
-    track: MusicTrack | None = Field(description='Null when the library has no track.')
+    track: MusicTrack | None = Field(
+        description='Null when the library has no analysed track yet (the starter tracks are fetched and '
+        'analysed on first use).'
+    )
 
 
 class RenderRequest(LibraryWire):

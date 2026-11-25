@@ -3,28 +3,35 @@
 ``GET`` answers the person's stored edit (``memory_timelines``, revision from the count of its
 ``memory_timeline_set`` claims), or, before any edit, a timeline built on read from the memory's photos
 at revision 0 (pure code: :mod:`src.domain.memory_timeline` and :mod:`src.domain.framing`; no picture
-is opened). The stored timeline is the person's and is not trusted: every read applies the library's
-exclusion rules as they are now (``created_photo_keys``, INTERFACE section 7), leaves out a shot whose
-photo is no longer eligible (a rule covers it, it is in the trash or hidden, or it is gone; an archived
-photo stays), and frames the rest again for the shots the person has not set
-(``reframe_after_drop``); the stored row is not changed.
+is opened). The stored timeline is the person's and is not trusted: every read applies the one
+eligibility of the memories engine as the library's rules stand now
+(:func:`~src.services.library.memories.eligibility.eligibility`, INTERFACE sections 7 and 12), leaves out
+a shot whose photo is no longer eligible (a rule covers it, it is a utility photo, in the trash, hidden,
+archived, not processed, too blurry, under the top of its stack, or gone), and frames the rest again for
+the shots the person has not set (``reframe_after_drop``); the stored row is not changed.
 
 ``PUT`` is one library operation (``memory_timeline_edit``) carrying one ``memory_timeline_set`` claim,
 so the gallery's undo brings the previous timeline back. The revision is the timeline's own, compared
 under the memory's row lock, never ``entity_state.revision``; a photo that is not eligible refuses the
 whole write (422).
 
-``beats`` is empty until the music lane fills ``music_tracks.beats_key``; cuts are then placed by
-duration only, as the builder does with no beats.
+``beats`` are the beat times of the timeline's track (the beats file of ``music_tracks.beats_key``, read
+from the store); with no track, a track that is not analysed yet or a file that cannot be read there are
+none, and cuts are placed by duration only, as the builder does with no beats.
+
+The eligibility is read first, outside any transaction of the session (``eligibility`` opens its own),
+and every statement here takes it.
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
-from src.db.repos import memory_timeline_reads as reads
+from src.db.repos import library_memory_reads, memory_timeline_reads as reads, music_tracks
 from src.db.repos.entities import lock_entities
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
@@ -39,9 +46,9 @@ from src.schemas.curation.library_create import (
     MemoryTimelineWrite,
     TimelineDocument,
 )
-from src.services.library import query
-from src.services.library.exclusion_filters import created_photo_keys
+from src.services.library.memories.eligibility import eligibility
 from src.services.library.memory_subjects import photo_subjects
+from src.services.library.render import music
 from src.services.record import human
 from src.services.rejections import rejection
 
@@ -53,6 +60,7 @@ if TYPE_CHECKING:
 
     from src.domain.framing import PhotoSubject
     from src.domain.memory_timeline import Preset
+    from src.services.library.memories.eligibility import Eligibility
 
 DEFAULT_PRESET: Final[Preset] = 'landscape_1080p'
 """The preset of a timeline built on read; a person's edit carries the preset they chose."""
@@ -71,13 +79,13 @@ async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> 
 
 
 async def eligible_photo_keys(
-    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, photo_keys: Sequence[int]
 ) -> set[int]:
-    """The photos of ``photo_keys`` a created output may hold: the rules as they are now
-    (``created_photo_keys``), and not a photo a person put in the trash or hid."""
-    scope = await query.library_scope(session, project, positions=False)
-    allowed = await created_photo_keys(session, scope, list(photo_keys))
-    return set(await reads.shown_photo_keys(session, project, allowed))
+    """The photos of ``photo_keys`` a created output may hold: the ones a memory may hold now (``e`` is
+    the memories engine's eligibility, read by the caller outside a transaction)."""
+    return await library_memory_reads.eligible_among(
+        session, project, photo_keys, e.where, e.params
+    )
 
 
 async def _subjects(
@@ -89,11 +97,11 @@ async def _subjects(
 
 
 async def _built_on_read(
-    session: AsyncSession, project: uuid.UUID, memory: reads.MemoryRow
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, memory: reads.MemoryRow
 ) -> Timeline:
     """The memory's eligible photos, in the generator's order, as a framed timeline."""
     members = await reads.member_rows(session, project, memory.entity_key, MAX_TIMELINE_SHOTS)
-    eligible = await eligible_photo_keys(session, project, [m.photo_key for m in members])
+    eligible = await eligible_photo_keys(session, project, e, [m.photo_key for m in members])
     kept = [m for m in members if m.photo_key in eligible]
     seeds: list[ShotSeed] = []
     previous: int | None = None
@@ -109,24 +117,24 @@ async def _built_on_read(
 
 
 async def _as_eligible_now(
-    session: AsyncSession, project: uuid.UUID, stored: reads.StoredTimeline
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, stored: reads.StoredTimeline
 ) -> Timeline:
     """The person's timeline without the shots whose photo is gone or no longer eligible."""
     timeline = Timeline.from_document(stored.timeline)
     ids = [s.image_id for s in timeline.items]
     keys = await photo_keys_by_image_id(session, project, ids)
-    eligible = await eligible_photo_keys(session, project, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
     keep = [keys.get(i) in eligible for i in ids]
     if all(keep):
         return timeline
     return reframe_after_drop(timeline, keep, await _subjects(session, project, keys))
 
 
-def _served(timeline: Timeline, revision: int) -> MemoryTimeline:
+def _served(timeline: Timeline, revision: int, beats: list[float]) -> MemoryTimeline:
     base = project_api_base()
     return MemoryTimeline(
         timeline=TimelineDocument.model_validate(timeline.as_document()),
-        beats=[],
+        beats=beats,
         preview_urls={
             s.image_id: f'{base}/library/photos/{s.image_id}/preview' for s in timeline.items
         },
@@ -140,31 +148,78 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
     Raises:
         RequestRejectedError: 404 ``not_found`` for a memory the library does not hold.
     """
+    e = await eligibility(session, project)
     async with project_tx(session, project):
         memory = await _memory(session, project, memory_id)
         stored = await reads.stored_timeline(session, project, memory.entity_key)
         if stored is None:
-            return _served(await _built_on_read(session, project, memory), 0)
-        return _served(await _as_eligible_now(session, project, stored), stored.revision)
+            timeline, revision = await _built_on_read(session, project, e, memory), 0
+        else:
+            timeline = await _as_eligible_now(session, project, e, stored)
+            revision = stored.revision
+        beats_key = await _beats_key(session, project, timeline)
+    beats = [] if beats_key is None else await asyncio.to_thread(music.read_beats, beats_key)
+    return _served(timeline, revision, beats)
+
+
+async def timeline_for_render(
+    session: AsyncSession, project: uuid.UUID, memory_id: str, preset: Preset
+) -> tuple[Timeline, int]:
+    """The timeline a render of the memory starts from, as ``GET`` serves it now (the person's edit or the
+    built one, without the shots a memory may not hold), framed again for ``preset`` when it is another
+    than the timeline's; and the memory's entity key.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for a memory the library does not hold.
+    """
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        memory = await _memory(session, project, memory_id)
+        stored = await reads.stored_timeline(session, project, memory.entity_key)
+        if stored is None:
+            timeline = await _built_on_read(session, project, e, memory)
+        else:
+            timeline = await _as_eligible_now(session, project, e, stored)
+        if timeline.preset != preset and timeline.items:
+            keys = await photo_keys_by_image_id(
+                session, project, [s.image_id for s in timeline.items]
+            )
+            timeline = frame_timeline(
+                replace(timeline, preset=preset), await _subjects(session, project, keys)
+            )
+    return replace(timeline, preset=preset), memory.entity_key
+
+
+async def _beats_key(session: AsyncSession, project: uuid.UUID, timeline: Timeline) -> str | None:
+    """The store key of the beats file of the timeline's track (``None``: no track, one that is gone or
+    one that is not analysed yet)."""
+    if timeline.music is None:
+        return None
+    try:
+        track = uuid.UUID(timeline.music.track_id)
+    except ValueError:
+        return None
+    return await music_tracks.beats_key_of(session, project, track)
 
 
 async def _require_eligible(
-    session: AsyncSession, project: uuid.UUID, document: TimelineDocument
+    session: AsyncSession, project: uuid.UUID, e: Eligibility, document: TimelineDocument
 ) -> None:
     ids = [s.image_id for s in document.items]
     try:
         keys = await photo_keys_by_image_id(session, project, ids)
     except WireIdError as exc:
         raise rejection(422, 'validation_failed', str(exc)) from exc
-    eligible = await eligible_photo_keys(session, project, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
     refused = sorted({i for i in ids if keys.get(i) not in eligible})
     if refused:
         shown = ', '.join(refused[:REFUSED_SHOWN])
         raise rejection(
             422,
             'validation_failed',
-            f'{len(refused)} photo(s) of the timeline are not in this library, are in the trash '
-            f'or hidden, or are left out of created outputs by an exclusion rule: {shown}',
+            f'{len(refused)} photo(s) of the timeline are not in this library or are not allowed in a '
+            f'created output (trashed, hidden, archived, a utility photo, not processed, too blurry, '
+            f'under the top of a stack, or left out by an exclusion rule): {shown}',
         )
 
 
@@ -179,6 +234,8 @@ async def put_timeline(
             eligible.
         RevisionConflictError: ``expected_revision`` is not the timeline's revision (409).
     """
+    async with async_session_factory()() as session:
+        e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):
         memory = await _memory(session, project, memory_id)
     document = body.timeline.model_dump(mode='json', by_alias=True)
@@ -190,7 +247,7 @@ async def put_timeline(
             raise human.RevisionConflictError(
                 'entity', memory.entity_key, body.expected_revision, current
             )
-        await _require_eligible(session, project, body.timeline)
+        await _require_eligible(session, project, e, body.timeline)
         drafts = [memory_timeline_set(memory.entity_key, timeline=document, op_id=op_id)]
         return lambda _seen: drafts
 

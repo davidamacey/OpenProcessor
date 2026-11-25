@@ -19,7 +19,13 @@ from urllib.parse import quote
 
 import httpx
 
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
+from src.config.storage import storage_root_paths
+from src.core.logging import get_logger
 from src.domain.storage_keys import make_key
+
+
+logger = get_logger(__name__)
 
 
 class AtomicWriter(Protocol):
@@ -106,6 +112,18 @@ def _download(track: StarterTrack, client: httpx.Client) -> bytes:
     except httpx.HTTPError as exc:
         raise StarterFetchError(f'{track.slug}: {type(exc).__name__}') from exc
     return bytes(data)
+
+
+def read_beats(beats_key: str) -> list[float]:
+    """The beat times (seconds in the track) of a stored beats file. A file that cannot be read gives none:
+    the editor then places its cuts by duration only, and the render does not need this list at all."""
+    try:
+        path = build_rooted_store(storage_root_paths()).local_path_for(beats_key)
+        document = json.loads(path.read_text(encoding='utf-8'))
+        return [float(b) for b in document['beats']]
+    except (RootNotConfiguredError, ValueError, OSError, KeyError, TypeError):
+        logger.warning('beats_unreadable', key=beats_key)
+        return []
 
 
 def fetch_starter(

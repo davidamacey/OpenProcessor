@@ -42,7 +42,6 @@ CASES: tuple[tuple[str, str], ...] = (
     ('STORED_SQL', 'memory_timelines'),
     ('REVISION_SQL', 'memory_timelines'),
     ('MEMBERS_SQL', 'membership_state'),
-    ('SHOWN_SQL', 'photo_state'),
 )
 
 
@@ -166,9 +165,6 @@ def test_the_statements_answer_for_the_seeded_memory(planner) -> None:
     members = conn.execute(_psycopg(reads.MEMBERS_SQL), params).fetchall()
     assert 400 <= len(members) <= LIMIT
     assert [m[2] for m in members] == sorted(m[2] for m in members)
-    visible = conn.execute(_psycopg(reads.SHOWN_SQL), params).fetchall()
-    assert {r[0] for r in visible} <= set(params['keys'])
-    assert visible
 
 
 def test_every_statement_of_the_module_has_a_case() -> None:

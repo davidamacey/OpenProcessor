@@ -1,20 +1,24 @@
 """Curation router sub-module: a library's "create" phase (``{L}`` is ``/library`` of a project).
 
-The memories (list, one memory, edit, take photos out, build) and the slideshow timeline of a memory.
-Thin adapters over :mod:`src.services.library.memories` and :mod:`src.services.library.timelines`; every
-route needs a library project (409 ``project_not_library``).
+The memories (list, one memory, edit, take photos out, build), the slideshow timeline of a memory, the
+library's music and the renders of a slideshow. Thin adapters over :mod:`src.services.library.memories`,
+:mod:`src.services.library.timelines`, :mod:`src.services.library.music_tracks` and
+:mod:`src.services.library.renders`; every route needs a library project (409 ``project_not_library``).
 """
 
 from __future__ import annotations
 
-from typing import Annotated
+import asyncio
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, Query
+from fastapi import Depends, File, Form, Query, Response, UploadFile
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
+from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import (
     Memories,
@@ -25,23 +29,36 @@ from src.schemas.curation.library_create import (
     MemoryPhotosRemoveRequest,
     MemoryTimeline,
     MemoryTimelineWrite,
+    MusicSuggested,
+    MusicTrack,
+    MusicTracks,
+    MusicTrackUpload,
+    Render,
+    RenderRequest,
+    RenderStarted,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library import timelines
+from src.services.library import music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, job
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
 
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
 TAG = 'Library memories'
+MUSIC_TAG = 'Library music and renders'
 LIBRARY = [Depends(require_library)]
+UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
 @router.get('/library/memories', response_model=Memories, tags=[TAG], dependencies=LIBRARY)
 async def list_memories(session: DbSessionDep, q: Annotated[MemoriesQuery, Query()]) -> Memories:
     """The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of
-    the photos the library's rules let a memory show now. A memory in the page is marked seen: `is_new`
-    is what it was before this call."""
+    the photos the library's rules let a memory show now, and `total` counts only the memories that have
+    at least one such photo. A memory in the page is marked seen: `is_new` is what it was before this
+    call."""
     try:
         return await detail.list_memories(session, current_project_id(), q)
     except CursorError as exc:
@@ -97,8 +114,9 @@ async def remove_memory_photos(memory_id: str, body: MemoryPhotosRemoveRequest) 
 )
 async def get_memory_timeline(session: DbSessionDep, memory_id: str) -> MemoryTimeline:
     """The slideshow timeline of a memory with the `revision` to edit against: the person's saved
-    edit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule
-    now leaves out of created outputs, or that is in the trash or hidden, is not served."""
+    edit, or (revision 0) one built from the memory's photos. A shot whose photo a memory may not hold
+    now (an exclusion rule, a utility photo, the trash, hidden, archived, not processed, too blurry, or
+    under the top of a stack) is not served."""
     return await timelines.get_timeline(session, current_project_id(), memory_id)
 
 
@@ -111,9 +129,126 @@ async def get_memory_timeline(session: DbSessionDep, memory_id: str) -> MemoryTi
 async def put_memory_timeline(memory_id: str, body: MemoryTimelineWrite) -> MemoryTimeline:
     """Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.
     409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a
-    photo is not in the library, is in the trash or hidden, or is left out of created outputs by an
-    exclusion rule."""
+    photo is not in the library or a memory may not hold it (the same rules as `GET`)."""
     try:
         return await timelines.put_timeline(current_project_id(), memory_id, body)
     except RevisionConflictError as exc:
         raise revision_conflict_error(memory_id, exc.actual) from exc
+
+
+@router.get(
+    '/library/memories/{memory_id}/music/suggested',
+    response_model=MusicSuggested,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+)
+async def get_suggested_music(session: DbSessionDep, memory_id: str) -> MusicSuggested:
+    """The track a render of the memory uses when none is chosen: the analysed track whose mood is the
+    memory's (else one with no mood) and whose length is closest to the timeline's. The first call of a
+    library adds the starter tracks and starts their analysis, so `track` is null until one is analysed.
+    404 for a memory the library does not hold."""
+    return await music_tracks.suggested(session, current_project_id(), memory_id)
+
+
+@router.get('/library/music', response_model=MusicTracks, tags=[MUSIC_TAG], dependencies=LIBRARY)
+async def list_music(session: DbSessionDep) -> MusicTracks:
+    """The library's music tracks, oldest first (at most 500), starter tracks included (added on first
+    use). `analysed` is true once the beats are found."""
+    return await music_tracks.list_tracks(session, current_project_id())
+
+
+@router.post(
+    '/library/music',
+    response_model=MusicTrack,
+    status_code=201,
+    tags=[MUSIC_TAG],
+    dependencies=[*LIBRARY, DISK_GUARD],
+)
+async def upload_music(
+    session: DbSessionDep,
+    file: Annotated[
+        UploadFile, File(description='The audio file (mp3, m4a, aac, wav, flac, ogg, opus).')
+    ],
+    fields: Annotated[MusicTrackUpload, Form()],
+) -> MusicTrack:
+    """Add a track with its licence (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs
+    `attribution`, which goes on the end card). The file is stored at once and its beats are found by a
+    job (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`
+    at 500 tracks, 422 for a licence, a file type or an empty file the library refuses."""
+
+    async def stream() -> AsyncIterator[bytes]:
+        while chunk := await file.read(UPLOAD_CHUNK_BYTES):
+            yield chunk
+
+    return await music_tracks.upload(
+        session, current_project_id(), fields, filename=file.filename, stream=stream()
+    )
+
+
+@router.delete(
+    '/library/music/{track_id}',
+    status_code=204,
+    response_class=Response,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+)
+async def delete_music(session: DbSessionDep, track_id: str) -> Response:
+    """Delete a track and its files. A render already made keeps its file. 409 `starter_track` for a
+    starter track; 404 for a track the library does not hold."""
+    await music_tracks.delete_track(session, current_project_id(), track_id)
+    return Response(status_code=204)
+
+
+@router.post(
+    '/library/memories/{memory_id}/renders',
+    response_model=RenderStarted,
+    status_code=202,
+    tags=[MUSIC_TAG],
+    dependencies=[*LIBRARY, DISK_GUARD],
+)
+async def start_render(session: DbSessionDep, memory_id: str, body: RenderRequest) -> RenderStarted:
+    """Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`
+    serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
+    uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose
+    licence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
+    404 for a memory the library does not hold, 422 when none of its photos may be shown now."""
+    return await renders.start(session, current_project_id(), memory_id, body)
+
+
+@router.get(
+    '/library/renders/{render_id}', response_model=Render, tags=[MUSIC_TAG], dependencies=LIBRARY
+)
+async def get_render(session: DbSessionDep, render_id: str) -> Render:
+    """A render with its `status`, the `encoder` that ran (`hardware` or `cpu`; null until the job starts)
+    and, once `done`, the `file_url`. The rules are applied as they stand now: a render that holds a photo
+    that is no longer eligible reads `stale` with no `file_url`. 404 for a render the library does not hold."""
+    return await renders.get(session, current_project_id(), render_id)
+
+
+@router.get(
+    '/library/renders/{render_id}/file',
+    response_class=Response,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+    responses={
+        409: {'description': 'the render has not finished, or failed (`render_not_ready`)'},
+        410: {
+            'description': 'a photo of the render is no longer eligible, or its file was swept '
+            '(`render_stale`); the sweep is queued'
+        },
+    },
+)
+async def get_render_file(session: DbSessionDep, render_id: str) -> Response:
+    """The MP4 with byte ranges (`206` for a `Range` request, `416` past the end). No database session is
+    open while the file streams. 410 `render_stale` when a photo of the render is no longer eligible: the
+    file is not served and the sweep that deletes it is queued."""
+    path = await renders.file_of(session, current_project_id(), render_id)
+    if not await asyncio.to_thread(path.is_file):
+        raise api_error(404, 'not_found', f'the file of render {render_id!r} is not in the store')
+    return SingleRangeFileResponse(
+        path,
+        media_type='video/mp4',
+        filename=f'{render_id}.mp4',
+        content_disposition_type='inline',
+        headers={'Cache-Control': 'private, no-store'},
+    )

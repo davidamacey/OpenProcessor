@@ -4430,6 +4430,26 @@
         "title": "Body_upload_gpx_route_curation_projects__project__library_tracks_gpx_post",
         "type": "object"
       },
+      "Body_upload_music_curation_projects__project__library_music_post": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MusicTrackUpload"
+          }
+        ],
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "The audio file (mp3, m4a, aac, wav, flac, ogg, opus).",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_music_curation_projects__project__library_music_post",
+        "type": "object"
+      },
       "BoxPatchRequest": {
         "additionalProperties": false,
         "description": "Body for ``PATCH /crops/{crop_id}/regions/{box_id}``.",
@@ -9985,7 +10005,14 @@
               "location_policy_drop",
               "text_rule_invalid",
               "stack_too_large",
-              "memories_disabled"
+              "memories_disabled",
+              "music_too_large",
+              "music_library_full",
+              "starter_track",
+              "render_not_ready",
+              "render_stale",
+              "rules_unreadable",
+              "storage_unavailable"
             ],
             "title": "Error",
             "type": "string"
@@ -31602,6 +31629,231 @@
         "title": "ModelsStatusResponse",
         "type": "object"
       },
+      "MusicSuggested": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/music/suggested``.",
+        "examples": [
+          {
+            "track": {
+              "analysed": true,
+              "artist": "A. Artist",
+              "bpm": 96.0,
+              "duration_s": 142.0,
+              "licence": "CC0",
+              "mood": "calm",
+              "title": "Dawn",
+              "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+            }
+          }
+        ],
+        "properties": {
+          "track": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MusicTrack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the library has no analysed track yet (the starter tracks are fetched and analysed on first use)."
+          }
+        },
+        "required": [
+          "track"
+        ],
+        "title": "MusicSuggested",
+        "type": "object"
+      },
+      "MusicTrack": {
+        "additionalProperties": false,
+        "description": "A music track (not a GPS `Track`).",
+        "examples": [
+          {
+            "analysed": true,
+            "artist": "A. Artist",
+            "bpm": 96.0,
+            "duration_s": 142.0,
+            "licence": "CC0",
+            "mood": "calm",
+            "title": "Dawn",
+            "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+          }
+        ],
+        "properties": {
+          "analysed": {
+            "title": "Analysed",
+            "type": "boolean"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpm"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mood"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "title",
+          "artist",
+          "licence",
+          "duration_s",
+          "bpm",
+          "analysed",
+          "mood"
+        ],
+        "title": "MusicTrack",
+        "type": "object"
+      },
+      "MusicTrackUpload": {
+        "additionalProperties": false,
+        "description": "The form fields of `POST {L}/music` (the audio file is the multipart part).",
+        "examples": [
+          {
+            "artist": "A. Artist",
+            "licence": "CC0",
+            "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "mood": "calm",
+            "title": "Dawn"
+          }
+        ],
+        "properties": {
+          "artist": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Artist",
+            "type": "string"
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
+          "licence": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Licence Url",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mood"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "artist",
+          "licence",
+          "licence_url"
+        ],
+        "title": "MusicTrackUpload",
+        "type": "object"
+      },
+      "MusicTracks": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "tracks": [
+              {
+                "analysed": true,
+                "artist": "A. Artist",
+                "bpm": 96.0,
+                "duration_s": 142.0,
+                "licence": "CC0",
+                "mood": "calm",
+                "title": "Dawn",
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/MusicTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks"
+        ],
+        "title": "MusicTracks",
+        "type": "object"
+      },
       "NearDupActiveProfile": {
         "properties": {
           "name": {
@@ -43887,6 +44139,171 @@
           "status"
         ],
         "title": "ReloadPromotedResponse",
+        "type": "object"
+      },
+      "Render": {
+        "additionalProperties": false,
+        "description": "``GET {L}/renders/{render_id}``.",
+        "examples": [
+          {
+            "created_at": "2026-11-24T09:00:00Z",
+            "duration_s": 62.0,
+            "encoder": "cpu",
+            "file_url": "/curation/projects/holiday/library/renders/e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9/file",
+            "render_id": "e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9",
+            "size_bytes": 48000000,
+            "status": "done"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hardware",
+                  "cpu"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The encoder that ran: `hardware` (NVENC) or `cpu` (libx264). Null until the job starts.",
+            "title": "Encoder"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until `done`, and when `stale`.",
+            "title": "File Url"
+          },
+          "render_id": {
+            "title": "Render Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "description": "`stale`: a photo is no longer eligible.",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "status",
+          "duration_s",
+          "size_bytes",
+          "file_url",
+          "encoder",
+          "created_at"
+        ],
+        "title": "Render",
+        "type": "object"
+      },
+      "RenderRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/renders``.",
+        "examples": [
+          {
+            "length": "standard",
+            "preset": "landscape_1080p"
+          }
+        ],
+        "properties": {
+          "length": {
+            "anyOf": [
+              {
+                "enum": [
+                  "short",
+                  "standard",
+                  "long"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "preset": {
+            "enum": [
+              "landscape_1080p",
+              "portrait_1080p",
+              "square_1080p"
+            ],
+            "title": "Preset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset"
+        ],
+        "title": "RenderRequest",
+        "type": "object"
+      },
+      "RenderStarted": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "render_id": "e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "render_id": {
+            "title": "Render Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "job_id"
+        ],
+        "title": "RenderStarted",
         "type": "object"
       },
       "RepresentativeBox": {
@@ -81561,7 +81978,7 @@
     },
     "/curation/projects/{project}/library/memories": {
       "get": {
-        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now. A memory in the page is marked seen: `is_new`\nis what it was before this call.",
+        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen: `is_new` is what it was before this\ncall.",
         "operationId": "list_memories_curation_projects__project__library_memories_get",
         "parameters": [
           {
@@ -81850,6 +82267,59 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/music/suggested": {
+      "get": {
+        "description": "The track a render of the memory uses when none is chosen: the analysed track whose mood is the\nmemory's (else one with no mood) and whose length is closest to the timeline's. The first call of a\nlibrary adds the starter tracks and starts their analysis, so `track` is null until one is analysed.\n404 for a memory the library does not hold.",
+        "operationId": "get_suggested_music_curation_projects__project__library_memories__memory_id__music_suggested_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicSuggested"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Suggested Music",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories/{memory_id}/photos/remove": {
       "post": {
         "description": "Take photos out of a memory, as one operation `memory_photos_remove` that undo takes back. A\nphoto that is not in the memory is left alone; a rebuild never puts a removed photo back.",
@@ -81913,9 +82383,72 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/renders": {
+      "post": {
+        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",
+        "operationId": "start_render_curation_projects__project__library_memories__memory_id__renders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Render",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories/{memory_id}/timeline": {
       "get": {
-        "description": "The slideshow timeline of a memory with the `revision` to edit against: the person's saved\nedit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule\nnow leaves out of created outputs, or that is in the trash or hidden, is not served.",
+        "description": "The slideshow timeline of a memory with the `revision` to edit against: the person's saved\nedit, or (revision 0) one built from the memory's photos. A shot whose photo a memory may not hold\nnow (an exclusion rule, a utility photo, the trash, hidden, archived, not processed, too blurry, or\nunder the top of a stack) is not served.",
         "operationId": "get_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_get",
         "parameters": [
           {
@@ -81966,7 +82499,7 @@
         ]
       },
       "put": {
-        "description": "Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.\n409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a\nphoto is not in the library, is in the trash or hidden, or is left out of created outputs by an\nexclusion rule.",
+        "description": "Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.\n409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a\nphoto is not in the library or a memory may not hold it (the same rules as `GET`).",
         "operationId": "put_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_put",
         "parameters": [
           {
@@ -82068,6 +82601,148 @@
         "tags": [
           "Curation",
           "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/music": {
+      "get": {
+        "description": "The library's music tracks, oldest first (at most 500), starter tracks included (added on first\nuse). `analysed` is true once the beats are found.",
+        "operationId": "list_music_curation_projects__project__library_music_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicTracks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Music",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      },
+      "post": {
+        "description": "Add a track with its licence (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs\n`attribution`, which goes on the end card). The file is stored at once and its beats are found by a\njob (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`\nat 500 tracks, 422 for a licence, a file type or an empty file the library refuses.",
+        "operationId": "upload_music_curation_projects__project__library_music_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_music_curation_projects__project__library_music_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicTrack"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Music",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/music/{track_id}": {
+      "delete": {
+        "description": "Delete a track and its files. A render already made keeps its file. 409 `starter_track` for a\nstarter track; 404 for a track the library does not hold.",
+        "operationId": "delete_music_curation_projects__project__library_music__track_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Music",
+        "tags": [
+          "Curation",
+          "Library music and renders"
         ]
       }
     },
@@ -85086,6 +85761,111 @@
         "tags": [
           "Curation",
           "Library places"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/renders/{render_id}": {
+      "get": {
+        "description": "A render with its `status`, the `encoder` that ran (`hardware` or `cpu`; null until the job starts)\nand, once `done`, the `file_url`. The rules are applied as they stand now: a render that holds a photo\nthat is no longer eligible reads `stale` with no `file_url`. 404 for a render the library does not hold.",
+        "operationId": "get_render_curation_projects__project__library_renders__render_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "title": "Render Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Render"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Render",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/renders/{render_id}/file": {
+      "get": {
+        "description": "The MP4 with byte ranges (`206` for a `Range` request, `416` past the end). No database session is\nopen while the file streams. 410 `render_stale` when a photo of the render is no longer eligible: the\nfile is not served and the sweep that deletes it is queued.",
+        "operationId": "get_render_file_curation_projects__project__library_renders__render_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "render_id",
+            "required": true,
+            "schema": {
+              "title": "Render Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the render has not finished, or failed (`render_not_ready`)"
+          },
+          "410": {
+            "description": "a photo of the render is no longer eligible, or its file was swept (`render_stale`); the sweep is queued"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Render File",
+        "tags": [
+          "Curation",
+          "Library music and renders"
         ]
       }
     },

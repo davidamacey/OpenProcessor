@@ -3,7 +3,8 @@
 A library route (``{L}`` = ``/curation/projects/{project}/library/...``) is swept against this
 project; a workspace project answers it ``409 project_not_library``. The library holds photos with
 their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity,
-one smart album and one operation, so every ``{L}`` path parameter names a real row of it. Route lanes
+one smart album, one operation, one memory and one music track (``_library_world_create.py``), so every
+``{L}`` path parameter names a real row of it. Route lanes
 add only their rows to the sweep tables, never a second world.
 """
 
@@ -19,6 +20,7 @@ from typing import Any
 import psycopg
 from integration.ingest_fakes import jpeg_bytes
 
+from curation.cross_project_leak._library_world_create import seed_create_rows
 from curation.cross_project_leak._pg_rows import seed_flat_rows
 from src.domain.wire_ids import to_wire
 
@@ -38,6 +40,9 @@ class LibraryWorld:
     smart_album_id: str
     op_id: str
     keyword_id: str = ''
+    memory_id: str = ''
+    track_id: str = ''
+    render_id: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role)."""
@@ -48,6 +53,9 @@ class LibraryWorld:
             'op_id': self.op_id,
             'role': 'edited',
             'keyword_id': self.keyword_id,
+            'memory_id': self.memory_id,
+            'track_id': self.track_id,
+            'render_id': self.render_id,
         }
 
 
@@ -147,12 +155,14 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
             (project,),
         ).fetchone()  # type: ignore[misc]
+        created = seed_create_rows(conn, project, LIBRARY_SLUG, keys)
     return {
         'image_ids': tuple(image_ids),
         'album_id': str(album_id),
         'smart_album_id': str(smart_album_id),
         'op_id': str(op_id),
         'keyword_id': str(keyword_id),
+        **created,
     }
 
 
@@ -176,7 +186,11 @@ def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
             '(SELECT count(*) FROM membership_state WHERE project_id = %(p)s), '
             '(SELECT count(*) FROM smart_albums WHERE project_id = %(p)s), '
             '(SELECT coalesce(sum(revision), 0) FROM smart_albums WHERE project_id = %(p)s), '
-            '(SELECT count(*) FROM label_operations WHERE project_id = %(p)s)',
+            '(SELECT count(*) FROM label_operations WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM claims WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM memory_timelines WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM music_tracks WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM renders WHERE project_id = %(p)s)',
             {'p': project},
         ).fetchone()
     assert row is not None

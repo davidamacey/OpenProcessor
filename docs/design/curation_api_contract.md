@@ -3044,8 +3044,8 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `POST {L}/memories/build`, `POST {L}/memories/from_prompt` | `MemoriesBuildRequest`, `MemoryFromPromptRequest` | `JobRefWire` |
 | `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
 | `GET {L}/featured` | | `Featured` |
-| `GET`, `POST {L}/music`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields) | `MusicTracks`, `MusicTrack`, `MusicSuggested` |
-| `POST {L}/memories/{memory_id}/renders`, `GET {L}/renders/{render_id}` | `RenderRequest` | `RenderStarted`, `Render` (state `stale`); `410 render_stale` carries `RenderStaleDetail` |
+| `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |
+| `POST {L}/memories/{memory_id}/renders` (`202`), `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` | `RenderRequest` | `RenderStarted`, `Render` (state `stale` as the rules stand at the read), `video/mp4` with byte ranges; `409 render_not_ready`, and `410 render_stale` (a photo no longer eligible or the file swept; it queues `library_render_sweep`) in the standard `detail` body (`error`, `message`, as `RenderStaleDetail` names them) |
 | `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
 | `GET {L}/photos/{photo_id}/meanings` | `PhotoMeaningsQuery` | `PhotoMeanings` |
 | `GET {L}/meanings/{meaning_id}/photos`, `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` | `MeaningPhotosQuery` | `TimelinePhotos` (`bucket=''`), `LibraryOpResponse` |
@@ -3056,7 +3056,8 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 
 The memories routes are served (`src/routers/curation/library_create.py`, services in `src/services/library/memories/`).
 `GET {L}/memories` pages on `ix_memory_details_period` (cursor `[period_start, entity_key]`, newest first) and sets `seen_at` on the
-cards it serves; a memory with no photo the rules let it show is not listed and answers `404 not_found`. `PATCH` writes one operation
+cards it serves; a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
+memory, up to the cap, so a count never reveals a hidden memory) and answers `404 not_found`. `PATCH` writes one operation
 `memory_edit`: `title` an `entity_named` claim, `subtitle` an `entity_described` claim, `state` a `memory_state_set` claim; the
 `expected_revision` is the entity revision (`409 revision_conflict`). `POST .../photos/remove` writes one operation
 `memory_photos_remove` with a `member_removed` claim for each photo that is in the memory. `POST {L}/memories/build` answers a
@@ -3066,8 +3067,9 @@ rebuild finds the stored memory by (`on_this_day:<date>`, `trip:<entity key>`, `
 `period:<month|year>:<first day>`).
 
 `GET {L}/memories/{memory_id}/timeline` and `PUT {L}/memories/{memory_id}/timeline` are served (`src/routers/curation/library_create.py`).
-`GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo is no longer eligible under
-the exclusion rules or is in the trash or hidden; `404 not_found`. `PUT` is the operation `memory_timeline_edit` (one `memory_timeline_set` claim, undone by the
+`GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo a memory may not hold now (the
+one eligibility of the memories engine: an exclusion rule, a utility photo, the trash, hidden, archived, not processed, too blurry, under
+the top of a stack); `404 not_found`. `PUT` is the operation `memory_timeline_edit` (one `memory_timeline_set` claim, undone by the
 library's undo); `409 revision_conflict` carries `current_revision` of the timeline itself, `422 validation_failed` names the photos
 that are unknown or ineligible. The matched cuts and the blurred fill are encoded in the document as described in `docs/CURATION.md`
 (no extra field).
