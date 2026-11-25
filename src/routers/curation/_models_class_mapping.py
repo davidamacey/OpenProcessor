@@ -157,11 +157,13 @@ async def get_model_class_mapping(model_name: str) -> ModelClassMappingResponse:
     for another project's model only once its owner shares it -- 404
     ``model_not_found`` otherwise, so an unshared model's existence and
     classes never reach another project."""
-    from src.services.training.promoted_models import project_owns_model
+    from src.services.training.promoted_models import is_core_model, project_owns_model
 
     exists = (resolve_triton_models_dir() / model_name).is_dir()
     if not exists or not (
-        await project_owns_model(model_name) or await _is_foreign_shared(model_name)
+        is_core_model(model_name)
+        or await project_owns_model(model_name)
+        or await _is_foreign_shared(model_name)
     ):
         raise api_error(
             404,
