@@ -112,7 +112,7 @@ async def kind_history(session: AsyncSession, project: uuid.UUID, kind: str) -> 
                 "SELECT count(*) FILTER (WHERE s.state = 'dismissed') AS n_dismissed, "
                 'max(d.seen_at) AS last_seen FROM memory_details d '
                 'JOIN entity_state s ON s.entity_key = d.entity_key '
-                "AND s.project_id = d.project_id AND s.kind = 'memory' "
+                "AND s.project_id = :project AND s.kind = 'memory' "
                 'WHERE d.project_id = :project AND d.kind = :kind'
             ),
             {'project': project, 'kind': kind},
@@ -130,7 +130,7 @@ async def kept_photo_sets(
         text(
             'SELECT m.entity_key, m.photo_key FROM memory_details d '
             'JOIN entity_state s ON s.entity_key = d.entity_key '
-            "AND s.project_id = d.project_id AND s.kind = 'memory' "
+            "AND s.project_id = :project AND s.kind = 'memory' "
             'JOIN memory_member_details m ON m.entity_key = d.entity_key '
             "WHERE d.project_id = :project AND (s.state = 'saved' OR d.seen_at >= :since)"
         ),

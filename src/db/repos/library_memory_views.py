@@ -8,7 +8,9 @@ the build removes a photo from every answer at once.
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
 * ``list_page``: ``ix_memory_details_period`` (project, newest period first, keyset), the primary keys of
-  ``entities`` and ``entity_state``. ``total``: the same index, counted up to a cap.
+  ``entities`` and ``entity_state``. ``total``: the project's ``memory_details`` (the same index's project prefix),
+  counted up to a cap by a ``LIMIT``; ``entity_state`` is joined, bounded by project and kind, only when the
+  list is narrowed by state.
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
@@ -115,15 +117,27 @@ async def list_page(
 async def total(
     session: AsyncSession, project: uuid.UUID, *, state: str | None, kind: str | None
 ) -> tuple[int, bool]:
-    """How many memories match, counted up to :data:`TOTAL_CAP`; whether there are more."""
+    """How many memories match, counted up to :data:`TOTAL_CAP`; whether there are more. The state of a
+    memory is read (``entity_state``, bounded by project and kind) only when the list is narrowed by it."""
+    by_state = (
+        'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
+        "AND es.kind = 'memory' AND es.state = CAST(:state AS text) "
+        if state is not None
+        else ''
+    )
     value = (
         await session.execute(
             text(
-                'SELECT count(*) FROM (SELECT 1 FROM memory_details d '  # nosec B608  constant fragments; values are bound
-                'JOIN entity_state es ON es.entity_key = d.entity_key '
-                f'WHERE d.project_id = :project {_FILTERS}LIMIT :cap) c'
+                f'SELECT count(*) FROM (SELECT 1 FROM memory_details d {by_state}'  # nosec B608  constant fragments; values are bound
+                'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
+                'LIMIT :cap) c'
             ),
-            {'project': project, 'state': state, 'kind': kind, 'cap': TOTAL_CAP + 1},
+            {
+                'project': project,
+                'kind': kind,
+                'cap': TOTAL_CAP + 1,
+                **({} if state is None else {'state': state}),
+            },
         )
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
