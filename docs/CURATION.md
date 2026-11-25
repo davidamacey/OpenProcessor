@@ -843,6 +843,16 @@ the end card and the caption bands on an empty canvas.
   `GET {L}/memories/{memory_id}/music/suggested` answers the track a render of the memory uses when none is
   chosen, picked among the analysed tracks as described above; it is null until the first starter track is
   analysed. `GET {L}/memories/{memory_id}/timeline` serves the `beats` of the timeline's track.
+- **The render routes.** `POST {L}/memories/{memory_id}/renders` (`preset`, optional `length`) freezes the
+  timeline the timeline route serves now, framed for the preset, and queues `library_render`; it answers
+  `202` with the `render_id` and the job. With no track chosen it uses the suggested track, and a track
+  whose licence asks for a credit puts it on the end card. `GET {L}/renders/{render_id}` serves the
+  `status` (`queued`, `running`, `done`, `failed`, `stale`), the `encoder` that ran and, once done, the
+  `file_url`; the rules are applied as they stand at the read, so a render that holds a photo that is no
+  longer allowed reads `stale` with no `file_url`. `GET {L}/renders/{render_id}/file` sends the MP4 with
+  byte ranges (`206`; `416` past the end); `409 render_not_ready` before it is done or after it failed, and
+  `410 render_stale` when a photo of the render is no longer allowed or the file was swept (the sweep that
+  deletes it is queued by that answer).
 - **The render.** Job `library_render` starts from the timeline and preset saved on the render row. It drops
   every shot whose photo a rule now hides, trashes or erases, records the photos that stay as the render's
   members and their count, builds the filter graph and encodes: NVENC when the worker's own self-test proved

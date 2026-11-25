@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
@@ -159,6 +160,34 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
         beats_key = await _beats_key(session, project, timeline)
     beats = [] if beats_key is None else await asyncio.to_thread(music.read_beats, beats_key)
     return _served(timeline, revision, beats)
+
+
+async def timeline_for_render(
+    session: AsyncSession, project: uuid.UUID, memory_id: str, preset: Preset
+) -> tuple[Timeline, int]:
+    """The timeline a render of the memory starts from, as ``GET`` serves it now (the person's edit or the
+    built one, without the shots a memory may not hold), framed again for ``preset`` when it is another
+    than the timeline's; and the memory's entity key.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for a memory the library does not hold.
+    """
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        memory = await _memory(session, project, memory_id)
+        stored = await reads.stored_timeline(session, project, memory.entity_key)
+        if stored is None:
+            timeline = await _built_on_read(session, project, e, memory)
+        else:
+            timeline = await _as_eligible_now(session, project, e, stored)
+        if timeline.preset != preset and timeline.items:
+            keys = await photo_keys_by_image_id(
+                session, project, [s.image_id for s in timeline.items]
+            )
+            timeline = frame_timeline(
+                replace(timeline, preset=preset), await _subjects(session, project, keys)
+            )
+    return replace(timeline, preset=preset), memory.entity_key
 
 
 async def _beats_key(session: AsyncSession, project: uuid.UUID, timeline: Timeline) -> str | None:

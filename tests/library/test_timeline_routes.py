@@ -198,6 +198,25 @@ def test_a_put_that_names_an_ineligible_photo_is_refused_with_422(
     assert _stored(w, memory) is None
 
 
+def test_the_timeline_of_a_render_is_the_served_one_for_the_requested_preset(
+    w: PeopleWorld, memory: str
+) -> None:
+    w.sql('UPDATE photo_state SET archived = true WHERE photo_key = %s', w.photo(2))
+
+    async def go() -> tuple[Any, int]:
+        async with async_session_factory()() as session:
+            return await timelines.timeline_for_render(session, w.project, memory, 'portrait_1080p')
+
+    with w.bound():
+        timeline, entity_key = asyncio.run(go())
+    assert timeline.preset == 'portrait_1080p'
+    assert [s.image_id for s in timeline.items] == [wire_id(w, w.photo(n)) for n in (1, 3, 4)]
+    assert (
+        entity_key
+        == w.sql('SELECT entity_key FROM entities WHERE entity_id = %s', uuid.UUID(memory))[0][0]
+    )
+
+
 def test_a_motion_the_person_set_wins_when_other_shots_are_dropped(
     w: PeopleWorld, memory: str
 ) -> None:

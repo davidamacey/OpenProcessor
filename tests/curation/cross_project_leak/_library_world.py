@@ -42,6 +42,7 @@ class LibraryWorld:
     keyword_id: str = ''
     memory_id: str = ''
     track_id: str = ''
+    render_id: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role)."""
@@ -54,6 +55,7 @@ class LibraryWorld:
             'keyword_id': self.keyword_id,
             'memory_id': self.memory_id,
             'track_id': self.track_id,
+            'render_id': self.render_id,
         }
 
 
@@ -187,7 +189,8 @@ def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
             '(SELECT count(*) FROM label_operations WHERE project_id = %(p)s), '
             '(SELECT count(*) FROM claims WHERE project_id = %(p)s), '
             '(SELECT count(*) FROM memory_timelines WHERE project_id = %(p)s), '
-            '(SELECT count(*) FROM music_tracks WHERE project_id = %(p)s)',
+            '(SELECT count(*) FROM music_tracks WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM renders WHERE project_id = %(p)s)',
             {'p': project},
         ).fetchone()
     assert row is not None

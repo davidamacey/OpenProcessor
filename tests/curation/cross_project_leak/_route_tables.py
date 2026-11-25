@@ -532,6 +532,10 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('PUT', '/library/memories/{memory_id}/timeline'): lambda p: {
         'json': {'timeline': _timeline_document(p['image_id']), 'expected_revision': 0}
     },
+    # lane L-C4b: a render of the world's memory (the render and its file are the world's own)
+    ('POST', '/library/memories/{memory_id}/renders'): lambda _p: {
+        'json': {'preset': 'landscape_1080p'}
+    },
     # lane L-C4b: a track upload (the delete takes the world's own track, the list and the
     # suggestion need nothing more)
     ('POST', '/library/music'): lambda _p: {

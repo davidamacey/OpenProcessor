@@ -3045,7 +3045,7 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
 | `GET {L}/featured` | | `Featured` |
 | `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |
-| `POST {L}/memories/{memory_id}/renders`, `GET {L}/renders/{render_id}` | `RenderRequest` | `RenderStarted`, `Render` (state `stale`); `410 render_stale` carries `RenderStaleDetail` |
+| `POST {L}/memories/{memory_id}/renders` (`202`), `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` | `RenderRequest` | `RenderStarted`, `Render` (state `stale` as the rules stand at the read), `video/mp4` with byte ranges; `409 render_not_ready`, and `410 render_stale` (a photo no longer eligible or the file swept; it queues `library_render_sweep`) in the standard `detail` body (`error`, `message`, as `RenderStaleDetail` names them) |
 | `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
 | `GET {L}/photos/{photo_id}/meanings` | `PhotoMeaningsQuery` | `PhotoMeanings` |
 | `GET {L}/meanings/{meaning_id}/photos`, `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` | `MeaningPhotosQuery` | `TimelinePhotos` (`bucket=''`), `LibraryOpResponse` |

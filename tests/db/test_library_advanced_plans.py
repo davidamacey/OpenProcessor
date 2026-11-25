@@ -190,6 +190,15 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "WHERE project_id = %(p)s AND render_id = '00000000-0000-7000-8000-000000000001'"),
     ),
     (
+        'uq_renders_render_id',
+        'renders',
+        # renders.view: the render route reads one render by the wire id with the encoder of its job
+        ('SELECT r.render_key, r.status, r.n_photos, r.output_key, r.file_deleted_at, r.duration_s, '
+        "r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder FROM renders r "
+        'LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = %(p)s '
+        "AND r.render_id = '00000000-0000-7000-8000-000000000001'"),
+    ),
+    (
         'pk_render_members',
         'render_members',
         # renders.member_keys: the members of a page of renders (the sweep and the file route)

@@ -1,13 +1,14 @@
 """Curation router sub-module: a library's "create" phase (``{L}`` is ``/library`` of a project).
 
 The memories (list, one memory, edit, take photos out, build), the slideshow timeline of a memory, the
-library's music. Thin adapters over :mod:`src.services.library.memories`,
-:mod:`src.services.library.timelines` and :mod:`src.services.library.music_tracks`; every route needs a
-library project (409 ``project_not_library``).
+library's music and the renders of a slideshow. Thin adapters over :mod:`src.services.library.memories`,
+:mod:`src.services.library.timelines`, :mod:`src.services.library.music_tracks` and
+:mod:`src.services.library.renders`; every route needs a library project (409 ``project_not_library``).
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, File, Form, Query, Response, UploadFile
@@ -17,6 +18,7 @@ from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
+from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import (
     Memories,
@@ -31,9 +33,12 @@ from src.schemas.curation.library_create import (
     MusicTrack,
     MusicTracks,
     MusicTrackUpload,
+    Render,
+    RenderRequest,
+    RenderStarted,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library import music_tracks, timelines
+from src.services.library import music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, job
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
@@ -192,3 +197,58 @@ async def delete_music(session: DbSessionDep, track_id: str) -> Response:
     starter track; 404 for a track the library does not hold."""
     await music_tracks.delete_track(session, current_project_id(), track_id)
     return Response(status_code=204)
+
+
+@router.post(
+    '/library/memories/{memory_id}/renders',
+    response_model=RenderStarted,
+    status_code=202,
+    tags=[MUSIC_TAG],
+    dependencies=[*LIBRARY, DISK_GUARD],
+)
+async def start_render(session: DbSessionDep, memory_id: str, body: RenderRequest) -> RenderStarted:
+    """Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`
+    serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
+    uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose
+    licence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
+    404 for a memory the library does not hold, 422 when none of its photos may be shown now."""
+    return await renders.start(session, current_project_id(), memory_id, body)
+
+
+@router.get(
+    '/library/renders/{render_id}', response_model=Render, tags=[MUSIC_TAG], dependencies=LIBRARY
+)
+async def get_render(session: DbSessionDep, render_id: str) -> Render:
+    """A render with its `status`, the `encoder` that ran (`hardware` or `cpu`; null until the job starts)
+    and, once `done`, the `file_url`. The rules are applied as they stand now: a render that holds a photo
+    that is no longer eligible reads `stale` with no `file_url`. 404 for a render the library does not hold."""
+    return await renders.get(session, current_project_id(), render_id)
+
+
+@router.get(
+    '/library/renders/{render_id}/file',
+    response_class=Response,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+    responses={
+        409: {'description': 'the render has not finished, or failed (`render_not_ready`)'},
+        410: {
+            'description': 'a photo of the render is no longer eligible, or its file was swept '
+            '(`render_stale`); the sweep is queued'
+        },
+    },
+)
+async def get_render_file(session: DbSessionDep, render_id: str) -> Response:
+    """The MP4 with byte ranges (`206` for a `Range` request, `416` past the end). No database session is
+    open while the file streams. 410 `render_stale` when a photo of the render is no longer eligible: the
+    file is not served and the sweep that deletes it is queued."""
+    path = await renders.file_of(session, current_project_id(), render_id)
+    if not await asyncio.to_thread(path.is_file):
+        raise api_error(404, 'not_found', f'the file of render {render_id!r} is not in the store')
+    return SingleRangeFileResponse(
+        path,
+        media_type='video/mp4',
+        filename=f'{render_id}.mp4',
+        content_disposition_type='inline',
+        headers={'Cache-Control': 'private, no-store'},
+    )

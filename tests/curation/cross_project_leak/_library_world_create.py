@@ -1,19 +1,23 @@
-"""The create phase of the library world: one memory with two eligible photos and one music track, so
-the sweep can call every memory and music route of ``{L}``.
+"""The create phase of the library world: one memory with two eligible photos, one music track and one
+finished render with its file, so the sweep can call every memory, music and render route of ``{L}``.
 
 The memory's photos pass the memories engine's eligibility (a dated photo whose faces are detected and
-grouped).
+grouped); the render holds no photo (``n_photos`` 0), so it is not stale and its file route answers 200.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from src.clients.storage.roots import build_rooted_store
+from src.config.storage import storage_root_paths
 from src.domain.storage_keys import make_key
 
 
 MEMORY_PHOTOS = 2
 MUSIC_NAME = 'sweep-track.mp3'
+RENDER_NAME = 'sweep-render.mp4'
+RENDER_BYTES = b'\x00\x00\x00\x18ftypmp42sweep'
 
 
 def _analyser(conn: Any, kind: str) -> int:
@@ -71,11 +75,19 @@ def _memory(conn: Any, project: Any, keys: list[int]) -> tuple[int, str]:
 
 def seed_create_rows(conn: Any, project: Any, slug: str, keys: list[int]) -> dict[str, str]:
     """The memory, the track and the render of the world: their wire ids."""
-    _memory_key, memory_id = _memory(conn, project, keys)
+    memory_key, memory_id = _memory(conn, project, keys)
+    output = make_key('projects', slug, 'library', 'renders', RENDER_NAME)
+    (render_id,) = conn.execute(
+        'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status, '
+        "output_key, duration_s, size_bytes) VALUES (%s, %s, '{}', 'landscape_1080p', 0, 'done', %s, "
+        '1.0, %s) RETURNING render_id',
+        (project, memory_key, output, len(RENDER_BYTES)),
+    ).fetchone()
+    build_rooted_store(storage_root_paths()).write_atomic(output, RENDER_BYTES)
     (track_id,) = conn.execute(
         'INSERT INTO music_tracks (project_id, title, artist, licence, licence_url, storage_key, '
         "duration_s) VALUES (%s, 'shelf-track', 'shelf', 'own', 'https://example.org/own', %s, 30) "
         'RETURNING track_id',
         (project, make_key('projects', slug, 'library', 'music', MUSIC_NAME)),
     ).fetchone()
-    return {'memory_id': memory_id, 'track_id': str(track_id)}
+    return {'memory_id': memory_id, 'track_id': str(track_id), 'render_id': str(render_id)}

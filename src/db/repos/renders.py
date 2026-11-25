@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Sequence
 
@@ -80,6 +81,71 @@ _SWEPT = text(
     "WHERE render_key = ANY(:keys) AND status = 'done' AND file_deleted_at IS NULL "
     'RETURNING render_key'
 )
+
+
+@dataclass(frozen=True)
+class RenderView:
+    """A render as ``GET {L}/renders/{render_id}`` serves it; ``encoder`` is the one the job reported."""
+
+    render_key: int
+    status: str
+    n_photos: int
+    output_key: str | None
+    file_deleted_at: dt.datetime | None
+    duration_s: float | None
+    size_bytes: int | None
+    created_at: dt.datetime
+    encoder: str | None
+
+
+# An insert: no index is read. job_id names the job row inserted in the same transaction.
+_INSERT = text(
+    'INSERT INTO renders (project_id, render_id, memory_entity_key, timeline, preset, '
+    'music_track_key, n_photos, status, job_id) VALUES (:project, :render_id, :memory, '
+    "CAST(:timeline AS jsonb), :preset, :track, :n_photos, 'queued', :job_id)"
+)
+# Unique index uq_renders_render_id (project_id, render_id), then the primary key of jobs.
+_VIEW = text(
+    'SELECT r.render_key, r.status, r.n_photos, r.output_key, r.file_deleted_at, r.duration_s, '
+    "r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder FROM renders r "
+    'LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = :project AND r.render_id = :render_id'
+)
+
+
+async def insert_queued(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    render_id: uuid.UUID,
+    memory_entity_key: int,
+    timeline: str,
+    preset: str,
+    music_track_key: int | None,
+    n_photos: int,
+    job_id: uuid.UUID,
+) -> None:
+    """The row of a render that waits for its job; ``timeline`` is the JSON text frozen at the request."""
+    await session.execute(
+        _INSERT,
+        {
+            'project': project,
+            'render_id': render_id,
+            'memory': memory_entity_key,
+            'timeline': timeline,
+            'preset': preset,
+            'track': music_track_key,
+            'n_photos': n_photos,
+            'job_id': job_id,
+        },
+    )
+
+
+async def view(
+    session: AsyncSession, project: uuid.UUID, render_id: uuid.UUID
+) -> RenderView | None:
+    """The render of the wire id with the encoder its job reported, or ``None`` for another library's."""
+    row = (await session.execute(_VIEW, {'project': project, 'render_id': render_id})).one_or_none()
+    return None if row is None else RenderView(**dict(row._mapping))
 
 
 async def load(
