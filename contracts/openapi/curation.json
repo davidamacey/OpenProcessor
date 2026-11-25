@@ -9980,7 +9980,6 @@
               "ics_invalid",
               "ics_too_large",
               "ics_unreachable",
-              "holiday_rule_not_available",
               "person_has_exclusion_rules",
               "place_rules_enabled",
               "location_policy_drop",
@@ -76537,7 +76536,7 @@
         ]
       },
       "post": {
-        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday (`holiday_rule_not_available`), or a\nlibrary that holds 200 rules already.",
+        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday the library's country does not have (or\nwith no holiday country set), or a library that holds 200 rules already.",
         "operationId": "create_exclusion_curation_projects__project__library_exclusions_post",
         "parameters": [
           {

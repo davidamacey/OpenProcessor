@@ -68,6 +68,8 @@ EXPECTED = {
     'CalendarMatch',
     'CalendarMatches',
     'CalendarMatchResult',
+    'BirthdayLink',
+    'BirthdayLinkRequest',
     'HolidaysQuery',
     'Holiday',
     'Holidays',

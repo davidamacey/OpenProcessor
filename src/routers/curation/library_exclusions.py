@@ -54,8 +54,8 @@ async def list_exclusions(session: DbSessionDep) -> ExclusionRules:
 )
 async def create_exclusion(session: DbSessionDep, body: ExclusionRuleCreate) -> ExclusionCreated:
     """A new rule, enabled. It applies on the next read of every surface. 422 for a person or album
-    the library does not hold, a yearly date given by a holiday (`holiday_rule_not_available`), or a
-    library that holds 200 rules already."""
+    the library does not hold, a yearly date given by a holiday the library's country does not have (or
+    with no holiday country set), or a library that holds 200 rules already."""
     return await exclusions.create_rule(session, current_project_id(), body)
 
 

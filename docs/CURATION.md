@@ -101,8 +101,13 @@ delete one. A delete is an operation in `GET .../library/operations`; its undo b
 decisions made under it back. `POST .../library/exclusions/preview` counts what an unsaved rule would
 leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{rule_id}/coverage`
 says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
-rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
-422 `holiday_rule_not_available` for now. A text rule needs a word it can match: a text with no word
+rule after the count is confirmed (409 `confirm_mismatch`). A yearly date can be given by a holiday
+name (`{"holiday": "Christmas Day"}`, a name from `GET {L}/holidays`, any letter case): the rule is worked out for
+the library's holiday country and region when it is made and stores the days that holiday falls on from 29 years
+back to 30 years ahead (a holiday that moves, like Good Friday, has several), so it hides those days of every
+year in every view. With no holiday country set, or a name the place has no holiday of, the rule is refused
+(422 `validation_failed`); a country the holiday data does not know is 422 `holiday_place_unsupported`. Changing
+the library's holiday country later does not change a rule already made: delete it and make it again. A text rule needs a word it can match: a text with no word
 (punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
 lists the rules that cover it (`excluded_by`); a photo, its preview, its faces and the things it was
 recognised as still open by id at every level.

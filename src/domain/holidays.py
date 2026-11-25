@@ -57,3 +57,25 @@ def holidays_in(
     except NotImplementedError as exc:
         raise UnknownPlaceError(str(exc)) from exc
     return [HolidayDay(day, name) for day in sorted(found) for name in found.get_list(day)]
+
+
+def days_of(
+    country: str, subdivision: str | None, name: str, first_year: int, last_year: int
+) -> tuple[str, list[int]] | None:
+    """The holiday called ``name`` (any letter case) as the place spells it, and the ``month * 100 + day``
+    values it falls on in the years, sorted and without repeats (a holiday that moves, like Good Friday, has
+    one value for each date it fell on); ``None`` when the place has no holiday of that name.
+
+    Raises:
+        UnknownPlaceError: the package does not know the country or the subdivision.
+        ValueError: as :func:`holidays_in`.
+    """
+    wanted = name.strip().casefold()
+    found = [
+        d
+        for d in holidays_in(country, subdivision, first_year, last_year)
+        if d.name.casefold() == wanted
+    ]
+    if not found:
+        return None
+    return found[0].name, sorted({d.day.month * 100 + d.day.day for d in found})

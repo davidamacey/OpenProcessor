@@ -3123,7 +3123,8 @@ Error codes of the exclusion routes (the `ErrorCode` list of `src/schemas/curati
 
 | Status, code | When |
 |---|---|
-| 422 `holiday_rule_not_available` | a yearly date given by a holiday |
+| 422 `validation_failed` | a yearly date given by a holiday the library's country does not have, or with no holiday country set |
+| 422 `holiday_place_unsupported` | the library's holiday country or region is not one the holiday data knows (`GET {L}/holidays`, a yearly rule by a holiday) |
 | 422 `text_rule_invalid` | a text rule whose text has no word to match, or only `-word` terms (create and preview) |
 | 422 `location_policy_drop` | a place rule made or turned on while the location policy is `drop` |
 | 409 `place_rules_enabled` | the location policy switched to `drop` while an enabled place rule exists |

@@ -202,6 +202,22 @@ def annual_days(month: int, day: int, span_days: int) -> list[int]:
     return sorted(out)
 
 
+def subject_days(subject: Mapping[str, Any]) -> list[int]:
+    """The ``month * 100 + day`` values a yearly date rule covers: a date and its span, or a holiday's days as
+    they were worked out for the library's country when the rule was made (``days``). A holiday rule that holds
+    none covers nothing it could name, so it is refused rather than guessed.
+
+    Raises:
+        ValueError: a holiday rule without its days, or a date no year has."""
+    if subject.get('holiday') is not None:
+        days = subject.get('days')
+        if not days:
+            msg = 'annual_date: a holiday rule holds no days (it was not worked out for a country)'
+            raise ValueError(msg)
+        return sorted({int(d) for d in days})
+    return annual_days(int(subject['month']), int(subject['day']), int(subject.get('span_days', 0)))
+
+
 def _person_tests(persons: str | None, rule_keys: str | None, kept: str = '') -> list[str]:
     """The person test of one or several person rules: a face of one of ``persons`` (a SQL array of
     live person keys) assigned, confirmed or in the question band, or a candidate of one of
@@ -253,10 +269,7 @@ def _place(subject: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
 
 
 def _annual(subject: Mapping[str, Any], b: Binder) -> str:
-    if subject.get('holiday') is not None:
-        msg = 'annual_date: a holiday rule is not available'
-        raise ValueError(msg)
-    days = annual_days(int(subject['month']), int(subject['day']), int(subject.get('span_days', 0)))
+    days = subject_days(subject)
     month_day = "date_part('month', s.taken_local)::integer * 100 + date_part('day', s.taken_local)::integer"
     return f'(s.taken_local IS NOT NULL AND ({month_day}) = ANY({b.bind(days, cast="integer[]")}))'
 
@@ -308,12 +321,7 @@ def _video_excluded(rule: ActiveRule, b: Binder) -> str | None:
         start, end = b.bind(subject['from']), b.bind(subject['to'])
         return f'left({_VIDEO_TAKEN}, 10) BETWEEN {start} AND {end}'
     if rule.subject_kind == 'annual_date':
-        if subject.get('holiday') is not None:
-            msg = 'annual_date: a holiday rule is not available'
-            raise ValueError(msg)
-        days = annual_days(
-            int(subject['month']), int(subject['day']), int(subject.get('span_days', 0))
-        )
+        days = subject_days(subject)
         month_days = [f'{d // 100:02d}-{d % 100:02d}' for d in days]
         return f'substr({_VIDEO_TAKEN}, 6, 5) = ANY({b.bind(month_days, cast="text[]")})'
     return None
@@ -380,9 +388,7 @@ def _track_in_dates(rule: ActiveRule, b: Binder) -> str | None:
             f"AND t.start_utc < {last} + interval '1 day' + {_ZONE_MARGIN})"
         )
     if rule.subject_kind == 'annual_date':
-        days = annual_days(
-            int(subject['month']), int(subject['day']), int(subject.get('span_days', 0))
-        )
+        days = subject_days(subject)
         month_days = [f'{d // 100:02d}-{d % 100:02d}' for d in days]
         span = (
             f"generate_series(date_trunc('day', (t.start_utc AT TIME ZONE 'UTC') - {_ZONE_MARGIN}), "
@@ -431,10 +437,7 @@ def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
     years of ``sum_timeline_now``, which equals a ``GROUP BY`` of ``photo_state``): one range of
     ``ix_photo_state_taken`` per year and day. A 29 February in a common year reads the 1st of March,
     a superset the caller's test narrows."""
-    if subject.get('holiday') is not None:
-        msg = 'annual_date: a holiday rule is not available'
-        raise ValueError(msg)
-    days = annual_days(int(subject['month']), int(subject['day']), int(subject.get('span_days', 0)))
+    days = subject_days(subject)
     undated = b.bind(UNDATED_BUCKET, cast='date')
     return (
         "SELECT s.photo_key FROM (SELECT DISTINCT date_part('year', xt.bucket)::integer AS y "  # nosec B608  constant fragments; values are bound

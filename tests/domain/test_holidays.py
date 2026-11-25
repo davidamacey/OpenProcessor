@@ -47,6 +47,16 @@ def test_an_unknown_place_is_refused_by_name(country: str, subdivision: str | No
         hd.holidays_in(country, subdivision, 2026, 2026)
 
 
+def test_the_days_of_a_named_holiday_follow_the_years_it_falls_on() -> None:
+    assert hd.days_of('PT', None, 'christmas day', 2024, 2026) == ('Christmas Day', [1225])
+    name, days = hd.days_of('PT', None, 'Good Friday', 2025, 2026) or ('', [])
+    assert (name, days) == ('Good Friday', [403, 418])
+
+
+def test_a_name_the_place_has_no_holiday_of_has_no_days() -> None:
+    assert hd.days_of('PT', None, 'Nothing Day', 2026, 2026) is None
+
+
 def test_a_backwards_range_is_refused() -> None:
     with pytest.raises(ValueError, match='years'):
         hd.holidays_in('PT', None, 2027, 2026)
