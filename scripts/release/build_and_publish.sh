@@ -307,6 +307,16 @@ audit_image() {
     ok "audit clean: $svc"
 }
 
+# smoke_cropwright TAG: nginx must accept every config the Cropwright entrypoint can render
+# (the entrypoint edits the config at container start, so only the built image shows a bad one).
+smoke_cropwright() {
+    local tag="$1"
+    log "smoke-testing cropwright ($tag): entrypoint render + nginx -t per config variant"
+    DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/smoke_cropwright_nginx.sh" "$tag" \
+        || { err "nginx rejects a Cropwright config variant; nothing will be pushed"; return 1; }
+    ok "smoke clean: cropwright"
+}
+
 # ── scan ─────────────────────────────────────────────────────────────────────
 
 scan_image() {
@@ -420,6 +430,7 @@ for svc in "${SERVICES[@]}"; do
     tag="$(build_image "$svc")" || { FAILED=true; continue; }
     BUILT_TAGS["$svc"]="$tag"
     audit_image "$svc" "$tag" || FAILED=true
+    [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
 done
 
 $FAILED && { err "one or more builds failed"; exit "$EXIT_GATE"; }
