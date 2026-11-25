@@ -100,17 +100,17 @@ async def start_sync(session: AsyncSession, project: uuid.UUID, account_id: str)
     """
     async with project_tx(session, project):
         account = await _account(session, project, account_id)
-    if account.provider not in ('google', 'ics_url') or account.status == 'disabled':
+    if account.provider not in ('google', 'ics_url', 'caldav') or account.status == 'disabled':
         raise rejection(
             409,
             'invalid_transition',
-            'only a connected Google calendar or a calendar link can be synced',
+            'only a connected Google, CalDAV or calendar link account can be synced',
         )
     if account.status == 'needs_reauth':
         raise rejection(
             409,
             'calendar_needs_reauth',
-            'Google ended this connection: reconnect the account, then sync',
+            'this connection ended: connect the account again, then sync',
         )
     started = await start_job(
         session,

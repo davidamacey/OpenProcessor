@@ -632,7 +632,7 @@ def syncable_statement(project: uuid.UUID) -> Select[Any]:
         select(CalendarAccount.account_id)
         .where(
             CalendarAccount.project_id == project,
-            CalendarAccount.provider.in_(('google', 'ics_url')),
+            CalendarAccount.provider.in_(('google', 'ics_url', 'caldav')),
             CalendarAccount.status == 'active',
             CalendarAccount.secret_ciphertext.is_not(None),
             on,
@@ -642,7 +642,7 @@ def syncable_statement(project: uuid.UUID) -> Select[Any]:
 
 
 async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
-    """The tick's list: active Google and calendar-link accounts that hold a secret and have a calendar
+    """The tick's list: active Google, CalDAV and calendar-link accounts that hold a secret and have a calendar
     switched on (a file account is a snapshot: nothing to poll)."""
     return [r[0] for r in await session.execute(syncable_statement(project))]
 

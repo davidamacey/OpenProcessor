@@ -244,6 +244,28 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## CalDAV client (Python package of the photo library)
+
+### Repository Information
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `caldav` 3.7.0a0 (https://github.com/python-caldav/caldav,
+  https://caldav.readthedocs.io/). It is the alpha of release 3.7.0 that the project publishes without its `niquests`
+  dependency, as its page on HTTP libraries (https://caldav.readthedocs.io/stable/http-libraries.html) describes for a virtual
+  environment: the sync client then runs on `requests`, which is already pinned. Release 3.7.0 itself requires `niquests`,
+  which requires `urllib3-future`, and that package's `.pth` file overwrites `urllib3` for the whole deployment (the OpenSearch,
+  Triton and Docker clients use it); a test fails if either ever appears in the environment. Its other requirements are
+  pinned too: `calendaring-config` 0.5.0, `dnspython` 2.9.2, `icalendar-searcher` 1.3.0, `lxml` 6.1.3.
+- **License:** `caldav` is offered as "GPL-3.0-or-later OR Apache-2.0"; this project takes it under Apache-2.0.
+  `lxml` BSD-3-Clause; `dnspython` ISC; `icalendar-searcher` and `calendaring-config` are the same authors' packages,
+  distributed under the same two-licence offer (Apache-2.0 taken).
+
+### Usage in This Project
+- `src/services/library/calendar/caldav.py` connects to a CalDAV server by address, user name and app password, lists its
+  calendars and reads their entries (an incremental `sync-collection` report where the server has one); the entries are
+  read by the ICS reader described above. The protocol is not written in this repository. Every request of the client goes
+  through the address check of the calendar-link fetch (https, public addresses only).
+
+---
+
 ## FFmpeg in the render image (`docker/library-render/`)
 
 ### Repository Information

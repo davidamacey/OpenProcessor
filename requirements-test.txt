@@ -142,6 +142,13 @@ recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1
 
+# CalDAV accounts: the niquests-free alpha of caldav 3.7.0 and its requirements; the reason is in requirements.txt.
+caldav==3.7.0a0
+calendaring-config==0.5.0
+dnspython==2.9.2
+icalendar-searcher==1.3.0
+lxml==6.1.3
+
 # The `db` tier (pytest -m db): one throwaway PostgreSQL (and Valkey) per session; needs Docker
 testcontainers[postgres,redis]==4.15.0
 

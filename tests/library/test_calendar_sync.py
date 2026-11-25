@@ -97,7 +97,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     monkeypatch.setattr(google_sync, 'repo', repo)
     monkeypatch.setattr(sync_common, 'repo', repo)
     monkeypatch.setattr(google_sync, 'settings', SimpleNamespace(read_values=read_values))
-    monkeypatch.setattr(google_sync, 'apublish', publish)
+    monkeypatch.setattr(sync_common, 'apublish', publish)
     monkeypatch.setattr(google_sync, 'bound_job_project', bound)
     monkeypatch.setattr(google_sync, 'BACKOFF', wait_none())
 

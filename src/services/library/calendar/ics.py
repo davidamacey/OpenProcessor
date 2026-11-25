@@ -164,7 +164,29 @@ def parse(
         IcsError: ``ics_invalid`` when the text is not a calendar; ``ics_too_large`` when it holds more than
             :data:`MAX_ENTRIES` entries.
     """
-    calendar = _read(data)
+    return parse_calendar(
+        _read(data),
+        window=window,
+        keep_description=keep_description,
+        now=now,
+        fallback_zone=fallback_zone,
+    )
+
+
+def parse_calendar(
+    calendar: Calendar,
+    *,
+    window: tuple[dt.date, dt.date],
+    keep_description: bool,
+    now: dt.datetime,
+    fallback_zone: str = 'UTC',
+) -> Feed:
+    """:func:`parse` for a calendar already read (a CalDAV pass merges many into one). The calendar is
+    changed: its entries the library does not keep are dropped.
+
+    Raises:
+        IcsError: as :func:`parse`.
+    """
     entries = [c for c in calendar.subcomponents if c.name == 'VEVENT']
     if len(entries) > MAX_ENTRIES:
         raise IcsError('ics_too_large', f'this calendar holds more than {MAX_ENTRIES} entries')

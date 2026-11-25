@@ -45,10 +45,10 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo
 from src.domain.calendar_events import change_of
-from src.services.events.publish import apublish
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings
 from src.services.library.calendar import (
+    caldav_sync,
     google_api,
     ics_sync,
     matching,
@@ -58,7 +58,9 @@ from src.services.library.calendar.sync_common import (
     Counts,
     DisconnectedError,
     Plan,
+    needs_reauth,
     window_for,
+    window_is_stale,
     writing,
 )
 from src.tasks.runtime.context import JobResult
@@ -74,8 +76,6 @@ logger = get_logger(__name__)
 BACKOFF: Final = wait_exponential_jitter(multiplier=2, max=64)
 """The wait between two tries of a call Google answered with a rate limit or a 5xx."""
 TRIES: Final = 5
-REAUTH_EVENT: Final = 'calendar.needs_reauth'
-EVENT_TOPIC: Final = 'calendar'
 ERROR_WORDS: Final[Mapping[str, str]] = {
     'rate_limited': 'google_rate_limited',
     'unavailable': 'google_unavailable',
@@ -86,18 +86,6 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
 INSTANCE_PAGE: Final = 250
 MAX_INSTANCES: Final = 2_000
 """The most occurrences kept of one recurring entry; Google's ``maxResults`` is at most 2,500 a page."""
-RENEW_WITHIN: Final = dt.timedelta(days=90)
-"""The occurrences are listed again when the stored window ends within this of now."""
-
-
-def _stale(source: repo.SourceRow, plan: Plan) -> bool:
-    """Whether the occurrences of this calendar were listed for a narrower window than the wanted one."""
-    return (
-        source.instances_from is None
-        or source.instances_to is None
-        or plan.window[0] < source.instances_from
-        or source.instances_to < plan.now + RENEW_WITHIN
-    )
 
 
 def _transient(error: BaseException) -> bool:
@@ -237,7 +225,7 @@ async def _pass(
             break
     else:
         return counts
-    widened = _stale(source, plan)
+    widened = window_is_stale(source, plan)
     async with writing(ctx, project, plan.account_key) as session:
         if sync_token is None:
             counts.deleted += await repo.delete_events_not_in(
@@ -274,21 +262,6 @@ async def _sync_source(
     return counts
 
 
-async def _needs_reauth(
-    ctx: JobContext, project: uuid.UUID, target: repo.SyncTarget, reason: str
-) -> JobResult:
-    async with writing(ctx, project, target.account_key) as session:
-        await repo.mark_needs_reauth(session, project, target.account_key, reason)
-        await apublish(
-            REAUTH_EVENT,
-            {'topic': EVENT_TOPIC, 'account_id': str(target.account_id)},
-            project=project,
-            session=session,
-        )
-    logger.warning('calendar_needs_reauth', reason=reason)
-    return JobResult({'status': 'needs_reauth', 'reason': reason}, with_errors=True)
-
-
 async def _open_api(target: repo.SyncTarget) -> google_api.GoogleApi | str:
     """The Google client of the account, or the ``last_error`` word that says why there is none."""
     if target.ciphertext is None:
@@ -312,7 +285,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
             target = await repo.sync_target(session, project, account_id)
-            if target is None or target.provider not in ('google', 'ics_url'):
+            if target is None or target.provider not in ('google', 'ics_url', 'caldav'):
                 return {'status': 'gone'}
             if target.status != 'active':
                 return {'status': target.status}
@@ -323,7 +296,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
                 window_for(await repo.earliest_capture(session, project), now),
                 target.account_key,
             )
-        runner = ics_sync.run if target.provider == 'ics_url' else _run
+        runner = {'ics_url': ics_sync.run, 'caldav': caldav_sync.run}.get(target.provider, _run)
         try:
             return await runner(ctx, project, target, sources, plan)
         except DisconnectedError:
@@ -343,7 +316,7 @@ async def _run(
             async with writing(ctx, project, target.account_key) as session:
                 await repo.finish_account(session, project, target.account_key, opened)
             return JobResult({'status': 'failed', 'reason': opened}, with_errors=True)
-        return await _needs_reauth(ctx, project, target, opened)
+        return await needs_reauth(ctx, project, target, opened)
     try:
         return await _sync_sources(ctx, project, opened, target, sources, plan)
     finally:
@@ -367,7 +340,7 @@ async def _sync_sources(
             got = await _sync_source(ctx, project, api, source, plan)
         except google_api.GoogleError as exc:
             if exc.kind == 'revoked':
-                return await _needs_reauth(ctx, project, target, 'grant_revoked')
+                return await needs_reauth(ctx, project, target, 'grant_revoked')
             last_error = ERROR_WORDS.get(exc.kind, 'google_refused')
             logger.warning('calendar_source_failed', kind=exc.kind)
             continue

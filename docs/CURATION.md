@@ -722,6 +722,27 @@ and 20,000 entries; a rule finer than daily is skipped; the sync reports what wa
 files and links. The description of an entry is stored only when `calendar_store_descriptions` is on.
 `DELETE {L}/calendar/accounts/{account_id}` works as for Google (nothing is revoked).
 
+**CalDAV.** `POST {L}/calendar/accounts/caldav` with `{server_url, username, password}` connects an iCloud
+(use an app-specific password), Nextcloud or Fastmail calendar. The address must be https and public, as for a
+link: one that points at a service of this deployment, this machine or a private network answers
+`422 calendar_url_denied`, and so does any address the server sends back later (a redirect, a calendar on a
+private host). A refused user name or password answers `422 caldav_auth_failed`; a server that does not answer or
+does not speak CalDAV answers `502 caldav_unreachable` or `502 caldav_refused`. The password is encrypted like a
+Google token, never shown or logged; the answer is the account. The server's calendars (only those that hold
+entries, not task lists) are listed switched off, like Google's: switch on the ones you want
+(`PATCH {L}/calendar/accounts/{account_id}/sources`). Connecting again with the same server and user name
+replaces the password of that account (after a password change) and keeps its calendars and entries. The sync
+job (every 15 minutes, or `POST {L}/calendar/accounts/{account_id}/sync`) asks each calendar what changed since
+its sync token (RFC 6578), which costs one request when nothing did, and reads the calendar again after a
+change; a server that has no such report is read in full at most once an hour. Entries are stored as for an
+ICS file (a repeating entry as its occurrences, descriptions only with `calendar_store_descriptions`). A refused
+password stops the account (`needs_reauth`): connect again with the new one. Disconnect and purge work as for
+Google, with nothing to revoke. A library holds at most 20 CalDAV accounts. The client is the `caldav` package
+on `requests`; every request it makes goes through the same address check as a calendar link, with a 20 s
+timeout and at most 3 redirects. The check looks the name up at the request and does not pin the connection to
+that answer, so a name that changes between the check and the connection is not caught; the calendar-link fetch
+pins.
+
 **Matches.** After every calendar sync (for the entries it wrote) and after every build of events (for the events
 it touched), an entry is suggested for an event when at least 60 percent of the event's visible photos were taken
 inside the entry's window: an all-day entry's local days in its own time zone, a timed entry's start to end (an hour
