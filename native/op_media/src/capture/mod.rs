@@ -284,6 +284,10 @@ pub struct CaptureMetadata {
     pub caption: Option<String>,
     /// The keywords the file carried.
     pub keywords_read: Vec<String>,
+    /// What an OpenProcessor sidecar beside the file carried (origin library, time, position,
+    /// title, caption, keyword paths), apart from the file's own values above: a person's edits,
+    /// which a library imports as claims. `None` for every other file.
+    pub exported_edits: Option<Value>,
 }
 
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
@@ -319,6 +323,7 @@ fn empty(exif_status: ExifStatus) -> CaptureMetadata {
         title: None,
         caption: None,
         keywords_read: Vec::new(),
+        exported_edits: None,
     }
 }
 

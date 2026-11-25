@@ -157,8 +157,25 @@ class ApiSource:
                 self.left_out += 1
                 continue
             meta = self._get(f'{self._lib}/media/{image_id}/metadata')
-            out[rel] = {'read': meta['read'], 'effective': meta['effective']}
+            # the keywords a person sees on the photo are the detail's, not the capture block's
+            effective = {**meta['effective'], 'keywords': detail['keywords']}
+            out[rel] = {'read': meta['read'], 'effective': effective}
         return out
+
+    def photo_index(self, limit: int) -> dict[str, str]:
+        """``{relative path: image_id}`` of the first ``limit`` photos of the timeline that lie under
+        ``--root``, in path order of what was found (a photo of another folder is skipped)."""
+        found: dict[str, str] = {}
+        for image_id in self.photo_ids():
+            detail = self._get(f'{self._lib}/photos/{image_id}')
+            try:
+                rel = self._hosts.relative(f'{detail["folder"]}/{detail["file_name"]}', self._root)
+            except NotUnderRootError:
+                continue
+            found[rel] = image_id
+            if len(found) >= limit:
+                break
+        return dict(sorted(found.items()))
 
     def videos(self) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}

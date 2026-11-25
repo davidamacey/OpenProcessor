@@ -19,8 +19,12 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
                ``POST {L}/tracks/{track_id}/geotag`` from the track the library holds for the GPX
                file beside the photos (a library scan stores it), over the photos with no position
                in the time window of the cases; then it reads the served positions.
-    roundtrip  effective values after exporting sidecars and reading them into a fresh library
-               equal the values before, for every compared field; at least MIN_ROUNDTRIP_FILES.
+    roundtrip  effective values library B serves for the files of an import folder (photos with the
+               sidecars library A exported, loaded into a fresh library) equal the values library A
+               serves for the same files, for every compared field and the keyword set; none of B's
+               read values comes from a sidecar (the import is claims); the source folder of A is
+               byte-identical to its manifest taken before the export; at least MIN_ROUNDTRIP_FILES.
+               Steps and commands: library_roundtrip.py (select, export, stage).
 
 A run below its minimum sample prints the bars and then "INSUFFICIENT SAMPLE" and exits 2: it never
 scores. Served values come from a ``--served`` JSON dump (``{relative path: {"read": {...},
@@ -81,6 +85,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTHONPATH on the path
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench import library_source_manifest as manifest
 from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
 from scripts.validation.ch4_live_api import ApiError
 
@@ -126,7 +131,7 @@ def bars_text(mode: str) -> str:
         'fields': f'fields: parity {FIELD_PARITY_BAR:.0%} of present fields, n >= {MIN_FILES} files over >= {MIN_MODELS} models, coordinates within {COORD_TOL_DEG} deg, times and offsets exact',
         'tracks': f'tracks: count, first and last fix equal (coordinates within {COORD_TOL_DEG} deg, time within {FIX_TIME_TOL_S} s), every point a recorded fix; video time within {VIDEO_TIME_TOL_S} s of its first fix; >= {MIN_TRACK_VIDEOS} videos',
         'geotag': f'geotag: positions within {GEOTAG_TOL_DEG} deg of ExifTool -geotag; >= {MIN_GEOTAG_PHOTOS} photos',
-        'roundtrip': f'roundtrip: identical effective values ({", ".join(ROUNDTRIP_FIELDS)}) and keyword set; >= {MIN_ROUNDTRIP_FILES} files',
+        'roundtrip': f'roundtrip: identical effective values ({", ".join(ROUNDTRIP_FIELDS)}) and keyword set in library B against library A; no read value of B from a sidecar; source checksums unchanged; >= {MIN_ROUNDTRIP_FILES} files',
     }
     return lines[mode]
 
@@ -624,15 +629,65 @@ def _effective(entry: dict[str, Any]) -> dict[str, Any]:
     return eff
 
 
+def _differs(key: str, a: Any, b: Any) -> bool:
+    """Whether a compared field differs; a coordinate has the sidecar's own precision (8 decimals)."""
+    if key in COORD_FIELDS and isinstance(a, int | float) and isinstance(b, int | float):
+        return abs(a - b) > COORD_TOL_DEG
+    return bool(a != b)
+
+
 def score_roundtrip(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """Effective values of every file before the export and after reading the sidecars."""
+    """Effective values of every file in library A and in library B after it imported A's exported
+    sidecars. B's own read values must not come from a sidecar: an import is claims, not a read."""
     failures = []
     for rel, entry in sorted(before.items()):
         a, b = _effective(entry), _effective(after.get(rel, {}))
-        diff = [k for k in (*ROUNDTRIP_FIELDS, 'keywords') if a.get(k) != b.get(k)]
+        diff = [k for k in (*ROUNDTRIP_FIELDS, 'keywords') if _differs(k, a.get(k), b.get(k))]
+        if (after.get(rel, {}).get('read') or {}).get('time_source') == 'sidecar':
+            diff.append('read_from_sidecar')
         if diff:
             failures.append({'file': rel, 'fields': diff})
     return {'files': len(before), 'failed': len(failures), 'failures': failures}
+
+
+def roundtrip_served(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What library A serves for the files of ``--files`` under ``--root`` and what library B serves
+    for the same relative paths under ``--after-root``, or the two ``--before``/``--after`` dumps."""
+    if args.before and args.after:
+        return _load(args.before), _load(args.after)
+    needed = (
+        args.api_base,
+        args.project,
+        args.root,
+        args.files,
+        args.after_project,
+        args.after_root,
+    )
+    if not all(needed) or not args.source_root:
+        raise ParityError(
+            'roundtrip takes --before and --after, or --api-base --project --root --files '
+            '--after-project --after-root and --source-root'
+        )
+    hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
+    wanted = sorted(_load(args.files))
+    served_a = ApiSource.connect(
+        args.api_base, args.project, [], hosts, args.root.resolve()
+    ).photos()
+    served_b = ApiSource.connect(
+        args.api_base, args.after_project, [], hosts, args.after_root.resolve()
+    ).photos()
+    if gone := [rel for rel in wanted if rel not in served_a]:
+        raise ParityError(
+            f'library {args.project} does not serve {len(gone)} files, e.g. {gone[:3]}'
+        )
+    return {rel: served_a[rel] for rel in wanted}, served_b
+
+
+def source_changes(args: argparse.Namespace) -> list[str]:
+    """What changed under ``--root`` since ``--manifest-before`` (the sources are never written)."""
+    if not args.manifest_before:
+        return []
+    return manifest.diff(_load(args.manifest_before), manifest.snapshot(args.root.resolve()))
 
 
 # ---- command line -------------------------------------------------------------------------------
@@ -696,8 +751,10 @@ def run(args: argparse.Namespace) -> int:
     if version is not None:
         print(f'reference: exiftool {version} ({shlex.join(_runner.argv)})')
     if args.mode == 'roundtrip':
-        res = score_roundtrip(_load(args.before), _load(args.after))
-        short, ok = res['files'] < MIN_ROUNDTRIP_FILES, res['failed'] == 0
+        res = score_roundtrip(*roundtrip_served(args))
+        res['source_changes'] = source_changes(args)
+        short = res['files'] < MIN_ROUNDTRIP_FILES
+        ok = res['failed'] == 0 and not res['source_changes']
     elif args.mode == 'fields':
         root = args.root.resolve()
         res = compare_fields(reference_json(list_files(root, False)), _served(args), root)
@@ -762,15 +819,23 @@ def build_parser() -> argparse.ArgumentParser:
         'not for geotag, which reads temporary host copies',
     )
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
-    p.add_argument('--before', type=Path)
-    p.add_argument('--after', type=Path)
+    p.add_argument('--before', type=Path, help='roundtrip: library A served dump (offline form)')
+    p.add_argument('--after', type=Path, help='roundtrip: library B served dump (offline form)')
+    p.add_argument('--files', type=Path, help='roundtrip: {relative path: image id} of library A')
+    p.add_argument('--after-project', help='roundtrip: library B, the fresh library of the import')
+    p.add_argument('--after-root', type=Path, help='roundtrip: the import folder library B holds')
+    p.add_argument(
+        '--manifest-before',
+        type=Path,
+        help='roundtrip: library_source_manifest snapshot of --root taken before the export',
+    )
     p.add_argument('--out', type=Path)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.mode != 'roundtrip' and args.root is None:
+    if args.mode != 'roundtrip' and args.root is None:  # roundtrip's offline form needs no folder
         print('--root is required', file=sys.stderr)
         return 2
     try:

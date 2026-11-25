@@ -591,7 +591,32 @@ def _sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
         ('sidecar_software_number', embedded, {'XMP-xmp:CreatorTool': 12}),
         ('sidecar_video_container_base', {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}, {sd: '2024:06:01 09:30:00+02:00'}),
     ]  # fmt: skip
-    return cases
+    return [*cases, *_exported_sidecar_cases(embedded)]
+
+
+def _exported_sidecar_cases(
+    embedded: dict[str, Any],
+) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """An OpenProcessor sidecar (its ``CreatorTool``) is not merged: its values come back apart, in
+    ``exported_edits``, and the file's own values stay."""
+    maker = {'XMP-xmp:CreatorTool': 'OpenProcessor'}
+    origin = {'XMP-xmp:Identifier': 'openprocessor:6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'}
+    ours: dict[str, Any] = {
+        **maker, **origin, 'XMP-exif:DateTimeOriginal': '2020:01:02 03:04:05+02:00',
+        'XMP-exif:GPSLatitude': 48.5, 'XMP-exif:GPSLongitude': -122.25, 'Composite:GPSAltitude': 12.5,
+        'XMP-dc:Title': 'Sunset', 'XMP-dc:Description': 'Line one\nline two',
+        'XMP-dc:Subject': ['Pier', 'Trip'], 'XMP-lr:HierarchicalSubject': ['Places|Coast|Pier'],
+    }  # fmt: skip
+    return [
+        ('sidecar_exported_over_embedded', embedded, ours),
+        ('sidecar_exported_over_nothing', {}, ours),
+        ('sidecar_exported_marker_only_has_no_edits', embedded, {**maker, **origin}),
+        ('sidecar_exported_without_origin', embedded, {**maker, 'XMP-dc:Subject': 'solo'}),
+        ('sidecar_exported_foreign_origin_prefix', embedded, {**maker, 'XMP-xmp:Identifier': ['x', 'urn:y'], 'XMP-dc:Title': 'T'}),
+        ('sidecar_exported_creator_is_case_sensitive', embedded, {'XMP-xmp:CreatorTool': 'openprocessor', 'XMP-dc:Title': 'T'}),
+        ('sidecar_exported_keywords_dedupe_and_sort', {}, {**maker, 'XMP-dc:Subject': ['B', 'pier', 'a'], 'XMP-lr:HierarchicalSubject': ['Z|Pier', 'A|B|c', 'Z|Pier']}),
+        ('sidecar_exported_date_without_offset', embedded, {**maker, 'XMP-exif:DateTimeOriginal': '2020:01:02 03:04:05.5'}),
+    ]  # fmt: skip
 
 
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:

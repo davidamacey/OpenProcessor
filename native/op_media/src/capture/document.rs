@@ -81,5 +81,6 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
         "title": meta.title,
         "caption": meta.caption,
         "keywords_read": meta.keywords_read,
+        "exported_edits": meta.exported_edits,
     })
 }

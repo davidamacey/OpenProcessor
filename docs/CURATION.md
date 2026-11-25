@@ -425,6 +425,25 @@ a position (`has_location` says a fix was in the file); `GET /crops/{crop_id}` a
 inclusive ISO days, matched on the UTC capture time and, where the offset is unknown, on the wall-clock
 time read as UTC (floating time, so a photo near midnight may land on the neighbouring day).
 
+### XMP sidecars
+
+A photo library can export what a person changed (capture time with its offset, position under the
+location policy, title, caption, keywords) as standard `.xmp` sidecars: `POST
+/curation/projects/{project}/library/sidecars/export`. The files are made by ExifTool and kept in the
+project's derived store, never beside an original; source folders are never written. Each file names its
+maker (`xmp:CreatorTool` is `OpenProcessor`) and the library it came from (`xmp:Identifier` is
+`openprocessor:<library id>`).
+
+An exported sidecar is imported only into a different library. To move edits to another library, put
+the photo and its sidecar side by side (`photo.jpg` and `photo.jpg.xmp`) in a folder the other library
+reads. When that library ingests the photo as a new one, the sidecar's values become **claims** of an
+import (the operation "Imported the edits of N photos from XMP sidecars"), not values the file has: the
+photo's own embedded values stay as read, a person's later edit beats the import, and undoing the
+operation takes it back. A library never reads the sidecar of a photo it already holds and ignores a
+sidecar that names itself, so an export does not come back as the library's own data. A sidecar another
+tool wrote (Lightroom, darktable) keeps the XMP convention: its values beat the embedded ones as read
+values.
+
 ### Location policy
 
 `GET` / `PUT /curation/projects/{project}/location_policy` set what a project keeps of a photo's

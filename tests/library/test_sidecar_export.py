@@ -39,10 +39,13 @@ def _naive(year: int, month: int, day: int, hour: int, minute: int, second: int)
 
 LOCAL = _naive(2020, 1, 2, 3, 4, 5)
 UTC = _naive(2020, 1, 2, 1, 4, 5)
+ORIGIN = '6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'
+"""The public id of the exporting library: the sidecar names it, so a library knows its own export."""
 
 
 def _tags(**over: object) -> dict[str, list[str]]:
     base: dict[str, object] = {
+        'origin': ORIGIN,
         'taken_local': LOCAL,
         'taken_utc': UTC,
         'lat': 48.123456789,
@@ -69,7 +72,16 @@ def test_every_field_is_a_tag_value_in_the_form_exiftool_takes() -> None:
         'XMP-dc:Description': ['Line one\nline two'],
         'XMP-dc:Subject': ['Pier'],
         'XMP-lr:HierarchicalSubject': ['Pier', 'Places|Coast|Pier'],
+        'XMP-xmp:CreatorTool': ['OpenProcessor'],
+        'XMP-xmp:Identifier': [f'openprocessor:{ORIGIN}'],
     }
+
+
+def test_the_sidecar_names_its_maker_and_the_library_it_came_from() -> None:
+    tags = _tags(title=None, caption=None, keyword_paths=[], lat=None)
+    assert tags['XMP-xmp:CreatorTool'] == ['OpenProcessor']
+    assert tags['XMP-xmp:Identifier'] == [f'openprocessor:{ORIGIN}']
+    assert tags_wire(tags)['XMP-xmp:CreatorTool'] == 'OpenProcessor'
 
 
 def test_the_offset_is_part_of_the_date_and_a_negative_one_and_an_unknown_one_are_written() -> None:
@@ -108,8 +120,9 @@ def test_a_photo_with_nothing_to_say_has_no_tags_and_blank_text_is_left_out() ->
         caption=None,
         keyword_paths=[],
         location_policy='store',
+        origin=ORIGIN,
     )
-    assert empty == {}
+    assert empty == {}, 'a marker alone is no sidecar'
     blanks = _tags(title=' ', caption='', keyword_paths=[' / '])
     assert not {'XMP-dc:Title', 'XMP-dc:Description', 'XMP-dc:Subject'} & set(blanks)
 
@@ -173,7 +186,8 @@ def test_items_are_made_for_source_photos_with_something_to_write_and_the_rest_i
         _row(3, 'source/photos/b.jpg', taken_local=None, taken_utc=None),
         _row(4, 'source/photos/c.jpg'),
     ]
-    items, skipped = sidecars.build_items(12, rows, {4: ['Trip/Lisbon']}, 'store')
+    items, skipped = sidecars.build_items(12, rows, {4: ['Trip/Lisbon']}, 'store', ORIGIN)
+    assert items[0].tags['XMP-xmp:Identifier'] == f'openprocessor:{ORIGIN}'
     assert [i.key for i in items] == ['source/photos/a.jpg', 'source/photos/c.jpg']
     assert items[0].destination == 'projects/12/derived/sidecars/photos/a.jpg.xmp'
     assert items[0].tags['XMP-dc:Title'] == 'A'

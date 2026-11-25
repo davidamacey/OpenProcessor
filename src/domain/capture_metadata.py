@@ -64,6 +64,13 @@ XMP_TITLE_TAG: Final = 'XMP-dc:Title'
 XMP_DESCRIPTION_TAG: Final = 'XMP-dc:Description'
 XMP_SUBJECT_TAG: Final = 'XMP-dc:Subject'
 XMP_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
+XMP_CREATOR_TOOL_TAG: Final = 'XMP-xmp:CreatorTool'
+XMP_IDENTIFIER_TAG: Final = 'XMP-xmp:Identifier'
+#: What the exporter writes in ``CreatorTool`` (the XMP Basic property for the tool that made the
+#: resource) and the prefix of its ``Identifier``, which names the exporting library: the two tell a
+#: sidecar OpenProcessor wrote from one another tool wrote, and its library from every other.
+EXPORT_CREATOR: Final = 'OpenProcessor'
+EXPORT_ORIGIN_PREFIX: Final = 'openprocessor:'
 _TITLE_TAGS: Final = (XMP_TITLE_TAG, 'IPTC:ObjectName', 'Keys:Title')
 _CAPTION_TAGS: Final = (XMP_DESCRIPTION_TAG, 'IPTC:Caption-Abstract', 'IFD0:ImageDescription')
 _SOFTWARE_TAGS: Final = ('IFD0:Software', 'Keys:Software')
@@ -91,7 +98,7 @@ SIDECAR_TAGS: Final[tuple[str, ...]] = (
     'XMP-tiff:Model',
     'XMP-aux:Lens',
     'XMP-tiff:Orientation',
-    'XMP-xmp:CreatorTool',
+    XMP_CREATOR_TOOL_TAG,
     XMP_TITLE_TAG,
     XMP_DESCRIPTION_TAG,
     XMP_SUBJECT_TAG,
@@ -99,6 +106,7 @@ SIDECAR_TAGS: Final[tuple[str, ...]] = (
     XMP_LATITUDE_TAG,
     XMP_LONGITUDE_TAG,
     'Composite:GPSAltitude',
+    XMP_IDENTIFIER_TAG,
 )
 
 #: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
@@ -240,6 +248,10 @@ class CaptureMetadata:
     title: str | None = None
     caption: str | None = None
     keywords_read: tuple[str, ...] = ()
+    exported_edits: dict[str, Any] | None = None
+    """What an OpenProcessor sidecar beside the file carried (the library it came from, the time, the
+    position, the title, the caption and the keyword paths), apart from the file's own values above:
+    they are a person's edits, which a library imports as claims. ``None`` for every other file."""
 
 
 def serial_suffix(serial: str | None) -> str | None:
@@ -568,10 +580,66 @@ def _sidecar_location(tags: dict[str, Any]) -> CaptureLocation | None:
     )
 
 
+def _keyword_paths(tags: dict[str, Any]) -> list[str]:
+    """The keyword paths of an exported sidecar: each hierarchical keyword as ``A/B/C``, then the flat
+    ones that are not the leaf of such a path (ignoring case), sorted, at most ``_KEYWORDS_MAX``."""
+    paths: set[str] = set()
+    leaves: set[str] = set()
+    for item in _keyword_items(tags.get(XMP_HIERARCHY_TAG)):
+        levels = (
+            [t for t in (_text(p) for p in item.split('|')) if t] if isinstance(item, str) else []
+        )
+        if levels:
+            paths.add('/'.join(levels))
+            leaves.add(levels[-1].lower())
+    for key in _FLAT_KEYWORD_TAGS:
+        for item in _keyword_items(tags.get(key)):
+            word = _text(item)
+            if word is not None and word.lower() not in leaves:
+                paths.add(word)
+    return sorted(paths)[:_KEYWORDS_MAX]
+
+
+def _origin(value: Any) -> str | None:
+    """The library an exported sidecar names in its ``Identifier``."""
+    for item in _keyword_items(value):
+        word = _text(item)
+        if word is not None and word.startswith(EXPORT_ORIGIN_PREFIX):
+            return word.removeprefix(EXPORT_ORIGIN_PREFIX) or None
+    return None
+
+
+def _exported_edits(wanted: dict[str, Any]) -> dict[str, Any] | None:
+    """The edits an OpenProcessor sidecar carried, ``None`` when it carried none."""
+    when = _sidecar_time(wanted)
+    place = _sidecar_location(wanted)
+    title = _first_text(wanted, (XMP_TITLE_TAG,), _TITLE_MAX)
+    caption = _first_text(wanted, (XMP_DESCRIPTION_TAG,), _CAPTION_MAX, lines=True)
+    keywords = _keyword_paths(wanted)
+    if when is None and place is None and title is None and caption is None and not keywords:
+        return None
+    return {
+        'origin': _origin(wanted.get(XMP_IDENTIFIER_TAG)),
+        'taken_local': None if when is None else when.local,
+        'offset_minutes': None if when is None else when.offset,
+        'lat': None if place is None else place.latitude,
+        'lon': None if place is None else place.longitude,
+        'altitude_m': None if place is None else place.altitude_m,
+        'title': title,
+        'caption': caption,
+        'keywords': keywords,
+    }
+
+
 def _with_sidecar(base: CaptureMetadata, sidecar_tags: dict[str, Any]) -> CaptureMetadata:
     """``base`` with what the XMP sidecar says: its value beats the embedded one, field by field;
-    its date replaces the whole time (value, zone and source); a field it lacks is unchanged."""
+    its date replaces the whole time (value, zone and source); a field it lacks is unchanged.
+
+    A sidecar OpenProcessor exported (its ``CreatorTool``) is not merged: it holds a person's edits,
+    which are returned in ``exported_edits`` and leave the file's own values as they are."""
     wanted = {key: sidecar_tags[key] for key in SIDECAR_TAGS if key in sidecar_tags}
+    if _text(wanted.get(XMP_CREATOR_TOOL_TAG)) == EXPORT_CREATOR:
+        return replace(base, exported_edits=_exported_edits(wanted))
     when = _sidecar_time(wanted)
     place = _sidecar_location(wanted)
     keywords = _keywords(wanted)

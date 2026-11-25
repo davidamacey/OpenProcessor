@@ -58,9 +58,11 @@ def build_items(
     rows: Sequence[repo.SidecarRow],
     keyword_paths: Mapping[int, Sequence[str]],
     policy: str,
+    origin: str,
 ) -> tuple[list[SidecarItem], int]:
     """The items of the photos that have a sidecar to write, and how many of ``rows`` do not (the
-    photo is not in a source folder, or has no value to write)."""
+    photo is not in a source folder, or has no value to write). ``origin`` is the library's public
+    id, written into every sidecar so the library that imports it elsewhere knows whose it is."""
     items: list[SidecarItem] = []
     for row in rows:
         try:
@@ -77,6 +79,7 @@ def build_items(
             caption=row.caption,
             keyword_paths=keyword_paths.get(row.photo_key, ()),
             location_policy=policy,
+            origin=origin,
         )
         if tags:
             items.append(SidecarItem(row.storage_key, destination, tags_wire(tags)))
@@ -189,7 +192,7 @@ async def run_job(ctx: JobContext) -> JobResult | Paused:
                     break
                 rows = await repo.sidecar_rows(session, keys)
                 paths = await metadata_repo.keyword_paths(session, project, keys)
-            items, skipped = build_items(record.lock_key, rows, paths, policy)
+            items, skipped = build_items(record.lock_key, rows, paths, policy, str(project))
             results = await client.sidecar(record.lock_key, items) if items else []
             failed = sum(isinstance(r, PhotoPathError) for r in results)
             state.written += len(results) - failed
