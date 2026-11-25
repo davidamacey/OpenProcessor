@@ -6,7 +6,8 @@ statement that reads them, so a rule added after the build, a photo trashed or h
 excluded since leaves a memory at once; a memory left with no eligible photo is not listed and answers
 404. The count, the cover and every photo come from those eligible photos, and ``total`` counts only the
 memories that have one (a count never reveals a memory the list does not show). The list sets ``seen_at`` on
-the memories it serves (``is_new`` is what it was before); ``meanings`` is empty until lane L-C3b.
+the memories it serves (``is_new`` is what it was before); ``meanings`` of one memory are what its first
+photos match, ``[]`` while meanings are off.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from src.schemas.curation.library_create import (
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query
+from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -153,6 +155,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         )
         covers = await views.eligible_covers(session, project, [row.entity_key], e.where, e.params)
         cover_ids = await photo_reads.pin_image_ids(session, list(covers.values()))
+    meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
     for m in members:
@@ -186,7 +189,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'chapters': [c.model_dump() for c in chapters],
             'title_source': row.title_source,
             'reasons': [i.model_dump() for i in _items(row.reasons)],
-            'meanings': [],
+            'meanings': [m.model_dump() for m in meanings],
             'revision': row.revision,
         }
     )

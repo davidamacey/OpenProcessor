@@ -10,6 +10,7 @@
     "LIBRARY_EVENTS": 64,
     "LIBRARY_EXCLUSION_RULES": 60,
     "LIBRARY_KEYWORD_IMPORT": 34,
+    "LIBRARY_MEANINGS_BUILD": 63,
     "LIBRARY_MEMORIES_NIGHTLY": 62,
     "LIBRARY_ORIGINAL_HASH": 33,
     "LIBRARY_PERSON_ASSIGN": 31,
@@ -603,6 +604,24 @@
       "slice_s": null,
       "soft_limit_s": 1800,
       "task_name": "op.library_metadata.keyword_import"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_meanings",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 7500,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_meanings_build",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 7200,
+      "task_name": "op.library_meanings.run"
     },
     {
       "auto_resume": true,

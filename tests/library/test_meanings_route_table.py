@@ -48,6 +48,7 @@ def test_the_lane_serves_its_routes() -> None:
         ('GET', 'meanings/{meaning_id}/photos'),
         ('DELETE', 'meanings/{meaning_id}/photos/{photo_id}'),
         ('GET', 'photos/{photo_id}/meanings'),
+        ('POST', 'meanings/build'),
     } <= served
 
 

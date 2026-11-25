@@ -12,7 +12,11 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
 from sqlalchemy import ARRAY, BigInteger, String, bindparam, text
+
+from src.db.vector_names import checked_table
+from src.domain.meanings import PhotoFacts
 
 
 if TYPE_CHECKING:
@@ -364,16 +368,220 @@ async def last_meaning_write(session: AsyncSession, project: uuid.UUID) -> dt.da
     return (await session.execute(_LAST_WRITE, {'project': project})).scalar_one_or_none()
 
 
+# --- reads of the build (lane L-C7b; INTERFACE section 12, statements B3 and B6) ------------------
+
+# the meaning entities of a project, active or not (at most 300; read from ix_entity_state_list)
+_STORED = text(
+    'SELECT es.entity_key, e.machine_name AS name, d.meaning_kind, d.mode, d.active, '
+    'd.document_revision FROM entity_state es '
+    'JOIN entities e ON e.entity_key = es.entity_key '
+    'JOIN meaning_details d ON d.entity_key = es.entity_key '
+    "WHERE es.project_id = :project AND es.kind = 'meaning'"
+)
+
+# B3: the facts the guards look at, each from the foreign-key index of its table by photo key
+_GUARD_CLASSES = text(
+    'SELECT DISTINCT photo_key, class_name FROM detections '
+    'WHERE project_id = :project AND photo_key = ANY(:keys) AND class_name = ANY(:names)'
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('names', type_=_STRINGS))
+_GUARD_MAKE = text(
+    'SELECT photo_key, camera_make FROM photo_capture '
+    'WHERE project_id = :project AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+# the lines of the whole photo (item_key NULL); a box is [x1, y1, x2, y2] normalised, arrays count from 1
+_GUARD_TEXT = text(
+    'SELECT photo_key, sum(least(1.0, greatest(0.0, (box_norm[3] - box_norm[1]) * (box_norm[4] - box_norm[2])))) '
+    'AS area FROM text_lines WHERE project_id = :project AND photo_key = ANY(:keys) '
+    'AND item_key IS NULL GROUP BY photo_key'
+).bindparams(bindparam('keys', type_=_KEYS))
+_GUARD_FACES = text(
+    'SELECT DISTINCT photo_key FROM faces WHERE project_id = :project AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+# B6, the events (and trips) that hold any of a batch of photos (ix_membership_state_subject)
+_EVENTS_OF = text(
+    'SELECT DISTINCT m.entity_key FROM membership_state m '
+    'JOIN entity_state es ON es.entity_key = m.entity_key '
+    "WHERE m.project_id = :project AND m.subject_kind = 'photo' AND m.subject_key = ANY(:keys) "
+    "AND es.kind IN ('event', 'trip') ORDER BY m.entity_key"
+).bindparams(bindparam('keys', type_=_KEYS))
+# B6, how many members of each event match a meaning alone (the primary key of membership_state, twice)
+_ALONE = text(
+    'SELECT ev.entity_key AS event_key, mm.entity_key AS meaning_key, count(*) AS n '
+    'FROM membership_state ev JOIN membership_state mm '
+    "ON mm.subject_kind = 'photo' AND mm.subject_key = ev.subject_key "
+    "WHERE ev.entity_key = ANY(:events) AND ev.subject_kind = 'photo' "
+    'AND mm.entity_key = ANY(:meanings) AND mm.project_id = :project '
+    'GROUP BY ev.entity_key, mm.entity_key'
+).bindparams(bindparam('events', type_=_KEYS), bindparam('meanings', type_=_KEYS))
+
+
+@dataclass(frozen=True)
+class StoredMeaning:
+    """A meaning entity a project already has."""
+
+    entity_key: int
+    meaning_kind: str
+    mode: str
+    active: bool
+    document_revision: int
+
+
+@dataclass(frozen=True)
+class GuardNeeds:
+    """Which facts a batch's guards read: the detector class names that matter, and whether the camera
+    make, the text area and the faces are asked at all."""
+
+    class_names: list[str]
+    camera_make: bool
+    text_area: bool
+    faces: bool
+
+    @property
+    def any(self) -> bool:
+        return bool(self.class_names) or self.camera_make or self.text_area or self.faces
+
+
+@dataclass(frozen=True)
+class EventMean:
+    """An event's photos with a vector: how many, and the mean of their vectors."""
+
+    event_key: int
+    n: int
+    vector: np.ndarray
+
+
+async def meaning_entities(session: AsyncSession, project: uuid.UUID) -> dict[str, StoredMeaning]:
+    """The project's meaning entities by name (the machine name of the entity), deactivated ones too."""
+    return {
+        r.name: StoredMeaning(
+            r.entity_key, r.meaning_kind, r.mode, bool(r.active), int(r.document_revision)
+        )
+        for r in await session.execute(_STORED, {'project': project})
+    }
+
+
+async def guard_facts(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int], needs: GuardNeeds
+) -> dict[int, PhotoFacts]:
+    """B3: what the guards look at for each photo, one statement per fact asked for. A photo with no
+    capture row has no camera make recorded, one with no text lines covers none of its area."""
+    keys = sorted(set(photo_keys))
+    classes: dict[int, set[str]] = {}
+    if needs.class_names and keys:
+        found = await session.execute(
+            _GUARD_CLASSES, {'project': project, 'keys': keys, 'names': needs.class_names}
+        )
+        for r in found:
+            classes.setdefault(int(r.photo_key), set()).add(r.class_name)
+    makes: dict[int, str | None] = {}
+    if needs.camera_make and keys:
+        makes = {
+            int(r.photo_key): r.camera_make
+            for r in await session.execute(_GUARD_MAKE, {'project': project, 'keys': keys})
+        }
+    areas: dict[int, float] = {}
+    if needs.text_area and keys:
+        areas = {
+            int(r.photo_key): float(r.area or 0.0)
+            for r in await session.execute(_GUARD_TEXT, {'project': project, 'keys': keys})
+        }
+    faced: set[int] = set()
+    if needs.faces and keys:
+        faced = {
+            int(r.photo_key)
+            for r in await session.execute(_GUARD_FACES, {'project': project, 'keys': keys})
+        }
+    return {
+        k: PhotoFacts(
+            frozenset(classes.get(k, ())),
+            not makes.get(k),
+            min(areas.get(k, 0.0), 1.0),
+            k in faced,
+        )
+        for k in keys
+    }
+
+
+async def events_of_photos(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """B6: the keys of the events and trips that hold any of ``photo_keys``, ascending."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return []
+    found = await session.execute(_EVENTS_OF, {'project': project, 'keys': wanted})
+    return [int(r.entity_key) for r in found]
+
+
+def event_means_sql(vector_table: str) -> str:
+    """B6, the means: the members of each event from the primary key of ``membership_state``, their
+    vectors from the vector table's primary key; ``avg`` of a ``halfvec`` is a ``halfvec`` (pgvector)."""
+    return (
+        'SELECT m.entity_key AS event_key, count(*) AS n, CAST(avg(v.embedding) AS real[]) AS mean '  # nosec B608  validated name
+        f'FROM membership_state m JOIN {checked_table(vector_table)} v ON v.subject_key = m.subject_key '
+        "WHERE m.entity_key = ANY(:events) AND m.subject_kind = 'photo' AND v.project_id = :project "
+        'GROUP BY m.entity_key'
+    )
+
+
+async def event_means(
+    session: AsyncSession, project: uuid.UUID, vector_table: str, event_keys: Sequence[int]
+) -> dict[int, EventMean]:
+    """B6: for each event, how many of its photos have a vector in the space and their mean, made by the
+    database (``avg`` of the vector table's rows, read by its primary key)."""
+    wanted = sorted(set(event_keys))
+    if not wanted:
+        return {}
+    statement = text(event_means_sql(vector_table)).bindparams(bindparam('events', type_=_KEYS))
+    found = await session.execute(statement, {'project': project, 'events': wanted})
+    return {
+        int(r.event_key): EventMean(
+            int(r.event_key), int(r.n), np.asarray(r.mean, dtype=np.float32)
+        )
+        for r in found
+    }
+
+
+async def alone_counts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    event_keys: Sequence[int],
+    meaning_keys: Sequence[int],
+) -> dict[tuple[int, int], int]:
+    """B6: how many members of each event are stored matches of each meaning, keyed ``(event, meaning)``."""
+    if not event_keys or not meaning_keys:
+        return {}
+    found = await session.execute(
+        _ALONE,
+        {
+            'project': project,
+            'events': sorted(set(event_keys)),
+            'meanings': sorted(set(meaning_keys)),
+        },
+    )
+    return {(int(r.event_key), int(r.meaning_key)): int(r.n) for r in found}
+
+
 __all__ = [
     'COUNT_CAP',
     'TOP_LIMIT',
+    'EventMean',
     'EventMeaningRow',
+    'GuardNeeds',
     'KeyPage',
     'MeaningRow',
     'PhotoMeaningRow',
+    'StoredMeaning',
+    'alone_counts',
     'counts_under_rules',
+    'event_means',
+    'event_means_sql',
+    'events_of_photos',
+    'guard_facts',
     'last_meaning_write',
     'list_meanings_page',
+    'meaning_entities',
     'meaning_key',
     'meaning_key_named',
     'meaning_row',

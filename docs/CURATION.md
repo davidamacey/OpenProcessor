@@ -780,8 +780,8 @@ These numbers are the fields of the config kind `memories_profile` (document `de
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
 `dismissed`) and `kind`; each card carries the count and the cover of the photos it may show now, and the list
 marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
-chapters with their photos and the reasons each was chosen; `meanings` is empty until the meanings build serves
-them. `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
+chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
+match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
 operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes photos out (`memory_photos_remove`).
 Both are undoable and both stay when the memory is rebuilt: a rebuild never renames a memory you titled and
 never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
@@ -940,6 +940,29 @@ match away as one operation that undo brings back; the removal stays after every
 that equals a thing's name, label or phrase also lists that thing's best photos (up to 200). While
 things are on, a photo that is a utility photo (a screenshot, a document, a receipt), or that the
 build has not looked at yet, is kept out of created outputs (memories, featured photos, slideshows).
+
+### The shipped set and the build
+
+A library with no document starts from the shipped set, `examples/meanings/default.json`: 33 things
+(18 events and activities, 6 themes, 5 documents and screenshots, 4 settings) with phrases of our own.
+Where a thing is named like a word of the title research (snow, sunset, forest, mountains, hiking,
+camping, cycling, concert, wedding, birthday) it carries that research's measured threshold for each
+image model that has one; every other thing is judged by the encoder's general limit and is listed as
+not measured. Only `pets` has a guard (a detected cat, dog, bird or horse). The set is copied into the
+library's own document the first time the build runs, only when the library's image model can be scored
+with it; after that the library edits its own copy.
+
+`POST {L}/meanings/build` queues the job `library_meanings_build` (all photos the build has not seen under
+the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also runs
+every night at 01:30 UTC in each library with photos waiting. The job encodes the phrases once, scores
+each photo's stored frame vector against them and writes the matches as edges, 5,000 photos at a
+time; it reads vectors, never recomputes them, and a run after a phrase edit or a model change writes only
+the rows that differ. A person's removal ("not this") survives every run. With no threshold and no
+general limit for the library's image model, or with a text model this deployment cannot encode, the job
+writes nothing and the status says off. A thing of mode `group` (the activities and events) is also
+judged on every event and trip of 5 photos or more: the event matches when the mean of its photos'
+vectors reaches the group threshold and at least `min_share` of its photos match the thing alone; the
+event detail answer lists these in `meanings`, best score first.
 
 ## Export and training
 

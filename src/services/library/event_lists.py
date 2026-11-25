@@ -31,6 +31,7 @@ from src.schemas.curation.library_create import (
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, settings, timeline
+from src.services.library.meanings import answers as meaning_answers
 from src.services.rejections import rejection
 
 
@@ -187,6 +188,7 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         language = (await settings.read_values(session, project)).language
         ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
     card = _card(row, summary, covers, language, ref)
+    meanings = await meaning_answers.of_event(session, project, row.entity_key)
     return Event(
         **card.model_dump(),
         chapters=[
@@ -195,5 +197,5 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
             )
             for d in days
         ],
-        meanings=[],
+        meanings=meanings,
     )

@@ -39,10 +39,11 @@ EXPECTED = {
     'library_events',
     'library_calendar',
     'library_memories',
+    'library_meanings',
     'library_render_sweep',
     'project_size_reconcile',
 }
-AT_A_TIME_OF_DAY = {'library_memories'}
+AT_A_TIME_OF_DAY = {'library_memories', 'library_meanings'}
 
 
 @pytest.fixture(autouse=True)
@@ -109,6 +110,12 @@ def test_the_database_backup_is_scheduled_only_when_its_interval_is_set(
     assert build_schedule()['db_backup']['schedule'] == 6 * 3600.0
     monkeypatch.delenv('OP_DB_BACKUP_INTERVAL_H')
     assert 'db_backup' not in build_schedule()
+
+
+def test_the_meanings_build_runs_every_night_at_half_past_one_before_the_memories() -> None:
+    entry = build_schedule()['library_meanings']
+    assert entry['schedule'] == crontab(hour=1, minute=30)
+    assert entry['task'] == 'op.periodic.library_meanings'
 
 
 def test_the_memories_build_runs_every_night_at_three_utc() -> None:
