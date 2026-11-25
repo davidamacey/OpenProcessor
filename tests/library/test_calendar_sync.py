@@ -22,7 +22,7 @@ from _calendar_sync_fakes import USAGE_LIMIT, FakeCtx, SyncRepo, SyncWorld, page
 from cryptography.fernet import Fernet
 from tenacity import wait_none
 
-from src.services.library.calendar import google_sync, secrets as calendar_secrets
+from src.services.library.calendar import google_sync, secrets as calendar_secrets, sync_common
 from src.tasks.runtime.context import JobResult
 
 
@@ -54,6 +54,7 @@ class Setup:
     def __init__(self, repo: SyncRepo, world: SyncWorld, tx: FakeTx, published: list[Any]) -> None:
         self.repo, self.world, self.tx, self.published = repo, world, tx, published
         self.keep_description = False
+        self.matched: list[tuple[int, list[str]]] = []
         self.account = repo.put_account(ANNA)
         sealed = calendar_secrets.seal(REFRESH_TOKEN)
         repo.secrets[self.account.account_key] = (sealed.ciphertext, sealed.key_id)
@@ -94,10 +95,17 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
         yield PROJECT
 
     monkeypatch.setattr(google_sync, 'repo', repo)
+    monkeypatch.setattr(sync_common, 'repo', repo)
     monkeypatch.setattr(google_sync, 'settings', SimpleNamespace(read_values=read_values))
     monkeypatch.setattr(google_sync, 'apublish', publish)
     monkeypatch.setattr(google_sync, 'bound_job_project', bound)
     monkeypatch.setattr(google_sync, 'BACKOFF', wait_none())
+
+    async def match_changed(session: Any, project: Any, source_key: int, ids: list[str]) -> int:
+        made.matched.append((source_key, ids))
+        return 0
+
+    monkeypatch.setattr(google_sync, 'matching', SimpleNamespace(match_changed=match_changed))
     return made
 
 
@@ -123,6 +131,18 @@ def test_a_full_sync_pages_through_a_calendar_and_keeps_the_sync_token(setup: Se
         assert params['showDeleted'] == 'true'
     assert setup.repo.rows[setup.account.account_key].last_error is None
     assert setup.repo.rows[setup.account.account_key].last_sync_at is not None
+
+
+def test_the_entries_a_pass_wrote_are_matched_to_events_and_a_quiet_pass_is_not(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    setup.world.script(
+        ANNA, page([timed('a1'), timed('a2', day=14)], sync='TOKEN-1'), page([], sync='TOKEN-2')
+    )
+    setup.run()
+    setup.run()
+    assert setup.matched == [(setup.anna.source_key, ['a1', 'a2'])]
 
 
 def test_an_incremental_sync_sends_the_token_and_applies_changes_and_deletions(

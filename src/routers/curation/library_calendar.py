@@ -4,7 +4,7 @@
 Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-in (with ``account_id``
 set it reconnects that account: there is no other reconnect route) and answers the consent address;
 ``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
-to. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+to. ``GET {L}/holidays`` lists the holidays of a year for the library's country. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
 
 ``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
 without echoing that body (:class:`_NoEchoRoute`).
@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
@@ -25,20 +27,37 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
+    BirthdayLink,
+    BirthdayLinkRequest,
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,
     CalendarDisconnectQuery,
     CalendarEvents,
     CalendarEventsQuery,
+    CalendarMatches,
+    CalendarMatchesQuery,
+    CalendarMatchResult,
     CalendarSources,
     CalendarSourcesPatch,
     GoogleCompleteRequest,
     GoogleStartRequest,
+    Holidays,
+    HolidaysQuery,
+    IcsUrlRequest,
     OAuthStart,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library.calendar import accounts, events, sources
+from src.services.library.calendar import (
+    accounts,
+    birthdays,
+    events,
+    holiday_list,
+    ics_accounts,
+    ics_fetch,
+    matching,
+    sources,
+)
 from src.services.library.scope import require_library
 
 
@@ -46,7 +65,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
     from typing import Any
 
-    from fastapi import Request, Response
+    from fastapi import Response
 
 TAG = 'Library calendar'
 LIBRARY = [Depends(require_library)]
@@ -118,6 +137,61 @@ router.add_api_route(
     tags=[TAG],
     dependencies=LIBRARY,
     route_class_override=_NoEchoRoute,
+)
+
+_ICS_BODY = {
+    'requestBody': {
+        'required': True,
+        'content': {
+            'multipart/form-data': {
+                'schema': {
+                    'type': 'object',
+                    'required': ['file'],
+                    'properties': {'file': {'type': 'string', 'format': 'binary'}},
+                }
+            },
+            'application/json': {
+                'schema': {
+                    'type': 'object',
+                    'required': ['url'],
+                    'properties': {'url': {'type': 'string', 'minLength': 1, 'maxLength': 2000}},
+                }
+            },
+        },
+    }
+}
+
+
+async def add_ics_account(request: Request, session: DbSessionDep) -> CalendarAccount:
+    """Add a calendar from an ICS file (multipart field `file`: a snapshot of its entries) or from a
+    secret link (JSON `{url}`: https only, kept sealed like a token and polled every 15 minutes). A link
+    that is not https or points inside this deployment answers `422 calendar_url_denied`; a file or link
+    that is not a calendar `422 ics_invalid`; too large `413 ics_too_large`."""
+    project = current_project_id()
+    if request.headers.get('content-type', '').startswith('application/json'):
+        try:
+            link = IcsUrlRequest.model_validate_json(await request.body())
+        except ValidationError as exc:
+            raise RequestValidationError(exc.errors()) from exc
+        return await ics_accounts.add_link(session, project, link.url)
+    sent = (await request.form()).get('file')
+    if not isinstance(sent, UploadFile):
+        raise api_error(422, 'invalid_request', 'send the calendar as the multipart field `file`')
+    return await ics_accounts.add_file(
+        session, project, sent.filename, await sent.read(ics_fetch.MAX_BYTES + 1)
+    )
+
+
+router.add_api_route(
+    '/library/calendar/accounts/ics',
+    add_ics_account,
+    methods=['POST'],
+    status_code=201,
+    response_model=CalendarAccount,
+    tags=[TAG],
+    dependencies=LIBRARY,
+    route_class_override=_NoEchoRoute,
+    openapi_extra=_ICS_BODY,
 )
 
 
@@ -195,3 +269,66 @@ async def list_calendar_events(
         return await events.list_events(session, current_project_id(), q)
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.get(
+    '/library/calendar/matches',
+    response_model=CalendarMatches,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_matches(
+    q: Annotated[CalendarMatchesQuery, Query()], session: DbSessionDep
+) -> CalendarMatches:
+    """The calendar entries matched to events, newest first, a page at a time: `state=suggested` (the
+    default) are the ones to review. An entry is suggested for an event when most of the event's photos
+    were taken inside it; the reasons say why. Nothing is applied until a person accepts it."""
+    try:
+        return await matching.list_matches(session, current_project_id(), q)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.post(
+    '/library/calendar/matches/{match_id}/accept',
+    response_model=CalendarMatchResult,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def accept_calendar_match(match_id: str, session: DbSessionDep) -> CalendarMatchResult:
+    """Accept a match: the event takes the entry's title in the lists. 404 for an unknown match."""
+    return await matching.decide(session, current_project_id(), match_id, 'accepted')
+
+
+@router.post(
+    '/library/calendar/matches/{match_id}/reject',
+    response_model=CalendarMatchResult,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def reject_calendar_match(match_id: str, session: DbSessionDep) -> CalendarMatchResult:
+    """Reject a match: it is not suggested again for this pair. 404 for an unknown match."""
+    return await matching.decide(session, current_project_id(), match_id, 'rejected')
+
+
+@router.put(
+    '/library/calendar/events/{calendar_event_id}/person',
+    response_model=BirthdayLink,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def link_birthday_person(
+    calendar_event_id: str, body: BirthdayLinkRequest, session: DbSessionDep
+) -> BirthdayLink:
+    """Say whose birthday a birthday entry is (every occurrence of its series takes the person), or clear
+    the link with a null `person_id`. 404 for an unknown entry; 422 `validation_failed` for an entry that
+    is not a birthday or a person the library does not hold."""
+    return await birthdays.link_person(session, current_project_id(), calendar_event_id, body)
+
+
+@router.get('/library/holidays', response_model=Holidays, tags=[TAG], dependencies=LIBRARY)
+async def list_holidays(q: Annotated[HolidaysQuery, Query()], session: DbSessionDep) -> Holidays:
+    """The holidays of `year` for the holiday country and region of the library settings, in date order;
+    an empty list with a null country while none is set, 422 `holiday_place_unsupported` when the set
+    country or region is not one the holiday data knows."""
+    return await holiday_list.holidays_of_year(session, current_project_id(), q.year)

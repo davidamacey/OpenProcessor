@@ -49,6 +49,8 @@ SERVED = {
     'person': ('string_list', ('contains_any', 'contains_all', 'contains_none')),
     'event': ('string_list', ('in',)),
     'trip': ('string_list', ('in',)),
+    'holiday': ('string_list', ('in',)),
+    'calendar_event': ('string_list', ('in', 'summary_contains')),
 }
 
 

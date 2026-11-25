@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.library_filter import (
+    calendar,
     capture,
     collections,
     events,
@@ -103,6 +104,9 @@ FAMILIES: dict[str, LibraryFamily] = {
     'stacks': LibraryFamily(stacks.FIELDS, stacks.clauses, stacks.condition, stacks.RULE_FIELDS),
     'quality': LibraryFamily(
         quality.FIELDS, quality.clauses, quality.condition, quality.RULE_FIELDS
+    ),
+    'calendar': LibraryFamily(
+        calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
     ),
 }
 

@@ -4288,6 +4288,73 @@
         "title": "BatchUnexcludeResponse",
         "type": "object"
       },
+      "BirthdayLink": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "n_entries": 4,
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "n_entries": {
+            "description": "How many entries of the series now hold the link.",
+            "title": "N Entries",
+            "type": "integer"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "person_id",
+          "n_entries"
+        ],
+        "title": "BirthdayLink",
+        "type": "object"
+      },
+      "BirthdayLinkRequest": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/calendar/events/{calendar_event_id}/person``: \"this is that person's birthday\".",
+        "examples": [
+          {
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person of the people list; null clears the link.",
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "BirthdayLinkRequest",
+        "type": "object"
+      },
       "Body_search_image_curation_projects__project__search_image_post": {
         "properties": {
           "box": {
@@ -5843,6 +5910,76 @@
         "title": "CalendarLabels",
         "type": "object"
       },
+      "CalendarMatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "calendar_event": {
+              "all_day": true,
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "end": "2026-06-14",
+              "event_type": "birthday",
+              "source_title": "Family",
+              "start": "2026-06-13",
+              "summary": "Anna`s birthday"
+            },
+            "library_event": {
+              "calendar_match": {
+                "state": "accepted",
+                "summary": "Anna`s birthday"
+              },
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "end_local": "2026-06-13T18:40:00",
+              "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+              "kind": "event",
+              "photo_count": 84,
+              "place_label": "Sintra, Portugal",
+              "start_local": "2026-06-13T10:02:00",
+              "title": "Saturday in Sintra"
+            },
+            "match_id": "b4d6f8a0-2c3e-4d7f-9a1b-3c5e7f9a1b76",
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "score": 0.87
+          }
+        ],
+        "properties": {
+          "calendar_event": {
+            "$ref": "#/components/schemas/CalendarEventRow"
+          },
+          "library_event": {
+            "$ref": "#/components/schemas/EventCard"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "match_id",
+          "calendar_event",
+          "library_event",
+          "score",
+          "reasons"
+        ],
+        "title": "CalendarMatch",
+        "type": "object"
+      },
       "CalendarMatchRef": {
         "additionalProperties": false,
         "examples": [
@@ -5872,6 +6009,123 @@
           "state"
         ],
         "title": "CalendarMatchRef",
+        "type": "object"
+      },
+      "CalendarMatchResult": {
+        "additionalProperties": false,
+        "description": "The answer of `POST {L}/calendar/matches/{match_id}/accept` and `/reject`.",
+        "examples": [
+          {
+            "state": "accepted"
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CalendarMatchResult",
+        "type": "object"
+      },
+      "CalendarMatches": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "matches": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "library_event": {
+                  "calendar_match": {
+                    "state": "accepted",
+                    "summary": "Anna`s birthday"
+                  },
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "end_local": "2026-06-13T18:40:00",
+                  "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                  "kind": "event",
+                  "photo_count": 84,
+                  "place_label": "Sintra, Portugal",
+                  "start_local": "2026-06-13T10:02:00",
+                  "title": "Saturday in Sintra"
+                },
+                "match_id": "b4d6f8a0-2c3e-4d7f-9a1b-3c5e7f9a1b76",
+                "reasons": [
+                  {
+                    "label": "Photos inside the entry",
+                    "value": "92%"
+                  }
+                ],
+                "score": 0.87
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "matches"
+        ],
+        "title": "CalendarMatches",
         "type": "object"
       },
       "CalendarSource": {
@@ -9720,7 +9974,12 @@
               "oauth_exchange_failed",
               "oauth_account_mismatch",
               "calendar_needs_reauth",
-              "holiday_rule_not_available",
+              "holiday_place_unsupported",
+              "calendar_url_denied",
+              "calendar_account_limit",
+              "ics_invalid",
+              "ics_too_large",
+              "ics_unreachable",
               "person_has_exclusion_rules",
               "place_rules_enabled",
               "location_policy_drop",
@@ -18553,6 +18812,84 @@
           "min_test_per_class"
         ],
         "title": "HoldoutStats",
+        "type": "object"
+      },
+      "Holiday": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "date": "2026-04-25",
+            "name": "Freedom Day"
+          }
+        ],
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ],
+        "title": "Holiday",
+        "type": "object"
+      },
+      "Holidays": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "country": "PT",
+            "holidays": [
+              {
+                "date": "2026-04-25",
+                "name": "Freedom Day"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while no holiday country is set.",
+            "title": "Country"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/Holiday"
+            },
+            "title": "Holidays",
+            "type": "array"
+          },
+          "subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdivision"
+          }
+        },
+        "required": [
+          "country",
+          "subdivision",
+          "holidays"
+        ],
+        "title": "Holidays",
         "type": "object"
       },
       "IdentityTextGroup": {
@@ -38386,6 +38723,32 @@
           "query"
         ],
         "title": "ReadinessLink",
+        "type": "object"
+      },
+      "ReasonItem": {
+        "additionalProperties": false,
+        "description": "One served reason (a label and its value) for a match or a pick.",
+        "examples": [
+          {
+            "label": "Photos inside the entry",
+            "value": "92%"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "ReasonItem",
         "type": "object"
       },
       "RegionBatchWriteResponse": {
@@ -75982,6 +76345,84 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/calendar/accounts/ics": {
+      "post": {
+        "description": "Add a calendar from an ICS file (multipart field `file`: a snapshot of its entries) or from a\nsecret link (JSON `{url}`: https only, kept sealed like a token and polled every 15 minutes). A link\nthat is not https or points inside this deployment answers `422 calendar_url_denied`; a file or link\nthat is not a calendar `422 ics_invalid`; too large `413 ics_too_large`.",
+        "operationId": "add_ics_account_curation_projects__project__library_calendar_accounts_ics_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "url": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Ics Account",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/calendar/accounts/{account_id}": {
       "delete": {
         "description": "Revoke the account's Google grant and delete its secret. `purge=false` keeps the stored entries\nas a frozen snapshot; `purge=true` also deletes the calendars, entries and matches and answers the\ncounts. `dry_run=true` deletes nothing and answers the counts a purge would delete, for the\nconfirmation dialog. `revoked` is false when Google could not be reached: remove the app in your\nGoogle account then.",
@@ -76316,6 +76757,264 @@
           }
         },
         "summary": "List Calendar Events",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/events/{calendar_event_id}/person": {
+      "put": {
+        "description": "Say whose birthday a birthday entry is (every occurrence of its series takes the person), or clear\nthe link with a null `person_id`. 404 for an unknown entry; 422 `validation_failed` for an entry that\nis not a birthday or a person the library does not hold.",
+        "operationId": "link_birthday_person_curation_projects__project__library_calendar_events__calendar_event_id__person_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "calendar_event_id",
+            "required": true,
+            "schema": {
+              "title": "Calendar Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthdayLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthdayLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Birthday Person",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/matches": {
+      "get": {
+        "description": "The calendar entries matched to events, newest first, a page at a time: `state=suggested` (the\ndefault) are the ones to review. An entry is suggested for an event when most of the event's photos\nwere taken inside it; the reasons say why. Nothing is applied until a person accepts it.",
+        "operationId": "list_calendar_matches_curation_projects__project__library_calendar_matches_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "suggested",
+              "enum": [
+                "suggested",
+                "accepted",
+                "rejected"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarMatches"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Matches",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/matches/{match_id}/accept": {
+      "post": {
+        "description": "Accept a match: the event takes the entry's title in the lists. 404 for an unknown match.",
+        "operationId": "accept_calendar_match_curation_projects__project__library_calendar_matches__match_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarMatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Calendar Match",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/matches/{match_id}/reject": {
+      "post": {
+        "description": "Reject a match: it is not suggested again for this pair. 404 for an unknown match.",
+        "operationId": "reject_calendar_match_curation_projects__project__library_calendar_matches__match_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "title": "Match Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarMatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Calendar Match",
         "tags": [
           "Curation",
           "Library calendar"
@@ -77677,7 +78376,7 @@
         ]
       },
       "post": {
-        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday (`holiday_rule_not_available`), or a\nlibrary that holds 200 rules already.",
+        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday the library's country does not have (or\nwith no holiday country set), or a library that holds 200 rules already.",
         "operationId": "create_exclusion_curation_projects__project__library_exclusions_post",
         "parameters": [
           {
@@ -78634,6 +79333,61 @@
         "tags": [
           "Curation",
           "Library timeline"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/holidays": {
+      "get": {
+        "description": "The holidays of `year` for the holiday country and region of the library settings, in date order;\nan empty list with a null country while none is set, 422 `holiday_place_unsupported` when the set\ncountry or region is not one the holiday data knows.",
+        "operationId": "list_holidays_curation_projects__project__library_holidays_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 2200,
+              "minimum": 1900,
+              "title": "Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holidays"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Holidays",
+        "tags": [
+          "Curation",
+          "Library calendar"
         ]
       }
     },

@@ -15,11 +15,19 @@ import uuid
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
-from src.db.repos import library_event_reads as reads, photo_reads
+from src.db.repos import calendar_matches as match_reads, library_event_reads as reads, photo_reads
 from src.db.session import project_tx
+from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_event_titles import event_title
 from src.domain.library_filter import LibraryFilterSpec
-from src.schemas.curation.library_create import Event, EventCard, EventChapter, Events, EventsQuery
+from src.schemas.curation.library_create import (
+    CalendarMatchRef,
+    Event,
+    EventCard,
+    EventChapter,
+    Events,
+    EventsQuery,
+)
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, settings, timeline
@@ -27,6 +35,8 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 SORT_ID = 'events'
@@ -47,11 +57,22 @@ def _iso(value: dt.datetime) -> str:
     return value.isoformat(timespec='seconds')
 
 
+def _match_ref(ref: match_reads.MatchRef | None) -> CalendarMatchRef | None:
+    if ref is None:
+        return None
+    private = ref.visibility in PRIVATE_VISIBILITIES
+    return CalendarMatchRef(
+        summary=PRIVATE_SUMMARY if private else ref.summary,
+        state=ref.state,  # 'suggested' or 'accepted': a rejected one is never read
+    )
+
+
 def _card(
     row: reads.EventRow,
     summary: reads.MemberSummary,
     covers: dict[int, str],
     language: str,
+    ref: match_reads.MatchRef | None = None,
 ) -> EventCard:
     cover = covers.get(summary.cover_photo_key)
     return EventCard(
@@ -63,8 +84,29 @@ def _card(
         photo_count=summary.n,
         cover_url=None if cover is None else thumbnail_url(project_api_base(), cover),
         place_label=row.place_label,
-        calendar_match=None,
+        calendar_match=_match_ref(ref),
     )
+
+
+async def cards_of(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
+) -> dict[int, EventCard]:
+    """The cards of these events or trips (inside ``project_tx``), the ones with a visible photo only."""
+    built = query.build(
+        await timeline.scope_for(session, project, LibraryFilterSpec()),
+        query.ListSpec(LibraryFilterSpec()),
+    )
+    rows = await match_reads.event_rows(session, project, entity_keys)
+    summaries = await reads.member_summaries(session, list(rows), built.where, built.params)
+    covers = await photo_reads.pin_image_ids(
+        session, [s.cover_photo_key for s in summaries.values()]
+    )
+    refs = await match_reads.refs_of(session, list(rows))
+    language = (await settings.read_values(session, project)).language
+    return {
+        key: _card(rows[key], summary, covers, language, refs.get(key))
+        for key, summary in summaries.items()
+    }
 
 
 async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery) -> Events:
@@ -93,8 +135,9 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         covers = await photo_reads.pin_image_ids(
             session, [s.cover_photo_key for s in summaries.values()]
         )
+        refs = await match_reads.refs_of(session, [r.entity_key for r in page])
     cards = [
-        _card(r, summaries[r.entity_key], covers, language)
+        _card(r, summaries[r.entity_key], covers, language, refs.get(r.entity_key))
         for r in page
         if r.entity_key in summaries
     ]
@@ -142,7 +185,8 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         days = await reads.day_counts(session, row.entity_key, built.where, built.params)
         covers = await photo_reads.pin_image_ids(session, [summary.cover_photo_key])
         language = (await settings.read_values(session, project)).language
-    card = _card(row, summary, covers, language)
+        ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
+    card = _card(row, summary, covers, language, ref)
     return Event(
         **card.model_dump(),
         chapters=[

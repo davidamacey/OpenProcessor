@@ -80,6 +80,7 @@ from src.schemas.curation.library_curate import (
 )
 from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
 from src.services.library import query
+from src.services.library.exclusion_holiday import holiday_subject
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
 from src.services.library.timeline import bucket_label
 from src.services.record.human import LIBRARY_WRITER, open_operation
@@ -185,7 +186,9 @@ def _served(
         if not entity:
             return wire, GONE_ALBUM
         return wire, album_names.get(int(stored['entity_key'])) or UNTITLED_ALBUM
-    return _subject(kind, stored), _LABELS[kind](stored)
+    # a holiday's expanded days are not wire
+    plain = {k: v for k, v in stored.items() if k != 'days'}
+    return _subject(kind, plain), _LABELS[kind](stored)
 
 
 def _day(value: str) -> str:
@@ -336,8 +339,8 @@ async def _stored_subject(
 
     Raises:
         RequestRejectedError: 422 for a person or album the library does not hold, 422
-            ``holiday_rule_not_available`` for a yearly date given by a holiday, 422
-            ``text_rule_invalid`` for a text with no word or made of negations only."""
+            ``validation_failed`` for a yearly date given by a holiday the library's place does not have (or
+            with no holiday country set), 422 ``text_rule_invalid`` for a text with no word or made of negations only."""
     given = request.subject.model_dump(by_alias=True, exclude_none=True)
     kind = request.subject_kind
     if kind == PERSON_RULE:
@@ -370,11 +373,7 @@ async def _stored_subject(
     if kind == 'text' and (fault := text_query_fault(given['text'])) is not None:
         raise rejection(422, 'text_rule_invalid', _TEXT_FAULTS[fault])
     if kind == 'annual_date' and given.get('holiday') is not None:
-        raise rejection(
-            422,
-            'holiday_rule_not_available',
-            'a yearly date given by a holiday is not available yet; give a month and a day',
-        )
+        return await holiday_subject(session, project, given['holiday'])
     return given
 
 

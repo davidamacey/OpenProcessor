@@ -243,7 +243,7 @@ async def _revoke_at_google(ciphertext: bytes | None, row: repo.AccountRow) -> b
     when another stored account holds the same Google person (Google's revoke would end that grant
     too, so only the local secret goes) or when Google cannot be reached; the person's disconnect goes
     ahead either way, and the account page of Google still lists the app to remove by hand."""
-    if ciphertext is None:
+    if ciphertext is None or row.provider != 'google':
         return False
     try:
         token = await asyncio.to_thread(calendar_secrets.unseal, ciphertext)

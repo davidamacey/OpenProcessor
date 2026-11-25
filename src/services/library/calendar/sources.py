@@ -100,9 +100,11 @@ async def start_sync(session: AsyncSession, project: uuid.UUID, account_id: str)
     """
     async with project_tx(session, project):
         account = await _account(session, project, account_id)
-    if account.provider != 'google' or account.status == 'disabled':
+    if account.provider not in ('google', 'ics_url') or account.status == 'disabled':
         raise rejection(
-            409, 'invalid_transition', 'only a connected Google calendar account can be synced'
+            409,
+            'invalid_transition',
+            'only a connected Google calendar or a calendar link can be synced',
         )
     if account.status == 'needs_reauth':
         raise rejection(

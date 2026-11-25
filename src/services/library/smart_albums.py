@@ -47,7 +47,7 @@ from src.schemas.curation.library_rules import (
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, timeline
+from src.services.library import query, rule_holidays, timeline
 from src.services.library.tiles import tiles_for
 
 
@@ -202,11 +202,25 @@ async def get_smart_album(
         return await _one(session, project_id, SMART_ALBUM_SQL, params)
 
 
-def _write_params(body: SmartAlbumWrite) -> dict[str, Any]:
+async def checked_rule(
+    session: AsyncSession, project_id: uuid.UUID, rule: LibraryRule, kind: str
+) -> dict[str, Any]:
+    """:func:`check_rule`, then the rule's holiday names worked out for the library's country.
+
+    Raises:
+        RuleError: the first fault of the schema (422 ``rule_invalid``).
+        RequestRejectedError: a holiday the library cannot name (422).
+    """
+    plain = check_rule(rule, kind)
+    async with project_tx(session, project_id):
+        return await rule_holidays.work_out(session, project_id, plain)
+
+
+def _write_params(body: SmartAlbumWrite, rule: dict[str, Any]) -> dict[str, Any]:
     return {
         'title': body.title,
         'kind': body.kind,
-        'rule': json.dumps(check_rule(body.rule, body.kind)),
+        'rule': json.dumps(rule),
         'rule_version': RULE_STORED_VERSION,
         'pinned': body.pinned,
     }
@@ -220,7 +234,7 @@ async def create_smart_album(
     Raises:
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
     """
-    params = _write_params(body)
+    params = _write_params(body, await checked_rule(session, project_id, body.rule, body.kind))
     async with project_tx(session, project_id):
         found = (
             (await session.execute(text(SMART_ALBUM_INSERT_SQL), {'project': project_id, **params}))
@@ -239,7 +253,8 @@ async def save_smart_album(
         SmartAlbumNotFoundError: no such smart album (404).
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
     """
-    params = {**_write_params(body), 'smart_album_id': _id(smart_album_id)}
+    rule = await checked_rule(session, project_id, body.rule, body.kind)
+    params = {**_write_params(body, rule), 'smart_album_id': _id(smart_album_id)}
     async with project_tx(session, project_id):
         return await _one(session, project_id, SMART_ALBUM_UPDATE_SQL, params)
 
@@ -279,7 +294,7 @@ async def preview_rule(
     Raises:
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
     """
-    rule = check_rule(body.rule, 'saved_search')
+    rule = await checked_rule(session, project_id, body.rule, 'saved_search')
     spec = query.ListSpec(LibraryFilterSpec(), rule=rule)
     async with project_tx(session, project_id):
         scope = await query.library_scope(session, project_id, rules=[rule])

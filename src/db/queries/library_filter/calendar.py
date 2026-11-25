@@ -1,0 +1,109 @@
+"""The calendar family: two rule fields of a smart album or saved search, no filter field.
+
+``holiday`` (``in``, holiday values): the photos taken on a day the named holidays fall on. A value is the holiday's
+name with the days it was worked out to when the rule was saved (``domain/holidays.holiday_token``), so the condition
+needs no country and no database: it is the yearly test of the exclusion rules (``annual_condition``). A value with
+no days refuses the rule (fail closed) instead of guessing.
+
+``calendar_event`` (``in`` with calendar entry ids, ``summary_contains`` with phrases): the photos that are members
+of an event or trip a person *accepted* a calendar entry for. The matching entries' events are found by an
+uncorrelated subquery on the stored ``calendar_matches`` (an entry by ``uq_calendar_events_event_id``, its matches by
+``uq_calendar_matches_pair``), and the photos by the primary key of ``membership_state``, as the events family does,
+so no photo is probed against an entry's window. A phrase is looked for in the title of an entry that is not private
+or confidential (a rule must not read what a list hides) with ``position``, so no wildcard of a phrase is special.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.queries.library_filter.exclusions import annual_condition
+from src.domain.holidays import parse_holiday_token
+from src.domain.library_rules_schema import RuleFieldSpecRow
+
+
+if TYPE_CHECKING:
+    from src.db.queries.item_filter.scope import Binder, FilterScope
+    from src.domain.library_filter import LibraryFilterSpec
+
+FIELDS: frozenset[str] = frozenset()
+RULE_FIELDS = (
+    RuleFieldSpecRow('holiday', 'Holiday', 'string_list', ('in',)),
+    RuleFieldSpecRow('calendar_event', 'Calendar entry', 'string_list', ('in', 'summary_contains')),
+)
+MAX_VALUES = 50
+HIDDEN_VISIBILITIES = ('private', 'confidential')
+
+
+def _values(field: str, value: Any) -> list[str]:
+    if not isinstance(value, list | tuple) or not value or len(value) > MAX_VALUES:
+        msg = f'{field}: give between 1 and {MAX_VALUES} values'
+        raise ValueError(msg)
+    if not all(isinstance(v, str) and v.strip() for v in value):
+        msg = f'{field}: every value is a non-empty string'
+        raise ValueError(msg)
+    return [v.strip() for v in value]
+
+
+def _holiday(value: Any, b: Binder) -> str:
+    days: set[int] = set()
+    for token in _values('holiday', value):
+        days.update(parse_holiday_token(token)[1])
+    return annual_condition(sorted(days), b)
+
+
+def _entry_ids(value: Any) -> list[uuid.UUID]:
+    try:
+        return sorted({uuid.UUID(v) for v in _values('calendar_event', value)})
+    except ValueError as exc:
+        msg = f'calendar_event: {exc}'
+        raise ValueError(msg) from exc
+
+
+def _accepted_events(op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    project = b.bind(scope.project_id, cast='uuid')
+    if op == 'in':
+        ids = ', '.join(b.bind(i, cast='uuid') for i in _entry_ids(value))
+        where = f'c.calendar_event_id IN ({ids})'
+    elif op == 'summary_contains':
+        phrases = [p.casefold() for p in _values('calendar_event', value)]
+        hidden = ', '.join(b.bind(v) for v in HIDDEN_VISIBILITIES)
+        tests = ' OR '.join(f'position({b.bind(p)} IN lower(c.summary)) > 0' for p in phrases)
+        where = f'c.visibility NOT IN ({hidden}) AND ({tests})'
+    else:
+        msg = f'calendar_event: the operator {op!r} is not served'
+        raise ValueError(msg)
+    return (
+        'ARRAY(SELECT cm.event_entity_key FROM calendar_matches cm '  # nosec B608  constant fragments; values are bound
+        'JOIN calendar_events c ON c.calendar_event_key = cm.calendar_event_key '
+        f"WHERE cm.project_id = {project} AND c.project_id = {project} AND cm.state = 'accepted' "
+        f'AND {where})'
+    )
+
+
+def _calendar_event(op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    if scope.project_id is None:
+        msg = 'calendar_event: a calendar rule needs the bound project'
+        raise ValueError(msg)
+    keys = _accepted_events(op, value, scope, b)
+    return (
+        'EXISTS (SELECT 1 FROM membership_state m WHERE m.project_id = s.project_id '  # nosec B608  constant fragments; values are bound
+        f"AND m.subject_kind = 'photo' AND m.subject_key = s.photo_key AND m.entity_key = ANY({keys}))"
+    )
+
+
+def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    """One null-free test of this family."""
+    if field == 'holiday' and op == 'in':
+        return _holiday(value, b)
+    if field == 'calendar_event':
+        return _calendar_event(op, value, scope, b)
+    msg = f'{field}: the operator {op!r} is not served'
+    raise ValueError(msg)
+
+
+def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """No filter field belongs here: these two exist as rule fields only."""
+    del f, scope, b
+    return []

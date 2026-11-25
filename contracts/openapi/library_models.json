@@ -605,6 +605,73 @@
         "title": "AuditRow",
         "type": "object"
       },
+      "BirthdayLink": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "n_entries": 4,
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "n_entries": {
+            "description": "How many entries of the series now hold the link.",
+            "title": "N Entries",
+            "type": "integer"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "person_id",
+          "n_entries"
+        ],
+        "title": "BirthdayLink",
+        "type": "object"
+      },
+      "BirthdayLinkRequest": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/calendar/events/{calendar_event_id}/person``: \"this is that person's birthday\".",
+        "examples": [
+          {
+            "person_id": "7d2f9a10-5b3c-4e6a-8c1d-0a9b8c7d6e5f"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person of the people list; null clears the link.",
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "BirthdayLinkRequest",
+        "type": "object"
+      },
       "ByContentResponse": {
         "additionalProperties": false,
         "description": "``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library.",

@@ -1,0 +1,318 @@
+"""Matching a calendar entry to an event: the 60 percent rule, the window of an all-day and a timed entry, the reasons,
+the skipped types, and what a pass writes and deletes."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from _calendar_fakes import NO_SESSION, PROJECT
+
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import calendar_matches as repo
+from src.domain import calendar_matching as cm
+from src.services.library.calendar import matching
+
+
+D = dt.date
+T = dt.datetime
+
+
+# --- the window ------------------------------------------------------------------------------------
+
+
+def test_an_all_day_entry_is_its_local_days_with_an_exclusive_end() -> None:
+    assert cm.window_of(None, None, D(2026, 6, 13), D(2026, 6, 15), 'Europe/Lisbon') == (
+        T(2026, 6, 13),
+        T(2026, 6, 15),
+    )
+
+
+@pytest.mark.parametrize('end', [None, D(2026, 6, 13), D(2026, 6, 12)])
+def test_an_all_day_entry_with_no_later_end_is_one_day(end: dt.date | None) -> None:
+    assert cm.window_of(None, None, D(2026, 6, 13), end, 'UTC') == (T(2026, 6, 13), T(2026, 6, 14))
+
+
+def test_the_last_minute_of_an_all_day_entry_is_inside_and_midnight_after_it_is_not() -> None:
+    window = cm.window_of(None, None, D(2026, 6, 13), D(2026, 6, 14), 'UTC')
+    assert window is not None
+    lo, hi = window
+    assert lo <= T(2026, 6, 13, 23, 59, 59) < hi
+    assert not lo <= T(2026, 6, 14, 0, 0) < hi
+
+
+def test_a_timed_entry_is_read_as_the_wall_clock_of_its_zone() -> None:
+    start = T(2026, 6, 13, 19, 0, tzinfo=dt.UTC)
+    end = T(2026, 6, 13, 21, 30, tzinfo=dt.UTC)
+    assert cm.window_of(start, end, None, None, 'Europe/Lisbon') == (
+        T(2026, 6, 13, 20, 0),
+        T(2026, 6, 13, 22, 30),
+    )
+    assert cm.window_of(start, end, None, None, 'America/New_York') == (
+        T(2026, 6, 13, 15, 0),
+        T(2026, 6, 13, 17, 30),
+    )
+
+
+def test_a_timed_entry_with_no_end_lasts_an_hour_and_one_with_no_start_has_no_window() -> None:
+    start = T(2026, 6, 13, 19, 0, tzinfo=dt.UTC)
+    assert cm.window_of(start, None, None, None, 'UTC') == (T(2026, 6, 13, 19), T(2026, 6, 13, 20))
+    assert cm.window_of(start, start, None, None, 'UTC') == (T(2026, 6, 13, 19), T(2026, 6, 13, 20))
+    assert cm.window_of(None, None, None, None, 'UTC') is None
+
+
+# --- the 60 percent rule and the reasons -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(('inside', 'total'), [(3, 5), (6, 10), (60, 100), (5, 5), (84, 100)])
+def test_at_least_sixty_percent_inside_matches(inside: int, total: int) -> None:
+    assert cm.score_of(inside, total, None) is not None
+
+
+@pytest.mark.parametrize(('inside', 'total'), [(59, 100), (2, 5), (0, 4), (1, 2), (0, 0)])
+def test_less_than_sixty_percent_or_no_photo_does_not_match(inside: int, total: int) -> None:
+    assert cm.score_of(inside, total, None) is None
+
+
+def test_the_score_follows_the_share_and_a_place_raises_it() -> None:
+    plain = cm.score_of(9, 10, None)
+    placed = cm.score_of(9, 10, 'Sintra')
+    assert plain is not None
+    assert placed is not None
+    assert placed.score > plain.score
+    assert cm.score_of(10, 10, 'Sintra').score == 1.0  # type: ignore[union-attr]
+    assert cm.score_of(10, 10, None).score < 1.0  # type: ignore[union-attr]
+    assert cm.score_of(6, 10, None).score < plain.score  # type: ignore[union-attr]
+
+
+def test_the_reasons_are_served_words_with_their_values() -> None:
+    placed = cm.score_of(9, 10, 'Sintra')
+    assert placed is not None
+    assert placed.reasons == [
+        {'label': 'Photos inside the entry', 'value': '90%'},
+        {'label': 'Place agrees', 'value': 'Sintra'},
+    ]
+    assert cm.score_of(9, 10, None).reasons == [  # type: ignore[union-attr]
+        {'label': 'Photos inside the entry', 'value': '90%'}
+    ]
+
+
+@pytest.mark.parametrize(
+    ('text', 'label', 'expected'),
+    [
+        ('Quinta da Regaleira, Sintra', 'Sintra, Portugal', 'Sintra'),
+        ('SÃO PEDRO, Sintra', 'Sintra, Portugal', 'Sintra'),
+        ('Lisboa', 'Lisboa, Portugal', 'Lisboa'),
+        ('Rua do Ouro, Lisbon, Portugal', 'Lisbon', 'Lisbon'),
+        ('Sintrado', 'Sintra, Portugal', None),
+        ('Home', 'Sintra, Portugal', None),
+        (None, 'Sintra, Portugal', None),
+        ('Sintra', None, None),
+        ('PT', 'PT, Sintra', None),
+        ('Zürich HB', 'Zurich, Switzerland', 'Zurich'),
+    ],
+)
+def test_a_place_name_of_the_event_that_is_a_word_of_the_entry_text(
+    text: str | None, label: str | None, expected: str | None
+) -> None:
+    assert cm.place_agrees(text, label) == expected
+
+
+def test_the_skipped_types_are_the_ones_that_say_where_a_person_works() -> None:
+    assert {'focusTime', 'outOfOffice', 'workingLocation'} == cm.SKIPPED_TYPES
+    assert 'fromGmail' not in cm.SKIPPED_TYPES
+
+
+# --- a pass: what is written and what is deleted ------------------------------------------------------
+
+
+class World:
+    def __init__(self) -> None:
+        self.entries: list[repo.EntryWindow] = []
+        self.spans: dict[int, tuple[dt.datetime, dt.datetime, str | None]] = {}
+        self.candidates: list[repo.Candidate] = []
+        self.entry_candidates: list[int] = []
+        self.shares: list[repo.Share] = []
+        self.written: list[repo.Suggestion] = []
+        self.dropped: list[dict[str, Any]] = []
+        self.asked_pairs: list[Any] = []
+        self.states: dict[uuid.UUID, str] = {}
+        self.known: set[uuid.UUID] = set()
+
+    async def entries_of(self, session: Any, project: Any, keys: Any) -> list[repo.EntryWindow]:
+        return [e for e in self.entries if e.calendar_event_key in keys]
+
+    async def candidate_events(self, session: Any, project: Any, windows: Any) -> list[Any]:
+        return [c for c in self.candidates if c.key in windows]
+
+    async def event_spans(self, session: Any, project: Any, keys: Any) -> Any:
+        return {k: v for k, v in self.spans.items() if k in keys}
+
+    async def candidate_entries(self, session: Any, project: Any, spans: Any) -> list[int]:
+        return self.entry_candidates
+
+    async def shares_of(
+        self, session: Any, pairs: Any, where: Any, params: Any
+    ) -> list[repo.Share]:
+        self.asked_pairs.append((list(pairs), list(where)))
+        return self.shares
+
+    async def upsert_suggestions(self, session: Any, project: Any, rows: Any) -> int:
+        self.written.extend(rows)
+        return len(rows)
+
+    async def drop_stale(self, session: Any, project: Any, **kw: Any) -> int:
+        self.dropped.append(kw)
+        return 0
+
+    async def match_by_id(self, session: Any, project: Any, match_id: uuid.UUID) -> Any:
+        return object() if match_id in self.known else None
+
+    async def set_state(self, session: Any, project: Any, match_id: uuid.UUID, state: str) -> None:
+        self.states[match_id] = state
+
+
+def _entry(key: int, **over: Any) -> repo.EntryWindow:
+    base: dict[str, Any] = {
+        'calendar_event_key': key,
+        'start_at': None,
+        'end_at': None,
+        'start_date': D(2026, 6, 13),
+        'end_date': D(2026, 6, 14),
+        'time_zone': 'UTC',
+        'location_text': None,
+    }
+    return repo.EntryWindow(**{**base, **over})
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    made = World()
+
+    async def scope_for(session: Any, project: Any, f: Any) -> Any:
+        return object()
+
+    for name in (
+        'entries_of',
+        'candidate_events',
+        'event_spans',
+        'candidate_entries',
+        'upsert_suggestions',
+        'drop_stale',
+        'match_by_id',
+        'set_state',
+    ):
+        monkeypatch.setattr(repo, name, getattr(made, name))
+    monkeypatch.setattr(repo, 'shares', made.shares_of)
+    monkeypatch.setattr(matching, 'timeline', SimpleNamespace(scope_for=scope_for))
+    monkeypatch.setattr(
+        matching,
+        'query',
+        SimpleNamespace(
+            build=lambda scope, spec: SimpleNamespace(where=['s.visible'], params={}),
+            ListSpec=lambda f: f,
+        ),
+    )
+    monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
+    return made
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def test_an_entry_with_enough_photos_inside_is_suggested_with_its_reasons(world: World) -> None:
+    world.entries = [_entry(1, location_text='Sintra')]
+    world.candidates = [repo.Candidate(1, 70, 'Sintra, Portugal'), repo.Candidate(1, 71, None)]
+    world.shares = [repo.Share(1, 70, 9, 10), repo.Share(1, 71, 5, 10)]
+    written = asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert written == 1
+    (row,) = world.written
+    assert (row.calendar_event_key, row.event_entity_key) == (1, 70)
+    assert [r['label'] for r in row.reasons] == ['Photos inside the entry', 'Place agrees']
+    (drop,) = world.dropped
+    assert drop['entry_keys'] == [1]
+    assert drop['kept'] == [(1, 70)]
+
+
+def test_the_photos_are_counted_through_the_library_filter_and_the_entry_window(
+    world: World,
+) -> None:
+    world.entries = [_entry(1)]
+    world.candidates = [repo.Candidate(1, 70, None)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    ((pairs, where),) = world.asked_pairs
+    assert pairs == [(1, 70, T(2026, 6, 13), T(2026, 6, 14))]
+    assert where == ['s.visible']
+
+
+def test_an_entry_that_no_longer_matches_has_its_suggestions_dropped(world: World) -> None:
+    world.entries = [_entry(1), _entry(2)]
+    world.candidates = [repo.Candidate(1, 70, None)]
+    world.shares = [repo.Share(1, 70, 1, 10)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1, 2, 3]))
+    assert world.written == []
+    (drop,) = world.dropped
+    assert drop['entry_keys'] == [1, 2, 3]
+    assert drop['kept'] == []
+
+
+def test_an_entry_with_no_start_or_no_candidate_event_writes_nothing(world: World) -> None:
+    world.entries = [_entry(1, start_date=None, end_date=None)]
+    world.candidates = [repo.Candidate(1, 70, None)]
+    assert asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1])) == 0
+    assert world.written == []
+
+
+def test_a_pass_works_in_bounded_chunks(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(matching, 'CHUNK', 2)
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1, 2, 3, 4, 5]))
+    assert [d['entry_keys'] for d in world.dropped] == [[1, 2], [3, 4], [5]]
+
+
+def test_a_built_event_is_matched_to_the_entries_that_overlap_it(world: World) -> None:
+    world.spans = {70: (T(2026, 6, 13, 10), T(2026, 6, 13, 18), 'Sintra, Portugal')}
+    world.entry_candidates = [1, 2]
+    world.entries = [
+        _entry(1, location_text='Sintra'),
+        _entry(2, start_date=D(2026, 6, 20), end_date=D(2026, 6, 21)),
+    ]
+    world.shares = [repo.Share(1, 70, 10, 10)]
+    asyncio.run(matching.match_events(NO_SESSION, PROJECT, [70]))
+    ((pairs, _),) = world.asked_pairs
+    assert pairs == [(1, 70, T(2026, 6, 13), T(2026, 6, 14))]
+    (row,) = world.written
+    assert (row.calendar_event_key, row.event_entity_key) == (1, 70)
+    assert world.dropped[0]['event_keys'] == [70]
+
+
+def test_a_deleted_event_has_its_suggestions_dropped(world: World) -> None:
+    asyncio.run(matching.match_events(NO_SESSION, PROJECT, [70]))
+    assert world.written == []
+    assert world.dropped[0]['event_keys'] == [70]
+    assert world.dropped[0]['kept'] == []
+
+
+# --- the decision ---------------------------------------------------------------------------------------
+
+
+def test_a_decision_sets_the_state_and_an_unknown_match_is_404(world: World) -> None:
+    mine = uuid.uuid4()
+    world.known.add(mine)
+    assert (
+        asyncio.run(matching.decide(NO_SESSION, PROJECT, str(mine), 'accepted')).state == 'accepted'
+    )
+    asyncio.run(matching.decide(NO_SESSION, PROJECT, str(mine), 'rejected'))
+    assert world.states[mine] == 'rejected'
+    for wanted in (str(uuid.uuid4()), 'not-a-uuid'):
+        with pytest.raises(RequestRejectedError) as raised:
+            asyncio.run(matching.decide(NO_SESSION, PROJECT, wanted, 'accepted'))
+        assert raised.value.status_code == 404

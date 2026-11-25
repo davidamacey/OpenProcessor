@@ -101,8 +101,13 @@ delete one. A delete is an operation in `GET .../library/operations`; its undo b
 decisions made under it back. `POST .../library/exclusions/preview` counts what an unsaved rule would
 leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{rule_id}/coverage`
 says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
-rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
-422 `holiday_rule_not_available` for now. A text rule needs a word it can match: a text with no word
+rule after the count is confirmed (409 `confirm_mismatch`). A yearly date can be given by a holiday
+name (`{"holiday": "Christmas Day"}`, a name from `GET {L}/holidays`, any letter case): the rule is worked out for
+the library's holiday country and region when it is made and stores the days that holiday falls on from 29 years
+back to 30 years ahead (a holiday that moves, like Good Friday, has several), so it hides those days of every
+year in every view. With no holiday country set, or a name the place has no holiday of, the rule is refused
+(422 `validation_failed`); a country the holiday data does not know is 422 `holiday_place_unsupported`. Changing
+the library's holiday country later does not change a rule already made: delete it and make it again. A text rule needs a word it can match: a text with no word
 (punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
 lists the rules that cover it (`excluded_by`); a photo, its preview, its faces and the things it was
 recognised as still open by id at every level.
@@ -699,6 +704,57 @@ calendars, entries and matches and answers how many it deleted. `dry_run=true` d
 answers the counts a purge would delete, for the confirmation. `revoked: false` means Google could not be
 reached: the local secret is gone either way, and you can remove the app in your Google account's
 security page.
+
+**Calendar files and links.** `POST {L}/calendar/accounts/ics` adds a calendar without Google, as a
+multipart field `file` (an ICS file: a snapshot, read at once, at most 10 MiB) or as JSON `{url}` (a secret
+link to an ICS calendar, for example a "secret address in iCal format"). A link must be https (`webcal://` is
+read as https) and point at a public address: one that points at a service of this deployment, at this
+machine or at a private network answers `422 calendar_url_denied`, and so does a redirect to one; a name
+that does not resolve answers `422 ics_unreachable`. The link is encrypted like a Google token (it is a
+secret: anyone holding it can read the calendar), never shown or logged, and the first fetch is a job. The
+sync job (every 15 minutes, or `POST {L}/calendar/accounts/{account_id}/sync`) fetches it with `ETag` or
+`If-Modified-Since`, so an unchanged calendar costs one request; a failure sets the account's `last_error`
+(`calendar_url_denied`, `ics_unreachable`, `ics_too_large`, `ics_invalid`) and the next pass tries again.
+A calendar link is fetched with a 10 s connect and 30 s read timeout, at most 10 MiB and 3 redirects. A
+repeating entry is stored as its occurrences from your oldest photo to a year ahead (at most 2,000 per series
+and 20,000 entries; a rule finer than daily is skipped; the sync reports what was cut as `capped` and
+`skipped`), and a yearly repeating all-day entry is typed `birthday`. A library holds at most 20 calendar
+files and links. The description of an entry is stored only when `calendar_store_descriptions` is on.
+`DELETE {L}/calendar/accounts/{account_id}` works as for Google (nothing is revoked).
+
+**Matches.** After every calendar sync (for the entries it wrote) and after every build of events (for the events
+it touched), an entry is suggested for an event when at least 60 percent of the event's visible photos were taken
+inside the entry's window: an all-day entry's local days in its own time zone, a timed entry's start to end (an hour
+when it has no end), read as the wall clock of its zone. When a place name of the event is also a word of the entry's
+place text, the score is higher. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
+event card and the reasons (`Photos inside the entry`, `Place agrees`); `POST {L}/calendar/matches/{match_id}/accept`
+and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
+a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
+(`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
+entries of a calendar that is switched off own no event, and an event or trip longer than 45 days is not a candidate.
+
+**Birthdays.** A birthday entry (Google's own type `birthday`, or a yearly repeating all-day entry of an ICS
+calendar) can be tied to a person once: `PUT {L}/calendar/events/{calendar_event_id}/person` with `{person_id}`
+("Is this Anna's birthday?" answered yes) sets the link for every occurrence of the entry's series and answers
+how many entries hold it; a null `person_id` clears it. Any other entry is refused (`422 validation_failed`), a
+person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
+into. The link is the person's decision: a later calendar sync never changes it.
+
+**Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
+lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
+is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),
+so the rule keeps the photos taken on those days of any year; a name the place has no holiday of, or a library with no
+holiday country, refuses the save, and changing the country later does not change a saved rule (save it again).
+`calendar_event` takes `in` (calendar entry ids) or `summary_contains` (phrases found in the title of an entry): it
+keeps the photos of the events a person accepted an entry for (`POST .../calendar/matches/{match_id}/accept`), read
+from the stored matches by key; the title of a private or confidential entry is never searched.
+
+**Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
+`holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
+date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.
+Two holidays on one date are two rows. With no country set the list is empty and `country` is null; a
+country or region the holiday data does not know answers `422 holiday_place_unsupported`. The dates come from
+the open-source `holidays` package; none is written in this repository.
 
 ## Memory slideshow timeline
 
