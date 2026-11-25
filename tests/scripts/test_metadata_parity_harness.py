@@ -270,6 +270,96 @@ def test_a_raw_with_a_picture_the_product_did_not_serve_still_fails_the_bar() ->
     assert res['parity'] == 0.0
 
 
+def _leaf_row() -> dict[str, object]:
+    # a Leaf MOS lists a 24 KB PreviewImage (ExifTool reads it) whose JPEG no decoder opens
+    return {
+        **_raw_row('raw/l1.MOS', 1, preview=False, kind='MOS'),
+        'Leaf:PreviewImage': '(Binary data 24132 bytes, use -b option to extract)',
+    }
+
+
+def test_a_raw_the_product_refused_as_undecodable_counts_only_when_a_second_decoder_agrees() -> (
+    None
+):
+    from pathlib import Path
+
+    reference = {f'{ROOT}/p0.jpg': _ref_row(0), f'{ROOT}/raw/l1.MOS': _leaf_row()}
+    served = {'p0.jpg': _served(0)}
+    named = frozenset({f'{ROOT}/raw/l1.MOS'})
+
+    verified = par.compare_fields(reference, served, Path(ROOT), undecodable=named)
+    assert (verified['files'], verified['verified_undecodable']) == (2, 1)
+    assert verified['not_served_by_design'] == {'.mos': 1}
+    assert (verified['not_served_files'], verified['parity']) == ({}, 1.0)
+    assert verified['verified_no_embedded_jpeg'] == 0
+
+    # the product's word alone is not enough: with no verified refusal the RAW has a picture
+    # ExifTool lists, so the file is one the product lost
+    lost = par.compare_fields(reference, served, Path(ROOT))
+    assert lost['not_served_files'] == {'.mos': 1}
+    assert lost['parity'] < 1.0
+
+
+def test_the_undecodable_failures_are_checked_with_the_second_decoder_by_host_path() -> None:
+
+    par.use_exiftool(par.ExifToolRunner(('exiftool',), (('/srv/set', '/data/source'),)))
+    try:
+        failures = [
+            {'path': '/data/source/raw/l1.MOS\x1f77:4', 'error_kind': 'undecodable_picture'},
+            {'path': '/data/source/raw/l2.MOS\x1f78:4', 'error_kind': 'undecodable_picture'},
+            {'path': '/data/source/raw/a.dng', 'error_kind': 'no_embedded_jpeg'},
+            {'path': '/data/source/raw/c.dng', 'error_kind': 'decode_failed'},
+        ]
+        reference = {'/srv/set/raw/l1.MOS': _leaf_row(), '/srv/set/raw/l2.MOS': _leaf_row()}
+        read: list[tuple[str, str]] = []
+
+        def read_tag(path: Path, tag: str) -> bytes:
+            read.append((str(path), tag))
+            return b'\xff\xd8\xff damaged' if path.name == 'l1.MOS' else _jpeg_bytes()
+
+        got = par.refused_undecodable(failures, reference, read_tag)
+    finally:
+        par.use_exiftool(par.ExifToolRunner())
+    assert got == {'/srv/set/raw/l1.MOS'}, 'l2.MOS has a picture a second decoder reads'
+    assert ('/srv/set/raw/l1.MOS', 'Leaf:PreviewImage') in read
+
+
+def _jpeg_bytes() -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new('RGB', (16, 16), (10, 20, 30)).save(out, 'JPEG')
+    return out.getvalue()
+
+
+def test_a_tag_is_read_with_the_configured_exiftool_as_binary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    from pathlib import Path
+
+    seen: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kw: Any) -> subprocess.CompletedProcess[bytes]:
+        seen.append(argv)
+        assert kw.get('text') is not True, 'a picture is bytes, never decoded as text'
+        return subprocess.CompletedProcess(argv, 0, stdout=b'\xff\xd8\xff', stderr=b'')
+
+    monkeypatch.setattr(par.subprocess, 'run', fake_run)
+    monkeypatch.setattr(par, '_runner', _in_stack())
+    assert (
+        par.read_tag_bytes(Path(f'{HOST_DATA}/raw/l1.MOS'), 'Leaf:PreviewImage') == b'\xff\xd8\xff'
+    )
+    assert seen == [
+        [
+            *['docker', 'exec', '-i', 'op-c4-api-1', 'exiftool'],
+            *['-b', '-Leaf:PreviewImage', f'{STACK_DATA}/raw/l1.MOS'],
+        ]
+    ]
+
+
 # `exiftool -j -n -G3:4 -ee3 -a` of a GoPro clip: two one-second samples of two fixes each. A
 # sample's GPSDateTime is the time of its first fix; a tag's last value in a sample has no copy number.
 GPMF_JSON = json.dumps(
