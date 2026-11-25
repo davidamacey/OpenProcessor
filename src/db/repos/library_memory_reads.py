@@ -5,14 +5,16 @@ their bound ``params``), so no statement here decides eligibility itself.
 
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
-* ``eligible_counts`` and ``eligible_members``: ``membership_state`` primary key (leading ``entity_key``),
-  then ``photo_state`` primary key.
+* ``eligible_counts`` and ``eligible_members``: ``membership_state`` by ``entity_key`` (its primary key, or
+  the partial index ``ix_membership_state_weight``, which leads with it and carries ``subject_kind =
+  'photo'``), then ``photo_state`` primary key.
 * ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key).
 * ``photos_in_ranges`` and ``month_counts``: ``ix_photo_state_taken (project_id, taken_local DESC, ...)``.
 * ``taken_bounds``: the same index, read as a min and a max.
-* ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset); ``median_event_size``
-  reads every event once.
-* ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``,
+* ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset), or the project's
+  events read and sorted when a page holds all of them; ``median_event_size`` reads every event once.
+* ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``
+  (``photo_weights`` may read ``ix_photo_state_added``, ``(project_id, photo_key)``, the same lookup),
   ``photo_signals`` and ``ix_faces_photo_key`` with the primary key of ``face_state``.
 """
 

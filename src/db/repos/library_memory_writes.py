@@ -9,8 +9,12 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 
 * ``stored_page``: ``ix_memory_details_period (project_id, period_start DESC, entity_key DESC)``, keyset;
   the primary keys of ``entity_state`` and ``entities`` for the state and the creation time.
-* ``created_since``, ``kind_history``, ``kept_photo_sets``: the same index over the project's memories,
-  then the primary keys of ``entity_state``, ``entities`` and ``memory_member_details``.
+* ``created_since``, ``kind_history``, ``kept_photo_sets``: each reads the project's memories (all of
+  them, or all of a kind: the build's bookkeeping), so the plan test names no index for them, only that
+  no large table is scanned. ``memory_details`` is read by its project (``ix_memory_details_period``
+  leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
+  ``project_id`` and ``kind = 'memory'`` in the join (``ix_entity_state_list``), never read whole; ``entities`` and ``memory_member_details`` by their
+  primary keys.
 * ``mark_seen``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
@@ -108,6 +112,7 @@ async def kind_history(session: AsyncSession, project: uuid.UUID, kind: str) -> 
                 "SELECT count(*) FILTER (WHERE s.state = 'dismissed') AS n_dismissed, "
                 'max(d.seen_at) AS last_seen FROM memory_details d '
                 'JOIN entity_state s ON s.entity_key = d.entity_key '
+                "AND s.project_id = :project AND s.kind = 'memory' "
                 'WHERE d.project_id = :project AND d.kind = :kind'
             ),
             {'project': project, 'kind': kind},
@@ -125,6 +130,7 @@ async def kept_photo_sets(
         text(
             'SELECT m.entity_key, m.photo_key FROM memory_details d '
             'JOIN entity_state s ON s.entity_key = d.entity_key '
+            "AND s.project_id = :project AND s.kind = 'memory' "
             'JOIN memory_member_details m ON m.entity_key = d.entity_key '
             "WHERE d.project_id = :project AND (s.state = 'saved' OR d.seen_at >= :since)"
         ),

@@ -205,9 +205,11 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'SELECT render_key, photo_key FROM render_members WHERE render_key = ANY(%(keys)s)',
     ),
     (
-        'pk_renders',
+        'pk_renders|ix_renders_file',
         'renders',
-        # renders.mark_swept: the stale renders of a page
+        # renders.mark_swept: the stale renders of a page. The filter is the partial index's own
+        # predicate, so on a small table the planner reads that index (a skip scan on render_key);
+        # on a large one the primary key. Either one is an index read; a seq scan is the failure.
         ("UPDATE renders SET status = 'stale', stale_at = now(), file_deleted_at = now() "
         "WHERE render_key = ANY(%(keys)s) AND status = 'done' AND file_deleted_at IS NULL "
         'RETURNING render_key'),
@@ -449,7 +451,7 @@ def test_each_chapter_five_statement_uses_its_index_and_never_scans_its_table(
 ) -> None:
     conn, params = planner
     found = explain(conn, statement, params)
-    assert index in found, f'{index} is not used:\n{found}'
+    assert any(name in found for name in index.split('|')), f'{index} is not used:\n{found}'
     assert f'Seq Scan on {table}' not in found, found
     assert f'Parallel Seq Scan on {table}' not in found, found
 

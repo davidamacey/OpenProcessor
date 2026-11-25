@@ -8,14 +8,16 @@ the build removes a photo from every answer at once.
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
 * ``list_page``: ``ix_memory_details_period`` (project, newest period first, keyset), the primary keys of
-  ``entities`` and ``entity_state``. ``total``: the same index, counted up to a cap, with one probe of
-  the primary key of ``membership_state`` (leading ``entity_key``) and of ``photo_state`` per memory
-  for its eligible photo.
+  ``entities`` and ``entity_state``. ``total``: the project's ``memory_details`` (the same index's project
+  prefix), counted up to a cap by a ``LIMIT``, with one probe per memory for an eligible photo (``membership_state``
+  by ``entity_key``: its primary key or the partial ``ix_membership_state_weight``, then the primary key of
+  ``photo_state``); ``entity_state`` is joined, bounded by project and kind, only when the list is narrowed
+  by state.
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
-* ``member_page``, ``eligible_covers``: the primary key of ``membership_state`` (leads with
-  ``entity_key``), the primary keys of ``photo_state`` and ``memory_member_details``.
+* ``member_page``, ``members_among``, ``eligible_covers``: ``membership_state`` by ``entity_key`` (its
+  primary key, or a partial index that leads with it), the primary keys of ``photo_state`` and ``memory_member_details``.
 """
 
 from __future__ import annotations
@@ -127,20 +129,33 @@ async def total(
 
     A memory counts only when at least one of its photos passes the eligibility conjuncts now, so the
     number never includes a memory whose photos are all hidden by a rule, a trash or a stack (a count
-    never reveals what the list does not show)."""
+    never reveals what the list does not show). The state of a memory is read (``entity_state``, bounded
+    by project and kind) only when the list is narrowed by it."""
+    by_state = (
+        'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
+        "AND es.kind = 'memory' AND es.state = CAST(:state AS text) "
+        if state is not None
+        else ''
+    )
     sql = (
-        'SELECT count(*) FROM (SELECT 1 FROM memory_details d '  # nosec B608  constant fragments; values are bound
-        'JOIN entity_state es ON es.entity_key = d.entity_key '
+        f'SELECT count(*) FROM (SELECT 1 FROM memory_details d {by_state}'  # nosec B608  constant fragments; values are bound
         # One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership.
         'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
         "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
         f'{_and(where)} LIMIT 1) shown ON true '
-        f'WHERE d.project_id = :project {_FILTERS}LIMIT :cap) c'
+        'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
+        'LIMIT :cap) c'
     )
     value = (
         await session.execute(
             text(sql),
-            {**params, 'project': project, 'state': state, 'kind': kind, 'cap': TOTAL_CAP + 1},
+            {
+                **params,
+                'project': project,
+                'kind': kind,
+                'cap': TOTAL_CAP + 1,
+                **({} if state is None else {'state': state}),
+            },
         )
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
@@ -195,6 +210,25 @@ async def member_page(
         text(sql), {**params, 'entity': entity_key, 'project': project, 'limit': limit}
     )
     return [MemberRow(r.photo_key, r.chapter_idx, r.role, r.caption, r.reasons) for r in rows]
+
+
+async def members_among(
+    session: AsyncSession, entity_key: int, photo_keys: Sequence[int]
+) -> set[int]:
+    """The photos among ``photo_keys`` that are members of the memory, whoever put them there: the
+    generator's machine members are the ones a person takes out (the primary key of
+    ``membership_state``)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        text(
+            'SELECT subject_key FROM membership_state WHERE entity_key = :entity '
+            "AND subject_kind = 'photo' AND subject_key = ANY(CAST(:keys AS bigint[]))"
+        ),
+        {'entity': entity_key, 'keys': wanted},
+    )
+    return {int(r.subject_key) for r in rows}
 
 
 async def eligible_covers(

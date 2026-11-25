@@ -19,11 +19,11 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _plan_seed import analyse
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from src.config.project_context import bind_project
 from src.db.repos import (
     library_memory_person_reads as person_reads,
     library_memory_reads as reads,
@@ -32,6 +32,8 @@ from src.db.repos import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
+from src.services.projects.records import record_from_row
+from src.services.projects.store import get_row
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -47,7 +49,23 @@ LARGE = {
     'face_state',
     'memory_member_details',
 }
-WHOLE_LIBRARY = {'month counts': {'photo_state'}}
+WHOLE_LIBRARY = {
+    # every photo's processed state decides whether it counts, so the month counts read each photo, its
+    # ledger rows and (to tell "no face" from "faces not grouped") the photo_key of every face
+    'month counts': {'photo_state', 'faces'},
+    # these read the state of every memory of the project (a kind's dismissals, the saved ones, the
+    # list of one state): the join is bounded by project_id and kind = 'memory', but in the fixture
+    # 2,000 of the ~3,100 rows of entity_state are memories, so reading the table whole is the plan
+    # that touches the fewest pages; entity_state holds named things (memories, events, people,
+    # keywords, albums), never one row per photo
+    'kind history': {'entity_state'},
+    'kept photo sets': {'entity_state'},
+    'list total of a state': {'entity_state'},
+}
+MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
+"""The statements that read the photos of one entity: its primary key prefix, or one of the two partial
+indexes that lead with ``entity_key`` and carry the statement's ``subject_kind = 'photo'``; each is
+bounded by the entity, and the planner takes whichever its statistics make cheaper."""
 MEMORIES = 2_000
 EVENTS = 300
 PEOPLE = 100
@@ -119,10 +137,10 @@ def library(pg):
                 (project,),
             )
             conn.execute(
-                'INSERT INTO entity_edges (entity_key, subject_kind, subject_key, analyser_id) '
-                "SELECT s.entity_key, 'photo', s.subject_key, %s FROM membership_state s JOIN "
-                "entities e ON e.entity_key = s.entity_key AND e.kind = 'memory' "
-                'WHERE s.project_id = %s',
+                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+                "analyser_id) SELECT s.entity_key, s.project_id, 'photo', s.subject_key, %s "
+                'FROM membership_state s JOIN entities e ON e.entity_key = s.entity_key AND '
+                "e.kind = 'memory' WHERE s.project_id = %s",
                 (gen, project),
             )
             conn.execute(
@@ -140,7 +158,9 @@ def library(pg):
                 'WHERE f.project_id = %s',
                 (project, PEOPLE, project),
             )
-        analyse(
+        # VACUUM ANALYZE, not ANALYZE: the rows above are new, so without the visibility map the planner
+        # cannot read ix_faces_photo_key as an index-only scan and reads the heap of faces instead
+        seed.seed.vacuum(
             conn,
             'entities',
             'entity_state',
@@ -172,7 +192,8 @@ def _check(conn: Any, name: str, index: str | None, statement: str, params: Any)
         problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
     allowed = WHOLE_LIBRARY.get(name, set())
     problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
+        f'{name}: sequential scan of {n["Relation Name"]} (plan rows {n.get("Plan Rows")}, '
+        f'filter {n.get("Filter")}); the plan used {sorted(map(str, used))}'
         for n in nodes
         if n['Node Type'] == 'Seq Scan'
         and n.get('Relation Name') in LARGE
@@ -209,8 +230,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
 
     event.listen(Engine, 'before_cursor_execute', capture)
     try:
-        async with async_session_factory()() as session:
-            e = await eligibility(session, project)
+        ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
+        # eligibility reads the library's meanings document, a config-store read of the bound project
+        with bind_project(record_from_row(await get_row(slug))):
+            async with async_session_factory()() as session:
+                e = await eligibility(session, project)
         photos = list(range(1_000, 1_100))
         first = dt.datetime.combine(dt.date(2020, 3, 1), dt.time.min)
         window = [(first, first + dt.timedelta(days=7))]
@@ -237,12 +261,12 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             where, params = e.where, e.params
             await step(
                 'eligible counts',
-                'pk_membership_state',
+                MEMBERS_OF_ENTITY,
                 reads.eligible_counts(session, project, events, where, params),
             )
             await step(
                 'eligible members',
-                'pk_membership_state',
+                MEMBERS_OF_ENTITY,
                 reads.eligible_members(session, project, events[:1], where, params, 5_000),
             )
             await step(
@@ -254,7 +278,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step('taken bounds', 'ix_photo_state_taken', reads.taken_bounds(session, project))
             page = await step(
                 'event rows',
-                'ix_event_details_range',
+                'ix_event_details_range|pk_event_details',
                 reads.event_rows(session, project, 'event', None, 500),
             )
             await step(
@@ -272,7 +296,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             )
             await step(
                 'photo weights',
-                'pk_photo_state',
+                'pk_photo_state|ix_photo_state_added',
                 reads.photo_weights(session, project, e.weight_sql, params, photos),
             )
             await step(
@@ -348,10 +372,20 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     session, project, state='suggested', kind='period', after=None, limit=51
                 ),
             )
+            # memory_details holds only this project's memories in the fixture, so its project predicate
+            # keeps every row and the plan reads them up to the cap of the LIMIT (no index to name on it);
+            # the index the statement is held to is the probe per memory for an eligible photo
             await step(
                 'list total',
-                'ix_memory_details_period',
+                MEMBERS_OF_ENTITY,
                 views.total(session, project, state=None, kind=None, where=where, params=params),
+            )
+            await step(
+                'list total of a state',
+                MEMBERS_OF_ENTITY,
+                views.total(
+                    session, project, state='suggested', kind='period', where=where, params=params
+                ),
             )
             await step(
                 'memory by its id',
@@ -363,6 +397,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'member page',
                 'pk_membership_state',
                 views.member_page(session, project, keys[0], where, params, 500),
+            )
+            await step(
+                'members among',
+                MEMBERS_OF_ENTITY,
+                views.members_among(session, keys[0], photos),
             )
             await step(
                 'eligible covers',

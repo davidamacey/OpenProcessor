@@ -524,19 +524,47 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
             'dry_run': True,
         }
     },
-    # lane L-A6: the library map and search suggestions
-    ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
-    ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
-    # lanes L-C3a, L-C4a: the world's one memory (revision 1, two eligible photos) and its timeline
+    # memories: the world's memory holds its first two photos; the first is taken out, the second stays
     ('PATCH', '/library/memories/{memory_id}'): lambda _p: {
-        'json': {'title': 'sweep-title', 'expected_revision': 1}
+        'json': {'title': 'sweep-renamed', 'expected_revision': 1}
     },
     ('POST', '/library/memories/{memory_id}/photos/remove'): lambda p: {
         'json': {'image_ids': [p['image_id']]}
     },
     ('PUT', '/library/memories/{memory_id}/timeline'): lambda p: {
-        'json': {'timeline': _timeline_document(p['image_id']), 'expected_revision': 0}
+        'json': {'timeline': _timeline_document(p['member_image_id']), 'expected_revision': 0}
     },
+    ('POST', '/library/events/rebuild'): lambda _p: {'json': {'scope': 'incremental'}},
+    # the holidays of a year (no country is set, so the list is empty)
+    ('GET', '/library/holidays'): lambda _p: {'params': {'year': 2019}},
+    # assisted culling: a dry run of the first photo, and the profile saved from nothing (revision 0)
+    ('POST', '/library/culling/apply'): lambda p: {
+        'json': {
+            'selection': {'image_ids': [p['image_id']]},
+            'accept': 'both',
+            'dry_run': True,
+        }
+    },
+    ('PUT', '/library/culling/profile'): lambda _p: {
+        'json': {'thresholds': {}, 'weights': {}, 'expected_revision': 0}
+    },
+    ('PATCH', '/library/settings'): lambda p: {
+        'json': {'memories_enabled': True, 'expected_revision': int(p['settings_revision'])}
+    },
+    # stacks: the world's stack holds its third and fourth photos; a new one joins the last two
+    ('POST', '/library/stacks'): lambda p: {
+        'json': {'image_ids': [p['new_stack_image_id'], p['new_stack_other_image_id']]}
+    },
+    ('POST', '/library/stacks/{group_id}/keep_top'): lambda _p: {'json': {'dry_run': True}},
+    ('POST', '/library/stacks/{group_id}/top'): lambda p: {
+        'json': {
+            'image_id': p['stack_pick_image_id'],
+            'expected_revision': int(p['stack_revision']),
+        }
+    },
+    # lane L-A6: the library map and search suggestions
+    ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
+    ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
     # lane L-C4b: a render of the world's memory (the render and its file are the world's own)
     ('POST', '/library/memories/{memory_id}/renders'): lambda _p: {
         'json': {'preset': 'landscape_1080p'}
@@ -564,10 +592,18 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/operations/{op_id}/undo'): (
         "the world's operation holds no claim: the route only marks it undone"
     ),
+    ('POST', '/library/culling/apply'): 'dry run: the marks it would write are counted',
+    ('PUT', '/library/culling/profile'): (
+        'writes a configuration revision and queues the new ranking, rows the witness does not count'
+    ),
+    ('PATCH', '/library/settings'): 'writes the settings row, which the witness does not count',
+    (
+        'POST',
+        '/library/stacks/{group_id}/keep_top',
+    ): 'dry run: the photos it would trash are counted',
+    ('POST', '/library/memories/build'): 'queues a job (a row of jobs); the job makes the memories',
+    ('POST', '/library/events/rebuild'): 'queues a job (a row of jobs); the job groups the events',
     ('POST', '/library/sidecars/export'): (
         'queues a job (a row of jobs); the sidecar files are made by the front in the store'
-    ),
-    ('POST', '/library/memories/build'): (
-        'queues a job (a row of jobs); the memories are made by the worker'
     ),
 }
