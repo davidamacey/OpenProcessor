@@ -113,6 +113,8 @@ INSPECT_JS = """
     return !!holder && holder.getAttribute('title').includes(text(el));
   };
   const clipped = (el) => {
+    // A field scrolls its value; focusing it shows the rest.
+    if (el.matches('input, textarea, select')) return false;
     const cs = getComputedStyle(el);
     const ellipsis = cs.textOverflow === 'ellipsis';
     const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || ellipsis;
