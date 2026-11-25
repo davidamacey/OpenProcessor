@@ -227,7 +227,11 @@ def test_the_meaning_item_names_its_group_and_cap() -> None:
         'group',
         'count',
         'count_capped',
+        'threshold',
     } == set(wire.MeaningItem.model_fields)
+    assert wire.MeaningItem.model_validate(_example(wire.MeaningItem)).threshold == 'measured'
+    with pytest.raises(ValidationError):
+        wire.MeaningItem.model_validate({**_example(wire.MeaningItem), 'threshold': 'guessed'})
 
 
 # --- memories, moods, music --------------------------------------------------------
