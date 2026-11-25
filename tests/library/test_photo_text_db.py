@@ -12,6 +12,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _records_world import make_project_row
 from sqlalchemy import text
 
 from src.db.repos.search_copy import refresh
@@ -19,7 +20,6 @@ from src.db.repos.text_search import put_photo_text
 from src.db.session import async_session_factory, project_tx
 
 
-pytest_plugins = ['_records_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
@@ -66,7 +66,9 @@ def _line(words: str, y: float) -> dict[str, Any]:
 
 
 @pytest.fixture
-def seeded(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, int, int, int]:
+def seeded(pg_env: Any) -> tuple[uuid.UUID, int, int, int, int]:
+    # not the ``world`` fixture: the library conftest overrides that name with an eight-photo dict
+    world = make_project_row(pg_env, f'text-{uuid.uuid4().hex[:8]}')
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         reader = _reader(conn)
         first = _photo(conn, world, 'p0')
