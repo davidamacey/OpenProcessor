@@ -149,6 +149,16 @@ INSPECT_JS = """
     }
     return x1 > x0 ? { width: x1 - x0, height: y1 - y0 } : null;
   };
+  // A box that scrolls and is in the tab order only so the keyboard can scroll it (axe's
+  // `scrollable-region-focusable`): a section, group or region, not something to press.
+  const NATIVE = 'button, a[href], input, select, textarea, summary, [role=button], [role=link], '
+    + '[role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=checkbox], '
+    + '[role=radio], [role=switch], [role=combobox], [role=option], [role=listbox]';
+  const scrollRegion = (el) => {
+    if (el.matches(NATIVE) || !el.matches('[tabindex]:not([tabindex="-1"])')) return false;
+    const cs = getComputedStyle(el);
+    return ['auto', 'scroll'].includes(cs.overflowX) || ['auto', 'scroll'].includes(cs.overflowY);
+  };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
     const own = el.getBoundingClientRect();
@@ -176,6 +186,8 @@ INSPECT_JS = """
       inline_link: el.tagName === 'A' && cs.display === 'inline' && !rowBlock,
       main_act: el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
         || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit'),
+      scroll_region: scrollRegion(el),
+      pressed: el.getAttribute('aria-pressed') === 'true',
       hover_only: !el.checkVisibility({ opacityProperty: true }),
       visually_hidden: visuallyHidden(el),
       // A box drawn on a photo is as large as the object it marks (WCAG 2.5.8, "essential"); the
@@ -213,10 +225,16 @@ FOCUS_REVEAL_WAIT_MS = 600
 """How long a control hidden at rest may take to show after focus (a CSS opacity transition)."""
 
 
-def inspect_page(page: Any) -> dict[str, Any]:
-    """What the page's controls look like and sound like; no judgment."""
+def inspect_page(page: Any, *, focus_reveal: bool = True) -> dict[str, Any]:
+    """What the page's controls look like and sound like; no judgment.
+
+    `focus_reveal=False` skips the keyboard-focus check of controls hidden at rest, which costs up
+    to a second and a half for each kind of hidden control; only the audit of how the controls look
+    needs its answer (`hover_only`), pressing them does not.
+    """
     data: dict[str, Any] = page.evaluate(INSPECT_JS)
-    _clear_focus_revealed(page, data['controls'])
+    if focus_reveal:
+        _clear_focus_revealed(page, data['controls'])
     return data
 
 

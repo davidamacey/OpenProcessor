@@ -58,6 +58,11 @@
     children,
     ...rest
   }: Props = $props();
+
+  // Read while the component is created, before its content mounts: a field inside that takes
+  // focus on mount would otherwise be taken for the opener, and focus would be lost on close.
+  const opener =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
 </script>
 
 <div
@@ -70,7 +75,7 @@
   aria-label={label}
   tabindex="-1"
   use:enter
-  use:trapFocus={{ onEscape: onclose }}
+  use:trapFocus={{ onEscape: onclose, returnTo: opener }}
 >
   <!-- The scrim is a separate, screen-reader-hidden layer rather than a click
        handler on the dialog itself: the keyboard route to dismiss is Escape,

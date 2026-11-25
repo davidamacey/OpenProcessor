@@ -449,10 +449,18 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
         vectors = unit_rows(np.asarray(out[wire.FACE_EMBEDDINGS], np.float32).reshape(-1, 512))
     boxes, landmarks, scores = boxes[keep], landmarks[keep], scores[keep]
     w, h = eng.width, eng.height
+    # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
+    # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
+    # area left inside the frame is dropped with its row of every list.
+    norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
+    inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
+    boxes, norm, landmarks, scores = boxes[inside], norm[inside], landmarks[inside], scores[inside]
+    if embedded:
+        vectors = vectors[inside]
     result: dict[str, Any] = {
         'status': 'success',
         'num_faces': len(boxes),
-        'face_boxes': (boxes / np.array([w, h, w, h], np.float32)).tolist(),
+        'face_boxes': norm.tolist(),
         'face_scores': scores.tolist(),
         'face_landmarks': (landmarks / np.array([w, h] * 5, np.float32)).tolist(),
         'face_quality': _quality(boxes, h, w).tolist(),

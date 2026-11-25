@@ -33,7 +33,7 @@
         <span class="font-semibold">{i.severity}</span>
         {#if showField && i.field}<code class="ml-1 opacity-80">{i.field}</code>{/if}
         <span class="ml-1">{i.message}</span>
-        <code class="ml-1 text-caption opacity-60">{i.code}</code>
+        <code class="ml-1 text-caption text-fg-3">{i.code}</code>
         {#if i.bypassable}<span class="ml-1 text-caption opacity-80"
             >(can be overridden)</span
           >{/if}

@@ -287,7 +287,7 @@
         <p class="text-meta text-danger-text">Error: {job.error}</p>
       {/if}
       {#if job.error_detail}
-        <p class="text-meta text-danger-text/80" data-testid="auto-label-error-detail">
+        <p class="text-meta text-danger-text" data-testid="auto-label-error-detail">
           {job.error_detail}
         </p>
       {/if}

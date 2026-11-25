@@ -99,11 +99,18 @@
             </p>
           {/if}
           <div>
+            <!-- aria-disabled, not disabled: pressing Format turns it off, and a disabled
+                 button drops the keyboard's place on the page. -->
             <button
               type="button"
               class="btn btn-sm"
-              disabled={ed.bodyError !== null}
-              onclick={() => ed.format()}>Format</button
+              aria-disabled={!ed.canFormat}
+              title={ed.bodyError !== null
+                ? 'The text is not valid JSON yet'
+                : ed.canFormat
+                  ? undefined
+                  : 'Already formatted'}
+              onclick={() => ed.canFormat && ed.format()}>Format</button
             >
           </div>
         </section>
@@ -119,7 +126,13 @@
               activating = true;
             }}
           />
-          <div class="max-h-[34rem] min-w-0 overflow-y-auto">
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div
+            class="relative max-h-[34rem] min-w-0 overflow-y-auto"
+            role="group"
+            tabindex="0"
+            aria-label="Field help"
+          >
             <PresetSchemaHelp schema={ed.active.schema} error={ed.active.schemaError} />
           </div>
         </div>

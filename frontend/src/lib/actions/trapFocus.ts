@@ -33,6 +33,12 @@ function focusable(node: HTMLElement): HTMLElement[] {
 
 export interface TrapFocusOptions {
   onEscape?: () => void;
+  /**
+   * What gets focus back on destroy. By default the element focused when the action runs, which
+   * is too late for a dialog whose content takes focus while it mounts (an autofocused field is
+   * focused before the dialog's own action runs, so it would be taken for the opener).
+   */
+  returnTo?: HTMLElement | null;
 }
 
 interface OpenTrap {
@@ -59,7 +65,8 @@ function onDocumentKeydown(e: KeyboardEvent): void {
 export function trapFocus(node: HTMLElement, opts: TrapFocusOptions = {}) {
   let options = opts;
   const previouslyFocused =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    opts.returnTo ??
+    (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   function onKeydown(e: KeyboardEvent): void {
     if (e.key === 'Escape') {

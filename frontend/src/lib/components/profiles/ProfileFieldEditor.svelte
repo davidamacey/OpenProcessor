@@ -101,8 +101,11 @@
 </script>
 
 <div
-  class="flex flex-col gap-1.5 border-t border-line pt-3 first:border-0 first:pt-0"
-  class:opacity-60={applies === false}
+  class="flex flex-col gap-1.5 border-t border-line pt-3 first:border-0 first:pt-0 {applies ===
+  false
+    ? 'border-l-2 border-l-warn-line pl-3'
+    : ''}"
+  data-applies={applies === false ? 'false' : undefined}
   data-testid="profile-field"
   data-field={field.field}
   data-type={field.type}
@@ -125,7 +128,7 @@
     {#if rangeText}· {rangeText}{/if}
   </p>
   {#if applies === false}
-    <p class="text-caption text-warn-text/80" data-testid="field-not-applied">
+    <p class="text-caption text-warn-text" data-testid="field-not-applied">
       Not used by the saved revision ({field.applies_when} is off).
     </p>
   {/if}

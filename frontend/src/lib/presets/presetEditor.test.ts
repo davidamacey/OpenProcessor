@@ -131,4 +131,16 @@ describe('PresetEditor', () => {
     ed.format();
     expect(ed.bodyText).toBe('{"version":');
   });
+
+  it('format is offered only while it would change the text', async () => {
+    const { ed } = setup();
+    await ed.load();
+    expect(ed.canFormat).toBe(false);
+    ed.setBodyText('{"version":1}');
+    expect(ed.canFormat).toBe(true);
+    ed.format();
+    expect(ed.canFormat).toBe(false);
+    ed.setBodyText('{"version":');
+    expect(ed.canFormat).toBe(false);
+  });
 });

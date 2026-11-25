@@ -17,20 +17,35 @@ function svelteFiles(dir: string): string[] {
   });
 }
 
-const OPENING_TAG = /<(?:section|div)\b[^<>]*\boverflow-x-auto\b[^<>]*>/g;
+// A listbox or menu handles its own keys (arrows), so it is not a plain scroller.
+const OWN_KEYS = /\brole="(?:listbox|menu|tree|grid)"/;
+const OPENING_TAG = /<(?:section|div)\b[^<>]*\boverflow-[xy]-auto\b[^<>]*>/g;
+
+function scrollerTags(): { file: string; tag: string }[] {
+  const root = new URL('.', import.meta.url).pathname.replace(/\/lib\/$/, '/');
+  return svelteFiles(root).flatMap((file) =>
+    (readFileSync(file, 'utf8').match(OPENING_TAG) ?? [])
+      .filter((tag) => !OWN_KEYS.test(tag))
+      .map((tag) => ({ file: file.slice(root.length), tag: tag.replace(/\s+/g, ' ') })),
+  );
+}
 
 describe('named scroll regions', () => {
   it('are focusable', () => {
-    const root = new URL('.', import.meta.url).pathname.replace(/\/lib\/$/, '/');
-    const bare: string[] = [];
-    for (const file of svelteFiles(root)) {
-      const text = readFileSync(file, 'utf8');
-      for (const tag of text.match(OPENING_TAG) ?? []) {
-        if (/\baria-label=/.test(tag) && !/\btabindex="0"/.test(tag)) {
-          bare.push(`${file.slice(root.length)}: ${tag.replace(/\s+/g, ' ')}`);
-        }
-      }
-    }
+    const bare = scrollerTags().filter(
+      ({ tag }) => /\baria-label=/.test(tag) && !/\btabindex="0"/.test(tag),
+    );
     expect(bare).toEqual([]);
+  });
+
+  // A table's hidden "Actions" label (`sr-only`) is absolutely positioned. Its box is the scroller
+  // only when the scroller is positioned; otherwise the label sits at the far end of the table,
+  // outside the scroller's clip, and widens the whole page (565 px at a 430 px window).
+  it('that are in the tab order clip their hidden labels (are positioned)', () => {
+    const loose = scrollerTags().filter(
+      ({ tag }) =>
+        /\btabindex="0"/.test(tag) && !/\b(?:relative|absolute|fixed)\b/.test(tag),
+    );
+    expect(loose).toEqual([]);
   });
 });

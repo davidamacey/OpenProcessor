@@ -91,7 +91,11 @@
     {:else}
       {@const l = list.list}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <section class="surface overflow-x-auto p-4" tabindex="0" aria-label="Profiles">
+      <section
+        class="surface relative min-w-0 overflow-x-auto p-4"
+        tabindex="0"
+        aria-label="Profiles"
+      >
         <table class="w-full text-left text-body" data-testid="profiles-table">
           <thead class="text-meta text-fg-3">
             <tr>
