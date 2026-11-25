@@ -56,6 +56,15 @@ describe('Modal', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('returns focus to the opener when a field inside took focus as the dialog opened', async () => {
+    render({ autofocus: true });
+    await Promise.resolve();
+    expect(document.activeElement).toBe(target!.querySelector('#field'));
+    unmount(instance!);
+    instance = undefined;
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('closes on Escape', () => {
     const onclose = vi.fn();
     render({ onclose });
