@@ -26,8 +26,8 @@ The count of every sink is read before and after each chunk and summed in the jo
 the job's result and the audit row (kind ``identity_text``) hold counts only, and a run that stops early
 (an error, a cancel) writes the same row flagged ``failed``. The job belongs to the exclusive group
 ``region_text_write``, so no re-read or vote runs while it does (the lease), and the write gate
-(``identity_text_gate``) keeps a new reading out while the mode stays ``off``; the mode is read again in
-every chunk. A killed job resumes after the last finished chunk: a chunk that ran twice finds nothing to
+(``identity_text_gate``) keeps a new reading out while the mode stays ``off``; the mode and the scope are
+read again in every chunk. A killed job resumes after the last finished chunk: a chunk that ran twice finds nothing to
 remove the second time.
 """
 
@@ -168,13 +168,14 @@ async def count_project(
 async def _walk(
     ctx: JobContext,
     project: uuid.UUID,
-    classes: tuple[str, ...],
     row: repo.JobRow,
     after: int,
     paused: bool,
 ) -> tuple[repo.JobRow, bool]:
     """The chunks, in photo key order, each its own transaction; the row with its counts and whether
-    every photo was reached (a cancel stops at a chunk boundary and says no)."""
+    every photo was reached (a cancel stops at a chunk boundary and says no). The scope is read
+    again in every chunk, so a profile changed during a long run is followed, and one that no longer
+    marks identity text stops the run."""
     finished = False
     while not finished and not ctx.cancelled():
         async with ctx.session() as session:
@@ -182,6 +183,7 @@ async def _walk(
             photos = await rows.photo_page(session, project, after, CHUNK)
             finished = not photos
             if photos:
+                classes = await purge_scope(session, project)
                 await repo.set_guard(session, row.id)
                 counts = runner.added(
                     row.counts, **await purge_chunk(session, project, photos, classes)
@@ -201,11 +203,11 @@ async def run_purge_job(ctx: JobContext) -> dict[str, int]:
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
             await _require_off(session, project)
-            classes = await purge_scope(session, project)
+            await purge_scope(session, project)
         resume = ctx.resume_from or {}
         row = await runner.open_row(ctx.job_id, project, runner.IDENTITY_TEXT)
         if row.state == repo.RUNNING:
-            row = await _run_held(ctx, project, classes, row, resume)
+            row = await _run_held(ctx, project, row, resume)
         totals = runner.sum_rows([row], NAMES)
     logger.info('identity_text_purge', **totals)
     return totals
@@ -214,19 +216,20 @@ async def run_purge_job(ctx: JobContext) -> dict[str, int]:
 async def _run_held(
     ctx: JobContext,
     project: uuid.UUID,
-    classes: tuple[str, ...],
     row: repo.JobRow,
     resume: dict[str, int],
 ) -> repo.JobRow:
     """Walk the chunks with the region stage held, then settle the erasure row: ``done`` and audited
-    when every photo was reached, ``failed`` and audited (counts so far) on an error or a cancel."""
+    when every photo was reached, ``failed`` and audited (counts so far) on an error or a cancel.
+    Whether this run made the pause is checkpointed before the first chunk, so a run that dies in
+    the first chunk and resumes still lifts the pause it made."""
     settled = False
     try:
         ours = None if 'paused' not in resume else bool(resume['paused'])
+        after = int(resume.get('after', 0))
         with region_stage_held(ours) as paused:
-            row, finished = await _walk(
-                ctx, project, classes, row, int(resume.get('after', 0)), paused
-            )
+            await ctx.checkpoint({'after': after, 'paused': int(paused)})
+            row, finished = await _walk(ctx, project, row, after, paused)
         if finished:
             await runner.finish(ctx.job_id, runner.IDENTITY_TEXT, NAMES)
         else:

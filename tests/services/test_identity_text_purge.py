@@ -316,7 +316,11 @@ async def test_the_job_walks_the_photos_by_key_sums_the_counts_and_audits_once(
     ctx = FakeCtx()
     totals = await purge.run_purge_job(ctx)  # type: ignore[arg-type]
     assert job['after'] == [0, 2, 3]
-    assert ctx.checkpoints == [{'after': 2, 'paused': 1}, {'after': 3, 'paused': 1}]
+    assert ctx.checkpoints == [
+        {'after': 0, 'paused': 1},
+        {'after': 2, 'paused': 1},
+        {'after': 3, 'paused': 1},
+    ]
     assert job['guards'] == 2
     assert job['stored'][-1]['before_box_texts'] == 3
     assert (totals['before_box_texts'], totals['after_box_texts']) == (3, 0)
@@ -339,6 +343,83 @@ async def test_a_pause_the_owner_set_before_stays_set(job: dict[str, Any]) -> No
     await purge.run_purge_job(ctx)  # type: ignore[arg-type]
     assert job['pauses'] == [('pause', None), ('resume', False)]
     assert ctx.checkpoints[0]['paused'] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_pause_this_run_made_is_checkpointed_before_the_first_chunk(
+    job: dict[str, Any],
+) -> None:
+    class Ctx(FakeCtx):
+        photo_pages_read_at_first_checkpoint: int | None = None
+
+        async def checkpoint(self, cursor: dict[str, int]) -> None:
+            if self.photo_pages_read_at_first_checkpoint is None:
+                self.photo_pages_read_at_first_checkpoint = len(job['after'])
+            await super().checkpoint(cursor)
+
+    ctx = Ctx()
+    await purge.run_purge_job(ctx)  # type: ignore[arg-type]
+    assert ctx.photo_pages_read_at_first_checkpoint == 0
+    assert ctx.checkpoints[0] == {'after': 0, 'paused': 1}
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_died_in_its_first_chunk_resumes_and_lifts_the_pause_it_made(
+    job: dict[str, Any],
+) -> None:
+    job['chunk_error'] = RuntimeError('killed in the first chunk')
+    first = FakeCtx()
+    with pytest.raises(RuntimeError, match='first chunk'):
+        await purge.run_purge_job(first)  # type: ignore[arg-type]
+    assert first.checkpoints == [{'after': 0, 'paused': 1}]
+    job['chunk_error'] = None
+    job['already_paused'] = True  # the first run's flag is still on the disk
+    job['pauses'].clear()
+    job['pages'] = [[]]
+    await purge.run_purge_job(FakeCtx(first.checkpoints[-1]))  # type: ignore[arg-type]
+    assert job['pauses'] == [('pause', True), ('resume', True)]
+
+
+@pytest.mark.asyncio
+async def test_the_scope_is_read_again_in_every_chunk(
+    job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = iter(
+        [
+            SimpleNamespace(identity_text=True, parent_classes=frozenset({'car'})),
+            SimpleNamespace(identity_text=True, parent_classes=frozenset({'car'})),
+            SimpleNamespace(identity_text=True, parent_classes=frozenset({'bus'})),
+        ]
+    )
+
+    async def profile(_session: Any, _project: uuid.UUID) -> Any:
+        return next(profiles)
+
+    monkeypatch.setattr(purge, 'active_region_profile', profile)
+    await purge.run_purge_job(FakeCtx())  # type: ignore[arg-type]
+    assert job['scopes'] == [('car',), ('bus',)]
+
+
+@pytest.mark.asyncio
+async def test_a_profile_that_stops_marking_identity_text_mid_run_stops_the_run(
+    job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = iter(
+        [
+            SimpleNamespace(identity_text=True, parent_classes=frozenset({'car'})),
+            SimpleNamespace(identity_text=True, parent_classes=frozenset({'car'})),
+            SimpleNamespace(identity_text=False, parent_classes=frozenset()),
+        ]
+    )
+
+    async def profile(_session: Any, _project: uuid.UUID) -> Any:
+        return next(profiles)
+
+    monkeypatch.setattr(purge, 'active_region_profile', profile)
+    with pytest.raises(purge.IdentityTextNotMarkedError):
+        await purge.run_purge_job(FakeCtx())  # type: ignore[arg-type]
+    assert job['failed'] == [('identity_text', purge.NAMES)]
+    assert job['pauses'][-1] == ('resume', True)
 
 
 @pytest.mark.asyncio
@@ -384,7 +465,8 @@ async def test_a_resumed_job_starts_after_its_checkpoint_and_lifts_its_own_pause
 async def test_a_cancelled_job_stops_at_a_chunk_boundary_and_audits_a_failed_row(
     job: dict[str, Any],
 ) -> None:
-    await purge.run_purge_job(FakeCtx(cancel_after=1))  # type: ignore[arg-type]
+    # the checkpoint before the first chunk is the first of two: the run stops after one chunk
+    await purge.run_purge_job(FakeCtx(cancel_after=2))  # type: ignore[arg-type]
     assert job['after'] == [0]
     assert job['finished'] == []
     assert job['failed'] == [('identity_text', purge.NAMES)]
