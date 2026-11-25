@@ -133,6 +133,21 @@ def test_when_nothing_works_the_reason_is_the_first_preferred_mode_that_was_refu
     )
 
 
+def test_a_file_the_scan_read_no_container_from_is_never_prepared() -> None:
+    """A text file saved as ``x.mp4`` is stored with no container: ``ffmpeg.input_args`` refuses it,
+    so no remux or transcode may be offered (it would start a job that can only fail)."""
+    unread = replace(IPHONE, container=None, codec=None, codec_string=None, audio_codec=None)
+    refused = Decision('none', reason='unsupported_input')
+    assert pick(['remux'], facts=unread) == refused
+    assert pick(['transcode'], facts=unread) == refused
+    assert pick(['remux', 'transcode'], facts=unread) == refused
+    assert pick(['original', 'remux', 'transcode'], failed=['original'], facts=unread) == refused
+    assert pick(['original', 'remux', 'transcode'], facts=unread) == Decision('direct', 'video')
+    assert unavailable_note('unsupported_input', unread) == (
+        'This video file could not be read for conversion.'
+    )
+
+
 def test_the_unsupported_modes_never_win_over_a_supported_one_later_in_the_order() -> None:
     assert pick(['transcode', 'original']) == Decision('direct', 'video')
 
