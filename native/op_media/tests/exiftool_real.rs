@@ -121,7 +121,9 @@ async fn capture_lines_for_a_list_of_files() {
 }
 
 /// `OP_MEDIA_RAW_SAMPLE` names a camera RAW with an embedded JPEG (a `.CR2` of raw.pixls.us), and
-/// `OP_MEDIA_PLAIN_SAMPLE` a file that is no RAW (a JPEG): the first gives a JPEG, the second is refused.
+/// `OP_MEDIA_PLAIN_SAMPLE` a file with a RAW name that is a JPEG (a Raspberry Pi `.raw`), and
+/// `OP_MEDIA_TEXT_SAMPLE` a text file: the first gives a JPEG, the second is a picture of its own,
+/// the third is refused.
 #[tokio::test]
 #[ignore = "owed to the sweep: needs the real exiftool and OP_MEDIA_RAW_SAMPLE, OP_MEDIA_PLAIN_SAMPLE"]
 async fn the_real_exiftool_gives_the_jpeg_of_a_raw_and_refuses_a_plain_file() {
@@ -141,6 +143,13 @@ async fn the_real_exiftool_gives_the_jpeg_of_a_raw_and_refuses_a_plain_file() {
     let plain = std::env::var("OP_MEDIA_PLAIN_SAMPLE").expect("OP_MEDIA_PLAIN_SAMPLE");
     assert!(matches!(
         read_embedded_jpeg(&pool, Path::new(&plain), bound)
+            .await
+            .unwrap(),
+        PreviewRead::Itself { file_type } if file_type == "JPEG"
+    ));
+    let text = std::env::var("OP_MEDIA_TEXT_SAMPLE").expect("OP_MEDIA_TEXT_SAMPLE");
+    assert!(matches!(
+        read_embedded_jpeg(&pool, Path::new(&text), bound)
             .await
             .unwrap(),
         PreviewRead::Refused(Embedded::NotRaw { .. })

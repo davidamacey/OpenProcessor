@@ -250,7 +250,7 @@ async def test_originals_present_sends_rust_keys_and_maps_each_entry_in_order() 
 async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_picture() -> None:
     seen: list[Any] = []
     preview = f'projects/12/derived/raw_previews/ab/{SHA}.jpg'
-    a, b = 'source/source_root/a.cr2', 'source/source_root/b.tif'
+    a, b, c = 'source/source_root/a.cr2', 'source/source_root/b.tif', 'source/source_root/c.raw'
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, json.loads(request.content)))
@@ -261,16 +261,18 @@ async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_pi
                 'results': [
                     {'key': a, 'preview_key': preview, 'size': 9, 'created': True},
                     {'key': b, 'error': refusal},
+                    {'key': c, 'preview_key': None, 'size': 77, 'created': False},
                 ]
             },
         )
 
-    got = await _client(handler).raw_preview(12, [a, b])
+    got = await _client(handler).raw_preview(12, [a, b, c])
 
-    assert seen == [('/internal/photo-path/v1/raw_preview', {'project_key': 12, 'keys': [a, b]})]
+    assert seen == [('/internal/photo-path/v1/raw_preview', {'project_key': 12, 'keys': [a, b, c]})]
     assert got == [
         RawPreview(key=f'store/{preview}', size=9, created=True),
         PhotoPathError(key=b, kind='no_embedded_jpeg', detail='this IIQ file carries none'),
+        RawPreview(key=None, size=77, created=False),
     ]
 
 

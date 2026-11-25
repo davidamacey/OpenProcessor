@@ -49,7 +49,7 @@ class FakeFront:
         answer = self.answers[keys[0]]
         if isinstance(answer, Exception):
             raise answer
-        if isinstance(answer, RawPreview):
+        if isinstance(answer, RawPreview) and answer.key is not None:
             target = self.store / answer.key.removeprefix('store/')
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(JPEG)
@@ -130,6 +130,18 @@ async def test_a_refusal_names_the_file_and_the_reason(
     assert caught.value.kind == expected
     assert raw.key in caught.value.detail
     assert 'carries no embedded JPEG' in caught.value.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('name', ['page.raw', 'phone.dng', 'IMG_1.CR2'])
+async def test_a_file_with_a_raw_name_that_is_a_picture_is_decoded_as_it_is(
+    front: FakeFront, name: str
+) -> None:
+    jpeg = _raw(f'source/source_root/shots/{name}')
+    front.answers[jpeg.key] = RawPreview(key=None, size=20, created=False)
+
+    assert await decode_input(jpeg) is jpeg
+    assert front.calls == [(PROJECT, [jpeg.key])]
 
 
 @pytest.mark.asyncio

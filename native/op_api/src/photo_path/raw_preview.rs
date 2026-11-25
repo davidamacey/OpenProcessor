@@ -5,7 +5,9 @@
 //! A lone RAW becomes a photo from this picture: Python hands the preview, not the RAW, to the
 //! frame engine, and the RAW stays the original. The picture is read through the ExifTool pool
 //! ([`op_media::preview::read_embedded_jpeg`]) and made once: a second call for the same content
-//! finds it in the store and reads nothing. A file that is no camera RAW by its content, or a RAW with
+//! finds it in the store and reads nothing. A file with a RAW name that ExifTool reads as a picture
+//! format the engine decodes (a JPEG, a PNG, ...) is that picture: the answer has no `preview_key` and
+//! Python hands the engine the file itself. A file that is no camera RAW by its content, or a RAW with
 //! no JPEG, is that item's `not_a_raw` / `no_embedded_jpeg` error, never a guess from the suffix.
 
 use std::time::Duration;
@@ -40,11 +42,12 @@ struct PreviewRequest {
     keys: Vec<String>,
 }
 
-/// The preview of one RAW: where it is, how big and whether this call made it.
+/// The preview of one RAW: where it is, how big and whether this call made it. A file that is a
+/// picture of its own has no `preview_key` (`null`): the file itself is decoded, `size` is its size.
 #[derive(Debug, Serialize)]
 struct Preview {
     key: String,
-    preview_key: String,
+    preview_key: Option<String>,
     size: u64,
     created: bool,
 }
@@ -70,11 +73,11 @@ async fn preview_of(
 ) -> Result<Preview, ItemError> {
     let path = file_of(state, key.clone()).await?;
     let hashed = path.clone();
-    let (_size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
+    let (file_size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
     let preview_key = StorageKey::raw_preview(project, &sha256);
     let made = |size: u64, created: bool| Preview {
         key: key.to_string(),
-        preview_key: preview_key.to_string(),
+        preview_key: Some(preview_key.to_string()),
         size,
         created,
     };
@@ -94,6 +97,14 @@ async fn preview_of(
         .map_err(|e| pool_failure(&e, "raw preview read"))?;
     let bytes = match read {
         PreviewRead::Jpeg { bytes, .. } => bytes,
+        PreviewRead::Itself { .. } => {
+            return Ok(Preview {
+                key: key.to_string(),
+                preview_key: None,
+                size: file_size,
+                created: false,
+            });
+        }
         PreviewRead::Refused(why) => return Err(refusal(&why)),
     };
     let size = bytes.len() as u64;
@@ -124,7 +135,17 @@ fn refusal(why: &Embedded) -> ItemError {
             ErrorKind::NoEmbeddedJpeg,
             format!("this {file_type} file carries no embedded JPEG"),
         ),
-        Embedded::Largest { .. } => {
+        Embedded::NotAJpeg {
+            file_type,
+            tag,
+            size,
+        } => ItemError::new(
+            ErrorKind::NoEmbeddedJpeg,
+            format!(
+                "this {file_type} file lists {tag} ({size} bytes), but what ExifTool extracts is not a JPEG of that size"
+            ),
+        ),
+        Embedded::Largest { .. } | Embedded::Picture { .. } => {
             ItemError::new(ErrorKind::Failed, "the embedded JPEG was not read")
         }
     }
@@ -161,6 +182,18 @@ mod tests {
             (
                 ErrorKind::NoEmbeddedJpeg,
                 "this IIQ file carries no embedded JPEG".to_owned()
+            )
+        );
+        assert_eq!(
+            refused(Embedded::NotAJpeg {
+                file_type: "CRW".into(),
+                tag: "CanonRaw:JpgFromRaw".into(),
+                size: 21262
+            }),
+            (
+                ErrorKind::NoEmbeddedJpeg,
+                "this CRW file lists CanonRaw:JpgFromRaw (21262 bytes), but what ExifTool extracts is not a JPEG of that size"
+                    .to_owned()
             )
         );
     }

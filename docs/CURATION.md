@@ -102,7 +102,9 @@ ExifTool reads as a camera RAW (CR2, NEF, ARW, DNG, RW2 and the other makers' fo
 `.tiff` whose content is a RAW, such as the `.TIF` of a Phase One back) as photos. What the library shows,
 thumbnails, detects and finds on is the full-size JPEG the camera stored inside the RAW, made once per RAW
 and kept in the project's derived files; the RAW stays the original, is the file the photo records, and is
-what Download sends. A TIFF that is no RAW is read as the TIFF it is. A file ExifTool does not read as a
+what Download sends. A TIFF that is no RAW is read as the TIFF it is, and a file with a RAW name that
+ExifTool reads as a JPEG, PNG, GIF, BMP, WebP or HEIF (a Raspberry Pi `.raw`, a phone's `.dng` that is a
+JPEG) is that picture. A file ExifTool does not read as a
 camera RAW, or a RAW that carries no JPEG, is not made a photo: the run's failures name the file with the
 kind `not_a_raw` or `no_embedded_jpeg` and the reason, and a RAW stays an orphan file of the media pass.
 Erasing the photo erases the picture kept for it.
