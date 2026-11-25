@@ -128,6 +128,46 @@ async fn the_response_loses_its_hop_by_hop_fields_and_keeps_every_cookie() {
     .await;
 }
 
+/// The video routes answer for nginx in front (X-Accel-Redirect): the front must pass the proxy's
+/// `X-Accel-Support` to the Python API and the redirect answer back, header for header, with an
+/// empty body. Neither is a hop-by-hop field, so the forwarder has nothing to do with them.
+#[tokio::test]
+async fn the_accel_support_request_header_and_the_redirect_answer_pass_unchanged() {
+    bounded(
+        "the_accel_support_request_header_and_the_redirect_answer_pass_unchanged",
+        async {
+            let (stub, _control) = start_stub().await;
+            let front = start_front(stub, &[]).await;
+
+            let redirected = send(
+                request(&front, "GET", "/accel")
+                    .header("x-accel-support", "x-accel-redirect")
+                    .header("range", "bytes=0-99")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(redirected.status, StatusCode::OK);
+            assert!(redirected.body.is_empty());
+            let expected = [
+                ("x-accel-redirect", "/_op_store/projects/7/seg_00001.m4s"),
+                ("content-type", "video/mp4"),
+                ("cache-control", "private, max-age=3600"),
+                ("content-disposition", "inline; filename=\"a.mp4\""),
+            ];
+            for (name, value) in expected {
+                assert_eq!(redirected.headers[name], value, "{name}");
+            }
+
+            let streamed = get_path(&front, "/accel").await;
+            assert_eq!(&streamed.body[..], b"streamed by the API");
+            assert!(streamed.headers.get("x-accel-redirect").is_none());
+            front.stop().await;
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn the_upstream_sees_the_host_and_forwarded_fields_the_origin_rule_reads_and_the_peer_as_the_client()
  {
