@@ -201,7 +201,9 @@ class EngineInputContract(_Contract):
 class EngineOutputContract(_Contract):
     """What an engine returns, so consumers check the contract instead of the model name."""
 
-    kind: Literal['end2end_boxes', 'embedding', 'anchors_raw', 'ctc_logits', 'ctc_argmax']
+    kind: Literal[
+        'end2end_boxes', 'embedding', 'anchors_raw', 'ctc_logits', 'ctc_argmax', 'slot_argmax'
+    ]
     shapes: list[list[int]] = Field(min_length=1)  # -1 marks a dynamic dimension
     dtypes: list[Literal['uint8', 'int32', 'int64', 'fp16', 'fp32']] = Field(min_length=1)
 
