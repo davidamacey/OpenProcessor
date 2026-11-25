@@ -31,7 +31,7 @@ from typing import Any
 import psycopg
 import pytest
 import structlog
-from _identity_text_world import STEM, holders, marked_profile, planted
+from _identity_text_world import STEM, holders, marked_profile, planted, switch_mode
 from psycopg import sql
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -46,6 +46,11 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.region_text import VoteReading
 from src.services.curation import identity_text_purge as purge
 from src.services.curation.crop_listing import crop_records_by_ids
+from src.services.curation.identity_text_mode import (
+    IdentityTextOffError,
+    project_mode,
+    require_text_admitted,
+)
 from src.services.curation.region_box_edits import patch_builder
 from src.services.curation.region_text_vote import Frame, VotePlan, vote_rows
 from src.services.record import human
@@ -236,10 +241,23 @@ async def failing_write(project: uuid.UUID, ids: SimpleNamespace) -> IntegrityEr
 
 
 def plant_real_paths(project: uuid.UUID) -> SimpleNamespace:
+    """The vote and the route edit run while the library is in ``raw``, as they would in life (in
+    ``off`` the write gate refuses a reading); the mode goes back to ``off`` afterwards."""
+    asyncio.run(switch_mode(project, 'raw'))
     ids = asyncio.run(_ids(project))
     asyncio.run(vote_in(project, ids))
     asyncio.run(route_edit(project, ids))
+    asyncio.run(switch_mode(project, 'off'))
     return ids
+
+
+async def search_refused(project: uuid.UUID) -> None:
+    """In ``off`` the library's mode reads ``off`` and a search of text on an object is refused."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        mode = await project_mode(session, project)
+    assert mode == 'off'
+    with pytest.raises(IdentityTextOffError):
+        require_text_admitted(mode, marked=True)
 
 
 async def run_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> None:
@@ -290,6 +308,7 @@ def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         assert tables_holding(conn) == set()
     assert set(asyncio.run(holders(project)).values()) == {0}
+    asyncio.run(search_refused(project))
     rendered = logs.app.getvalue()
     assert rendered.strip(), 'nothing was rendered: the log check proved nothing'
     assert STEM not in rendered
