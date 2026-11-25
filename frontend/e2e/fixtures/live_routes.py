@@ -143,13 +143,15 @@ def _first_photo(scope: _Scope) -> str | None:
     return _first(scope, sub, 'photos', 'image_id')
 
 
-def _preset_name(scope: _Scope, api: GetJson) -> str | None:
-    for sub in ('/cluster_profiles', '/assist_loop_presets', '/near_dup_profiles'):
+def _preset(scope: _Scope, api: GetJson) -> tuple[str, str] | None:
+    """`(kind segment, name)` of the first research preset the deployment serves: the name is read
+    from the list of the kind it is opened under, since a name of one kind is a 404 under another."""
+    for slug, sub in _PRESET_LISTS:
         name = _first(scope, sub, 'items', 'name')
         if name:
-            return name
+            return slug, name
     items = api(f'{API_PREFIX}/serving_profiles').get('items') or []
-    return str(items[0]['name']) if items else None
+    return ('serving-profiles', str(items[0]['name'])) if items else None
 
 
 # route (below `/p/[project]`) -> (the id readers, in order of the brackets; whether a missing
@@ -204,8 +206,14 @@ _NO_LIST_ROUTE = {
         '(set it by opening /projects/combine/<job_id> by hand)'
     ),
 }
-# A preset kind the sweep opens its editor on.
+# The preset kind the sweep opens the list page on, and the project-scoped lists of every kind
+# (route segment, list route) the editor page is opened from.
 _PRESET_KIND = 'cluster-profiles'
+_PRESET_LISTS = (
+    ('cluster-profiles', '/cluster_profiles'),
+    ('assist-loop-presets', '/assist_loop_presets'),
+    ('near-dup-profiles', '/near_dup_profiles'),
+)
 
 
 def resolve_routes(
@@ -253,9 +261,13 @@ def _resolve_with_ids(route: str, sub: str, scope: _Scope, api: GetJson, base: s
         if sub == '/settings/presets/[kind]':
             return LiveRoute(route, f'{base}/settings/presets/{_PRESET_KIND}', project=scope.slug)
         if sub == '/settings/presets/[kind]/[name]':
-            name = _preset_name(scope, api)
-            path = None if name is None else f'{base}/settings/presets/{_PRESET_KIND}/{quote(name)}'
-            return _found(route, path, required, scope, 'no cluster profile is served')
+            preset = _preset(scope, api)
+            path = (
+                None
+                if preset is None
+                else f'{base}/settings/presets/{preset[0]}/{quote(preset[1])}'
+            )
+            return _found(route, path, required, scope, 'no research preset is served')
         if sub == '/settings/models/vlm/[name]':
             rows = api(f'{API_PREFIX}/vlm/endpoints').get('endpoints') or []
             path = f'{base}/settings/models/vlm/{quote(str(rows[0]["name"]))}' if rows else None
