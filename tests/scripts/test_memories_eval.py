@@ -136,7 +136,10 @@ class Library:
             return {'memories': cards, 'next_cursor': None}
         if path.startswith('/library/memories/'):
             ids = self.memories[path.rsplit('/', 1)[1]]
-            return {'chapters': [{'photos': [{'image_id': i} for i in ids]}]}
+            return {
+                'chapters': [{'photos': [{'image_id': i} for i in ids]}],
+                'title_source': 'template',
+            }
         if path == '/library/meanings/status':
             return {'state': self.meanings}
         if path.startswith('/library/photos/'):
@@ -220,13 +223,50 @@ def test_exclusion_posts_the_person_wire_subject() -> None:
     ]
 
 
-def _ratings(path: Path, n: int, selection: int = 4, period: int = 2) -> Path:
+def _ratings(
+    path: Path, n: int, selection: int = 4, period: int = 2, source: str = 'template'
+) -> Path:
     with path.open('w', newline='') as h:
         w = csv.writer(h)
-        w.writerow(['memory_id', 'kind', 'photos', *mem.CRITERIA])
+        w.writerow(['memory_id', 'kind', 'title_source', 'title', 'photos', *mem.CRITERIA])
         for i in range(n):
-            w.writerow([f'm{i}', 'period' if i < period else 'trip', 10, selection, 4, 4, 4])
+            kind = 'period' if i < period else 'trip'
+            w.writerow([f'm{i}', kind, source, f'T{i}', 10, selection, 4, 4, 4])
     return path
+
+
+def test_the_rating_sheet_carries_the_served_title_source_of_each_memory(tmp_path: Path) -> None:
+    mems = mem.memories_with_photos(Library({'m1': ['f1', 'f2']}, {}))
+    assert mems[0]['title_source'] == 'template'
+    sheet = tmp_path / 'sheet.csv'
+    mem.write_rating_sheet(sheet, mems)
+    (row,) = csv.DictReader(sheet.open(newline=''))
+    assert (row['memory_id'], row['kind'], row['title_source'], row['photos']) == (
+        'm1',
+        'trip',
+        'template',
+        '2',
+    )
+    assert row['title'] == 'm1'
+    assert [row[c] for c in mem.CRITERIA] == [''] * len(mem.CRITERIA)
+
+
+@pytest.mark.parametrize('source', sorted(mem.TITLE_SOURCES_ALLOWED))
+def test_every_allowed_title_source_passes_the_count(tmp_path: Path, source: str) -> None:
+    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 20, source=source))
+    assert code == 0
+    assert result['title_sources'] == {source: 20}
+    assert result['titles_outside_allowed'] == 0
+
+
+@pytest.mark.parametrize('source', ['vlm', '', 'made_up'])
+def test_a_title_from_outside_the_allowed_sources_fails_the_count(
+    tmp_path: Path, source: str
+) -> None:
+    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 20, source=source))
+    assert code == 1
+    assert result['verdict'] == 'fail'
+    assert result['titles_outside_allowed'] == 20
 
 
 def test_the_rating_bar_needs_mean_floor_sample_and_period_memories(tmp_path: Path) -> None:

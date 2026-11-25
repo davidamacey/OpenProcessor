@@ -34,7 +34,8 @@ missed bar exits 1.
 The owner's rating (rubric of ``30_p2c_create.md`` section 12.1: selection, story, titles, polish, 1 to 5):
 ``--rating-sheet`` writes a sheet of memories to rate; ``--ratings`` counts the filled sheet against
 ``RATING_MEAN_MIN`` on at least ``RATING_MIN_MEMORIES`` memories, ``RATING_MIN_PERIOD`` of them of kind
-``period``, none below ``RATING_SELECTION_FLOOR`` on "selection".
+``period``, none below ``RATING_SELECTION_FLOOR`` on "selection". The sheet carries each memory's served
+``title_source``; a title from outside ``TITLE_SOURCES_ALLOWED`` fails the count (exit 1).
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ import json
 import random
 import shutil
 import sys
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -77,6 +79,9 @@ RATING_SELECTION_FLOOR = 3
 RATING_MIN_MEMORIES = 20
 RATING_MIN_PERIOD = 2
 CRITERIA = ('selection', 'story', 'titles', 'polish')
+# Where a title may come from (the ``title_source`` of ``GET {L}/memories/{id}``): a person's edit, a calendar
+# entry, a holiday, a birthday or the template table. ``vlm`` (the opt-in hosted title) is not allowed.
+TITLE_SOURCES_ALLOWED = frozenset({'user', 'calendar', 'holiday', 'birthday', 'template'})
 
 MIN_SERIES_PHOTOS = 8  # an author needs this many photos to make a series
 MAX_SERIES_PHOTOS = 30
@@ -240,6 +245,7 @@ def memories_with_photos(api: Api) -> list[dict[str, Any]]:
                 'memory_id': card['memory_id'],
                 'kind': card['kind'],
                 'title': card['title'],
+                'title_source': detail['title_source'],
                 'photos': photos,
             }
         )
@@ -308,11 +314,21 @@ def score(
 
 
 def write_rating_sheet(path: Path, mems: list[dict[str, Any]]) -> None:
+    """One row per memory; ``title_source`` is what the memory's detail serves (where the title came from)."""
     with path.open('w', newline='') as handle:
         out = csv.writer(handle)
-        out.writerow(['memory_id', 'kind', 'photos', *CRITERIA])
+        out.writerow(['memory_id', 'kind', 'title_source', 'title', 'photos', *CRITERIA])
         for m in mems:
-            out.writerow([m['memory_id'], m['kind'], len(m['photos']), *[''] * len(CRITERIA)])
+            out.writerow(
+                [
+                    m['memory_id'],
+                    m['kind'],
+                    m['title_source'],
+                    m['title'],
+                    len(m['photos']),
+                    *[''] * len(CRITERIA),
+                ]
+            )
 
 
 def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
@@ -324,8 +340,12 @@ def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
     mean = sum(means) / n if n else None
     below = sum(int(r['selection']) < RATING_SELECTION_FLOOR for r in rows)
     period = sum(r['kind'] == 'period' for r in rows)
+    sources = Counter(r.get('title_source', '').strip() for r in rows)
+    outside = sum(k for src, k in sources.items() if src not in TITLE_SOURCES_ALLOWED)
     if n < RATING_MIN_MEMORIES or period < RATING_MIN_PERIOD:
         verdict, code = 'too_few', 3
+    elif outside:
+        verdict, code = 'fail', 1
     elif mean is not None and mean >= RATING_MEAN_MIN and below == 0:
         verdict, code = 'pass', 0
     else:
@@ -337,6 +357,8 @@ def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
         'period_memories': period,
         'mean': mean,
         'selection_below_floor': below,
+        'title_sources': dict(sources),
+        'titles_outside_allowed': outside,
     }, code
 
 
