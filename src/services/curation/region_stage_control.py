@@ -13,6 +13,7 @@ exactly those.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,7 @@ from src.services.curation.reprocess_models import (
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,6 +81,25 @@ def set_region_stage_paused(paused: bool) -> None:
 def is_region_stage_paused() -> bool:
     """Whether the bound project's region stage is paused."""
     return _flag(REGION_STAGE_PAUSED_FLAG_NAME).exists()
+
+
+@contextmanager
+def region_stage_held(ours: bool | None = None) -> Iterator[bool]:
+    """Hold the bound project's region stage for the block and let it go after, also on an error.
+
+    A pause the owner set before stays set: only a pause this block made is lifted. ``ours`` is what
+    an earlier run of the same block recorded (``True``: it made the flag, so a run that resumes after
+    a crash still lifts it); ``None`` decides from the flag as found. Yields whether this block owns
+    the pause, for the caller to record."""
+    was_paused = is_region_stage_paused()
+    owns = (not was_paused) if ours is None else ours
+    if not was_paused:
+        set_region_stage_paused(True)
+    try:
+        yield owns
+    finally:
+        if owns:
+            set_region_stage_paused(False)
 
 
 def rerun_skipped_request() -> ReprocessRequest:
@@ -141,6 +162,7 @@ __all__ = [
     'RegionStageState',
     'gate_skipped_items',
     'is_region_stage_paused',
+    'region_stage_held',
     'region_stage_state',
     'rerun_skipped_request',
     'set_region_stage_paused',

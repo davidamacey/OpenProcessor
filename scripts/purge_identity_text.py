@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Report or remove every stored reading of text on objects (plates and the like) of one project.
 
-Counts, or removes, the readings of every box of the project: the ``box_texts`` rows, the folded text
-of ``box_state`` and the fragment copy, the ``box_text_set`` claims, the text of a drawn box's creation
-claim, and the whole-photo lines on a box. The removal is the job ``identity_text_purge`` (chunked,
-resumable, exclusive with a re-read or a vote, audited with counts only); the queue's workers must be
-running. It refuses unless the project's effective mode is ``off``. It runs through
-``./openprocessor identity-text purge``; there is no API route, because the API has no authentication.
+Counts, or removes, the readings of the boxes of the identity-text objects of the project (the items
+the active region profile marks, its ``parent_classes``; every item when it names none): the
+``box_texts`` rows, the folded text of ``box_state`` and the fragment copy, the text of ``box_text_set``
+claims and of a drawn box's creation claim (the claims keep their ids), the crop OCR lines, and the
+whole-photo lines on a box. The removal is the job ``identity_text_purge`` (chunked, resumable,
+exclusive with a re-read or a vote, the region stage paused while it runs, audited with counts only);
+the queue's workers must be running. It refuses unless the project's effective mode is ``off`` and an
+active region profile marks identity text. It runs through ``./openprocessor identity-text purge``;
+there is no API route, because the API has no authentication.
 
     python -m scripts.purge_identity_text --project SLUG --dry-run   # counts, changes nothing
     python -m scripts.purge_identity_text --project SLUG             # counts, then refuses
@@ -36,7 +39,11 @@ from src.db.engine import run_with_engine
 from src.db.session import async_session_factory, project_tx
 from src.domain import job_states as js
 from src.services.curation.identity_text_mode import project_mode
-from src.services.curation.identity_text_purge import count_project
+from src.services.curation.identity_text_purge import (
+    IdentityTextNotMarkedError,
+    count_project,
+    purge_scope,
+)
 from src.services.erasure.purge_jobs import REQUESTER, PurgeFailedError, wait_for
 from src.services.jobs.service import start_job
 from src.services.projects.script_binding import add_project_argument, bind_script_project
@@ -49,15 +56,22 @@ KIND = 'identity_text_purge'
 WAIT_S = 3600.0
 
 
-async def _counts(project: uuid.UUID) -> tuple[str, dict[str, int]]:
+async def _counts(project: uuid.UUID) -> tuple[str, bool, dict[str, int]]:
+    """``(effective mode, whether a profile marks identity text, counts)``; with no marking profile
+    the counts cover every item, which a purge would not touch."""
     async with async_session_factory()() as session, project_tx(session, project):
-        return await project_mode(session, project), await count_project(session, project)
+        mode = await project_mode(session, project)
+        try:
+            classes, marked = await purge_scope(session, project), True
+        except IdentityTextNotMarkedError:
+            classes, marked = (), False
+        return mode, marked, await count_project(session, project, classes)
 
 
 async def _run(args: argparse.Namespace, project: uuid.UUID) -> int:
-    mode, before = await _counts(project)
+    mode, marked, before = await _counts(project)
     if args.dry_run or not args.yes:
-        print(json.dumps({'mode': mode, 'counts': before}))
+        print(json.dumps({'mode': mode, 'marked': marked, 'counts': before}))
         if args.dry_run:
             return 0
         print('refusing: re-run with --yes to remove this', file=sys.stderr)
@@ -69,6 +83,13 @@ async def _run(args: argparse.Namespace, project: uuid.UUID) -> int:
             file=sys.stderr,
         )
         return 2
+    if not marked:
+        print(
+            'refusing: no active region profile marks identity text, so the library stores '
+            'readings in off as well and the purge has no scope; mark the profile first',
+            file=sys.stderr,
+        )
+        return 2
     try:
         async with async_session_factory()() as session:
             started = await start_job(session, KIND, project, requested_by=REQUESTER)
@@ -77,7 +98,7 @@ async def _run(args: argparse.Namespace, project: uuid.UUID) -> int:
         if view.status != js.COMPLETED:
             msg = f'job {view.id} ended {view.status}: {view.error_message or "no message"}'
             raise PurgeFailedError(msg)
-        _mode, after = await _counts(project)
+        _mode, _marked, after = await _counts(project)
     except (PurgeFailedError, RequestRejectedError, SQLAlchemyError) as exc:
         print(f'purge failed: {exc}', file=sys.stderr)
         return 1

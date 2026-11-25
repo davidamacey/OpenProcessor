@@ -248,6 +248,25 @@ async def finish(job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PH
         await repo.finish_job(session, job_id)
 
 
+async def fail(job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PHOTO_COUNTS) -> None:
+    """The last transaction of a run that stopped early (an error or a cancel): the counts-only audit
+    row of what it removed so far, flagged ``failed``, then its rows to ``failed``. A purge removes in
+    committed chunks, so the audit must say how far it got."""
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
+        rows = await repo.job_rows(session, job_id)
+        closing = [r for r in rows if r.state == repo.RUNNING]
+        if not closing:
+            return
+        await privacy_purges.record(
+            session,
+            purge_kind,
+            {**sum_rows(closing, names), 'failed': 1},
+            actor=ACTOR,
+            host=socket.gethostname(),
+        )
+        await repo.fail_job(session, job_id)
+
+
 def sum_rows(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> dict[str, int]:
     return {name: sum(int(r.counts.get(name, 0)) for r in rows) for name in names}
 

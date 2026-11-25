@@ -18,6 +18,7 @@ from src.db.repos.claims import append_claims
 from src.db.repos.identity_text_policies import put_policy
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
+from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxTextSet
 from src.domain.claims import ClaimDraft, Subject
@@ -27,7 +28,7 @@ from src.services.record.context import fold_context
 
 STEM = 'ZZ99QQ8'
 """What every planted marker starts with: a scan for the stem finds all of them."""
-READ, DRAWN, TYPED, LINE = (f'{STEM}{n}' for n in '1234')
+READ, DRAWN, TYPED, LINE, UNDONE = (f'{STEM}{n}' for n in '12345')
 ITEM_BOX = (0.1, 0.1, 0.9, 0.9)
 MACHINE = (0.2, 0.2, 0.4, 0.4)
 DRAWN_AT = (0.6, 0.6, 0.8, 0.8)
@@ -93,11 +94,42 @@ async def to_off(project: uuid.UUID) -> None:
         )
 
 
-def claim(kind: ClaimKind, photo_key: int, crop: str, box_id: str, box: Any, payload: Any) -> Any:
+def claim(
+    kind: ClaimKind,
+    photo_key: int,
+    crop: str,
+    box_id: str,
+    box: Any,
+    payload: Any,
+    op: str | None = None,
+) -> Any:
     subject = Subject(
         SubjectKind.BOX, photo_key=photo_key, crop_id=crop, box_id=box_id, bbox=box, frame=1
     )
-    return ClaimDraft(ActorKind.HUMAN, 'person', None, kind, subject, payload)
+    return ClaimDraft(ActorKind.HUMAN, 'person', op, kind, subject, payload)
+
+
+async def plant_undone_typing(project: uuid.UUID, photo_key: int, crop: str) -> None:
+    """A person types a reading on the drawn box (an operation of its own) and steps back over it:
+    the typed claim and its withdraw both stay in the log, and the withdraw must survive a purge."""
+    typed = BoxTextSet(item_bbox=ITEM_BOX, text=UNDONE, region_seq=1)
+    async with async_session_factory()() as session, project_tx(session, project):
+        [typed_id] = await append_claims(
+            session,
+            project,
+            [
+                claim(
+                    ClaimKind.BOX_TEXT_SET,
+                    photo_key,
+                    crop,
+                    'b8',
+                    DRAWN_MOVED,
+                    typed,
+                    str(uuid.uuid4()),
+                )
+            ],
+        )
+        await append_claims(session, project, [withdraw_claim(typed_id, op_id=str(uuid.uuid4()))])
 
 
 async def plant(
@@ -164,6 +196,7 @@ def planted(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, uuid.UUID]:
         assert row is not None
     asyncio.run(set_mode(project, 'raw'))
     asyncio.run(plant(project, photo_key, item_key, det, reader, crop[0].hex))
+    asyncio.run(plant_undone_typing(project, photo_key, crop[0].hex))
     asyncio.run(to_off(project))
     return project, photo_key, row[0]
 

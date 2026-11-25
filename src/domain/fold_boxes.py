@@ -125,14 +125,19 @@ def _text_fields(
     if claim is not None:
         payload = claim.payload
         assert isinstance(payload, BoxCreated | BoxTextSet)
+        # A typed reading a purge emptied (``None``) is still the person's decision: the box keeps
+        # its source, choice and lock, shows no text, and no machine reading takes its place.
+        emptied = payload.text is None
         text = payload.text or ''
         return {
-            'text': text,
+            'text': None if emptied else text,
             'text_source': _source_of(claim.decider),
             'text_choice': 'human',
             'text_confidence': 1.0 if text else None,
             'text_disagreement': None,
-            'text_fold': match_fields(text, dict(settings.confusables))['text_fold'],
+            'text_fold': None
+            if emptied
+            else match_fields(text, dict(settings.confusables))['text_fold'],
         }
     if machine is None or machine.text is None:
         return {}

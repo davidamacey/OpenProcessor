@@ -32,7 +32,7 @@ class PolicyRow:
 
 
 def read_statement(project_id: uuid.UUID) -> Select[str, int | None, int]:
-    """The read by the primary key ``identity_text_policies_pkey``."""
+    """The read by the primary key ``pk_identity_text_policies``."""
     return select(
         IdentityTextPolicy.mode,
         IdentityTextPolicy.raw_retention_days,
@@ -48,7 +48,7 @@ def update_statement(
     expected_revision: int,
     by: str,
 ) -> ReturningUpdate[Any]:
-    """The compare-and-set write by the primary key ``identity_text_policies_pkey``."""
+    """The compare-and-set write by the primary key ``pk_identity_text_policies``."""
     return (
         update(IdentityTextPolicy)
         .where(

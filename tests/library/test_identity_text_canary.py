@@ -97,7 +97,7 @@ def rendered() -> Any:
 async def run_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         await set_guard(session, row)
-        await purge.purge_chunk(session, project, [photo_key])
+        await purge.purge_chunk(session, project, [photo_key], ())
 
 
 def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_nowhere_else(

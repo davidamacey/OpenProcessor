@@ -470,6 +470,18 @@ async def finish_job(session: AsyncSession, job_id: uuid.UUID) -> None:
     await session.execute(_FINISH_JOB, {'job': job_id})
 
 
+_FAIL_JOB = text(
+    """UPDATE erasure_jobs SET state = 'failed', finished_at = now(), photo_keys = NULL, entity_key = NULL
+WHERE job_id = :job AND state = 'running'"""
+)
+
+
+async def fail_job(session: AsyncSession, job_id: uuid.UUID) -> None:
+    """Every row of the job still running to ``failed``: the run stopped (an error or a cancel) with
+    its counts kept, so a row never stays ``running`` for a job that is over."""
+    await session.execute(_FAIL_JOB, {'job': job_id})
+
+
 # Entries done leave the list in its order; the row's file count grows by the files removed.
 _CLEAR_PENDING = text(
     """UPDATE erasure_jobs SET

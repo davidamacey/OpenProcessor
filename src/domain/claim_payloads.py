@@ -238,7 +238,9 @@ class BoxStateSet(SeenItemBox):
 
 
 class BoxTextSet(SeenItemBox):
-    text: str  # an explicit empty text is a reading of "no text"
+    # An explicit empty text is a reading of "no text"; ``None`` is a reading a purge emptied: the
+    # claim keeps its place (rank, pin, revisions, lock) and the fold takes no text from it.
+    text: str | None
     region_seq: int = Field(ge=0)
 
 

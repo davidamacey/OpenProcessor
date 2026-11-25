@@ -2,7 +2,7 @@
 
 The first write creates the row at revision 1; a later one is compare-and-set on the revision; a stale
 one raises with the current revision. Both statements read or write by the primary key
-``identity_text_policies_pkey`` (the plan cases: no sequential scan of the table, which holds a row per
+``pk_identity_text_policies`` (the plan cases: no sequential scan of the table, which holds a row per
 project). The pattern of ``test_events_cursor.py``.
 """
 
@@ -128,5 +128,5 @@ def test_the_read_and_the_write_use_the_primary_key(pg_env: Any, project: uuid.U
         update_statement(project, mode='off', raw_retention_days=None, expected_revision=1, by='t'),
     ):
         plan = _plan(pg_env, statement)
-        assert 'identity_text_policies_pkey' in plan, plan
+        assert 'pk_identity_text_policies' in plan, plan
         assert not re.search(r'Seq Scan on identity_text_policies\b', plan), plan

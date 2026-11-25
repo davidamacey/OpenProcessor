@@ -129,14 +129,36 @@ def test_the_page_of_photos_reads_the_project_photo_index(world: Any) -> None:
     _no_seq_scan_of_big_tables(plan)
 
 
-def test_the_items_that_hold_a_reading_are_found_by_their_photo_and_the_item_key_indexes(
+def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
     world: Any,
 ) -> None:
     conn, project, _items, photos, _ids = world
-    plan = _plan(conn, repo.AFFECTED_ITEMS, {'project': project, 'photos': photos})
-    for index in ('ix_items_photo_key', 'uq_region_boxes_item_box', 'uq_box_state_item_box'):
+    for classes in ([], ['car', 'truck']):
+        plan = _plan(
+            conn,
+            repo.SCOPED_ITEMS,
+            {'project': project, 'photos': photos, 'classes': classes},
+        )
+        assert 'ix_items_photo_key' in plan, plan
+        _no_seq_scan_of_big_tables(plan)
+    assert 'pk_item_state' in plan, plan
+    assert 'uq_detections_item_analyser' in plan, plan
+
+
+def test_the_items_that_hold_a_reading_are_found_by_the_item_key_indexes(world: Any) -> None:
+    conn, project, items, _photos, _ids = world
+    plan = _plan(conn, repo.AFFECTED_ITEMS, {'project': project, 'items': items})
+    for index in ('pk_items', 'uq_region_boxes_item_box', 'uq_box_state_item_box'):
         assert index in plan, plan
     assert 'ix_claims_photo' in plan, plan
+    assert 'ix_text_lines_item_key' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_delete_of_crop_lines_reads_the_item_index(world: Any) -> None:
+    conn, project, items, _photos, _ids = world
+    plan = _plan(conn, repo.DELETE_CROP_LINES, {'project': project, 'items': items})
+    assert 'ix_text_lines_item_key' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
 
@@ -147,28 +169,35 @@ def test_the_delete_of_readings_reads_the_boxes_of_the_items(world: Any) -> None
     _no_seq_scan_of_big_tables(plan)
 
 
-def test_the_counts_of_a_chunk_read_by_item_and_photo_keys(world: Any) -> None:
-    conn, _project, items, photos, _ids = world
+def test_the_counts_of_a_chunk_read_by_item_keys(world: Any) -> None:
+    conn, project, items, _photos, _ids = world
     plan = _plan(
         conn,
         repo.CHUNK_COUNTS,
-        {'items': items, 'photos': photos, 'share': repo.LINE_OVERLAP},
+        {'project': project, 'items': items, 'share': repo.LINE_OVERLAP},
     )
     assert 'ix_claims_photo' in plan, plan
     assert 'ix_text_lines_photo_key' in plan, plan
+    assert 'ix_text_lines_item_key' in plan, plan
     _no_seq_scan_of_big_tables(plan)
 
 
-def test_the_claims_of_the_photos_read_the_photo_index(world: Any) -> None:
-    conn, project, _items, photos, _ids = world
-    for statement in (claim_repo.DELETE_TEXT_SET, claim_repo.TEXT_BOX_CHAIN):
-        plan = _plan(conn, statement, {'project': project, 'photos': photos})
-        assert 'ix_claims_photo' in plan, plan
-        _no_seq_scan_of_big_tables(plan)
+def test_the_claims_that_hold_a_reading_are_read_by_the_photo_index(world: Any) -> None:
+    conn, project, items, photos, _ids = world
+    plan = _plan(conn, claim_repo.HOLDING, {'project': project, 'photos': photos, 'items': items})
+    assert 'ix_claims_photo' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
 
 
 def test_the_withdraws_of_claims_read_the_withdraw_index(world: Any) -> None:
-    conn, _project, _items, _photos, ids = world
-    plan = _plan(conn, claim_repo.WITHDRAWS_OF, {'ids': ids})
+    conn, project, _items, _photos, ids = world
+    plan = _plan(conn, claim_repo.WITHDRAWS_OF, {'project': project, 'ids': ids})
     assert 'uq_claims_withdraws' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_delete_of_claims_reads_the_primary_key(world: Any) -> None:
+    conn, project, _items, _photos, ids = world
+    plan = _plan(conn, claim_repo.DELETE_BY_ID, {'project': project, 'ids': ids})
+    assert 'pk_claims' in plan, plan
     _no_seq_scan_of_big_tables(plan)

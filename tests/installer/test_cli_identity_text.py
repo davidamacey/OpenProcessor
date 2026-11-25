@@ -1,5 +1,5 @@
-"""`./openprocessor identity-text purge`: it forwards the project and the flag it was given, and refuses
-a real purge while the deployment ceiling still allows text on objects."""
+"""`./openprocessor identity-text purge`: it forwards the project and the flag it was given; the
+library's own mode decides whether the purge runs, not a deployment-wide setting."""
 
 from __future__ import annotations
 
@@ -44,17 +44,15 @@ def test_dry_run_is_forwarded(shimmed: Shimmed, inst: Path) -> None:
     assert _run_lines(shimmed)[-1].rstrip().endswith('--project lot --dry-run')
 
 
-def test_yes_is_refused_while_the_ceiling_is_not_off(shimmed: Shimmed, inst: Path) -> None:
+@pytest.mark.parametrize('ceiling', [None, 'raw', 'keyed', 'off'])
+def test_yes_needs_no_deployment_ceiling_the_library_mode_decides(
+    shimmed: Shimmed, inst: Path, ceiling: str | None
+) -> None:
+    """One library is purged while the others stay raw: the script and the job check the library's
+    own mode, which every container reads from the database."""
     shimmed.flag('allow_mutations')
-    done = cli(shimmed, inst, 'identity-text', 'purge', '--project', 'lot', '--yes')
-    assert done.returncode == 2
-    assert 'OP_IDENTITY_TEXT_MAX_MODE' in done.stderr + done.stdout
-    assert _run_lines(shimmed) == []
-
-
-def test_yes_runs_once_the_ceiling_is_off(shimmed: Shimmed, inst: Path) -> None:
-    shimmed.flag('allow_mutations')
-    _ceiling(inst, 'off')
+    if ceiling is not None:
+        _ceiling(inst, ceiling)
     done = cli(shimmed, inst, 'identity-text', 'purge', '--project', 'lot', '--yes')
     assert done.returncode == 0, done.stderr
     assert _run_lines(shimmed)[-1].rstrip().endswith('--project lot --yes')

@@ -33,14 +33,15 @@ def args(*, dry_run: bool = False, yes: bool = False) -> argparse.Namespace:
 def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {
         'mode': 'off',
+        'marked': True,
         'counts': [FOUND, NONE],
         'started': 0,
         'status': 'completed',
         'start_error': None,
     }
 
-    async def counts(_project: uuid.UUID) -> tuple[str, dict[str, int]]:
-        return state['mode'], state['counts'].pop(0)
+    async def counts(_project: uuid.UUID) -> tuple[str, bool, dict[str, int]]:
+        return state['mode'], state['marked'], state['counts'].pop(0)
 
     @asynccontextmanager
     async def session():
@@ -70,8 +71,18 @@ async def test_a_dry_run_prints_the_counts_and_starts_nothing(
     world: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert await script._run(args(dry_run=True), PROJECT) == 0
-    assert json.loads(capsys.readouterr().out) == {'mode': 'off', 'counts': FOUND}
+    assert json.loads(capsys.readouterr().out) == {'mode': 'off', 'marked': True, 'counts': FOUND}
     assert world['started'] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_library_whose_profile_marks_nothing_refuses_a_real_purge(
+    world: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    world['marked'] = False
+    assert await script._run(args(yes=True), PROJECT) == 2
+    assert world['started'] == 0
+    assert 'marks identity text' in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

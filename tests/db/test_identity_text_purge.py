@@ -2,10 +2,11 @@
 
 A library in ``raw`` holds readings in every sink: a worker's reading of a machine box (``box_texts``,
 ``box_state``, the fragment copy), a drawn box whose creation claim carries text, a typed reading
-(``box_text_set``) and a whole-photo line on a box (``text_lines``, ``photo_search``). The mode goes to
-``off`` and one purge chunk runs under the erasure guard: no sink holds the marker afterwards, every
-count is zero, the boxes keep their geometry (a box moved after it was drawn is still where it was
-moved: the rewritten claim chain keeps its order) and a second chunk finds nothing. Synthetic marks.
+(``box_text_set``, one of them undone by a withdraw) and a whole-photo line on a box (``text_lines``,
+``photo_search``). The mode goes to ``off`` and one purge chunk runs under the erasure guard: no sink
+holds the marker afterwards and every count is zero. The claims keep their ids and every other column:
+the item's state, its revisions and its boxes (but their text columns) read as before, and a second
+chunk finds nothing. Synthetic marks.
 """
 
 from __future__ import annotations
@@ -27,17 +28,49 @@ pytest_plugins = ['_records_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'marked_profile')]
 __all__ = ['marked_profile', 'planted']
 
+CLAIM_COLUMNS = (
+    'claim_id, project_id, at, actor_kind, actor, op_id, kind, subject_kind, photo_key, '
+    'subject_crop_id, subject_box_id, subject_bbox, subject_machine_bbox, subject_frame, '
+    'withdraws_claim_id, carried_actor_kind'
+)
 
-async def chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> dict[str, int]:
+
+async def chunk(
+    project: uuid.UUID, photo_key: int, row: uuid.UUID, classes: tuple[str, ...] = ()
+) -> dict[str, int]:
     async with async_session_factory()() as session, project_tx(session, project):
         await set_guard(session, row)
-        return await purge.purge_chunk(session, project, [photo_key])
+        return await purge.purge_chunk(session, project, [photo_key], classes)
 
 
-async def boxes(project: uuid.UUID) -> dict[str, tuple[Any, str]]:
+async def snapshot(project: uuid.UUID) -> dict[str, Any]:
+    """What a purge must leave as it was: every claim but its payload, the item's folded state (its
+    revisions and pin included) and every box but its text columns."""
     async with async_session_factory()() as session, project_tx(session, project):
-        rows = await session.execute(text('SELECT box_id, bbox, state FROM box_state'))
-        return {r.box_id: ([round(x, 2) for x in r.bbox], r.state) for r in rows}
+        claims = await session.execute(
+            text(f'SELECT {CLAIM_COLUMNS} FROM claims ORDER BY claim_id')
+        )
+        payloads = await session.execute(
+            text("SELECT claim_id, payload - 'text' AS payload FROM claims ORDER BY claim_id")
+        )
+        item = await session.execute(
+            text("SELECT to_jsonb(s) - ARRAY['updated_at'] AS row FROM item_state s")
+        )
+        boxes = await session.execute(
+            text(
+                "SELECT (to_jsonb(b) - ARRAY['text', 'text_fold', 'text_frame', 'text_tier', "
+                "'text_reader', 'text_reader_version', 'text_conf_char_min', 'text_frames', "
+                "'text_frames_agree', 'text_vote_id', 'text_choice', 'text_source', "
+                "'text_confidence', 'text_disagreement', 'updated_at']) AS row "
+                'FROM box_state b ORDER BY b.box_id'
+            )
+        )
+        return {
+            'claims': [tuple(r) for r in claims],
+            'payloads': [tuple(r) for r in payloads],
+            'item': [r.row for r in item],
+            'boxes': [r.row for r in boxes],
+        }
 
 
 def test_the_planted_readings_are_in_every_sink_before_the_purge(planted: Any) -> None:
@@ -52,19 +85,31 @@ def test_one_chunk_leaves_no_sink_holding_the_marker_and_counts_zero_after(plant
     assert asyncio.run(holders(project)) == dict.fromkeys(SINKS, 0)
     assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
     assert done['before_box_texts'] == 1
-    assert done['before_claims_text_set'] == 1
+    assert done['before_claims_text_set'] == 2
     assert done['before_claims_created_with_text'] == 1
     assert done['before_lines'] == 1
-    assert done['claims_rewritten'] == 1
+    assert done['claims_emptied'] == 3
 
 
-def test_the_boxes_stay_where_they_were_put_and_moved(planted: Any) -> None:
+def test_every_claim_keeps_its_id_and_every_column_but_its_text(planted: Any) -> None:
     project, photo_key, row = planted
-    before = asyncio.run(boxes(project))
+    before = asyncio.run(snapshot(project))
     asyncio.run(chunk(project, photo_key, row))
-    after = asyncio.run(boxes(project))
-    assert after == before
-    assert after['b8'][0] == [round(x, 2) for x in DRAWN_MOVED]
+    after = asyncio.run(snapshot(project))
+    assert after['claims'] == before['claims']
+    assert after['payloads'] == before['payloads']
+    assert any(r[-2] is not None for r in after['claims']), 'the undone typing has no withdraw'
+
+
+def test_the_item_and_its_boxes_read_as_before_but_for_their_text(planted: Any) -> None:
+    project, photo_key, row = planted
+    before = asyncio.run(snapshot(project))
+    asyncio.run(chunk(project, photo_key, row))
+    after = asyncio.run(snapshot(project))
+    assert after['item'] == before['item']
+    assert after['boxes'] == before['boxes']
+    moved = next(b for b in after['boxes'] if b['box_id'] == 'b8')
+    assert [round(x, 2) for x in moved['bbox']] == [round(x, 2) for x in DRAWN_MOVED]
 
 
 def test_a_second_chunk_finds_nothing(planted: Any) -> None:
@@ -72,4 +117,13 @@ def test_a_second_chunk_finds_nothing(planted: Any) -> None:
     asyncio.run(chunk(project, photo_key, row))
     again = asyncio.run(chunk(project, photo_key, row))
     assert {v for k, v in again.items() if k.startswith('before_')} == {0}
-    assert again['box_texts_deleted'] == again['claims_rewritten'] == again['lines_removed'] == 0
+    assert again['box_texts_deleted'] == again['claims_emptied'] == again['lines_removed'] == 0
+
+
+def test_items_outside_the_scope_keep_their_readings(planted: Any) -> None:
+    project, photo_key, row = planted
+    done = asyncio.run(chunk(project, photo_key, row, classes=('no such class',)))
+    assert done['before_box_texts'] == 0
+    assert done['box_texts_deleted'] == done['claims_emptied'] == 0
+    held = asyncio.run(holders(project))
+    assert all(held[sink] >= 1 for sink in SINKS), held

@@ -4,18 +4,20 @@ chapter 5; the claims of S3 are in :mod:`src.db.repos.identity_text_claims`).
 ``drop_overlapping_lines`` is the scrub of S5: the whole-photo OCR lines that sit at least half inside
 a box of the given items are deleted, and the photos that lost a line are returned for the search
 copy's refresh. The rest serves the purge, one chunk of photos at a time: the page of photos, the items
-that hold a reading, the delete of their ``box_texts`` rows and the count of every sink. Every statement
-runs in the caller's session and never commits.
+of the purge's scope, the items that hold a reading, the delete of their ``box_texts`` rows and crop
+lines, and the count of every sink. Every statement names the project and runs in the caller's session;
+none commits.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import BigInteger, bindparam, text
+from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.repos.identity_text_claims import TEXT_CLAIM
+from src.db.repos.text_search import put_line_text
 
 
 if TYPE_CHECKING:
@@ -26,6 +28,8 @@ if TYPE_CHECKING:
 
 LINE_OVERLAP: Final = 0.5
 """The share of a whole-photo line that lies inside a box for the line to count as text on it."""
+
+_KEYS = ARRAY(BigInteger())
 
 # A line and a box are ``[x1, y1, x2, y2]`` in the photo's frame (``text_lines.box_norm``,
 # ``box_state.bbox``; SQL arrays count from 1). The line goes when the area it shares with one box is
@@ -39,10 +43,10 @@ _OVERLAP = (
 )
 DROP_OVERLAPPING_LINES: Final = text(
     'DELETE FROM text_lines tl USING items i, box_state b '  # nosec B608 constant fragments only
-    'WHERE i.item_key = ANY(:items) AND b.item_key = i.item_key AND b.project_id = :project '
-    'AND tl.project_id = :project AND tl.photo_key = i.photo_key AND tl.item_key IS NULL '
-    f'AND {_OVERLAP} RETURNING tl.photo_key'
-).bindparams(bindparam('items', type_=ARRAY(BigInteger())))
+    'WHERE i.project_id = :project AND i.item_key = ANY(:items) AND b.item_key = i.item_key '
+    'AND b.project_id = :project AND tl.project_id = :project AND tl.photo_key = i.photo_key '
+    f'AND tl.item_key IS NULL AND {_OVERLAP} RETURNING tl.photo_key'
+).bindparams(bindparam('items', type_=_KEYS))
 
 
 async def drop_overlapping_lines(
@@ -60,58 +64,92 @@ async def drop_overlapping_lines(
     return sorted(r.photo_key for r in rows)
 
 
-_KEYS = ARRAY(BigInteger())
-
 # The next photos of the project above the cursor: ix_photos_project_photo, in key order, bounded.
 PHOTO_PAGE: Final = text(
     'SELECT photo_key FROM photos WHERE project_id = :project AND photo_key > :after '
     'ORDER BY photo_key LIMIT :limit'
 )
 
+# The items of the photos (ix_items_photo_key) in the purge's scope: every item when no class is
+# named, else an item whose class name (pk_item_state, project_classes) or detector proposal name
+# (uq_detections_item_analyser) is one of the lower-case ``classes``: the items the region stage
+# reads (``in_parent_classes``), whose boxes are the identity text the profile marks.
+SCOPED_ITEMS: Final = text(
+    'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.photo_key = ANY(:photos) '  # nosec B608
+    'AND (cardinality(:classes) = 0 '
+    'OR EXISTS (SELECT 1 FROM item_state s JOIN project_classes k '
+    'ON k.project_id = s.project_id AND k.class_id = s.class_id '
+    'WHERE s.project_id = :project AND s.item_key = i.item_key AND lower(k.name) = ANY(:classes)) '
+    'OR EXISTS (SELECT 1 FROM detections d WHERE d.project_id = :project '
+    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(:classes))) '
+    'ORDER BY i.item_key'
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('classes', type_=ARRAY(Text())))
+
 _TEXT_STATE = '(b.text IS NOT NULL OR b.text_fold IS NOT NULL OR b.text_frame IS NOT NULL)'
 
-# The items of the photos (ix_items_photo_key) that hold a reading in any sink the purge reaches: a
-# box_texts row (uq_region_boxes_item_box, then the primary key), a box_state row (uq_box_state_item_box)
-# or a box claim with text (ix_claims_photo).
+# The claims of the given items that hold a reading, by ix_claims_photo and the items' key.
+_HOLDING_CLAIMS = (
+    'FROM claims c JOIN items i ON i.photo_key = c.photo_key AND i.crop_id = c.subject_crop_id '
+    "WHERE c.project_id = :project AND i.project_id = :project AND c.subject_kind = 'box' "
+    'AND i.item_key = ANY(:items)'
+)
+
+# The given items (the primary key) that hold a reading in any sink the purge reaches: a box_texts
+# row (uq_region_boxes_item_box, then the primary key), a box_state row (uq_box_state_item_box), a
+# crop line (ix_text_lines_item_key) or a box claim with text (ix_claims_photo).
 AFFECTED_ITEMS: Final = text(
-    'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.photo_key = ANY(:photos) '  # nosec B608
+    'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.item_key = ANY(:items) '  # nosec B608
     'AND (EXISTS (SELECT 1 FROM region_boxes rb JOIN box_texts bt ON bt.box_key = rb.box_key '
-    'WHERE rb.item_key = i.item_key) '
-    f'OR EXISTS (SELECT 1 FROM box_state b WHERE b.item_key = i.item_key AND {_TEXT_STATE}) '
-    'OR EXISTS (SELECT 1 FROM claims c WHERE c.photo_key = i.photo_key '
+    'WHERE rb.project_id = :project AND rb.item_key = i.item_key) '
+    f'OR EXISTS (SELECT 1 FROM box_state b WHERE b.project_id = :project '
+    f'AND b.item_key = i.item_key AND {_TEXT_STATE}) '
+    'OR EXISTS (SELECT 1 FROM text_lines tl WHERE tl.project_id = :project '
+    'AND tl.item_key = i.item_key) '
+    'OR EXISTS (SELECT 1 FROM claims c WHERE c.project_id = :project AND c.photo_key = i.photo_key '
     f"AND c.subject_crop_id = i.crop_id AND c.subject_kind = 'box' AND {TEXT_CLAIM})) "
     'ORDER BY i.item_key'
-).bindparams(bindparam('photos', type_=_KEYS))
+).bindparams(bindparam('items', type_=_KEYS))
 
 # Every reading of every item (any reader, the vote rows too): by the box keys of the items.
 DELETE_BOX_TEXTS: Final = text(
     'DELETE FROM box_texts WHERE project_id = :project AND box_key IN '
-    '(SELECT box_key FROM region_boxes WHERE item_key = ANY(:items)) RETURNING box_key'
+    '(SELECT box_key FROM region_boxes WHERE project_id = :project AND item_key = ANY(:items)) '
+    'RETURNING box_key'
 ).bindparams(bindparam('items', type_=_KEYS))
 
-# What the chunk still holds, per sink: the items' box_texts rows and box_state rows with text, the
-# photos' claims of a typed reading or a drawn box with text (ix_claims_photo), and the whole-photo
-# lines on a box (the scrub's own predicate).
+# The crop OCR lines of the items (ix_text_lines_item_key); the word copy goes with them.
+DELETE_CROP_LINES: Final = text(
+    'DELETE FROM text_lines WHERE project_id = :project AND item_key = ANY(:items) '
+    'RETURNING item_key'
+).bindparams(bindparam('items', type_=_KEYS))
+
+# What the chunk still holds, per sink: the items' box_texts rows, box_state rows with text, claims
+# with a reading, crop lines, and the whole-photo lines on a box (the scrub's own predicate).
 CHUNK_COUNTS: Final = text(
     'SELECT (SELECT count(*) FROM box_texts bt JOIN region_boxes rb ON rb.box_key = bt.box_key '  # nosec B608
-    'WHERE rb.item_key = ANY(:items)) AS box_texts, '
-    f'(SELECT count(*) FROM box_state b WHERE b.item_key = ANY(:items) AND {_TEXT_STATE}) '
-    'AS box_state, '
-    "(SELECT count(*) FROM claims c WHERE c.photo_key = ANY(:photos) AND c.kind = 'box_text_set') "
+    'WHERE bt.project_id = :project AND rb.project_id = :project AND rb.item_key = ANY(:items)) '
+    'AS box_texts, '
+    '(SELECT count(*) FROM box_state b WHERE b.project_id = :project AND b.item_key = ANY(:items) '
+    f'AND {_TEXT_STATE}) AS box_state, '
+    f"(SELECT count(*) {_HOLDING_CLAIMS} AND c.kind = 'box_text_set' AND {TEXT_CLAIM}) "
     'AS claims_text_set, '
-    "(SELECT count(*) FROM claims c WHERE c.photo_key = ANY(:photos) AND c.kind = 'box_created' "
-    "AND c.payload ->> 'text' IS NOT NULL) AS claims_created_with_text, "
+    f"(SELECT count(*) {_HOLDING_CLAIMS} AND c.kind = 'box_created' AND {TEXT_CLAIM}) "
+    'AS claims_created_with_text, '
+    '(SELECT count(*) FROM text_lines tl WHERE tl.project_id = :project '
+    'AND tl.item_key = ANY(:items)) AS crop_lines, '
     '(SELECT count(DISTINCT tl.line_key) FROM text_lines tl JOIN items i ON i.photo_key = tl.photo_key '
     'JOIN box_state b ON b.item_key = i.item_key '
-    'WHERE tl.photo_key = ANY(:photos) AND tl.item_key IS NULL AND i.item_key = ANY(:items) '
+    'WHERE tl.project_id = :project AND i.project_id = :project AND b.project_id = :project '
+    'AND tl.item_key IS NULL AND i.item_key = ANY(:items) '
     f'AND {_OVERLAP}) AS lines'
-).bindparams(bindparam('items', type_=_KEYS), bindparam('photos', type_=_KEYS))
+).bindparams(bindparam('items', type_=_KEYS))
 
 SINKS: Final = (
     'box_texts',
     'box_state',
     'claims_text_set',
     'claims_created_with_text',
+    'crop_lines',
     'lines',
 )
 """The counted sinks, in the order of ``CHUNK_COUNTS``; the search copy has no count (the application
@@ -126,11 +164,23 @@ async def photo_page(
     return [r.photo_key for r in rows]
 
 
-async def affected_items(
-    session: AsyncSession, project: uuid.UUID, photos: Sequence[int]
+async def scoped_items(
+    session: AsyncSession, project: uuid.UUID, photos: Sequence[int], classes: Sequence[str]
 ) -> list[int]:
-    """The items of ``photos`` that hold a reading in a sink the purge reaches, ascending."""
-    rows = await session.execute(AFFECTED_ITEMS, {'project': project, 'photos': list(photos)})
+    """The items of ``photos`` in the purge's scope (every item when ``classes`` is empty), ascending."""
+    rows = await session.execute(
+        SCOPED_ITEMS, {'project': project, 'photos': list(photos), 'classes': list(classes)}
+    )
+    return [r.item_key for r in rows]
+
+
+async def affected_items(
+    session: AsyncSession, project: uuid.UUID, items: Sequence[int]
+) -> list[int]:
+    """The ``items`` that hold a reading in a sink the purge reaches, ascending."""
+    if not items:
+        return []
+    rows = await session.execute(AFFECTED_ITEMS, {'project': project, 'items': list(items)})
     return [r.item_key for r in rows]
 
 
@@ -142,14 +192,23 @@ async def delete_box_texts(session: AsyncSession, project: uuid.UUID, items: Seq
     return len(rows.all())
 
 
+async def delete_crop_lines(session: AsyncSession, project: uuid.UUID, items: Sequence[int]) -> int:
+    """Delete the crop OCR lines of the items and the word copy built from them; how many lines went."""
+    if not items:
+        return 0
+    rows = await session.execute(DELETE_CROP_LINES, {'project': project, 'items': list(items)})
+    gone = [r.item_key for r in rows]
+    await put_line_text(session, dict.fromkeys(set(gone)))
+    return len(gone)
+
+
 async def chunk_counts(
-    session: AsyncSession, photos: Sequence[int], items: Sequence[int]
+    session: AsyncSession, project: uuid.UUID, items: Sequence[int]
 ) -> dict[str, int]:
-    """What the photos and their items hold per sink (:data:`SINKS`)."""
+    """What the items hold per sink (:data:`SINKS`)."""
     row = (
         await session.execute(
-            CHUNK_COUNTS,
-            {'photos': list(photos), 'items': list(items), 'share': LINE_OVERLAP},
+            CHUNK_COUNTS, {'project': project, 'items': list(items), 'share': LINE_OVERLAP}
         )
     ).one()
     return {name: int(getattr(row, name)) for name in SINKS}
