@@ -111,6 +111,15 @@ def plan_of(profile: DetectionProfile | None, mode: IdentityTextMode) -> VotePla
     )
 
 
+async def _plan_now(session: AsyncSession, project: uuid.UUID) -> VotePlan | None:
+    """The pass the project's profile and mode allow right now (:func:`plan_of`), read from the
+    database: the job asks again before every page, so a library set to ``off`` while a vote runs
+    gets no further vote row."""
+    return plan_of(
+        await active_region_profile(session, project), await project_mode(session, project)
+    )
+
+
 def _reading_of(rows: Sequence[vote_results.ReadingRow]) -> tuple[str, VoteReading] | None:
     """The reading of one box: its own text and its weight, from the first source that has both a
     text and a confidence."""
@@ -301,9 +310,7 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
             covered = await vote_results.readings_mark(session, project)
-            plan = plan_of(
-                await active_region_profile(session, project), await project_mode(session, project)
-            )
+            plan = await _plan_now(session, project)
             if plan is not None:
                 analyser_id = await get_or_create_analyser(
                     session,
@@ -326,8 +333,13 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
             await _record_voted(ctx, project, covered)
             return {**totals, 'skipped': 1}
         after: tuple[int, uuid.UUID] | None = None
+        stopped = False
         while not ctx.cancelled():
             async with ctx.session() as session:
+                # the mode can be set to off while the job runs: no page is voted after that
+                if await _plan_now(session, project) is None:
+                    stopped = True
+                    break
                 groups = await vote_results.group_page(
                     session, project, after=after, min_frames=plan.min_frames
                 )
@@ -346,6 +358,8 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
             await ctx.progress(totals['groups'], None, 'vote', totals)
         async with ctx.session() as session:
             await finish_run(session, project, run_id, totals)
+        if stopped:
+            return {**totals, 'skipped': 1}
         if not ctx.cancelled():
             await _record_voted(ctx, project, covered)
     return totals
