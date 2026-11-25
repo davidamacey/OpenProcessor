@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.library.memories import featured, job
+from src.services.library.memories import featured, from_prompt, job
 from src.tasks.runtime.register import register_job
 
 
@@ -19,5 +19,14 @@ async def build_then_feature(ctx: JobContext) -> dict[str, Any]:
     return result
 
 
+async def _text_tower() -> Any:
+    return await from_prompt.open_text_tower()
+
+
 register_job('library_memories_build', build_then_feature)
 register_job('library_featured_build', featured.run_featured_job)
+register_job(
+    'library_memory_from_prompt',
+    from_prompt.run_from_prompt_job,
+    client_factories={'text_tower': _text_tower},
+)

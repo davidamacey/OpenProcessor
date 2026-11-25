@@ -26,6 +26,7 @@ from src.schemas.curation.library_create import (
     MemoriesBuildRequest,
     MemoriesQuery,
     Memory,
+    MemoryFromPromptRequest,
     MemoryPatch,
     MemoryPhotosRemoveRequest,
     MemoryTimeline,
@@ -40,7 +41,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library import music_tracks, renders, timelines
-from src.services.library.memories import detail, edits, featured, job
+from src.services.library.memories import detail, edits, featured, from_prompt, job
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
 
@@ -252,6 +253,26 @@ async def get_render_file(session: DbSessionDep, render_id: str) -> Response:
         filename=f'{render_id}.mp4',
         content_disposition_type='inline',
         headers={'Cache-Control': 'private, no-store'},
+    )
+
+
+@router.post(
+    '/library/memories/from_prompt', response_model=JobRefWire, tags=[TAG], dependencies=LIBRARY
+)
+async def memory_from_prompt(session: DbSessionDep, body: MemoryFromPromptRequest) -> JobRefWire:
+    """Make a memory from a few words ("the beach in summer"): the job `library_memory_from_prompt` finds
+    the photos whose meaning is nearest to the words, inside the library's rules, with `length` setting how
+    many (`short`, `standard`, `long`). When the project has an active VLM endpoint it is also asked, with
+    the words only and never a picture, for a filter rule; without one, or when its answer does not follow
+    the rule schema, the meaning of the words alone is used. The job's result names the new memory
+    (`memory_id`) or says why there is none (`skipped`). 409 `memories_disabled` while the library's
+    memories are off."""
+    job_id = await from_prompt.start(session, current_project_id(), body)
+    return JobRefWire(
+        kind=from_prompt.JOB_KIND,
+        kind_label=from_prompt.JOB_LABEL,
+        id=job_id,
+        label=from_prompt.JOB_LABEL,
     )
 
 

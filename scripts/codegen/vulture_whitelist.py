@@ -217,4 +217,3 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.meanings_of_events  # src/db/repos/meaning_reads.py: the meanings of a batch of events (statement R6): first caller lane L-C7b (chapter 5); entry removed by that lane
-_.ask_json  # src/services/labeling/vlm_labeler_text.py: a text-only question to the VLM endpoint: first caller lane L-C3c (chapter 5); entry removed by that lane

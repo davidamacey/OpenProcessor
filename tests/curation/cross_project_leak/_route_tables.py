@@ -535,6 +535,9 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'timeline': _timeline_document(p['member_image_id']), 'expected_revision': 0}
     },
     ('POST', '/library/events/rebuild'): lambda _p: {'json': {'scope': 'incremental'}},
+    ('POST', '/library/memories/from_prompt'): lambda _p: {
+        'json': {'prompt': 'the beach in summer', 'length': 'standard'}
+    },
     # the holidays of a year (no country is set, so the list is empty)
     ('GET', '/library/holidays'): lambda _p: {'params': {'year': 2019}},
     # assisted culling: a dry run of the first photo, and the profile saved from nothing (revision 0)
@@ -602,6 +605,9 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
         '/library/stacks/{group_id}/keep_top',
     ): 'dry run: the photos it would trash are counted',
     ('POST', '/library/memories/build'): 'queues a job (a row of jobs); the job makes the memories',
+    ('POST', '/library/memories/from_prompt'): (
+        'queues a job (a row of jobs); the job makes the memory from the words'
+    ),
     ('POST', '/library/events/rebuild'): 'queues a job (a row of jobs); the job groups the events',
     ('POST', '/library/sidecars/export'): (
         'queues a job (a row of jobs); the sidecar files are made by the front in the store'

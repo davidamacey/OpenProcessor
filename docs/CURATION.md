@@ -801,6 +801,24 @@ another utility photo, is below the culling profile's blur limit, is not the top
 `block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
 today removes the photo from today's strip.
 
+## Memories from your words
+
+`POST {L}/memories/from_prompt` (`prompt`, up to 500 characters, and `length`: `short`, `standard` or `long`) starts
+the job `library_memory_from_prompt` and answers its reference; `409 memories_disabled` while the setting
+`memories_enabled` is off. The job turns the words into a vector with the text model of the library's image model
+and takes the photos nearest to it, above that model's search floor (a word with nothing to show finds nothing),
+inside the same rules as every memory. Then it chooses, chapters and titles them as it does for any memory
+(`standard` is the profile's `selection.photos`, `short` half of it and `long` twice, at most 200) and stores a
+memory of kind `prompt`, in the state `suggested`, titled from the shipped table, with your words as its subtitle.
+
+When the project has an active VLM endpoint, the model is also asked, with your words as text and never a picture,
+for a filter (`library_rule/1`) over the photo's date, year, objects, keywords and text; a filter that follows the
+rule schema narrows the photos to those it keeps, ranked by the same vector. No endpoint, no answer, an answer that
+does not follow the schema, or a filter that keeps fewer than 6 photos leaves the meaning of the words alone. The
+small title model is never asked for a filter. With fewer than 6 eligible photos the job ends without a memory and
+its result says `skipped: too_few_photos`; otherwise its result holds the new `memory_id`. A job that is started
+again after it was killed finds the memory it made and makes no second one; two requests make two memories.
+
 ## Memory slideshow timeline
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,

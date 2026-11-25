@@ -1,7 +1,8 @@
 """The job kinds of the library's memories (chapter 5, lanes L-C3a and L-C3c): the nightly and the
-asked-for build of "on this day", trip, event, person and period memories, and the day's featured photos.
-A build slice per memory kind commits whole memories, so a killed or paused job resumes where it was; two
-runs never overlap."""
+asked-for build of "on this day", trip, event, person and period memories, the day's featured photos and a
+memory made from a person's words. A build slice per memory kind commits whole memories, so a killed or
+paused job resumes where it was; two builds never overlap, while any number of memories from words may run
+(each is its own job and its own memory)."""
 
 from __future__ import annotations
 
@@ -30,6 +31,16 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=15 * 60 + 300,
         max_queue_wait_s=3600,
         exclusive_group='library_featured',
+        auto_resume=True,
+    ),
+    JobKind(
+        name='library_memory_from_prompt',
+        task_name='op.library_memory_from_prompt.run',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=20 * 60,
+        hard_limit_s=20 * 60 + 300,
+        max_queue_wait_s=3600,
         auto_resume=True,
     ),
 )
