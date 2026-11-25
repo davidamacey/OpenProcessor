@@ -228,4 +228,10 @@ _.meanings_on  # src/services/library/meanings/status.py: whether meanings are o
 _.meanings_of_events  # src/db/repos/meaning_reads.py: the meanings of a batch of events (statement R6): first caller lane L-C7b (chapter 5); entry removed by that lane
 _.mood_of  # src/domain/memory_mood.py: the mood of a memory: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
 _.pick_offers  # src/domain/memory_scoring.py: the offers rule: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
+_.eligible_members  # src/db/repos/library_memory_reads.py: the eligible photos of the chosen candidates: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
+_.people_of_photos  # src/db/repos/library_memory_reads.py: the people in a pool: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
+_.photo_facts  # src/db/repos/library_memory_reads.py: time, hearts and sharpness of a pool: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
+_.PRODUCERS  # src/services/library/memories/candidates.py: the candidate makers: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
+_.eligible_among  # src/services/library/memories/eligibility.py: the eligible photos of a set: first caller step 5 of lane L-C3a (the detail answer), chapter 5; entry removed by that step
+_.to_offer  # src/services/library/memories/periods.py: the cap on suggested periods: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step
 _.sharpness_quality  # src/domain/memory_scoring.py: a photo's sharpness score: first caller step 4 of lane L-C3a (the builder), chapter 5; entry removed by that step

@@ -1,0 +1,98 @@
+"""Reads of the memories engine that start from a person: the important people, a person's eligible
+photos, and how many events a set of photos spans. Every function takes a session already inside
+``project_tx`` and the eligibility conjuncts of
+:mod:`src.services.library.memories.eligibility`.
+
+Statements and the index each uses: ``important_people`` the ``entity_state`` kind index (a person's
+row by ``member_count``); ``person_photos`` ``ix_face_state_person_entity_key`` (the person's faces), the
+primary keys of ``faces`` and ``photo_state``; ``events_spanned`` ``ix_membership_state_subject`` (the
+photos' memberships) then the primary key of ``entities``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+OWNING = ('assigned', 'confirmed')
+
+
+@dataclass(frozen=True)
+class ImportantPerson:
+    person_key: int
+    name: str
+    photo_count: int
+
+
+async def important_people(
+    session: AsyncSession, project: uuid.UUID, min_photos: int
+) -> list[ImportantPerson]:
+    """The named, live, visible people with at least ``min_photos`` photos, most photos first."""
+    rows = await session.execute(
+        text(
+            'SELECT es.entity_key AS person_key, es.name, es.member_count AS photo_count '
+            "FROM entity_state es WHERE es.project_id = :project AND es.kind = 'person' "
+            'AND es.name IS NOT NULL AND es.merged_into IS NULL AND NOT es.hidden '
+            'AND es.member_count >= :min ORDER BY es.member_count DESC, es.entity_key'
+        ),
+        {'project': project, 'min': min_photos},
+    )
+    return [ImportantPerson(**dict(r._mapping)) for r in rows]
+
+
+async def person_photos(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    limit: int,
+) -> list[int]:
+    """The eligible photos holding a face that is the person's, oldest first, at most ``limit``."""
+    tests = ''.join(f' AND {w}' for w in where)
+    sql = (
+        'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragments; values are bound
+        'AND s.photo_key IN (SELECT f.photo_key FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+        f'WHERE fs.person_entity_key = :person AND fs.person_state = ANY(:owning)){tests} '
+        'ORDER BY s.taken_local, s.photo_key LIMIT :limit'
+    )
+    rows = await session.execute(
+        text(sql),
+        {
+            **params,
+            'project': project,
+            'person': person_key,
+            'owning': list(OWNING),
+            'limit': limit,
+        },
+    )
+    return [int(k) for k in rows.scalars()]
+
+
+async def events_spanned(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> int:
+    """How many distinct events (not trips) the photos belong to."""
+    if not photo_keys:
+        return 0
+    value = (
+        await session.execute(
+            text(
+                'SELECT count(DISTINCT m.entity_key) FROM membership_state m '
+                'JOIN entities e ON e.entity_key = m.entity_key '
+                "WHERE m.project_id = :project AND m.subject_kind = 'photo' "
+                "AND m.subject_key = ANY(CAST(:keys AS bigint[])) AND e.kind = 'event'"
+            ),
+            {'project': project, 'keys': sorted(set(photo_keys))},
+        )
+    ).scalar_one()
+    return int(value)
