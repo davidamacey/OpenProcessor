@@ -19,6 +19,7 @@ from fixtures.job_rows import insert_row, sql
 from psycopg.types.json import Jsonb
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.photo_state import store_photo_states
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_people import (
@@ -97,6 +98,16 @@ async def test_a_trashed_photo_named_by_id_is_left_out_and_counted_a_hidden_one_
     await _library(world)
     await world.project('cars', ['car', 'truck'])
     library = _id(world, 'lib')
+    # ``photo_state`` is a library's: the production ingest folds it for library projects only, and
+    # this world's projects are workspace rows, so fold the three photos with the production writer
+    keys = [
+        r[0] for r in sql(world.pg, 'SELECT photo_key FROM photos WHERE project_id = %s', library)
+    ]
+    async with async_session_factory()() as session, project_tx(session, library):
+        await store_photo_states(session, library, keys)
+    assert sql(world.pg, 'SELECT count(*) FROM photo_state WHERE project_id = %s', library) == [
+        (3,)
+    ]
     ((low, high),) = sql(
         world.pg,
         'SELECT min(photo_key), max(photo_key) FROM photo_state WHERE project_id = %s',
