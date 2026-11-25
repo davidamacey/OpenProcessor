@@ -321,6 +321,12 @@
             {plural(counts.left, 'photo')} left out by your rules.
           </p>
         {/if}
+        {#if counts.trashed > 0}
+          <p class="mt-2 text-meta text-warn-text" data-testid="send-left-out-trashed">
+            {plural(counts.trashed, 'photo')} left out because
+            {counts.trashed === 1 ? 'it is' : 'they are'} in the trash.
+          </p>
+        {/if}
         {#if counts.photos === 0}
           <p class="mt-2 text-meta text-warn-text">None of these photos can be sent.</p>
         {/if}

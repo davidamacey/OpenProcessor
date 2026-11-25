@@ -31,6 +31,8 @@ live_views = importlib.import_module('live_views')
 live_routes = importlib.import_module('fixtures.live_routes')
 live_auth = importlib.import_module('fixtures.live_auth')
 
+FRONTEND = Path(__file__).resolve().parents[2]
+REPO = FRONTEND.parent
 PHOTO_ROUTE = '/p/[project]/library/photo/[photoId]'
 ALBUM_ROUTE = '/p/[project]/library/albums/[albumId]'
 PAGE = '<main><h1>A screen</h1><button style="width:80px;height:32px">Save</button></main>'
@@ -58,7 +60,6 @@ def library_lists(*, photos: bool = True) -> dict[str, Any]:
         f'{base}/people': {'people': [{'person_id': 'per-1'}]},
         f'{base}/smart_albums': {'smart_albums': [{'smart_album_id': 'sa-1'}]},
         f'{base}/tracks': {'tracks': [{'track_id': 'trk-1'}]},
-        f'{base}/videos': {'videos': [{'video_id': 'vid-1'}]},
         f'{base}/timeline/buckets': {
             'buckets': [{'key': 'none', 'count': 0}, {'key': '2026-07', 'count': 3}]
         },
@@ -161,6 +162,26 @@ def test_an_id_that_exists_only_after_a_user_act_is_a_note_not_a_failure():
     found = resolve(routes, {'/curation/projects/ws/datasets/imports': {'items': []}})
     assert not any(r.resolved or r.required for r in found.values())
     assert live_routes.unresolved_failures(list(found.values())) == []
+
+
+def test_the_video_page_is_not_opened_read_only_and_names_the_writes_test_that_covers_it():
+    route = live_routes.VIDEO_PAGE_ROUTE
+    found = resolve([route], library_lists())[route]
+    assert not found.resolved
+    assert not found.required
+    assert 'writes tier' in found.reason and live_routes.VIDEO_PAGE_TEST in found.reason
+    assert live_routes.unresolved_failures([found]) == []
+    assert (FRONTEND / live_routes.VIDEO_PAGE_TEST).is_file()
+
+
+def test_the_gate_skip_list_names_the_video_page_skip_of_the_sweep():
+    sys.path.insert(0, str(REPO / 'scripts' / 'dev'))
+    gate_verdict = importlib.import_module('gate_verdict')
+    route = live_routes.VIDEO_PAGE_ROUTE
+    reason = f'{route}: {resolve([route], library_lists())[route].reason}'
+    test_id = f'e2e/live/test_route_sweep.py::test_every_app_route_mounts_with_real_ids[{route}]'
+    entries = gate_verdict.load_skip_list(gate_verdict.DEFAULT_SKIPS)
+    assert gate_verdict.skip_allowed(entries, test_id, reason)
 
 
 def test_redirect_routes_are_opened_and_say_where_they_must_land():
@@ -458,6 +479,15 @@ def test_the_marker_is_checked_at_start_middle_and_end_and_each_is_shot_by_video
         'vid-7-middle.png',
         'vid-7-start.png',
     ]
+
+
+def test_a_player_that_knows_its_length_is_playable_and_a_missing_or_waiting_one_is_not(page):
+    page.set_content(PLAYER_PAGE % 'true')
+    assert page.evaluate(video_pictures.PLAYABLE_JS) is True
+    page.set_content('<main><h1>No player yet</h1></main>')
+    assert page.evaluate(video_pictures.PLAYABLE_JS) is False
+    page.set_content('<video></video>')  # no source: the duration is NaN
+    assert page.evaluate(video_pictures.PLAYABLE_JS) is False
 
 
 def test_no_picture_is_taken_without_a_screenshots_dir(page, tmp_path, monkeypatch):

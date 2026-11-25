@@ -44,6 +44,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -324,11 +325,6 @@ class GuardedPage:
         self.write_attempts: list[tuple[str, str]] = []
         self.page_errors: list[str] = []
         self.bad_responses: list[tuple[str, int]] = []
-        self.allowed_posts: list[re.Pattern[str]] = []
-
-    def allow_posts(self, *patterns: re.Pattern[str]) -> None:
-        """Let this test's page send these POSTs (see `fixtures.read_only_posts.PLAYBACK_START`)."""
-        self.allowed_posts += patterns
 
 
 @pytest.fixture
@@ -350,7 +346,7 @@ def guarded_page(live_url: str, page: Any) -> Any:
 
     def _guard_curation(route: Any, request: Any) -> None:
         path = urllib.parse.urlsplit(request.url).path
-        if not is_allowed_request(request.method, path, [*_READ_ONLY_POSTS, *gp.allowed_posts]):
+        if not is_allowed_request(request.method, path, _READ_ONLY_POSTS):
             gp.write_attempts.append((request.method, request.url))
             route.abort('failed')
             return
@@ -495,3 +491,27 @@ def live_library(live_url: str) -> dict[str, Any]:
     except live_routes.LiveRoutesError as exc:
         skip_or_fail(f'live tier skipped: {exc}')
     return {'slug': row['slug'], 'prefix': row['prefix']}
+
+
+@pytest.fixture(scope='session')
+def live_workspace(live_url: str) -> dict[str, Any]:
+    """The workspace project the route sweep opens its non-library pages on: the one named by
+    `OP_CROPWRIGHT_LIVE_PROJECT`, else the first served workspace. `{slug, prefix}` as served."""
+    try:
+        row = live_routes.pick_project(
+            global_api_get(live_url, '/projects?limit=200'),
+            'workspace',
+            os.environ.get(live_routes.WORKSPACE_ENV) or None,
+        )
+    except live_routes.LiveRoutesError as exc:
+        skip_or_fail(f'live tier skipped: {exc}')
+    return {'slug': row['slug'], 'prefix': row['prefix']}
+
+
+@pytest.fixture(scope='module')
+def api(playwright: Any, live_url: str) -> Iterator[Any]:
+    """Playwright's `APIRequestContext` (https://playwright.dev/python/docs/api-testing) against the
+    deployment, with its login: the writes tier's way to call the API, multipart uploads included."""
+    ctx = playwright.request.new_context(base_url=live_url, extra_http_headers=_auth_headers())
+    yield ctx
+    ctx.dispose()

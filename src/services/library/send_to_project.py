@@ -2,8 +2,9 @@
 and the dry-run counts of what the copy will do.
 
 :func:`resolve_photos_to_send` turns a ``LibrarySelection`` into sorted photo keys (the library
-builder of :mod:`src.services.library.query`, never a second walk); chapter 5 adds one call there
-that leaves excluded photos out. :func:`count_send` reads, set by set, what the combine copy path
+builder of :mod:`src.services.library.query`, never a second walk). Photos named by id resolve
+whatever their visibility, so the trashed ones are left out here and counted; a hidden photo named
+on purpose is sent. Chapter 5 adds one call that leaves excluded photos out. :func:`count_send` reads, set by set, what the combine copy path
 (:mod:`src.services.projects.combine`) will do with those photos: the photos whose bytes the target
 does not hold yet, the objects on them and their classes by NAME. The job copies through the
 combine's page step with provenance ``combine``, so one copy path serves both; nothing here writes.
@@ -16,7 +17,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.db.repos import combine_reads
+from src.db.repos import combine_reads, library_trash
 from src.db.repos.fold_load import load_registry
 from src.db.repos.photos import load_photos, photos_by_sha256
 from src.db.session import async_session_factory, project_tx
@@ -45,6 +46,8 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.config.projects import ProjectRecord
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
@@ -63,6 +66,8 @@ class PhotosToSend:
 
     keys: tuple[int, ...]
     n_left_out_by_rules: int = 0
+    n_left_out_trashed: int = 0
+    """Photos in the selection that are in the trash: never sent, whether named or matched."""
 
 
 @dataclass(frozen=True)
@@ -98,12 +103,27 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
                 f'a send takes at most {MAX_SEND_PHOTOS} photos; send the selection in parts',
                 limit=MAX_SEND_PHOTOS,
             )
-        keys = [
-            k
-            async for chunk in query.resolve_selection(session, scope, selection)
-            for k in chunk.photo_keys
-        ]
-    return PhotosToSend(tuple(sorted(set(keys))))
+        keys = sorted(
+            {
+                k
+                async for chunk in query.resolve_selection(session, scope, selection)
+                for k in chunk.photo_keys
+            }
+        )
+        trashed = await _trashed(session, project, keys)
+    return PhotosToSend(tuple(k for k in keys if k not in trashed), n_left_out_trashed=len(trashed))
+
+
+async def _trashed(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> set[int]:
+    """The ``keys`` that are in the trash. A photo named by id is resolved whatever its visibility
+    (the trash view restores named trashed photos), so a send asks here: a trashed photo is left
+    out, a hidden one named on purpose is sent."""
+    found: set[int] = set()
+    for start in range(0, len(keys), LOOKUP_CHUNK):
+        found.update(
+            await library_trash.trashed_at_of(session, project, keys[start : start + LOOKUP_CHUNK])
+        )
+    return found
 
 
 async def count_send(
@@ -205,6 +225,7 @@ async def send_to_project(
         n_items=counts.n_items,
         classes=object_counts(counts.classes),
         n_left_out_by_rules=resolved.n_left_out_by_rules,
+        n_left_out_trashed=resolved.n_left_out_trashed,
         job_id=job_id,
     )
 

@@ -49,13 +49,6 @@ def _poll(what: str, probe: Callable[[], Any]) -> Any:
 
 
 @pytest.fixture(scope='module')
-def api(playwright: Any, live_url: str) -> Iterator[Any]:
-    ctx = playwright.request.new_context(base_url=live_url, extra_http_headers=_auth_headers())
-    yield ctx
-    ctx.dispose()
-
-
-@pytest.fixture(scope='module')
 def throwaway_project(api: Any) -> Iterator[dict[str, str]]:
     slug = f'e2e-writes-{uuid.uuid4().hex[:8]}'
     created = api.post(

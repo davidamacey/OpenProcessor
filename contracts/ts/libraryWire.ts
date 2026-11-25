@@ -867,6 +867,7 @@ export interface SendToProjectResponse {
   n_items: number;
   classes: ObjectCount[];
   n_left_out_by_rules: number;
+  n_left_out_trashed: number;
   job_id: string | null;
 }
 
