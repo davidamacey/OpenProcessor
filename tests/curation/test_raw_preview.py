@@ -133,6 +133,31 @@ async def test_a_refusal_names_the_file_and_the_reason(
 
 
 @pytest.mark.asyncio
+async def test_a_tiff_that_is_no_raw_is_decoded_as_the_photo_it_is(front: FakeFront) -> None:
+    scan = _raw('source/source_root/scans/page.TIF')
+    front.answers[scan.key] = PhotoPathError(
+        scan.key, 'not_a_raw', 'ExifTool reads this file as TIFF, not as a camera RAW'
+    )
+
+    assert await decode_input(scan) is scan
+
+
+@pytest.mark.asyncio
+async def test_a_raw_suffix_that_is_no_raw_is_refused_even_when_the_file_is_a_tiff(
+    front: FakeFront,
+) -> None:
+    fake = _raw('source/source_root/scans/page.CR2')
+    front.answers[fake.key] = PhotoPathError(
+        fake.key, 'not_a_raw', 'ExifTool reads this file as TIFF, not as a camera RAW'
+    )
+
+    with pytest.raises(RawPreviewError) as caught:
+        await decode_input(fake)
+
+    assert caught.value.kind == NOT_A_RAW
+
+
+@pytest.mark.asyncio
 async def test_a_front_that_cannot_answer_is_a_transient_error_not_a_refusal(
     front: FakeFront,
 ) -> None:

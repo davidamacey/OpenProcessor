@@ -22,10 +22,10 @@ use crate::exiftool::{ExifToolError, ExifToolPool, Tags};
 pub const PREVIEW_TAGS: [&str; 4] = ["FileType", "JpgFromRaw", "PreviewImage", "OtherImage"];
 
 /// The `File:FileType` values of a camera RAW (ExifTool's supported-format list).
-const RAW_FILE_TYPES: [&str; 28] = [
+const RAW_FILE_TYPES: [&str; 29] = [
     "3FR", "ARI", "ARW", "CR2", "CR3", "CRW", "DCR", "DNG", "ERF", "FFF", "GPR", "IIQ", "KDC",
     "MEF", "MOS", "MRW", "NEF", "NRW", "ORF", "ORI", "PEF", "RAF", "RAW", "RW2", "RWL", "SR2",
-    "SRF", "SRW",
+    "SRF", "SRW", "X3F",
 ];
 
 /// The most a read may print: a preview of up to about 96 MiB, 4/3 as base64.
@@ -205,6 +205,19 @@ mod tests {
                 file_type: "IIQ".into()
             }
         );
+    }
+
+    #[test]
+    fn a_sigma_x3f_is_a_raw_with_a_jpeg_of_its_own() {
+        let t = tags(json!({
+            "File:FileType": "X3F",
+            "X3F:PreviewImage": "(Binary data 31992 bytes, use -b option to extract)",
+            "X3F:JpgFromRaw": "(Binary data 10939560 bytes, use -b option to extract)"
+        }));
+        assert!(matches!(
+            pick(&t),
+            Embedded::Largest { file_type, size: 10_939_560, .. } if file_type == "X3F"
+        ));
     }
 
     #[test]

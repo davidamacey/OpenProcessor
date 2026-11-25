@@ -14,19 +14,21 @@ file and calls nothing.
 :func:`~src.services.engine_inference.run`). A file counts as a RAW candidate by its name
 (:func:`~src.domain.raw_formats.is_raw_candidate`) and the front decides by its content: a candidate
 that ExifTool does not read as a camera RAW, or a RAW with no JPEG, is refused with the reason
-(:class:`RawPreviewError`), never guessed.
+(:class:`RawPreviewError`), never guessed. The one exception is a TIFF (``.tif``, ``.tiff``) that is
+no RAW: the engine decodes a TIFF itself, so it is a photo like any other.
 """
 
 from __future__ import annotations
 
 import asyncio
+from pathlib import PurePosixPath
 
 from src.clients import photo_path
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.domain.content_ref import PhotoFile
-from src.domain.raw_formats import is_raw_candidate
+from src.domain.raw_formats import TIFF_SUFFIXES, is_raw_candidate
 from src.domain.storage_keys import raw_preview_key
 
 
@@ -87,6 +89,8 @@ async def decode_input(photo: bytes | PhotoFile) -> bytes | PhotoFile:
     except (photo_path.PhotoPathUnavailableError, photo_path.PhotoPathCallError) as exc:
         raise RawPreviewError(UNAVAILABLE, f'{photo.key}: the front did not answer: {exc}') from exc
     if isinstance(answer, photo_path.PhotoPathError):
+        if answer.kind == NOT_A_RAW and PurePosixPath(photo.key).suffix.lower() in TIFF_SUFFIXES:
+            return photo  # a TIFF that is no RAW is a picture the engine decodes itself
         raise _error(photo, answer)
     made = await asyncio.to_thread(_read, answer.key)
     if made is None:
