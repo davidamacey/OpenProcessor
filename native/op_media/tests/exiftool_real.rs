@@ -119,3 +119,31 @@ async fn capture_lines_for_a_list_of_files() {
     std::fs::write(out, lines).unwrap();
     pool.close().await;
 }
+
+/// `OP_MEDIA_RAW_SAMPLE` names a camera RAW with an embedded JPEG (a `.CR2` of raw.pixls.us), and
+/// `OP_MEDIA_PLAIN_SAMPLE` a file that is no RAW (a JPEG): the first gives a JPEG, the second is refused.
+#[tokio::test]
+#[ignore = "owed to the sweep: needs the real exiftool and OP_MEDIA_RAW_SAMPLE, OP_MEDIA_PLAIN_SAMPLE"]
+async fn the_real_exiftool_gives_the_jpeg_of_a_raw_and_refuses_a_plain_file() {
+    use op_media::preview::{Embedded, PreviewRead, read_embedded_jpeg};
+    use std::time::Duration;
+
+    let (pool, _) = real_pool().await;
+    let bound = Duration::from_secs(60);
+    let raw = std::env::var("OP_MEDIA_RAW_SAMPLE").expect("OP_MEDIA_RAW_SAMPLE");
+    match read_embedded_jpeg(&pool, Path::new(&raw), bound)
+        .await
+        .unwrap()
+    {
+        PreviewRead::Jpeg { bytes, .. } => assert_eq!(bytes[..3], [0xFF, 0xD8, 0xFF]),
+        other => panic!("a RAW with an embedded JPEG gave {other:?}"),
+    }
+    let plain = std::env::var("OP_MEDIA_PLAIN_SAMPLE").expect("OP_MEDIA_PLAIN_SAMPLE");
+    assert!(matches!(
+        read_embedded_jpeg(&pool, Path::new(&plain), bound)
+            .await
+            .unwrap(),
+        PreviewRead::Refused(Embedded::NotRaw { .. })
+    ));
+    pool.close().await;
+}
