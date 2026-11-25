@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The large face on "Same person?" showed a broken picture: it asked the face thumbnail route for 640 px and the route serves 32 to 512 (422 otherwise). `faceSrc` now keeps the edge inside that range, and a contract test pins the range to the generated spec.
 - Every JSON request from the library screens was sent with a doubled content type (`application/json, application/json`) and refused with a 422; videos that need preparing never played. `apiFetch` now builds a case-insensitive `Headers` object and sets the JSON `Content-Type` and `Accept` only when the caller did not, so no module names the JSON content type any more. The stubbed e2e stub answers 415 and fails the test when a request carries more than one content-type value.
 - The combine wizard no longer offers a library as a source (the server refuses it with `source_is_library`; a library's photos leave by send to project).
 - A library project no longer asks the workspace `GET /map` when the project opens: the backend answers a library `409 project_is_library` on every workspace route that reads photos, and a library's own map is `{L}/map`.
