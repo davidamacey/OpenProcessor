@@ -128,10 +128,13 @@ def test_the_scan_sees_a_second_writer_when_there_is_one() -> None:
 # The owner-read text copies (15b section 8, "Who writes the copies"): written only through the
 # repository's two put functions; ``store_states`` is the one caller of the box-text copy.
 TEXT_SEARCH = 'src/db/repos/text_search.py'
+# the identity-text purge deletes the crop OCR lines and must drop their word copy in the same
+# transaction (a copy row left behind would keep the text findable), so it passes ``None`` per item
+PURGE = 'src/db/repos/identity_text_purge.py'
 COPY_WRITERS = {
     # the Python function -> the modules that call it (besides its own definition)
     'put_box_text': {STATE},
-    'put_line_text': {TEXT_SEARCH},
+    'put_line_text': {TEXT_SEARCH, PURGE},
 }
 _COPY_CALL = r'(?<!def )\b{}\(\s*session\b'
 _TXT_COPY_WRITE = r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+txt\.item_(?:box|line)_text\b'

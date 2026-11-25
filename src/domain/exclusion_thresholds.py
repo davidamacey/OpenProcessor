@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
+from src.config.faces import FACE_SPACE_ENCODER
+
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -66,7 +68,7 @@ class NoThresholdsError(LookupError):
 # coordinator's ruling: its identity labels are noisy, and pooling it misses the precision bar and the
 # held-out rule. The run is recorded in artifacts_local/reports/lanes/c5-l-b4/fit_investigation.md.
 FITTED: Final[dict[str, Thresholds]] = {
-    'arcface_w600k_r50': Thresholds(t_exclude=0.30, context_margin=0.04),
+    FACE_SPACE_ENCODER[0]: Thresholds(t_exclude=0.30, context_margin=0.04),
 }
 
 

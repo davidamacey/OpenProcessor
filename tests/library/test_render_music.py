@@ -130,6 +130,52 @@ def test_a_transport_error_is_a_fetch_error() -> None:
         music.fetch_starter(_track_of(b'a' * 4096), _Store(), 'k', client=_client(boom))
 
 
+def _redirecting(to: str, body: bytes = b'a' * 4096) -> Any:
+    """A source that sends the manifest URL to ``to`` and answers there with ``body``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == 'archive.org':
+            return httpx.Response(302, headers={'location': to})
+        return httpx.Response(200, content=body)
+
+    return handler
+
+
+def test_the_fetch_follows_the_archive_redirect_to_its_own_storage_node() -> None:
+    body = b'a' * 4096
+    store = _Store()
+    music.fetch_starter(
+        _track_of(body),
+        store,
+        'k',
+        client=_client(_redirecting('https://ia800000.us.archive.org/1/items/x/y.mp3', body)),
+    )
+    assert store.files == {'k': body}
+
+
+@pytest.mark.parametrize(
+    'target',
+    [
+        'https://example.com/y.mp3',
+        'https://notarchive.org/y.mp3',
+        'http://ia800000.us.archive.org/y.mp3',
+    ],
+)
+def test_the_fetch_refuses_a_redirect_off_the_source_or_off_https(target: str) -> None:
+    store = _Store()
+    with pytest.raises(music.StarterFetchError, match='redirected'):
+        music.fetch_starter(
+            _track_of(b'a' * 4096), store, 'k', client=_client(_redirecting(target))
+        )
+    assert store.files == {}
+
+
+def test_the_fetch_gives_up_after_a_few_redirects() -> None:
+    loop = _client(lambda r: httpx.Response(302, headers={'location': 'https://archive.org/again'}))
+    with pytest.raises(music.StarterFetchError, match='redirects'):
+        music.fetch_starter(_track_of(b'a' * 4096), _Store(), 'k', client=loop)
+
+
 # --- beats ----------------------------------------------------------------------------------
 
 

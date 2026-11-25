@@ -6581,7 +6581,7 @@
       },
       "IdentityTextPolicy": {
         "additionalProperties": false,
-        "description": "``GET`` and ``PUT {P}/identity_text/policy``: the library's privacy mode for text on an object.",
+        "description": "``GET`` and ``PUT {P}/identity_text/policy``: the project's privacy mode for text on an object.",
         "examples": [
           {
             "ceiling": "raw",

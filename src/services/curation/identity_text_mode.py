@@ -33,7 +33,7 @@ class IdentityTextOffError(ValueError):
     code = 'identity_text_off'
 
     def __init__(self) -> None:
-        super().__init__('Text on objects is not stored in this library, so it cannot be searched.')
+        super().__init__('Text on objects is not stored in this project, so it cannot be searched.')
 
 
 async def project_mode(session: AsyncSession, project_id: uuid.UUID) -> IdentityTextMode:

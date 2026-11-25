@@ -19609,7 +19609,7 @@
       },
       "IdentityTextPolicy": {
         "additionalProperties": false,
-        "description": "``GET`` and ``PUT {P}/identity_text/policy``: the library's privacy mode for text on an object.",
+        "description": "``GET`` and ``PUT {P}/identity_text/policy``: the project's privacy mode for text on an object.",
         "examples": [
           {
             "ceiling": "raw",
@@ -73126,7 +73126,7 @@
     },
     "/curation/projects/{project}/identity_text/policy": {
       "get": {
-        "description": "The library's mode for text on an object, the deployment ceiling and the lower of the two.\nA project with no policy yet reads as `off`, revision 0.",
+        "description": "The project's mode for text on an object, the deployment ceiling and the lower of the two.\nA project with no policy yet reads as `off`, revision 0. A library is refused (409\n`project_is_library`): the readings belong to workspace projects.",
         "operationId": "get_identity_text_policy_curation_projects__project__identity_text_policy_get",
         "parameters": [
           {

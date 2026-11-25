@@ -189,6 +189,7 @@ describe('the nav of a library', () => {
       'ingest',
       'classes',
       'images',
+      'identity_text',
       'workspace',
       'quality',
       'export',

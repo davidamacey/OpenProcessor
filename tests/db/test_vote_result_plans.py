@@ -104,9 +104,13 @@ def world(pg: Any):
             'CROSS JOIN generate_series(1, 20000) AS n',
             ([project, make_project(conn, f'voteplan-other-{uuid.uuid4().hex[:8]}')],),
         )
+        # VACUUM ANALYZE, not ANALYZE: the rows are new, so without the visibility map the planner
+        # cannot read the count's 10,001 project keys from ix_region_text_runs_project alone (an
+        # index-only scan) and prices the heap reads above a scan of half the table
+        conn.execute('VACUUM (ANALYZE) region_text_runs')
         analyse(
             conn,
-            'region_text_runs', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
+            'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
             'box_state', 'box_texts', 'photo_state',
         )  # fmt: skip
         items = [

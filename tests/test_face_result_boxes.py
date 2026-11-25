@@ -20,6 +20,7 @@ def _engine(boxes: list[list[float]]) -> engine_inference.Engine:
         wire.FACE_BOXES: np.array(boxes, np.float32).reshape(n, 4),
         wire.FACE_LANDMARKS: np.full((n, 10), 100.0, np.float32),
         wire.FACE_SCORES: np.linspace(0.9, 0.5, n, dtype=np.float32),
+        wire.FACE_BLUR_SUMS: np.zeros((n, 3), np.int64),
         wire.FACE_EMBEDDINGS: np.eye(n, 512, dtype=np.float32),
         wire.FACE_EMBEDDED: np.ones(n, np.bool_),
     }
@@ -42,6 +43,8 @@ def test_a_face_wholly_outside_the_frame_is_dropped_with_its_row_in_every_list()
     )
     assert got['num_faces'] == 2
     assert len(got['face_boxes']) == len(got['face_scores']) == len(got['face_landmarks']) == 2
-    assert len(got['face_embeddings']) == len(got['face_quality']) == 2
+    assert (
+        len(got['face_embeddings']) == len(got['face_quality']) == len(got['face_sharpness']) == 2
+    )
     assert got['face_scores'] == pytest.approx([0.9, 0.5])
     assert got['face_embeddings'][1][2] == 1.0

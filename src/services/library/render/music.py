@@ -38,6 +38,8 @@ MANIFEST: Final = Path(__file__).with_name('starter_tracks.json')
 STARTER_PREFIX: Final = 'starter-'
 FETCH_TIMEOUT_S: Final = 120.0
 """One bound for connect, read and write of the starter download (httpx timeouts are per operation)."""
+MAX_REDIRECTS: Final = 3
+"""The hops a download may take (the archive answers with one, to the node that holds the file)."""
 _CHUNK: Final = 64 * 1024
 
 
@@ -99,19 +101,37 @@ def starter_for_key(storage_key: str) -> StarterTrack | None:
     return next((t for t in starter_tracks() if t.file_name == name), None)
 
 
+def _redirect_target(track: StarterTrack, response: httpx.Response) -> httpx.URL:
+    """Where an archive download redirects to (it hands the file to a storage node): https only, and
+    the manifest's own host or one of its subdomains, so a redirect cannot take the request elsewhere."""
+    target = response.url.join(response.headers['location'])
+    home = httpx.URL(track.url).host
+    if target.scheme != 'https' or not (target.host == home or target.host.endswith(f'.{home}')):
+        raise StarterFetchError(f'{track.slug}: the source redirected to {target.host}')
+    return target
+
+
 def _download(track: StarterTrack, client: httpx.Client) -> bytes:
-    data = bytearray()
+    url = httpx.URL(track.url)
     try:
-        with client.stream('GET', track.url) as response:
-            if response.status_code != httpx.codes.OK:
-                raise StarterFetchError(f'{track.slug}: the source answered {response.status_code}')
-            for chunk in response.iter_bytes(_CHUNK):
-                data += chunk
-                if len(data) > track.size_bytes:
-                    raise StarterFetchError(f'{track.slug}: more bytes than the manifest lists')
+        for _hop in range(MAX_REDIRECTS + 1):
+            with client.stream('GET', url) as response:
+                if response.is_redirect:
+                    url = _redirect_target(track, response)
+                    continue
+                if response.status_code != httpx.codes.OK:
+                    raise StarterFetchError(
+                        f'{track.slug}: the source answered {response.status_code}'
+                    )
+                data = bytearray()
+                for chunk in response.iter_bytes(_CHUNK):
+                    data += chunk
+                    if len(data) > track.size_bytes:
+                        raise StarterFetchError(f'{track.slug}: more bytes than the manifest lists')
+                return bytes(data)
     except httpx.HTTPError as exc:
         raise StarterFetchError(f'{track.slug}: {type(exc).__name__}') from exc
-    return bytes(data)
+    raise StarterFetchError(f'{track.slug}: more than {MAX_REDIRECTS} redirects')
 
 
 def read_beats(beats_key: str) -> list[float]:
@@ -136,7 +156,7 @@ def fetch_starter(
             do not hash to the manifest's SHA-1. Nothing is stored in any of these cases.
     """
     if client is None:
-        with httpx.Client(timeout=FETCH_TIMEOUT_S, follow_redirects=True) as owned:
+        with httpx.Client(timeout=FETCH_TIMEOUT_S, follow_redirects=False) as owned:
             data = _download(track, owned)
     else:
         data = _download(track, client)
