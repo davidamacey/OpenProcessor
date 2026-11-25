@@ -73,7 +73,8 @@ def sandbox(tmp_path: Path) -> Path:
     shutil.copy(SCRIPT, release_dir / 'build_and_publish.sh')
     (release_dir / 'build_and_publish.sh').chmod(0o755)
     (release_dir / 'trivy-allowlist.txt').write_text('# no waivers\n')
-    for name in ('audit_image_files.py', 'image_audit_allowlist.txt'):
+    # the script smoke-tests the Cropwright image after building it; the fake docker answers its runs
+    for name in ('audit_image_files.py', 'image_audit_allowlist.txt', 'smoke_cropwright_nginx.sh'):
         shutil.copy(REPO_ROOT / 'scripts' / 'release' / name, release_dir / name)
 
     subprocess.run(['git', 'add', '-A'], cwd=repo, check=True)
@@ -404,6 +405,16 @@ def test_release_lock_round_trips_through_the_installer_parser(
 
 def _docker_calls(fake_bin: Path) -> list[str]:
     return (fake_bin.parent / 'docker_calls.log').read_text().splitlines()
+
+
+def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'cropwright'])
+    assert result.returncode == 0, result.stderr
+    tests = [c for c in _docker_calls(fake_bin) if c.startswith('run ') and c.endswith('nginx -t')]
+    assert len(tests) >= 2
+    assert all(' davidamacey/cropwright:1.2.3 -c ' in c for c in tests), tests
 
 
 def test_stable_release_pushes_latest(sandbox: Path, fake_bin: Path) -> None:
