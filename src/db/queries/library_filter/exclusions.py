@@ -45,10 +45,14 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import Binder, FilterScope
 
 _COVERING = f"('{ASSIGNED}', '{CONFIRMED}', '{SUGGESTED}')"
+# The faces test is a scalar subquery with LIMIT 1 on purpose: an EXISTS inside an OR is planned as a hashed
+# subplan whenever the faces fit in work_mem, which reads every face of the library before the first photo
+# is judged, even for a read that stops after a few hundred photos. This form is always one probe of
+# ix_faces_photo_key per photo.
 _UNPROCESSED: Final = (
     '(NOT EXISTS (SELECT 1 FROM analysis_ledger xl WHERE xl.photo_key = s.photo_key '
     "AND xl.kind = 'face_detector' AND xl.state = 'done') "
-    'OR (EXISTS (SELECT 1 FROM faces xf WHERE xf.photo_key = s.photo_key) '
+    'OR ((SELECT 1 FROM faces xf WHERE xf.photo_key = s.photo_key LIMIT 1) IS NOT NULL '
     'AND NOT EXISTS (SELECT 1 FROM analysis_ledger xl WHERE xl.photo_key = s.photo_key '
     "AND xl.kind = 'face_grouping' AND xl.state = 'done')))"
 )
