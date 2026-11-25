@@ -34,10 +34,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PreparedFile:
-    """``path`` is the file to send, or ``None`` with ``retry`` set when the job is alive and has
-    not written it yet (503 ``Retry-After``), else the file is not there (404)."""
+    """``path`` is the file to send (``key`` is the storage key it was built from), or ``None`` with
+    ``retry`` set when the job is alive and has not written it yet (503 ``Retry-After``), else the file
+    is not there (404)."""
 
     path: Path | None
+    key: str | None = None
     retry: bool = False
 
 
@@ -61,9 +63,12 @@ def _local_path(key: str) -> Path:
         raise RequestRejectedError(status_code=404, detail='prepared video not reachable') from exc
 
 
-async def _existing(key: str) -> Path | None:
+async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
+    """The file ``key`` names when it exists, else the answer for a file that is not there."""
     path = _local_path(key)
-    return path if await asyncio.to_thread(path.is_file) else None
+    if await asyncio.to_thread(path.is_file):
+        return PreparedFile(path, key)
+    return PreparedFile(None, retry=retry)
 
 
 async def remux_answer(
@@ -76,7 +81,7 @@ async def remux_answer(
     if view.state != 'ready' or view.playable_key is None:
         return PreparedFile(None)
     folder = video_keys.playable_folder(current_project_key(), video_id, 'remux', view.playable_key)
-    return PreparedFile(await _existing(video_keys.remux_file(folder)))
+    return await _answer(video_keys.remux_file(folder))
 
 
 async def hls_answer(
@@ -101,7 +106,6 @@ async def hls_answer(
     folder = video_keys.playable_folder(
         current_project_key(), video_id, 'transcode', view.playable_key
     )
-    path = await _existing(video_keys.hls_file(folder, name))
-    if path is not None:
-        return PreparedFile(path)
-    return PreparedFile(None, retry=view.state == 'preparing' and name != INDEX_NAME)
+    return await _answer(
+        video_keys.hls_file(folder, name), retry=view.state == 'preparing' and name != INDEX_NAME
+    )

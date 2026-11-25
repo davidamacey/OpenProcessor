@@ -514,6 +514,11 @@ convert fails with a plain reason, and a failed preparation is asked again at on
 (a timeout, a cancel, no room, a lost worker) and after 10 minutes otherwise. A preparation whose job died is shown as
 failed and replaced by the next ask.
 
+Behind Cropwright the bytes of a video (the original, a remux, the HLS playlist and segments) are sent by nginx from
+disk: the API checks the project and the request, then answers with an empty body and an `X-Accel-Redirect` header
+naming the file, which nginx serves from read-only mounts of the store and the source folder, with its own byte
+ranges. A request that does not come through Cropwright's nginx is answered by the API with the bytes, as before.
+
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90
 percent of the bound; a version played in the last hour is kept, and a version that is still being prepared is never

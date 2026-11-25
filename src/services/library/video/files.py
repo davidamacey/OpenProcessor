@@ -37,9 +37,11 @@ CACHE_CONTROL: Final = 'private, max-age=3600'
 
 @dataclass(frozen=True)
 class VideoFile:
-    """What the route needs to send one original."""
+    """What the route needs to send one original: where the API sees it, and its storage key (the one
+    ``path`` was built from, which names the same file to the front proxy)."""
 
     path: Path
+    key: str
     file_name: str
     media_type: str
     present: bool
@@ -66,4 +68,6 @@ async def find_video_file(
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(status_code=404, detail='video file not reachable') from exc
     name = posixpath.basename(video['path'])
-    return VideoFile(path, name, media_type_of(name), video['source_state'] == 'present')
+    return VideoFile(
+        path, video['path'], name, media_type_of(name), video['source_state'] == 'present'
+    )
