@@ -3,7 +3,7 @@
 A library route (``{L}`` = ``/curation/projects/{project}/library/...``) is swept against this
 project; a workspace project answers it ``409 project_not_library``. The library holds photos with
 their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity,
-one smart album and one operation, so every ``{L}`` path parameter names a real row of it. Route lanes
+one smart album, one operation, one memory and one event, so every ``{L}`` path parameter names a real row of it. Route lanes
 add only their rows to the sweep tables, never a second world.
 """
 
@@ -19,6 +19,7 @@ from typing import Any
 import psycopg
 from integration.ingest_fakes import jpeg_bytes
 
+from curation.cross_project_leak._library_memory_rows import seed_memory_and_event
 from curation.cross_project_leak._pg_rows import seed_flat_rows
 from src.domain.wire_ids import to_wire
 
@@ -38,11 +39,18 @@ class LibraryWorld:
     smart_album_id: str
     op_id: str
     keyword_id: str = ''
+    memory_id: str = ''
+    event_id: str = ''
 
     def params(self) -> dict[str, str]:
-        """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role)."""
+        """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role).
+        ``member_image_id`` is the second photo: held by the memory and left alone by the routes
+        that trash or take out the first."""
         return {
             'image_id': self.image_ids[0],
+            'member_image_id': self.image_ids[1],
+            'memory_id': self.memory_id,
+            'event_id': self.event_id,
             'album_id': self.album_id,
             'smart_album_id': self.smart_album_id,
             'op_id': self.op_id,
@@ -147,12 +155,15 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
             (project,),
         ).fetchone()  # type: ignore[misc]
+        memory_id, event_id = seed_memory_and_event(conn, project)
     return {
         'image_ids': tuple(image_ids),
         'album_id': str(album_id),
         'smart_album_id': str(smart_album_id),
         'op_id': str(op_id),
         'keyword_id': str(keyword_id),
+        'memory_id': memory_id,
+        'event_id': event_id,
     }
 
 

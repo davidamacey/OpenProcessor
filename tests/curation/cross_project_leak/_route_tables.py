@@ -498,6 +498,39 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
             'dry_run': True,
         }
     },
+    # memories: the world's memory holds its first two photos; the first is taken out, the second stays
+    ('PATCH', '/library/memories/{memory_id}'): lambda _p: {
+        'json': {'title': 'sweep-renamed', 'expected_revision': 1}
+    },
+    ('POST', '/library/memories/{memory_id}/photos/remove'): lambda p: {
+        'json': {'image_ids': [p['image_id']]}
+    },
+    ('PUT', '/library/memories/{memory_id}/timeline'): lambda p: {
+        'json': {
+            'expected_revision': 0,
+            'timeline': {
+                'version': 1,
+                'preset': 'landscape_1080p',
+                'fps': 30,
+                'music': None,
+                'title_card': None,
+                'end_card': None,
+                'items': [
+                    {
+                        'image_id': p['member_image_id'],
+                        'start_s': 0.0,
+                        'duration_s': 2.0,
+                        'transition': 'cut',
+                        'transition_s': 0.0,
+                        'motion': {'from': [0.0, 0.0, 1.0, 1.0], 'to': [0.0, 0.0, 1.0, 1.0]},
+                        'chapter_title': None,
+                        'caption': None,
+                    }
+                ],
+            },
+        }
+    },
+    ('POST', '/library/events/rebuild'): lambda _p: {'json': {'scope': 'incremental'}},
     # lane L-A6: the library map and search suggestions
     ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
@@ -511,6 +544,8 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/operations/{op_id}/undo'): (
         "the world's operation holds no claim: the route only marks it undone"
     ),
+    ('POST', '/library/memories/build'): 'queues a job (a row of jobs); the job makes the memories',
+    ('POST', '/library/events/rebuild'): 'queues a job (a row of jobs); the job groups the events',
     ('POST', '/library/sidecars/export'): (
         'queues a job (a row of jobs); the sidecar files are made by the front in the store'
     ),
