@@ -21,6 +21,7 @@ from src.routers.curation._common import router
 from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import (
+    Featured,
     Memories,
     MemoriesBuildRequest,
     MemoriesQuery,
@@ -39,7 +40,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library import music_tracks, renders, timelines
-from src.services.library.memories import detail, edits, job
+from src.services.library.memories import detail, edits, featured, job
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
 
@@ -252,3 +253,13 @@ async def get_render_file(session: DbSessionDep, render_id: str) -> Response:
         content_disposition_type='inline',
         headers={'Cache-Control': 'private, no-store'},
     )
+
+
+@router.get('/library/featured', response_model=Featured, tags=[TAG], dependencies=LIBRARY)
+async def get_featured(session: DbSessionDep) -> Featured:
+    """The photos featured today: up to six from earlier years, none shown in the last 90 days. They are
+    picked once a day by the job `library_featured_build` (after the nightly memories build) and checked
+    against the library's rules again at every read, so a photo a rule now leaves out, a receipt or other
+    utility photo, or one that was trashed, hidden or archived is not served. Empty until the first pick;
+    `years_ago` is the whole years between the photo's year and this one."""
+    return await featured.get_featured(session, current_project_id())

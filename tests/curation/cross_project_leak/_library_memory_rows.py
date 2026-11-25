@@ -83,8 +83,8 @@ def _entity(
 
 def seed_memory_and_event(conn: Any, project: uuid.UUID) -> tuple[int, str, str]:
     """Write the world's one memory (with a chapter and its member details) and one event over the first
-    two dated photos of the library, and mark those photos processed; the memory's key (a render is
-    made of it) and the two wire ids (memory, event)."""
+    two dated photos of the library, and mark those photos processed; the same two photos are featured
+    today. The memory's key (a render is made of it) and the two wire ids (memory, event)."""
     analyser = _analyser(conn)
     photos = _dated_photos(conn, project)
     assert len(photos) == MEMBERS, 'the library world needs two dated photos'
@@ -120,5 +120,10 @@ def seed_memory_and_event(conn: Any, project: uuid.UUID) -> tuple[int, str, str]
         'away_from_home, segmenter_version, analyser_id) VALUES (%s, %s, '
         "TIMESTAMP '2019-06-14 18:00', TIMESTAMP '2019-06-14 20:00', %s, false, 'sweep', %s)",
         (event, project, len(photos), analyser),
+    )
+    conn.execute(
+        'INSERT INTO featured_log (project_id, featured_on, photo_key) '
+        "SELECT %s, (now() AT TIME ZONE 'UTC')::date, k FROM unnest(%s::bigint[]) AS k",
+        (project, photos),
     )
     return int(memory), str(memory_id), str(event_id)

@@ -18201,6 +18201,169 @@
         "title": "FailedTask",
         "type": "object"
       },
+      "Featured": {
+        "additionalProperties": false,
+        "description": "``GET {L}/featured``: today's photos from earlier years.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "years_ago": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "photos"
+        ],
+        "title": "Featured",
+        "type": "object"
+      },
+      "FeaturedPhoto": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "years_ago": 3
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "years_ago": {
+            "title": "Years Ago",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "years_ago"
+        ],
+        "title": "FeaturedPhoto",
+        "type": "object"
+      },
       "FilterTarget": {
         "additionalProperties": false,
         "description": "Every item a non-empty item filter matches.",
@@ -80506,6 +80669,50 @@
         "tags": [
           "Curation",
           "Library timeline"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/featured": {
+      "get": {
+        "description": "The photos featured today: up to six from earlier years, none shown in the last 90 days. They are\npicked once a day by the job `library_featured_build` (after the nightly memories build) and checked\nagainst the library's rules again at every read, so a photo a rule now leaves out, a receipt or other\nutility photo, or one that was trashed, hidden or archived is not served. Empty until the first pick;\n`years_ago` is the whole years between the photo's year and this one.",
+        "operationId": "get_featured_curation_projects__project__library_featured_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Featured"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Featured",
+        "tags": [
+          "Curation",
+          "Library memories"
         ]
       }
     },

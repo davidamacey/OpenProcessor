@@ -787,6 +787,20 @@ Both are undoable and both stay when the memory is rebuilt: a rebuild never rena
 never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
 revision_conflict`.
 
+## Featured photos
+
+`GET {L}/featured` answers up to six photos from earlier years, with `years_ago` for each. The job
+`library_featured_build` picks them once a day: it is queued at the end of the nightly memories build (not after a
+paused build, nor while `memories_enabled` is off) and picks from the newest 1,500 eligible photos taken before
+this year, none that was featured on any of the last 90 days, preferring clear photos with their faces showing and
+unlike each other (the same choice as inside a memory). A day is picked once, so a repeat or a resumed job changes
+nothing a person already saw. The strip is empty until the first pick.
+
+The rules are those of a memory: a photo that is not processed, in the trash, archived or hidden, is a receipt or
+another utility photo, is below the culling profile's blur limit, is not the top of its stack, or is covered by a
+`block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
+today removes the photo from today's strip.
+
 ## Memory slideshow timeline
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,
