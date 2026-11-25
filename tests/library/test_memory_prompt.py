@@ -21,6 +21,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos.vector_search import Hit
 from src.domain.memory_selection import Shot
 from src.schemas.curation.library_create import MemoryFromPromptRequest
+from src.services.labeling import vlm_endpoints, vlm_factory, vlm_prompt_resolution
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.library.memories import from_prompt as fp
 from src.services.library.memories.eligibility import Eligibility
@@ -368,8 +369,8 @@ def test_a_project_with_no_endpoint_asks_no_model(monkeypatch: pytest.MonkeyPatc
     async def refresh() -> None:
         return None
 
-    monkeypatch.setattr(fp.vlm_endpoints, 'refresh_vlm_state', refresh)
-    monkeypatch.setattr(fp.vlm_endpoints, 'active_vlm_endpoint', lambda: None)
+    monkeypatch.setattr(vlm_endpoints, 'refresh_vlm_state', refresh)
+    monkeypatch.setattr(vlm_endpoints, 'active_vlm_endpoint', lambda: None)
     assert asyncio.run(fp.ask_rule('x', DAY)) is None
 
 
@@ -380,10 +381,10 @@ def test_an_endpoint_that_policy_refuses_leaves_the_words_alone(
         return None
 
     def refused() -> Any:
-        raise fp.vlm_endpoints.VlmEndpointUnavailableError('the active endpoint cannot be resolved')
+        raise vlm_endpoints.VlmEndpointUnavailableError('the active endpoint cannot be resolved')
 
-    monkeypatch.setattr(fp.vlm_endpoints, 'refresh_vlm_state', refresh)
-    monkeypatch.setattr(fp.vlm_endpoints, 'active_vlm_endpoint', refused)
+    monkeypatch.setattr(vlm_endpoints, 'refresh_vlm_state', refresh)
+    monkeypatch.setattr(vlm_endpoints, 'active_vlm_endpoint', refused)
     assert asyncio.run(fp.ask_rule('x', DAY)) is None
 
 
@@ -400,10 +401,10 @@ def test_an_active_endpoint_is_asked_through_the_projects_pack_and_records_no_us
         built.update(endpoint=e, pack=p, usage_source=usage_source)
         return _labeler(json.dumps({'rule': RULE}), [])
 
-    monkeypatch.setattr(fp.vlm_endpoints, 'refresh_vlm_state', refresh)
-    monkeypatch.setattr(fp.vlm_endpoints, 'active_vlm_endpoint', lambda: endpoint)
-    monkeypatch.setattr(fp.vlm_prompt_resolution, 'active_prompt_pack', lambda: pack)
-    monkeypatch.setattr(fp.vlm_factory, 'labeler_for', labeler_for)
+    monkeypatch.setattr(vlm_endpoints, 'refresh_vlm_state', refresh)
+    monkeypatch.setattr(vlm_endpoints, 'active_vlm_endpoint', lambda: endpoint)
+    monkeypatch.setattr(vlm_prompt_resolution, 'active_prompt_pack', lambda: pack)
+    monkeypatch.setattr(vlm_factory, 'labeler_for', labeler_for)
     assert asyncio.run(fp.ask_rule('summer 2019', DAY)) == RULE
     assert built == {'endpoint': endpoint, 'pack': pack, 'usage_source': None}
 

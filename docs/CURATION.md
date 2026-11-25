@@ -820,7 +820,8 @@ the open-source `holidays` package; none is written in this repository.
 A library offers memories on its own: the photos of this day in earlier years, a trip, an event, a person through
 the years, and a full calendar month or year in review. Each memory has a title, a cover, chapters, a varied
 selection of the best photos and a mood that picks its music. Titles come from a shipped table of filled
-templates in the library's `language` (`examples/memory_titles/<language>.json`; no model writes one). Nothing
+templates in the library's `language` (`examples/memory_titles/<language>.json`; no model writes one unless the library turns on the hosted option
+below). Nothing
 that is not ready or that you excluded is ever in a memory: a photo that is not processed yet, is in the trash,
 archived or hidden, is a receipt or another utility photo, is below the culling profile's blur limit, is not the
 top of its stack, or is covered by a `block` or `hide` exclusion rule is left out, and the rules are applied
@@ -845,6 +846,28 @@ operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes pho
 Both are undoable and both stay when the memory is rebuilt: a rebuild never renames a memory you titled and
 never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
 revision_conflict`.
+
+### Holidays, birthdays, calendar entries and themes
+
+Four more kinds are built by the same job. A **holiday** memory holds the photos of a public holiday of the
+country and region in the library settings (`holiday_country`, `holiday_subdivision`) and the day either side,
+when there are at least eight; with no country set there are none. A **birthday** memory holds the same three
+days around the birthday of a named person whose calendar entry you linked to them, one per year. A **calendar**
+memory is made for each calendar entry you accepted as an event, from that event's photos. A **theme** memory
+(snow, sunset, food, ...) is made for each thing of kind `theme` in the library's set that names `trend_scopes`:
+one memory of all its photos (`generic`), one for each named person who is in at least 20 of them (`person`, the
+20 with most) and one for each place with at least 20 of them (`place`, the 20 with most); it reads the photos the
+thing already matched and searches nothing. A theme memory's mood and title are the thing's own `mood` and
+`title_family`.
+
+A memory's title comes from the first of these that has one: your own title (an edit is never replaced), the title
+of an accepted calendar entry that is not private, the name of the holiday, the name of the birthday person, a
+hosted text model (only when the library setting `vlm_titles` is `hosted_text_only`; the default is `off`), then
+the shipped table. The hosted model is asked with text only, never a picture: the dates, the place, how many people
+there are (never their names), the event words and up to three scene words; a private calendar entry's text is
+never sent. Its answer is checked and asked for once more if it is not a title and a subtitle of the right length,
+then the table answers. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
+picnic), when the library has things on.
 
 ## Featured photos
 

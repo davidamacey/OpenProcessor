@@ -34,23 +34,111 @@
       },
       "hiking": {
         "plain": "Up the trail",
-        "place": "Trails above {place}"
+        "place": "Trails above {place}",
+        "person": "On the trail with {person}",
+        "group": "{people} on the trail"
       },
       "beach_day": {
         "plain": "Salt air",
+        "place": "The beach at {place}",
         "person": "Salt air with {person}",
         "group": "{people} by the water"
       },
       "winter_sport": {
-        "plain": "Cold air, fresh snow"
+        "plain": "Cold air, fresh snow",
+        "place": "Snow days in {place}",
+        "person": "Fresh snow with {person}",
+        "group": "{people} in the snow"
       },
       "dinner": {
         "plain": "Around the table",
-        "person": "Around the table with {person}"
+        "place": "Dinner in {place}",
+        "person": "Around the table with {person}",
+        "group": "{people} around the table"
       },
       "concert": {
         "plain": "Live sound",
-        "place": "Live sound in {place}"
+        "place": "Live sound in {place}",
+        "person": "Concert with {person}",
+        "group": "{people} at the concert"
+      },
+      "birthday": {
+        "plain": "Make a wish",
+        "place": "Make a wish in {place}",
+        "person": "Candles for {person}",
+        "group": "Candles for {people}"
+      },
+      "wedding": {
+        "plain": "The big day",
+        "place": "The big day in {place}",
+        "person": "The big day, with {person}",
+        "group": "The big day with {people}"
+      },
+      "graduation": {
+        "plain": "Cap and gown",
+        "place": "Cap and gown in {place}",
+        "person": "Proud of {person}",
+        "group": "{people} on graduation day"
+      },
+      "christmas": {
+        "plain": "Merry and bright",
+        "place": "Christmas in {place}",
+        "person": "Christmas with {person}",
+        "group": "Christmas, {people}"
+      },
+      "fireworks": {
+        "plain": "Lit up the night",
+        "place": "Fireworks over {place}",
+        "person": "Fireworks with {person}",
+        "group": "{people} under the fireworks"
+      },
+      "festival": {
+        "plain": "Festival days",
+        "place": "Festival days in {place}",
+        "person": "Festival days with {person}",
+        "group": "{people} at the festival"
+      },
+      "picnic": {
+        "plain": "A blanket on the grass",
+        "place": "A picnic in {place}",
+        "person": "A picnic with {person}",
+        "group": "{people} at the picnic"
+      },
+      "camping": {
+        "plain": "Camp life, simple days",
+        "place": "Camping near {place}",
+        "person": "Camping with {person}",
+        "group": "{people} around the campfire"
+      },
+      "cycling": {
+        "plain": "Wheels turning, free days",
+        "place": "Pedalling around {place}",
+        "person": "Pedalling with {person}",
+        "group": "{people} on wheels"
+      },
+      "swimming": {
+        "plain": "Straight into the water",
+        "place": "A swim in {place}",
+        "person": "Swimming with {person}",
+        "group": "{people} in the water"
+      },
+      "party": {
+        "plain": "Good company, good times",
+        "place": "Good times in {place}",
+        "person": "Good times with {person}",
+        "group": "Good times with {people}"
+      },
+      "sports_match": {
+        "plain": "Game on",
+        "place": "Game on in {place}",
+        "person": "Playing with {person}",
+        "group": "{people} out to play"
+      },
+      "sightseeing": {
+        "plain": "Seeing the sights",
+        "place": "Sights of {place}",
+        "person": "Seeing the sights with {person}",
+        "group": "{people} seeing the sights"
       }
     },
     "person": {
@@ -61,12 +149,22 @@
       }
     },
     "holiday": {
-      "-": {"plain": "Holiday memories, {year}"}
+      "-": {"plain": "Holiday memories, {year}"},
+      "@holiday": {
+        "plain": "{event}, {year}",
+        "place": "{event} in {place}",
+        "person": "{event} with {person}",
+        "group": "{event}, {people}"
+      }
     },
     "birthday": {
       "-": {
         "plain": "Candles and cake",
         "person": "Candles for {person}"
+      },
+      "@birthday": {
+        "plain": "{person}'s birthday",
+        "place": "{person}'s birthday in {place}"
       }
     },
     "calendar": {
@@ -76,7 +174,39 @@
       "-": {"plain": "Favourite moments"},
       "snow": {
         "plain": "Snow days",
-        "person": "{person} and the snow, over the years"
+        "place": "Snow in {place}, over the years",
+        "person": "{person} and the snow, over the years",
+        "group": "{people} and the snow"
+      },
+      "sunset": {
+        "plain": "Golden hour",
+        "place": "Golden hour in {place}",
+        "person": "Golden hour with {person}",
+        "group": "{people} at golden hour"
+      },
+      "food": {
+        "plain": "Good food, good company",
+        "place": "Good food in {place}",
+        "person": "Good food with {person}",
+        "group": "{people} around the table"
+      },
+      "mountains": {
+        "plain": "High up, long views",
+        "place": "The mountains of {place}",
+        "person": "Up high with {person}",
+        "group": "{people} up high"
+      },
+      "forest": {
+        "plain": "Under the trees",
+        "place": "Under the trees near {place}",
+        "person": "Among the trees with {person}",
+        "group": "{people} among the trees"
+      },
+      "water": {
+        "plain": "By the water",
+        "place": "By the water at {place}",
+        "person": "By the water with {person}",
+        "group": "{people} by the water"
       }
     },
     "prompt": {

@@ -34,18 +34,18 @@ from src.domain.memory_selection import select
 from src.domain.memory_titles import load_templates
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.labeling import vlm_endpoints, vlm_factory, vlm_prompt_resolution
 from src.services.library import query, search, settings as library_settings
 from src.services.library.memories import shots
 from src.services.library.memories.builder import (
     GENERATOR_VERSION,
-    _chapter_titles,
-    _title_facts,
+    chapter_titles,
     load_profile,
+    title_facts,
 )
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.job import memories_enabled
+from src.services.library.memories.labeler import active_labeler
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import title_of
 from src.services.rejections import rejection
@@ -178,22 +178,6 @@ async def rule_from(labeler: VlmLabeler, prompt: str, today: dt.date) -> dict[st
     return _checked(await labeler.ask_json(rule_system(today), prompt))
 
 
-async def active_labeler() -> VlmLabeler | None:
-    """The labeler of the bound project's active VLM endpoint; ``None`` when the project has none (or
-    its endpoint cannot be reached by policy: the words alone are then used)."""
-    try:
-        await vlm_endpoints.refresh_vlm_state()
-        endpoint = vlm_endpoints.active_vlm_endpoint()
-        if endpoint is None:
-            return None
-        return vlm_factory.labeler_for(
-            endpoint, vlm_prompt_resolution.active_prompt_pack(), usage_source=None
-        )
-    except vlm_endpoints.VlmEndpointUnavailableError as exc:
-        logger.info('prompt_memory_no_model', error=str(exc))
-        return None
-
-
 async def ask_rule(prompt: str, today: dt.date) -> dict[str, Any] | None:
     """The rule the project's model writes for the words, or ``None``."""
     labeler = await active_labeler()
@@ -228,7 +212,7 @@ async def _find(
             logger.info('prompt_memory_rule_not_built', error=str(exc))
             continue
         kept = replace(built, where=(*built.where, *e.where), params={**built.params, **e.params})
-        hits = await search._meaning_hits(session, project, space, literal, kept, None)
+        hits = await search.meaning_hits(session, project, space, literal, kept, None)
         if attempt is None or len(hits) >= MIN_PHOTOS:
             return hits, attempt is not None
     return [], False
@@ -322,7 +306,7 @@ async def make_memory(
     )
     templates = load_templates(values.language)
     title, source = await title_of(
-        candidate, _title_facts(candidate, pool, chosen, None, templates, values.language)
+        candidate, title_facts(candidate, pool, chosen, None, templates, values.language)
     )
     cosines = {h.item_key: h.score for h in hits}
     plan = MemoryPlan(
@@ -336,7 +320,7 @@ async def make_memory(
             min(1.0, statistics.fmean(cosines.get(p.shot.photo_key, 0.0) for p in chosen.picks)),
         ),
         selection=chosen,
-        chapter_titles=_chapter_titles(chosen, title, templates),
+        chapter_titles=chapter_titles(chosen, title, templates),
         reasons=(
             ('Your words', _subtitle(prompt)),
             (

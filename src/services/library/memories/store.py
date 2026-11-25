@@ -49,6 +49,8 @@ class MemoryPlan:
     selection: Selection
     chapter_titles: tuple[str, ...]
     reasons: tuple[tuple[str, str], ...]
+    chapter_captions: tuple[str | None, ...] = ()
+    """One caption per chapter title; none given (a memory made from a person's words) means no captions."""
 
 
 def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
@@ -70,6 +72,20 @@ def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict
         'generator_version': version,
         'analyser_id': analyser_id,
     }
+
+
+def chapter_rows(plan: MemoryPlan, key: int) -> list[dict[str, Any]]:
+    """The ``memory_chapters`` rows of the plan: each chapter's title and its caption (none when the plan
+    holds fewer captions than chapters)."""
+    return [
+        {
+            'entity_key': key,
+            'idx': i,
+            'title': t,
+            'caption': plan.chapter_captions[i] if i < len(plan.chapter_captions) else None,
+        }
+        for i, t in enumerate(plan.chapter_titles)
+    ]
 
 
 def _member_row(key: int, pick: Pick) -> dict[str, Any]:
@@ -143,10 +159,7 @@ async def write_memory(
             session,
             project,
             [key],
-            [
-                {'entity_key': key, 'idx': i, 'title': t, 'caption': None}
-                for i, t in enumerate(plan.chapter_titles)
-            ],
+            chapter_rows(plan, key),
         )
         await writes.replace_members(session, project, [key], [_member_row(key, p) for p in picks])
         pairs = await _edges(session, project, key, analyser_id, {p.shot.photo_key for p in picks})

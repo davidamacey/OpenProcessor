@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from src.db.repos import config as config_repo, library_memory_writes as writes, meaning_reads
@@ -30,11 +30,14 @@ from src.domain.memory_titles import (
 )
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
+from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
 from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import TitleFacts, title_of
+from src.services.library.memories.titles import HOSTED, fact_sheet, scene_words_of
 
 
 if TYPE_CHECKING:
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.meaning_reads import PhotoMeaningRow
     from src.services.library.meanings.document import LoadedSet
     from src.services.library.memories.candidates import Producer
     from src.services.library.memories.eligibility import Eligibility
@@ -133,27 +137,46 @@ def _scoring_facts(
     )
 
 
+@dataclass(frozen=True)
+class MeaningView:
+    """What the meanings say about a candidate: the title row's key (``event_kind``), the moods of the
+    meanings it matches with their scores, and the labels of its event-kind meanings (``event_words``)."""
+
+    event_kind: str | None = None
+    moods: tuple[tuple[float, memory_mood.Mood | None], ...] = ()
+    event_words: tuple[str, ...] = ()
+
+
 async def _meaning_view(
-    session: AsyncSession, loaded: LoadedSet | None, c: Candidate
-) -> tuple[str | None, list[tuple[float, memory_mood.Mood | None]]]:
-    """The event kind (the best ``event_kind`` meaning of an event or trip) and the moods of the
-    meanings it matches, with their scores."""
+    session: AsyncSession, loaded: LoadedSet | None, c: Candidate, language: str
+) -> MeaningView:
+    """The event kind (the best ``event_kind`` meaning of an event or trip), the moods of the meanings it
+    matches and the labels of its event-kind meanings. A theme memory is made from one meaning: its title
+    row and mood are that meaning's own. The row's key is the meaning's ``title_family``, else its name."""
     if loaded is None or c.entity_key is None:
-        return None, []
+        return MeaningView()
+    if c.kind == 'theme':
+        theme = loaded.entry(str(c.facts.get('meaning', '')))
+        if theme is None:
+            return MeaningView()
+        return MeaningView(theme.title_family or theme.name, ((1.0, theme.mood),))
     rows = await meaning_reads.meanings_of_events(session, [c.entity_key])
     moods: list[tuple[float, memory_mood.Mood | None]] = []
+    words: list[str] = []
     event_kind: str | None = None
     for row in rows.get(c.entity_key, []):
         if row.meaning_kind not in MEANING_KINDS:
             continue
         entry = loaded.entry(row.name)
         moods.append((row.score, None if entry is None else entry.mood))
-        if event_kind is None and row.meaning_kind == 'event_kind':
-            event_kind = row.name
-    return event_kind, moods
+        if row.meaning_kind == 'event_kind':
+            words.append(document.label_of(entry, row.name, language))
+            if event_kind is None:
+                event_kind = (entry.title_family if entry else None) or row.name
+    return MeaningView(event_kind, tuple(moods), tuple(words))
 
 
-def _title_facts(
+def title_facts(
     c: Candidate,
     pool: shots.Pool,
     chosen: Selection,
@@ -178,7 +201,7 @@ def _title_facts(
     return TitleFacts(facts, variant, event_kind, templates, language)
 
 
-def _chapter_titles(
+def chapter_titles(
     chosen: Selection, title: str, templates: Mapping[str, object]
 ) -> tuple[str, ...]:
     first: dict[int, dt.datetime] = {}
@@ -209,6 +232,18 @@ async def _pool(
     return await shots.shots_of(session, project, keys, e, profile)
 
 
+@dataclass(frozen=True)
+class Draft:
+    """A memory read and chosen, before it is titled: everything that needed a database session."""
+
+    candidate: Candidate
+    chosen: Selection
+    facts: TitleFacts
+    view: MeaningView
+    score: float
+    meanings: Mapping[int, Sequence[PhotoMeaningRow]]
+
+
 async def _plan(
     session: AsyncSession,
     ctx: BuildContext,
@@ -219,9 +254,11 @@ async def _plan(
     loaded: LoadedSet | None,
     templates: Mapping[str, object],
     language: str,
+    vlm_titles: str,
     now: dt.datetime,
-) -> MemoryPlan | None:
-    """The memory made from a candidate, or ``None`` when no eligible photo is left for it."""
+) -> Draft | None:
+    """Read the memory of a candidate and choose its photos (the session is inside ``project_tx``); ``None``
+    when no eligible photo is left for it. :func:`finish` titles it with no session open."""
     profile = ctx.profile
     pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
     if not pool.shots:
@@ -236,24 +273,64 @@ async def _plan(
         max_chapters=n.max_chapters,
         important=important,
     )
-    event_kind, moods = await _meaning_view(session, loaded, c)
-    facts = _title_facts(c, pool, chosen, event_kind, templates, language)
-    title, source = await title_of(c, facts)
+    view = await _meaning_view(session, loaded, c, language)
+    meanings = await read_meanings(session, ctx.project, chosen, loaded)
+    facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
+    if vlm_titles == HOSTED and loaded is not None:
+        sheet = fact_sheet(
+            c,
+            n_people=len({k for p in chosen.picks for k in p.shot.people}),
+            event_words=view.event_words,
+            scene_words=scene_words_of(meanings, _labels(loaded, meanings, language)),
+        )
+        facts = replace(facts, vlm_titles=vlm_titles, sheet=sheet)
+    score = scoring.score(
+        _scoring_facts(c, history, now, pool),
+        _weights(profile),
+        shown_days=profile.surfacing.shown_days,
+    )
+    return Draft(c, chosen, facts, view, score, meanings)
+
+
+def _labels(
+    loaded: LoadedSet, meanings: Mapping[int, Sequence[PhotoMeaningRow]], language: str
+) -> dict[str, str]:
+    names = {row.name for rows in meanings.values() for row in rows}
+    return {n: document.label_of(loaded.entry(n), n, language) for n in names}
+
+
+async def finish(
+    d: Draft, *, loaded: LoadedSet | None, templates: Mapping[str, object], language: str
+) -> MemoryPlan:
+    """The plan of a drafted memory: its title from the first source that answers (a hosted model may be
+    asked, so no database session is open here), the chapters, their captions and the mood."""
+    c = d.candidate
+    title, source = await title_of(c, d.facts)
     days = int(c.facts.get('days', 1))
+    chapters = chapter_titles(d.chosen, title, templates)
     return MemoryPlan(
         candidate=c,
         title=title,
         title_source=source,
         subtitle=plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None,
-        mood=memory_mood.mood_of(c.kind, meaning_moods=moods),
-        score=scoring.score(
-            _scoring_facts(c, history, now, pool),
-            _weights(profile),
-            shown_days=profile.surfacing.shown_days,
+        mood=memory_mood.mood_of(
+            c.kind,
+            meaning_moods=d.view.moods,
+            holiday=str(c.facts.get('holiday') or '') or None,
         ),
-        selection=chosen,
-        chapter_titles=_chapter_titles(chosen, title, templates),
-        reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(chosen.picks)))),
+        score=d.score,
+        selection=d.chosen,
+        chapter_titles=chapters,
+        chapter_captions=chapter_captions(
+            d.meanings,
+            d.chosen,
+            chapters,
+            title,
+            loaded=loaded,
+            templates=templates,
+            language=language,
+        ),
+        reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(d.chosen.picks)))),
     )
 
 
@@ -328,6 +405,7 @@ class _Targets:
     history: writes.KindHistory
     templates: Mapping[str, object]
     language: str
+    vlm_titles: str
     analyser_id: int
     stored: Mapping[str, writes.StoredMemory]
     todo: Sequence[Candidate]
@@ -375,6 +453,7 @@ async def _targets(
             history,
             load_templates(values.language),
             values.language,
+            values.vlm_titles,
             analyser_id,
             stored,
             [*rebuild, *new],
@@ -399,7 +478,7 @@ async def build_kind(
             break
         existing = t.stored.get(c.subject)
         async with async_session_factory()() as session, project_tx(session, project):
-            plan = await _plan(
+            draft = await _plan(
                 session,
                 t.ctx,
                 c,
@@ -408,10 +487,12 @@ async def build_kind(
                 loaded=loaded,
                 templates=t.templates,
                 language=t.language,
+                vlm_titles=t.vlm_titles,
                 now=now,
             )
-        if plan is None:
+        if draft is None:
             continue
+        plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
         await write_memory(
             project,
             plan,

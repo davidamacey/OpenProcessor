@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 OWNING = ('assigned', 'confirmed')
 
 
-def _and(where: Sequence[str]) -> str:
+def and_conjuncts(where: Sequence[str]) -> str:
+    """The eligibility conjuncts as `` AND a AND b`` to append to a ``WHERE``; every statement of the
+    memories engine joins them this one way."""
     return ''.join(f' AND {w}' for w in where)
 
 
@@ -112,7 +114,7 @@ async def eligible_counts(
         'SELECT m.entity_key, count(*) AS n FROM membership_state m '  # nosec B608  constant fragments; values are bound
         'JOIN photo_state s ON s.photo_key = m.subject_key '
         "WHERE m.entity_key = ANY(CAST(:entities AS bigint[])) AND m.subject_kind = 'photo' "
-        f'AND m.project_id = :project{_and(where)} GROUP BY m.entity_key'
+        f'AND m.project_id = :project{and_conjuncts(where)} GROUP BY m.entity_key'
     )
     rows = await session.execute(
         text(sql), {**params, 'entities': sorted(set(entity_keys)), 'project': project}
@@ -134,7 +136,7 @@ async def eligible_among(
     sql = (
         'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
         'WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) AND s.project_id = :project'
-        f'{_and(where)}'
+        f'{and_conjuncts(where)}'
     )
     rows = await session.execute(
         text(sql), {**params, 'keys': sorted(set(photo_keys)), 'project': project}
@@ -156,7 +158,7 @@ async def eligible_members(
         'SELECT m.entity_key, m.subject_key AS photo_key FROM membership_state m '  # nosec B608  constant fragments; values are bound
         'JOIN photo_state s ON s.photo_key = m.subject_key '
         "WHERE m.entity_key = ANY(CAST(:entities AS bigint[])) AND m.subject_kind = 'photo' "
-        f'AND m.project_id = :project{_and(where)} '
+        f'AND m.project_id = :project{and_conjuncts(where)} '
         'ORDER BY m.entity_key, s.taken_local, m.subject_key LIMIT :limit'
     )
     rows = await session.execute(
@@ -182,7 +184,7 @@ async def photos_in_ranges(
         'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
         'JOIN unnest(CAST(:los AS timestamp[]), CAST(:his AS timestamp[])) AS r(lo, hi) '
         'ON s.taken_local >= r.lo AND s.taken_local < r.hi '
-        f'WHERE s.project_id = :project{_and(where)} '
+        f'WHERE s.project_id = :project{and_conjuncts(where)} '
         'ORDER BY s.taken_local, s.photo_key LIMIT :limit'
     )
     rows = await session.execute(
@@ -205,7 +207,7 @@ async def month_counts(
     sql = (
         "SELECT date_part('year', s.taken_local)::int AS y, date_part('month', s.taken_local)::int AS m, "  # nosec B608  constant fragments; values are bound
         'count(*) AS n FROM photo_state s '
-        f'WHERE s.project_id = :project AND s.taken_local IS NOT NULL{_and(where)} GROUP BY 1, 2'
+        f'WHERE s.project_id = :project AND s.taken_local IS NOT NULL{and_conjuncts(where)} GROUP BY 1, 2'
     )
     rows = await session.execute(text(sql), {**params, 'project': project})
     return {(r.y, r.m): int(r.n) for r in rows}

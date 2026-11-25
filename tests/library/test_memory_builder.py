@@ -59,23 +59,23 @@ def pool_of(*named: tuple[int, str, int]) -> shots.Pool:
 
 def test_one_chapter_takes_the_memory_title_and_many_are_named_by_their_month() -> None:
     one = Selection((pick(shot(1, 1), 0), pick(shot(2, 2), 0, 1)), 1)
-    assert builder._chapter_titles(one, 'Summer', TEMPLATES) == ('Summer',)
+    assert builder.chapter_titles(one, 'Summer', TEMPLATES) == ('Summer',)
     two = Selection((pick(shot(1, 1), 0), pick(shot(2, 1, month=7), 1)), 2)
-    assert builder._chapter_titles(two, 'Summer', TEMPLATES) == ('June 2019', 'July 2019')
+    assert builder.chapter_titles(two, 'Summer', TEMPLATES) == ('June 2019', 'July 2019')
 
 
 def test_two_chapters_of_one_month_are_told_apart_by_their_date() -> None:
     both = Selection((pick(shot(1, 1), 0), pick(shot(2, 20), 1)), 2)
-    assert builder._chapter_titles(both, 'Summer', TEMPLATES) == ('2019-06-01', '2019-06-20')
+    assert builder.chapter_titles(both, 'Summer', TEMPLATES) == ('2019-06-01', '2019-06-20')
 
 
 def test_a_period_memory_is_titled_by_its_unit_and_a_person_memory_by_the_person() -> None:
     chosen = Selection((pick(shot(1, 1), 0),), 1)
     pool = pool_of()
     month = candidate('period', unit='month')
-    assert builder._title_facts(month, pool, chosen, None, TEMPLATES, 'en').variant == 'month'
+    assert builder.title_facts(month, pool, chosen, None, TEMPLATES, 'en').variant == 'month'
     who = candidate('person', person='Ana')
-    assert builder._title_facts(who, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
+    assert builder.title_facts(who, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
 
 
 def test_two_named_people_in_a_third_of_the_photos_each_make_a_group_title() -> None:
@@ -83,7 +83,7 @@ def test_two_named_people_in_a_third_of_the_photos_each_make_a_group_title() -> 
     pool = shots.Pool(
         tuple(p.shot for p in chosen.picks), pool_of((1, 'Ana', 300), (2, 'Ben', 250)).people
     )
-    t = builder._title_facts(candidate('event'), pool, chosen, 'hiking', TEMPLATES, 'en')
+    t = builder.title_facts(candidate('event'), pool, chosen, 'hiking', TEMPLATES, 'en')
     assert t.variant == 'group'
     assert t.facts['people'] == ['Ana', 'Ben']
     assert t.event_kind == 'hiking'

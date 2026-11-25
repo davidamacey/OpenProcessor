@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from src.db.repos.library_memory_reads import _and
+from src.db.repos.library_memory_reads import and_conjuncts
 
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ async def candidate_photos(
     """The eligible photos taken before ``before`` (local time), newest first, at most ``limit``."""
     sql = (
         'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
-        f'WHERE s.project_id = :project AND s.taken_local < :before{_and(where)} '
+        f'WHERE s.project_id = :project AND s.taken_local < :before{and_conjuncts(where)} '
         'ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT :limit'
     )
     rows = await session.execute(

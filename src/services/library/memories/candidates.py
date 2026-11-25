@@ -1,88 +1,36 @@
 """Candidate memories: what the library could offer, before any choice of photos (``30_p2c_create.md``
 section 4.1). A producer reads events, trips, people or the library's dates and answers the candidates of
 one kind whose *eligible* photos reach their minimum (the counts come from the one eligibility function,
-so a candidate never counts a photo a rule removes). Producers are registered in :data:`PRODUCERS`; lane
-L-C3b adds its kinds there with one line each.
+so a candidate never counts a photo a rule removes). Producers are registered in :data:`PRODUCERS`; the
+other kinds (``kinds_more.py``, ``themes.py``) are one line each at its end.
 
-A candidate names where its photos are read from (an event or trip entity, date ranges, or a person) and
-carries the facts a title and a score need. ``subject`` is its stable identity inside its kind (a trip's
-entity key, a date range, a person), the key a rebuild finds the stored memory by.
+The candidate, the build context and the helpers every maker shares are in ``candidate_types.py``.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
-
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
-from src.services.library.memories import periods
+from src.services.library.memories import kinds_more, periods, themes
+from src.services.library.memories.candidate_types import (
+    MAX_POOL,
+    PAGE,
+    BuildContext,
+    Candidate,
+    Producer,
+    anniversary_years,
+    midnight,
+    span_facts,
+)
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.schemas.curation.memories_profile import MemoriesProfileBody
-    from src.services.library.memories.eligibility import Eligibility
-
-PAGE: Final = 500
-MAX_POOL: Final = 5_000
-"""The most eligible photos one candidate's pool holds."""
-ON_THIS_DAY_DAYS: Final = 3
-ANNIVERSARY_DAYS: Final = 14
-RECENT_DAYS: Final = 30
-
-
-@dataclass(frozen=True)
-class BuildContext:
-    """What a producer reads: the bound library, its profile, today, and the eligibility as the rules
-    stand now. The session is inside ``project_tx``."""
-
-    project: Any
-    profile: MemoriesProfileBody
-    today: dt.date
-    eligibility: Eligibility
-
-
-@dataclass(frozen=True)
-class Candidate:
-    """One memory that could be made. ``entity_key`` (an event or trip), ``ranges`` (local date ranges) or
-    ``person_key`` says where the photos are read from; ``facts`` feeds the title (``month``, ``year``,
-    ``days``, ``place``, ``n``, ...)."""
-
-    kind: str
-    subject: str
-    period_start: dt.date
-    period_end: dt.date
-    n_eligible: int
-    facts: Mapping[str, Any] = field(default_factory=dict)
-    entity_key: int | None = None
-    ranges: tuple[tuple[dt.datetime, dt.datetime], ...] = ()
-    person_key: int | None = None
-    away_from_home: bool = False
-    occasion: float = 0.0
-    years_ago: int | None = None
-
-
-Producer = Callable[[AsyncSession, BuildContext], Awaitable[list[Candidate]]]
-
-
-def _midnight(day: dt.date) -> dt.datetime:
-    return dt.datetime.combine(day, dt.time.min)
-
-
-def _facts(start: dt.date, end: dt.date, place: str | None = None) -> dict[str, Any]:
-    out: dict[str, Any] = {
-        'month': start.month,
-        'year': start.year,
-        'days': (end - start).days + 1,
-    }
-    if place:
-        out['place'] = place
-    return out
+ON_THIS_DAY_DAYS = 3
+RECENT_DAYS = 30
 
 
 async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
@@ -96,7 +44,7 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
             centre = ctx.today.replace(year=year)
         except ValueError:  # 29 February in a common year
             centre = ctx.today.replace(year=year, day=28)
-        lo = _midnight(centre - dt.timedelta(days=ON_THIS_DAY_DAYS))
+        lo = midnight(centre - dt.timedelta(days=ON_THIS_DAY_DAYS))
         ranges.append((lo, lo + dt.timedelta(days=2 * ON_THIS_DAY_DAYS + 1)))
     pool = await reads.photos_in_ranges(
         session, ctx.project, ranges, ctx.eligibility.where, ctx.eligibility.params, MAX_POOL
@@ -104,7 +52,7 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
     if len(pool) < ctx.profile.minimums.on_this_day:
         return []
     newest = max(lo.year for lo, _hi in ranges)
-    facts = _facts(ctx.today, ctx.today) | {'n': ctx.today.year - newest}
+    facts = span_facts(ctx.today, ctx.today) | {'n': ctx.today.year - newest}
     start = ctx.today - dt.timedelta(days=ON_THIS_DAY_DAYS)
     end = ctx.today + dt.timedelta(days=ON_THIS_DAY_DAYS)
     return [
@@ -132,18 +80,6 @@ async def _event_pages(session: AsyncSession, ctx: BuildContext, kind: str) -> l
         after = (page[-1].start_local, page[-1].entity_key)
 
 
-def _anniversary(end: dt.date, today: dt.date) -> int | None:
-    """The whole years since ``end`` when today is within two weeks of its anniversary."""
-    years = round((today - end).days / 365.25)
-    if years < 1:
-        return None
-    try:
-        mark = end.replace(year=end.year + years)
-    except ValueError:
-        mark = end.replace(year=end.year + years, day=28)
-    return years if abs((today - mark).days) <= ANNIVERSARY_DAYS else None
-
-
 async def _from_entities(
     session: AsyncSession, ctx: BuildContext, kind: str, rows: list[reads.EventRow], minimum: int
 ) -> list[Candidate]:
@@ -168,11 +104,11 @@ async def _from_entities(
                 start,
                 end,
                 n,
-                _facts(start, end, r.place_label),
+                span_facts(start, end, r.place_label),
                 entity_key=r.entity_key,
                 away_from_home=r.away_from_home,
                 occasion=1.0 if recent else 0.0,
-                years_ago=_anniversary(end, ctx.today),
+                years_ago=anniversary_years(end, ctx.today),
             )
         )
     return out
@@ -253,7 +189,7 @@ async def period_candidates(session: AsyncSession, ctx: BuildContext) -> list[Ca
             x.end,
             x.n,
             {'month': x.start.month, 'year': x.start.year, 'unit': x.unit},
-            ranges=((_midnight(x.start), _midnight(x.end + dt.timedelta(days=1))),),
+            ranges=((midnight(x.start), midnight(x.end + dt.timedelta(days=1))),),
         )
         for x in found
     ]
@@ -264,6 +200,10 @@ PRODUCERS: tuple[tuple[str, Producer], ...] = (
     ('trip', trips),
     ('event', events),
     ('person', people),
+    ('holiday', kinds_more.holidays),
+    ('birthday', kinds_more.birthdays),
+    ('calendar', kinds_more.calendar_entries),
+    ('theme', themes.theme_candidates),
     ('period', period_candidates),
 )
 """``(memory kind, producer)``; a build slices by kind, so a killed build resumes at the next kind."""
