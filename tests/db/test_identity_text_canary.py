@@ -1,0 +1,299 @@
+"""The canary of text on an object (pending the wave run; needs PostgreSQL 18).
+
+A marker is planted through the paths production uses, in a library in ``raw``: the region stage's
+write of a worker's reading, a drawn box with text, a typed reading (one of them undone), a vote's rows
+(``vote_rows`` then ``write_votes``), a person's text edit through ``run_one`` and ``patch_builder``
+(the route's own writer, which opens an operation row), a whole-photo line on a box. The failing-write
+path runs with the marker too: a statement that violates a constraint with the marker in its row, its
+text logged with its traceback, and the request line of a search by the marker.
+
+Before the purge the test asserts the marker is present in exactly the sinks ``INTERFACE.md`` section 4
+names as storing text (S1 to S5), in the raw error text and raw log it would reach (the control, so the
+absence below proves something), and nowhere else in the two schemas. After the purge a scan of every
+text, JSON, text-array and text-search column of the schemas ``public`` and ``txt`` finds it nowhere,
+the export manifest line built from the stored boxes never held it, and no rendered log line or job
+message holds it. The scan covers the ``character varying``, ``text``, ``json``, ``jsonb``, ``tsvector``
+and ``text[]`` columns (``TEXT_COLUMNS``): the schemas hold no ``bytea``, ``character`` or user-defined
+text column, and a new one is added to the list with its table. Combine, clone and send are covered by
+their own tests (``tests/projects/combine/test_combine_item_copy.py``, ``test_clone_settings``): each
+needs a second bound project. Synthetic marker only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import psycopg
+import pytest
+import structlog
+from _identity_text_world import STEM, holders, marked_profile, planted
+from psycopg import sql
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from src.core import logging as app_logging
+from src.db.repos import vote_results
+from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.erasure import set_guard
+from src.db.repos.export_reads import _line
+from src.db.repos.region_text import open_run
+from src.db.session import async_session_factory, project_tx
+from src.domain.region_text import VoteReading
+from src.services.curation import identity_text_purge as purge
+from src.services.curation.crop_listing import crop_records_by_ids
+from src.services.curation.region_box_edits import patch_builder
+from src.services.curation.region_text_vote import Frame, VotePlan, vote_rows
+from src.services.record import human
+from src.services.record.apply import apply
+from src.services.record.context import fold_context
+from src.tasks.runtime.job_error import failure_message
+
+
+pytest_plugins = ['_records_world']
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'marked_profile')]
+__all__ = ['marked_profile', 'planted']
+
+VOTED, ROUTED = f'{STEM}6', f'{STEM}7'
+SCHEMAS = ('public', 'txt')
+TEXT_COLUMNS = (
+    "(c.data_type IN ('text', 'character varying', 'jsonb', 'json', 'tsvector') "
+    "OR c.udt_name = '_text')"
+)
+STORING = {
+    'public.box_texts',
+    'public.box_state',
+    'public.claims',
+    'public.text_lines',
+    'public.photo_search',
+    'txt.item_box_text',
+}
+"""The sinks S1 to S5 of the table in ``INTERFACE.md`` section 4: where text on an object may be."""
+
+
+def tables_holding(conn: Any) -> set[str]:
+    """Every base table of the schemas with a text-bearing column that holds the marker, by a scan of
+    each such column (the superuser sees every row)."""
+    columns: dict[str, list[str]] = {}
+    listing = (
+        'SELECT c.table_schema, c.table_name, c.column_name FROM information_schema.columns c '
+        'JOIN information_schema.tables t ON t.table_schema = c.table_schema '
+        "AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' "
+        f'WHERE c.table_schema = ANY(%s) AND {TEXT_COLUMNS}'  # nosec B608
+    )
+    for schema, table, column in conn.execute(listing, (list(SCHEMAS),)):
+        columns.setdefault(f'{schema}.{table}', []).append(column)
+    found: set[str] = set()
+    for qualified, names in columns.items():
+        schema, table = qualified.split('.')
+        test = sql.SQL(' OR ').join(
+            sql.SQL('upper({}::text) LIKE {}').format(sql.Identifier(n), sql.Placeholder())
+            for n in names
+        )
+        query = sql.SQL('SELECT 1 FROM {} WHERE {} LIMIT 1').format(
+            sql.Identifier(schema, table), test
+        )
+        if conn.execute(query, [f'%{STEM}%'] * len(names)).fetchone() is not None:
+            found.add(qualified)
+    return found
+
+
+class Taps:
+    """The application's own rendering of every log line, and the raw text of the same records."""
+
+    def __init__(self) -> None:
+        self.app = io.StringIO()
+        self.raw = io.StringIO()
+
+
+@pytest.fixture
+def logs() -> Any:
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    access_filters = list(logging.getLogger(app_logging.ACCESS_LOGGER).filters)
+    structlog.reset_defaults()
+    app_logging.configure_logging(json_logs=True, log_level='INFO')
+    taps = Taps()
+    app_tap = logging.StreamHandler(taps.app)
+    app_tap.setFormatter(root.handlers[0].formatter)
+    raw_tap = logging.StreamHandler(taps.raw)
+    root.addHandler(app_tap)
+    root.addHandler(raw_tap)
+    yield taps
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    logging.getLogger(app_logging.ACCESS_LOGGER).filters[:] = access_filters
+    structlog.reset_defaults()
+
+
+async def _ids(project: uuid.UUID) -> SimpleNamespace:
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = (
+            await session.execute(
+                text(
+                    'SELECT i.item_key, i.crop_id, i.photo_key, rb.box_key FROM items i '
+                    'JOIN region_boxes rb ON rb.item_key = i.item_key LIMIT 1'
+                )
+            )
+        ).one()
+        return SimpleNamespace(
+            item=row.item_key, crop=row.crop_id, photo=row.photo_key, box=row.box_key
+        )
+
+
+async def vote_in(project: uuid.UUID, ids: SimpleNamespace) -> None:
+    """The rows of a vote (``vote_rows``: the vote's own row builder) written by ``write_votes``."""
+    plan = VotePlan('best_frame', 'capture_window', 5.0, 2, 0.0)
+    machine = Frame(ids.item, ids.box, None, VOTED, False, VoteReading(VOTED, 0.9, 0.9), None)
+    typed = Frame(ids.item, ids.box + 10_000, None, VOTED, True, None, None)
+    async with async_session_factory()() as session, project_tx(session, project):
+        analyser = await get_or_create_analyser(
+            session, kind='text_vote', name=plan.method, version='vote-1', params=plan.params
+        )
+        run = await open_run(
+            session,
+            project,
+            trigger='vote',
+            reader=plan.method,
+            reader_version='vote-1',
+            created_by='job',
+            params=plan.params,
+        )
+        rows, _outcome = vote_rows([machine, typed], plan, analyser, run, project)
+        assert rows, 'the vote built no row: the canary planted nothing'
+        await vote_results.write_votes(session, project, rows)
+        await apply(
+            session,
+            project,
+            item_keys=[ids.item],
+            context=await fold_context(session, project),
+        )
+
+
+async def route_edit(project: uuid.UUID, ids: SimpleNamespace) -> None:
+    """A person's text edit of the drawn box through the writer of ``PATCH /crops/{id}/regions/{box}``:
+    it opens an operation row and writes the claim."""
+
+    async def build_for(_session: Any, op_id: str) -> Any:
+        return patch_builder('b8', state=None, text=ROUTED, expected_revision=None, op_id=op_id)
+
+    done = await human.run_one(
+        project,
+        ids.crop.hex,
+        kind='region_edit',
+        created_by='canary',
+        params={'selected': 1, 'box_id': 'b8'},
+        build_for=build_for,
+    )
+    assert done.status == 'written', done
+
+
+async def export_line(project: uuid.UUID, ids: SimpleNamespace) -> tuple[str, bool]:
+    """The manifest line of the item and whether the stored record it was built from holds the marker."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        [record] = await crop_records_by_ids(session, project, [ids.crop])
+    row = SimpleNamespace(
+        photo_key=ids.photo,
+        item_key=ids.item,
+        image_id=uuid.uuid4(),
+        crop_id=ids.crop,
+        storage_key='k/1.jpg',
+        bbox=[0.1, 0.1, 0.9, 0.9],
+        class_id=None,
+        class_name=None,
+        holdout=False,
+        dataset_split=None,
+        source_stem=None,
+        stratum='s',
+        hard_negative=False,
+        photo_items=1,
+        region_status='detected',
+    )
+    held = any(STEM in str(vars(b)) for b in record.boxes)
+    return _line(row, record), held
+
+
+async def failing_write(project: uuid.UUID, ids: SimpleNamespace) -> IntegrityError:
+    """A write of a reading that violates a constraint (a missing reader), so the database's error
+    text names the whole row, marker included: what a failed job's worker would raise."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        try:
+            await session.execute(
+                text(
+                    'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
+                    'VALUES (:box, :project, NULL, 1, :marker)'
+                ),
+                {'box': ids.box, 'project': project, 'marker': f'{STEM}8'},
+            )
+        except IntegrityError as exc:
+            return exc
+    msg = 'the failing write did not fail'
+    raise AssertionError(msg)
+
+
+def plant_real_paths(project: uuid.UUID) -> SimpleNamespace:
+    ids = asyncio.run(_ids(project))
+    asyncio.run(vote_in(project, ids))
+    asyncio.run(route_edit(project, ids))
+    return ids
+
+
+async def run_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        await set_guard(session, row)
+        await purge.purge_chunk(session, project, [photo_key], ())
+
+
+def read_paths(project: uuid.UUID, ids: SimpleNamespace, taps: Taps) -> tuple[str, str]:
+    """Drive the read and failure paths: the export line, a failing write, its log with a traceback,
+    a request line of a search by the marker. Returns the export line and the job message."""
+    line, _held = asyncio.run(export_line(project, ids))
+    error = asyncio.run(failing_write(project, ids))
+    try:
+        raise error
+    except IntegrityError:
+        logging.getLogger('canary.job').exception('job_handler_failed job_id=%s', uuid.uuid4())
+    access = logging.getLogger(app_logging.ACCESS_LOGGER)
+    path = f'/curation/projects/p/crops?region_text={STEM}9&limit=5'
+    access.info('%s - "%s %s HTTP/%s" %d', '10.0.0.1:5000', 'GET', path, '1.1', 200)
+    return line, failure_message(error)
+
+
+def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_in_the_raw_error_text(
+    planted: Any, pg_env: Any, logs: Taps
+) -> None:
+    project, _photo, _row = planted
+    ids = plant_real_paths(project)
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        found = tables_holding(conn)
+    assert found == STORING, f'a sink the table does not name holds text: {sorted(found - STORING)}'
+    _line_text, held = asyncio.run(export_line(project, ids))
+    assert held, 'the stored record holds no reading: the export check proved nothing'
+    error = asyncio.run(failing_write(project, ids))
+    assert STEM in str(error.orig), 'the control: the database error holds the row with the marker'
+
+
+def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds_the_marker(
+    planted: Any, pg_env: Any, logs: Taps
+) -> None:
+    project, photo_key, row = planted
+    ids = plant_real_paths(project)
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        assert tables_holding(conn) == STORING, 'the marker is not planted: nothing to purge'
+    line, message = read_paths(project, ids, logs)
+    assert STEM in logs.raw.getvalue(), 'the control: the unprotected log holds the marker'
+    asyncio.run(run_chunk(project, photo_key, row))
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        assert tables_holding(conn) == set()
+    assert set(asyncio.run(holders(project)).values()) == {0}
+    rendered = logs.app.getvalue()
+    assert rendered.strip(), 'nothing was rendered: the log check proved nothing'
+    assert STEM not in rendered
+    assert STEM not in line
+    assert STEM not in message
+    assert message.startswith('IntegrityError: ')
+    assert 'SQLSTATE' in message
