@@ -44,6 +44,7 @@ import { API_PREFIX } from '$lib/api';
 import { FALLBACK_KEYMAP } from '$lib/keymapFallback';
 import { keymapStore } from '$stores/keymap.svelte';
 import { projectPauseStore } from '$stores/projectPause.svelte';
+import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
 import { projectsStore } from '$stores/projects.svelte';
 import { testProject, testProjectsResponse } from '$lib/test/fixtures/projects';
 
@@ -225,6 +226,111 @@ describe('ProjectSwitcher', () => {
     key('ArrowDown');
     key('Enter');
     expect(goto).toHaveBeenCalledWith('/p/alpha/workspace?view=review&queue=regions');
+  });
+
+  describe('with a library and workspaces', () => {
+    const PHOTOS = testProject({
+      slug: 'photos',
+      display_name: 'Holiday photos',
+      kind: 'library',
+    });
+    beforeEach(() => {
+      const res = testProjectsResponse([DEFAULT, PHOTOS]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+    });
+
+    /** The `role="group"` whose `aria-labelledby` heading reads `name`. */
+    const group = (name: string): HTMLElement =>
+      [...target.querySelectorAll<HTMLElement>('[role="group"]')].find(
+        (g) =>
+          document.getElementById(g.getAttribute('aria-labelledby') ?? '')
+            ?.textContent === name,
+      )!;
+
+    it('splits the list into two labelled groups, libraries first', async () => {
+      render();
+      await open();
+      const libs = group('Photo libraries');
+      const spaces = group('Workspaces');
+      expect(libs).toBeTruthy();
+      expect(spaces).toBeTruthy();
+      expect([...libs.querySelectorAll('[role="option"]')].map((o) => o.id)).toEqual([
+        'project-option-photos',
+      ]);
+      expect([...spaces.querySelectorAll('[role="option"]')].map((o) => o.id)).toEqual([
+        'project-option-default',
+      ]);
+      expect(libs.closest('[role="listbox"]')).not.toBeNull();
+    });
+
+    it('leaves out a group that has no project', async () => {
+      const res = testProjectsResponse([DEFAULT]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+      render();
+      await open();
+      expect(target.querySelector('[data-testid="project-group-library"]')).toBeNull();
+      expect(
+        target.querySelector('[data-testid="project-group-workspace"]'),
+      ).not.toBeNull();
+    });
+
+    it('keeps the arrow keys moving across both groups', async () => {
+      render();
+      await open();
+      const input = target.querySelector<HTMLInputElement>(
+        '[data-testid="project-switcher-filter"]',
+      )!;
+      expect(input.getAttribute('aria-activedescendant')).toBe('project-option-photos');
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+      );
+      flushSync();
+      expect(input.getAttribute('aria-activedescendant')).toBe('project-option-default');
+    });
+
+    it('names the kind of the active project in a chip on the button', () => {
+      projectsStore.select(PHOTOS);
+      render();
+      const chip = target.querySelector('[data-testid="project-switcher-kind"]')!;
+      expect(chip.textContent!.trim()).toBe('Library');
+      unmount(instance!);
+      instance = null;
+      target.remove();
+      projectsStore.select(DEFAULT);
+      render();
+      expect(
+        target
+          .querySelector('[data-testid="project-switcher-kind"]')!
+          .textContent!.trim(),
+      ).toBe('Workspace');
+    });
+
+    it('opens on one kind when the space switch asks, with a way back to all', async () => {
+      render();
+      projectPickerRequest.ask('library');
+      flushSync();
+      await vi.waitFor(() =>
+        expect(
+          target.querySelector('[data-testid="project-switcher-filter"]'),
+        ).not.toBeNull(),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+      flushSync();
+      expect(target.querySelector('[data-testid="project-group-workspace"]')).toBeNull();
+      expect(
+        target.querySelector('[data-testid="project-group-library"]'),
+      ).not.toBeNull();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-switcher-show-all"]')!
+        .click();
+      flushSync();
+      expect(
+        target.querySelector('[data-testid="project-group-workspace"]'),
+      ).not.toBeNull();
+    });
   });
 
   it('shows "custom keys" only for a served non-default keymap', () => {

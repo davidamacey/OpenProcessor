@@ -22,8 +22,12 @@
    * `paused_by` and `reason` in the tooltip), falling back to the served
    * summary's own `paused` until that read lands.
    *
-   * Libraries are listed first and carry the photo-library icon (`kindOf`, the served `kind`);
-   * the rest are workspaces, with the workspace icon.
+   * The list is two groups, "Photo libraries" first and "Workspaces" after (`kindOf`, the served
+   * `kind`), each a `role="group"` named by its heading inside the one listbox (APG listbox with
+   * grouped options, https://www.w3.org/WAI/ARIA/apg/patterns/listbox/examples/listbox-grouped/).
+   * The button names the active project's kind in a chip, so the kind reads as a word, not only
+   * an icon. The top bar's space switch can open the list on one kind (`projectPickerRequest`);
+   * "Show all projects" lifts that.
    *
    * The "custom keys" badge is the ACTIVE project's served keymap
    * `is_default === false` (already loaded, so it costs nothing); other
@@ -36,9 +40,27 @@
   import { switchProjectHref } from '$lib/projectPaths';
   import { keymapStore } from '$stores/keymap.svelte';
   import { projectPauseStore } from '$stores/projectPause.svelte';
+  import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
   import { projectsStore } from '$stores/projects.svelte';
   import { ProjectPickerController } from '$lib/projects/projectPickerController.svelte';
+  import type { ProjectKind } from '$lib/types';
   import { onDestroy, tick } from 'svelte';
+  import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
+
+  /** The two groups, in list order; the words are the headings the person reads. */
+  const GROUPS: ReadonlyArray<{ kind: ProjectKind; heading: string }> = [
+    { kind: 'library', heading: 'Photo libraries' },
+    { kind: 'workspace', heading: 'Workspaces' },
+  ];
+  const KIND_WORD: Record<ProjectKind, string> = {
+    library: 'Library',
+    workspace: 'Workspace',
+  };
+  const KIND_TITLE: Record<ProjectKind, string> = {
+    library: 'Photo library: browse, search and organise your photos',
+    workspace: 'Labelling workspace: label images and train a model',
+  };
 
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
@@ -65,13 +87,36 @@
     return parts.join('. ');
   });
 
-  async function toggle(): Promise<void> {
-    open = !open;
-    if (!open) return;
-    picker.open();
+  /** The shown rows keep their index in the shown list: the keyboard highlight walks that order,
+   *  which is the groups' order because the list is libraries first. */
+  const groups = $derived(
+    GROUPS.map((g) => ({
+      ...g,
+      rows: picker.shown
+        .map((p, i) => ({ p, i }))
+        .filter(({ p }) => kindOf(p) === g.kind),
+    })).filter((g) => g.rows.length > 0),
+  );
+  const filterHeading = $derived(GROUPS.find((g) => g.kind === picker.kind)?.heading);
+
+  async function openMenu(kind: ProjectKind | null): Promise<void> {
+    open = true;
+    picker.open(kind);
     await tick();
     filterInput?.focus();
   }
+
+  async function toggle(): Promise<void> {
+    if (open) open = false;
+    else await openMenu(null);
+  }
+
+  $effect(() => {
+    const asked = projectPickerRequest.kind;
+    if (!asked) return;
+    projectPickerRequest.clear();
+    void openMenu(asked);
+  });
 
   function onFilterKeydown(e: KeyboardEvent): void {
     if (e.key === 'ArrowDown') picker.move(1);
@@ -125,9 +170,12 @@
     onclick={toggle}
     onkeydown={onKeydown}
   >
-    {#if kindOf(current) === 'library'}
-      <span class="shrink-0" data-testid="project-switcher-current-icon">
-        <Icon name="library" size={14} class="text-fg-3" label="Photo library" />
+    {#if current}
+      <span class="shrink-0" data-testid="project-switcher-kind">
+        <Chip
+          icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
+          title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip
+        >
       </span>
     {/if}
     <span class="truncate" data-testid="project-switcher-current"
@@ -190,7 +238,7 @@
         aria-label="Projects"
         data-testid="project-switcher-list"
       >
-        {#if picker.query.trim() === '' && picker.recents.length > 0}
+        {#if picker.query.trim() === '' && picker.recents.length > 0 && !picker.kind}
           <p class="px-3 pt-1 text-meta text-fg-2 font-semibold">Recent</p>
           {#each picker.recents as r (r.slug)}
             <button
@@ -200,64 +248,80 @@
               onclick={() => choose(r.slug)}>{r.display_name}</button
             >
           {/each}
-          <p class="px-3 pt-1 text-meta text-fg-2 font-semibold">All</p>
         {/if}
-        {#each picker.projects as p, i (p.slug)}
+        {#each groups as g (g.kind)}
           <div
-            id="project-option-{p.slug}"
-            role="option"
-            tabindex="-1"
-            aria-selected={i === picker.active}
-            class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body {i ===
-            picker.active
-              ? 'bg-surface-2'
-              : ''} {p.slug === current?.slug ? 'text-white' : 'text-fg-2'}"
-            data-testid="project-option-{p.slug}"
-            onclick={() => choose(p.slug)}
-            onkeydown={() => {}}
+            role="group"
+            aria-labelledby="project-group-{g.kind}-label"
+            data-testid="project-group-{g.kind}"
           >
-            {#if kindOf(p) === 'library'}
-              <span
-                class="shrink-0"
-                title="Photo library"
-                data-testid="project-kind-library-{p.slug}"
+            <div
+              id="project-group-{g.kind}-label"
+              role="presentation"
+              class="px-3 pt-2 pb-1 text-meta font-semibold text-fg-2"
+            >
+              {g.heading}
+            </div>
+            {#each g.rows as { p, i } (p.slug)}
+              <div
+                id="project-option-{p.slug}"
+                role="option"
+                tabindex="-1"
+                aria-selected={i === picker.active}
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body {i ===
+                picker.active
+                  ? 'bg-surface-2'
+                  : ''} {p.slug === current?.slug ? 'text-white' : 'text-fg-2'}"
+                data-testid="project-option-{p.slug}"
+                onclick={() => choose(p.slug)}
+                onkeydown={() => {}}
               >
-                <Icon name="library" size={16} class="text-fg-3" label="Photo library" />
-              </span>
-            {:else}
-              <span
-                class="shrink-0"
-                title="Labelling workspace"
-                data-testid="project-kind-workspace-{p.slug}"
-              >
-                <Icon
-                  name="workspace"
-                  size={16}
-                  class="text-fg-3"
-                  label="Labelling workspace"
-                />
-              </span>
-            {/if}
-            <span class="min-w-0 flex-1">
-              <span class="block truncate">{p.display_name}</span>
-              <code class="block truncate text-caption text-fg-3">{p.slug}</code>
-            </span>
-            {#if p.status !== 'active'}
-              <span class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
-                >{projectsStore.statusLabel(p.status)}</span
-              >
-            {/if}
-            {#if p.slug === current?.slug}
-              <span class="shrink-0 text-meta text-fg-3">current</span>
-            {/if}
+                <span
+                  class="shrink-0"
+                  title={KIND_TITLE[g.kind]}
+                  data-testid="project-kind-{g.kind}-{p.slug}"
+                >
+                  <Icon
+                    name={g.kind === 'library' ? 'library' : 'workspace'}
+                    size={16}
+                    class="text-fg-3"
+                  />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate">{p.display_name}</span>
+                  <code class="block truncate text-caption text-fg-3">{p.slug}</code>
+                </span>
+                {#if p.status !== 'active'}
+                  <span
+                    class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
+                    >{projectsStore.statusLabel(p.status)}</span
+                  >
+                {/if}
+                {#if p.slug === current?.slug}
+                  <span class="shrink-0 text-meta text-fg-3">current</span>
+                {/if}
+              </div>
+            {/each}
           </div>
         {:else}
           <p class="px-3 py-2 text-meta text-fg-3" role="status">
-            {#if picker.error}{picker.error}{:else if picker.loading}Loading…{:else}No
-              project matches "{picker.query}".{/if}
+            {#if picker.error}{picker.error}{:else if picker.loading}Loading…{:else if picker.kind}No
+              {filterHeading?.toLowerCase()} in what is loaded.{:else}No project matches "{picker.query}".{/if}
           </p>
         {/each}
       </div>
+      {#if picker.kind}
+        <div class="border-t border-line px-2 py-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="w-full justify-start max-md:min-h-11"
+            title="Show photo libraries and workspaces together"
+            data-testid="project-switcher-show-all"
+            onclick={() => picker.showAll()}>Show all projects</Button
+          >
+        </div>
+      {/if}
       {#if picker.projects.length > 0}
         <div
           class="flex items-center gap-2 px-3 py-1 text-caption text-fg-3"

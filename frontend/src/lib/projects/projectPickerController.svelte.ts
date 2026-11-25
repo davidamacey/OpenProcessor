@@ -6,7 +6,8 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { getProjects } from '$lib/api_projects';
-import { librariesFirst } from '$lib/projects/projectKind';
+import { kindOf, librariesFirst } from '$lib/projects/projectKind';
+import type { ProjectKind } from '$lib/types';
 import type { ProjectSummary } from '$lib/types_projects';
 
 const RECENT_KEY = 'op.recentProjects';
@@ -37,9 +38,20 @@ export class ProjectPickerController {
   #abort: AbortController | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Loads the first page now (opening the picker). */
-  open(): void {
+  /** Set when the picker was opened on one kind (the space switch); `null` shows every kind. */
+  kind = $state<ProjectKind | null>(null);
+
+  /** The loaded rows the person sees: all of them, or only those of `kind`. The kind is each
+   *  row's served one; this narrows what is shown, it never decides what exists. */
+  get shown(): ProjectSummary[] {
+    const kind = this.kind;
+    return kind ? this.projects.filter((p) => kindOf(p) === kind) : this.projects;
+  }
+
+  /** Loads the first page now (opening the picker), on one kind or on all. */
+  open(kind: ProjectKind | null = null): void {
     this.query = '';
+    this.kind = kind;
     void this.#load();
   }
 
@@ -93,7 +105,7 @@ export class ProjectPickerController {
   }
 
   move(delta: number): void {
-    const n = this.projects.length;
+    const n = this.shown.length;
     if (n === 0) return;
     this.active = Math.min(n - 1, Math.max(0, this.active + delta));
   }
@@ -103,11 +115,17 @@ export class ProjectPickerController {
   }
 
   end(): void {
-    this.active = Math.max(0, this.projects.length - 1);
+    this.active = Math.max(0, this.shown.length - 1);
+  }
+
+  /** Back to every kind, keeping the loaded rows. */
+  showAll(): void {
+    this.kind = null;
+    this.active = 0;
   }
 
   get highlighted(): ProjectSummary | null {
-    return this.projects[this.active] ?? null;
+    return this.shown[this.active] ?? null;
   }
 
   dispose(): void {

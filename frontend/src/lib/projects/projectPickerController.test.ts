@@ -90,4 +90,24 @@ describe('ProjectPickerController', () => {
     expect(names(c)).toEqual(['l1', 'l2', 'aa', 'bb', 'cc']);
     expect(c.highlighted?.slug).toBe('l1');
   });
+
+  it('opened on one kind it shows and highlights only that kind, until show all', async () => {
+    const lib = (slug: string) => testProject({ slug, kind: 'library' });
+    pages.next = [
+      testProjectsResponse([testProject({ slug: 'aa' }), lib('l1'), lib('l2')], {
+        total: 3,
+        next_cursor: null,
+      }),
+    ];
+    const c = new ProjectPickerController();
+    c.open('workspace');
+    await vi.waitFor(() => expect(c.loading).toBe(false));
+    expect(c.shown.map((p) => p.slug)).toEqual(['aa']);
+    expect(c.highlighted?.slug).toBe('aa');
+    c.move(5);
+    expect(c.highlighted?.slug).toBe('aa');
+    c.showAll();
+    expect(c.shown.map((p) => p.slug)).toEqual(['l1', 'l2', 'aa']);
+    expect(c.highlighted?.slug).toBe('l1');
+  });
 });
