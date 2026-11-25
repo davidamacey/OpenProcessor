@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_albums, library_memory_views as views
+from src.db.repos import library_memory_views as views
 from src.db.repos.entities import lock_entities
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
@@ -110,9 +110,7 @@ async def remove_photos(
             found = await photo_keys_by_image_id(session, project, body.image_ids)
         except WireIdError as exc:
             raise rejection(422, 'validation_failed', str(exc)) from exc
-        inside = await library_albums.member_positions(
-            session, row.entity_key, list(found.values())
-        )
+        inside = await views.members_among(session, row.entity_key, list(found.values()))
     keys = sorted(k for k in found.values() if k in inside)
     if keys:
 

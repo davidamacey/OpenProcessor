@@ -12,7 +12,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
-* ``member_page``, ``eligible_covers``: the primary key of ``membership_state`` (leads with
+* ``member_page``, ``members_among``, ``eligible_covers``: the primary key of ``membership_state`` (leads with
   ``entity_key``), the primary keys of ``photo_state`` and ``memory_member_details``.
 """
 
@@ -178,6 +178,25 @@ async def member_page(
         text(sql), {**params, 'entity': entity_key, 'project': project, 'limit': limit}
     )
     return [MemberRow(r.photo_key, r.chapter_idx, r.role, r.caption, r.reasons) for r in rows]
+
+
+async def members_among(
+    session: AsyncSession, entity_key: int, photo_keys: Sequence[int]
+) -> set[int]:
+    """The photos among ``photo_keys`` that are members of the memory, whoever put them there: the
+    generator's machine members are the ones a person takes out (the primary key of
+    ``membership_state``)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        text(
+            'SELECT subject_key FROM membership_state WHERE entity_key = :entity '
+            "AND subject_kind = 'photo' AND subject_key = ANY(CAST(:keys AS bigint[]))"
+        ),
+        {'entity': entity_key, 'keys': wanted},
+    )
+    return {int(r.subject_key) for r in rows}
 
 
 async def eligible_covers(

@@ -360,6 +360,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 views.member_page(session, project, keys[0], where, params, 500),
             )
             await step(
+                'members among',
+                'pk_membership_state',
+                views.members_among(session, keys[0], photos),
+            )
+            await step(
                 'eligible covers',
                 'pk_membership_state',
                 views.eligible_covers(session, project, keys, where, params),
