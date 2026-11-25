@@ -825,6 +825,38 @@ Both are undoable and both stay when the memory is rebuilt: a rebuild never rena
 never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
 revision_conflict`.
 
+## Featured photos
+
+`GET {L}/featured` answers up to six photos from earlier years, with `years_ago` for each. The job
+`library_featured_build` picks them once a day: it is queued at the end of the nightly memories build (not after a
+paused build, nor while `memories_enabled` is off) and picks from the newest 1,500 eligible photos taken before
+this year, none that was featured on any of the last 90 days, preferring clear photos with their faces showing and
+unlike each other (the same choice as inside a memory). A day is picked once, so a repeat or a resumed job changes
+nothing a person already saw. The strip is empty until the first pick.
+
+The rules are those of a memory: a photo that is not processed, in the trash, archived or hidden, is a receipt or
+another utility photo, is below the culling profile's blur limit, is not the top of its stack, or is covered by a
+`block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
+today removes the photo from today's strip.
+
+## Memories from your words
+
+`POST {L}/memories/from_prompt` (`prompt`, up to 500 characters, and `length`: `short`, `standard` or `long`) starts
+the job `library_memory_from_prompt` and answers its reference; `409 memories_disabled` while the setting
+`memories_enabled` is off. The job turns the words into a vector with the text model of the library's image model
+and takes the photos nearest to it, above that model's search floor (a word with nothing to show finds nothing),
+inside the same rules as every memory. Then it chooses, chapters and titles them as it does for any memory
+(`standard` is the profile's `selection.photos`, `short` half of it and `long` twice, at most 200) and stores a
+memory of kind `prompt`, in the state `suggested`, titled from the shipped table, with your words as its subtitle.
+
+When the project has an active VLM endpoint, the model is also asked, with your words as text and never a picture,
+for a filter (`library_rule/1`) over the photo's date, year, objects, keywords and text; a filter that follows the
+rule schema narrows the photos to those it keeps, ranked by the same vector. No endpoint, no answer, an answer that
+does not follow the schema, or a filter that keeps fewer than 6 photos leaves the meaning of the words alone. The
+small title model is never asked for a filter. With fewer than 6 eligible photos the job ends without a memory and
+its result says `skipped: too_few_photos`; otherwise its result holds the new `memory_id`. A job that is started
+again after it was killed finds the memory it made and makes no second one; two requests make two memories.
+
 ## Memory slideshow timeline
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,
