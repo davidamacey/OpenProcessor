@@ -5,6 +5,7 @@ tests/db/test_exclusion_sweep_plans.py
 tests/db/test_featured_plans.py
 tests/db/test_identity_text_group_plans.py
 tests/db/test_identity_text_policy.py
+tests/db/test_identity_text_purge_plans.py
 tests/db/test_library_advanced_plans.py
 tests/db/test_meanings_build_plans.py
 tests/db/test_meanings_plans.py

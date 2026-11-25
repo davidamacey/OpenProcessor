@@ -7,6 +7,9 @@ state rows that differ. The state of an item after ``apply`` is therefore always
 rows the transaction can see: a second writer over the same items waits on the item lock and folds the
 first one's committed claims and results, so no claim is lost and no state row differs from a fresh fold.
 
+A batch that writes or moves a box ends with the scrub of sink S5 (``identity_text_scrub``): in ``off``
+for a profile that marks text on an object, the photo's whole-photo lines on those boxes are removed.
+
 ``apply_gallery`` is its twin for the gallery's subjects (photos, entities, memberships, faces):
 it appends the claims of a library act and refolds the subjects ``gallery_scope`` names. It never
 locks or folds an item.
@@ -40,6 +43,7 @@ from src.db.repos.state import load_ranks, store_states
 from src.domain.claim_kinds import MEMBER_KINDS, RANK_CHANGING_KINDS, SubjectKind
 from src.domain.fold import fold_item, rank_items
 from src.services.curation.identity_text_gate import admit as admit_text
+from src.services.curation.identity_text_scrub import holds_boxes, scrub_marked_lines
 
 
 if TYPE_CHECKING:
@@ -140,6 +144,8 @@ async def apply(
         delete_items=vanished,
         capture=capture,
     )
+    if holds_boxes(results, claims):
+        await scrub_marked_lines(session, project, folds)
     conflicts = tuple(c for k in sorted(folds) for c in folds[k].conflicts)
     return ApplyOutcome(
         tuple(appended),
