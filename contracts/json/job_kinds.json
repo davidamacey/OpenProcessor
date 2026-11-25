@@ -22,6 +22,7 @@
     "OPEN_VOCAB_SWEEP": 11,
     "PROJECT_SIZE_RECONCILE": 21,
     "REAPER": 16,
+    "REGION_TEXT_VOTE_SWEEP": 66,
     "UPLOAD_SWEEP": 18
   },
   "attempt_outcomes": [
@@ -1161,6 +1162,42 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.clustering.region_fp_centroids"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "region_text_write",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 8100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "region_text_reread",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 7200,
+      "task_name": "op.region_text.reread"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "region_text_write",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 11700,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "region_text_vote",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 10800,
+      "task_name": "op.region_text.vote"
     },
     {
       "auto_resume": false,

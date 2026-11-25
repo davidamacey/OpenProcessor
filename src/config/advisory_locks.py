@@ -42,3 +42,6 @@ LIBRARY_CALENDAR_SYNC = 61
 # every switch of its location policy, taken first in the transaction, so the 200-rule cap and the
 # "no place rule under drop" refusal hold against a concurrent writer.
 LIBRARY_EXCLUSION_RULES = 60
+# pg_try_advisory_xact_lock(66, <project lock_key>): the minute tick that starts the vote over the
+# frames of one object once a project's readings have settled.
+REGION_TEXT_VOTE_SWEEP = 66

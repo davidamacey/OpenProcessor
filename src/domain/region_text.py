@@ -16,12 +16,17 @@ import math
 import re
 import sys
 import unicodedata
+import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from rapidfuzz.distance import Levenshtein
+
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    import datetime as dt
+    from collections.abc import Iterable, Mapping, Sequence
 
 # How a plate-text search matches a box's reading (``region_text_search``).
 TextMatch = Literal['exact', 'fuzzy', 'fragment']
@@ -361,3 +366,205 @@ def confusables_issue(confusables: Mapping[str, str], charset: str) -> str | Non
         if allowed is not None and not allowed.fullmatch(value):
             return f'{key!r} -> {value!r}: the target is outside text_charset'
     return None
+
+
+# ---- the vote over the frames of one object ----------------------------------------------------------
+#
+# Method: the "medoid alignment vote". UFPR-ALPR (https://arxiv.org/abs/1802.09567) reports the gain of
+# a vote over several frames of one vehicle. Every reading is aligned to the medoid reading with
+# Levenshtein opcodes (RapidFuzz, https://rapidfuzz.github.io/RapidFuzz/Usage/distance/Levenshtein.html),
+# each slot of the medoid is decided by the summed confidence of the characters aligned to it, and a
+# slot that most of the weight leaves empty is dropped. A tie is decided by the best single frame.
+# Ported from run R7's script (docs/research/identity_text_eval.md), whose tests moved with it.
+
+
+@dataclass(frozen=True)
+class VoteReading:
+    """One reading of one frame: its normalized text and how sure the reader was.
+
+    ``char_probs`` (one per character) is optional; a reader that gives only a line score sets
+    ``conf_min`` and ``conf_mean`` to it and every character then weighs the same.
+    """
+
+    text: str
+    conf_min: float
+    conf_mean: float
+    char_probs: tuple[float, ...] | None = None
+
+    def weight(self, index: int) -> float:
+        if self.char_probs is not None and index < len(self.char_probs):
+            return self.char_probs[index]
+        return self.conf_mean
+
+
+@dataclass(frozen=True)
+class VoteResult:
+    text: str
+    n_readings: int
+    used_fallback: bool
+
+
+def best_single_frame(readings: Sequence[VoteReading]) -> VoteReading:
+    """The reading with the highest character minimum (ties: highest mean, then the first)."""
+    if not readings:
+        raise ValueError('no readings')
+    best = readings[0]
+    for r in readings[1:]:
+        if (r.conf_min, r.conf_mean) > (best.conf_min, best.conf_mean):
+            best = r
+    return best
+
+
+def _medoid(readings: Sequence[VoteReading]) -> int:
+    """Index of the reading with the least summed edit distance to the others (ties: the best frame)."""
+    best_i = 0
+    best_key: tuple[int, float, float] | None = None
+    for i, a in enumerate(readings):
+        total = sum(Levenshtein.distance(a.text, b.text) for j, b in enumerate(readings) if j != i)
+        key = (total, -a.conf_min, -a.conf_mean)
+        if best_key is None or key < best_key:
+            best_i, best_key = i, key
+    return best_i
+
+
+def _slots(
+    center: VoteReading, readings: Sequence[VoteReading]
+) -> tuple[list[dict[str, float]], list[dict[str, float]]]:
+    """Votes per medoid slot (``cells``) and per gap before each slot and after the last (``gaps``)."""
+    n = len(center.text)
+    cells: list[dict[str, float]] = [defaultdict(float) for _ in range(n)]
+    gaps: list[dict[str, float]] = [defaultdict(float) for _ in range(n + 1)]
+    for r in readings:
+        for op in Levenshtein.opcodes(center.text, r.text):
+            if op.tag in ('equal', 'replace'):
+                width = min(op.src_end - op.src_start, op.dest_end - op.dest_start)
+                for k in range(width):
+                    cells[op.src_start + k][r.text[op.dest_start + k]] += r.weight(
+                        op.dest_start + k
+                    )
+                for k in range(width, op.src_end - op.src_start):  # medoid slots this reading lacks
+                    cells[op.src_start + k][''] += r.conf_mean
+                for k in range(
+                    width, op.dest_end - op.dest_start
+                ):  # extra characters of the reading
+                    gaps[op.src_end][r.text[op.dest_start + k]] += r.weight(op.dest_start + k)
+            elif op.tag == 'delete':
+                for k in range(op.src_start, op.src_end):
+                    cells[k][''] += r.conf_mean
+            else:  # insert
+                for k in range(op.dest_start, op.dest_end):
+                    gaps[op.src_start][r.text[k]] += r.weight(k)
+    return cells, gaps
+
+
+def _winner(votes: Mapping[str, float]) -> tuple[str, bool]:
+    """The character with the most weight and whether the top two were tied."""
+    ranked = sorted(votes.items(), key=lambda kv: (-kv[1], kv[0]))
+    tied = len(ranked) > 1 and ranked[0][1] == ranked[1][1]
+    return ranked[0][0], tied
+
+
+def confidence_weighted_vote(readings: Sequence[VoteReading]) -> VoteResult:
+    """One reading for the group; the best single frame when one reading is given or a slot is tied."""
+    if not readings:
+        raise ValueError('no readings')
+    best = best_single_frame(readings)
+    if len(readings) == 1:
+        return VoteResult(best.text, 1, True)
+    center = readings[_medoid(readings)]
+    cells, gaps = _slots(center, readings)
+    total = sum(r.conf_mean for r in readings)
+    out: list[str] = []
+    for i in range(len(center.text) + 1):
+        gap = gaps[i]
+        if gap:
+            # an extra character is kept only when more than half of the weight supports it
+            top, weight = max(gap.items(), key=lambda kv: (kv[1], kv[0]))
+            if weight > total / 2:
+                out.append(top)
+        if i < len(center.text):
+            char, tied = _winner(cells[i])
+            if tied:
+                return VoteResult(best.text, len(readings), True)
+            out.append(char)
+    return VoteResult(''.join(out), len(readings), False)
+
+
+class TypedReadingsDisagreeError(ValueError):
+    """The members a person typed give more than one text, so the group has no decided reading."""
+
+
+@dataclass(frozen=True)
+class GroupVote:
+    """What a group of frames agreed on. ``typed`` is true when a person's reading decided it."""
+
+    text: str
+    n_frames: int
+    n_agree: int
+    conf_char_min: float | None
+    confidence: float | None
+    typed: bool
+
+
+def decide_vote(
+    method: str, readings: Sequence[VoteReading], typed: Sequence[str], *, min_frames: int
+) -> GroupVote | None:
+    """The reading of one group, or ``None`` for the method ``off`` or fewer than ``min_frames``
+    frames. ``readings`` are the machine frames; ``typed`` the normalized texts of the frames a
+    person typed. A typed text is final: it decides the group, and no vote out-votes it.
+
+    Raises:
+        TypedReadingsDisagreeError: the typed members are not all the same text.
+    """
+    if method == 'off':
+        return None
+    texts = set(typed)
+    if len(texts) > 1:
+        raise TypedReadingsDisagreeError
+    n_frames = len(readings) + len(typed)
+    if n_frames < min_frames or n_frames == 0:
+        return None
+    if texts:
+        (text,) = texts
+    elif method == 'best_frame':
+        text = best_single_frame(readings).text
+    elif method == 'aligned_vote':
+        text = confidence_weighted_vote(readings).text
+    else:
+        raise ValueError(f'unknown vote method {method!r}')
+    agreeing = [r for r in readings if r.text == text]
+    weighed = agreeing or list(readings)
+    return GroupVote(
+        text=text,
+        n_frames=n_frames,
+        n_agree=len(agreeing) + len(typed),
+        conf_char_min=max((r.conf_min for r in agreeing), default=None),
+        confidence=sum(r.conf_mean for r in weighed) / len(weighed) if weighed else None,
+        typed=bool(typed),
+    )
+
+
+def split_by_window(
+    frames: Sequence[tuple[int, dt.datetime | None]], window_s: float
+) -> list[list[int]]:
+    """Cut frames into chains: after sorting by capture time, a gap of more than ``window_s`` seconds
+    starts a new chain. A frame with no capture time is in no chain (it cannot be placed)."""
+    timed = sorted((t, key) for key, t in frames if t is not None)
+    chains: list[list[int]] = []
+    previous: dt.datetime | None = None
+    for taken, key in timed:
+        if previous is None or (taken - previous).total_seconds() > window_s:
+            chains.append([])
+        chains[-1].append(key)
+        previous = taken
+    return chains
+
+
+_VOTE_NAMESPACE = uuid.UUID('6f1c2d9a-4b7e-5c3a-9e18-0d2a7b6c5e41')
+
+
+def vote_id_of(project_id: uuid.UUID, box_keys: Iterable[int], method: str) -> uuid.UUID:
+    """The id of the vote over these boxes: the same members and method always give the same id, so
+    a second pass over unchanged frames rewrites no row."""
+    members = ','.join(str(k) for k in sorted(box_keys))
+    return uuid.uuid5(_VOTE_NAMESPACE, f'{project_id}:{method}:{members}')

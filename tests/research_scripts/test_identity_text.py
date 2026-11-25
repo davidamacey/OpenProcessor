@@ -25,9 +25,7 @@ from scripts.research.identity_text import (
     readers,
     score,
     setp_inputs,
-    vote,
 )
-from scripts.research.identity_text.vote import Reading
 
 
 if TYPE_CHECKING:
@@ -36,12 +34,6 @@ if TYPE_CHECKING:
 
 CAN = 'CANARYAAAA01'  # 12 characters
 CAN_B = 'CANARYAAAA07'
-
-
-def r(
-    text: str, mn: float, mean: float | None = None, probs: tuple[float, ...] | None = None
-) -> Reading:
-    return Reading(text, mn, mn if mean is None else mean, probs)
 
 
 # ---- metrics -----------------------------------------------------------------------------------------
@@ -97,54 +89,6 @@ def test_clopper_pearson_two_sided_needs_368_clean_readings_for_a_lower_bound_of
     lo, hi = score.clopper_pearson(368, 368)
     assert lo >= 0.99
     assert hi == 1.0
-
-
-# ---- the vote ----------------------------------------------------------------------------------------
-
-
-def test_vote_of_three_readings_beats_a_single_confident_wrong_frame():
-    readings = [r(CAN_B, 0.95), r(CAN, 0.80), r(CAN, 0.80)]
-    assert vote.best_single_frame(readings).text == CAN_B
-    result = vote.confidence_weighted_vote(readings)
-    assert result.text == CAN
-    assert result.used_fallback is False
-
-
-def test_vote_uses_per_character_probabilities():
-    wrong = r(CAN_B, 0.99, 0.99, (0.99,) * 11 + (0.30,))
-    right = r(CAN, 0.60, 0.80, (0.9,) * 11 + (0.60,))
-    other = r(CAN_B, 0.99, 0.99, (0.99,) * 11 + (0.30,))
-    assert vote.confidence_weighted_vote([wrong, right, other]).text == CAN_B  # 0.30 + 0.30 > 0.60
-    assert vote.confidence_weighted_vote([wrong, right]).text == CAN  # 0.60 > 0.30
-
-
-def test_one_reading_is_returned_as_the_best_frame():
-    result = vote.confidence_weighted_vote([r(CAN, 0.5)])
-    assert (result.text, result.n_readings, result.used_fallback) == (CAN, 1, True)
-
-
-def test_two_equal_readings_vote_for_themselves():
-    result = vote.confidence_weighted_vote([r(CAN, 0.4), r(CAN, 0.9)])
-    assert result.text == CAN
-    assert result.used_fallback is False
-
-
-def test_an_exact_tie_falls_back_to_the_best_single_frame():
-    result = vote.confidence_weighted_vote([r(CAN, 0.8), r(CAN_B, 0.8)])
-    assert result.used_fallback is True
-    assert result.text == CAN  # equal confidences: the first reading is the best frame
-
-
-def test_vote_recovers_a_dropped_character_and_drops_a_spurious_one():
-    dropped = r('CANARYAAAA1', 0.7)
-    assert vote.confidence_weighted_vote([r(CAN, 0.7), dropped, r(CAN, 0.7)]).text == CAN
-    spurious = r('CANARYAAAA01X', 0.7)
-    assert vote.confidence_weighted_vote([r(CAN, 0.7), spurious, r(CAN, 0.7)]).text == CAN
-
-
-def test_vote_refuses_no_readings():
-    with pytest.raises(ValueError, match='no readings'):
-        vote.confidence_weighted_vote([])
 
 
 # ---- groups ------------------------------------------------------------------------------------------

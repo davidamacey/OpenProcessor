@@ -51,7 +51,9 @@ TASK_FAMILIES = (
     'library_memories',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
-FILLED_RESEARCH_MODULES = frozenset({'clustering', 'near_dup', 'source_backfill', 'b2_embedding'})
+FILLED_RESEARCH_MODULES = frozenset(
+    {'clustering', 'near_dup', 'source_backfill', 'b2_embedding', 'region_text'}
+)
 RESEARCH_TASK_MODULES = TASK_FAMILIES[-6:]
 RESEARCH_CONFIG_MODULES = (
     'clustering',

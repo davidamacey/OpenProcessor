@@ -84,7 +84,11 @@ async def _active_document(
     return await repo.get_config_by_id(session, ref.config_id, ref.revision)
 
 
-async def _region_profile(session: AsyncSession, project_id: uuid.UUID) -> DetectionProfile | None:
+async def active_region_profile(
+    session: AsyncSession, project_id: uuid.UUID
+) -> DetectionProfile | None:
+    """The project's active region profile at the revision pinned when it was activated, or
+    ``None`` when it has none."""
     from src.services.detection.profile_registry import region_profile_from_dict
 
     doc = await _active_document(session, project_id, REGION_PROFILE_AXIS)
@@ -203,7 +207,7 @@ async def fold_context(session: AsyncSession, project_id: uuid.UUID) -> FoldCont
         UnreadableRegionProfileError: its active region profile no longer decodes.
         UnreadablePromptPackError: its active prompt pack no longer decodes.
     """
-    profile = await _region_profile(session, project_id)
+    profile = await active_region_profile(session, project_id)
     if profile is None:
         return FoldContext(
             FoldSettings(

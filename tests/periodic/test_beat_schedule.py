@@ -41,6 +41,7 @@ EXPECTED = {
     'library_memories',
     'library_render_sweep',
     'project_size_reconcile',
+    'region_text_vote',
 }
 AT_A_TIME_OF_DAY = {'library_memories'}
 
