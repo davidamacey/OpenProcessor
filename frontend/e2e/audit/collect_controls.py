@@ -105,10 +105,19 @@ INSPECT_JS = """
     const id = el.getAttribute('data-testid') || el.id;
     return id ? `${tag}[${id}]` : `${tag}.${(el.className && el.className.baseVal === undefined ? el.className : '').toString().split(/\\s+/)[0]}`;
   };
+  // UX rule 6.2: text is cut only with an ellipsis and a tooltip that carries the whole text. A
+  // tooltip on the element or an ancestor that holds the text meets it. A drawing surface
+  // (role=application: the image editor's canvas) clips its picture by design, not text.
+  const tooltipped = (el) => {
+    const holder = el.closest('[title]');
+    return !!holder && holder.getAttribute('title').includes(text(el));
+  };
   const clipped = (el) => {
     const cs = getComputedStyle(el);
-    const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis';
-    return hides && el.scrollWidth > el.clientWidth + 1;
+    const ellipsis = cs.textOverflow === 'ellipsis';
+    const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || ellipsis;
+    if (!hides || el.scrollWidth <= el.clientWidth + 1) return false;
+    return !(el.getAttribute('role') === 'application' || (ellipsis && tooltipped(el)));
   };
   // A ::before or ::after laid over the control widens what a finger hits without widening its
   // box. The reach is what the browser answers to for points around the control.
@@ -167,6 +176,9 @@ INSPECT_JS = """
         || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit'),
       hover_only: !el.checkVisibility({ opacityProperty: true }),
       visually_hidden: visuallyHidden(el),
+      // A box drawn on a photo is as large as the object it marks (WCAG 2.5.8, "essential"); the
+      // list beside the picture is the 24 px way to the same act.
+      drawn_size: el.getAttribute('data-target-size') === 'drawn',
       width: Math.round(r.width * 10) / 10,
       height: Math.round(r.height * 10) / 10,
       enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
@@ -444,7 +456,7 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
         if c['icon_only'] and not c['tooltip']:
             found.append(f'{where} ({c["name"] or "unnamed"}): icon-only without a tooltip')
         small = min(c['width'], c['height']) < MIN_TARGET_PX
-        if small and not c['inline_link'] and not c['visually_hidden']:
+        if small and not c['inline_link'] and not c['visually_hidden'] and not c.get('drawn_size'):
             found.append(f'{where} ({c["name"]}): target {c["width"]}x{c["height"]} px under 24')
         if c['clipped']:
             found.append(f'{where} ({c["name"]}): text is clipped')
@@ -832,6 +844,7 @@ def _audit_one(
         'failures': [],
     }
     session = Session(browser, app_url, view, state, width, live=live)
+    started = time.monotonic()
     try:
         session.reopen()
         folder = out / view.id
@@ -864,7 +877,17 @@ def _audit_one(
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
         session.close()
+    # One line per state as it ends, so a run that is stopped or slow still shows where it is.
+    sys.stderr.write(progress_line(entry, time.monotonic() - started))
+    sys.stderr.flush()
     return entry
+
+
+def progress_line(entry: dict[str, Any], seconds: float) -> str:
+    return (
+        f'{entry["view"]}/{entry["state"]} at {entry["width"]} px: '
+        f'{len(entry["failures"])} failures, {seconds:.0f} s\n'
+    )
 
 
 def analyse_controls(session: Session) -> dict[str, Any]:

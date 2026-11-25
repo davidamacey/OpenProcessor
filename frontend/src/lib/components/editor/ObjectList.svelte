@@ -23,7 +23,7 @@
   let { rows, detectors, selectedCropId, onselect, onclass, ondelete }: Props = $props();
 
   const small =
-    'rounded-sm border border-line-strong px-1.5 py-0.5 text-meta text-fg-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none';
+    'min-h-6 rounded-sm border border-line-strong px-1.5 py-0.5 text-meta text-fg-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none';
 </script>
 
 <ul
@@ -43,7 +43,7 @@
     >
       <button
         type="button"
-        class="flex w-full items-center gap-2 text-left text-body text-fg-1 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none"
+        class="flex min-h-6 w-full items-center gap-2 text-left text-body text-fg-1 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none"
         aria-current={selected ? 'true' : undefined}
         onclick={() => onselect(row.cropId)}
       >

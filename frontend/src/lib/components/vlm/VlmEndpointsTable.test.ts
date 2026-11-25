@@ -57,6 +57,15 @@ afterEach(() => {
 });
 
 describe('VlmEndpointsTable', () => {
+  it('anchors the hidden "Actions" label to the scrolling box', () => {
+    // A screen-reader-only label is absolutely positioned; with no positioned ancestor inside the
+    // scroller it sits where the table's right edge is and widens the page on a phone.
+    render();
+    const scroller = target.querySelector('.overflow-x-auto')!;
+    expect(scroller.classList.contains('relative')).toBe(true);
+    expect(scroller.querySelector('.sr-only')).not.toBeNull();
+  });
+
   it('lists the endpoints in served order', () => {
     render();
     const names = [...target.querySelectorAll('[data-testid="vlm-endpoint-row"]')].map(

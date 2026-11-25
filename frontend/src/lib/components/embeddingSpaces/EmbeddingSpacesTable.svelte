@@ -23,8 +23,10 @@
   let { state: st, target, spaces, onaction, onevaluation }: Props = $props();
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section
   class="surface relative min-w-0 overflow-x-auto p-4"
+  tabindex="0"
   aria-label="{target} spaces"
   data-testid="space-table"
   data-target={target}

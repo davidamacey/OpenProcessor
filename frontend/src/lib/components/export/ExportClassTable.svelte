@@ -201,7 +201,7 @@
             <td colspan="9" class="px-3 py-1.5">
               <button
                 type="button"
-                class="text-meta text-fg-2 hover:text-fg-1"
+                class="inline-flex min-h-6 items-center gap-1 text-meta text-fg-2 hover:text-fg-1"
                 aria-expanded={showEmptyClasses}
                 data-testid="export-empty-classes-toggle"
                 onclick={() => (showEmptyClasses = !showEmptyClasses)}

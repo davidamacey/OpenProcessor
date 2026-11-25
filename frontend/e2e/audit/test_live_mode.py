@@ -121,6 +121,32 @@ def test_a_library_screen_with_no_id_is_a_failure_that_names_why():
     assert line.startswith(PHOTO_ROUTE) and 'project lib' in line
 
 
+PRESET_ROUTE = '/p/[project]/settings/presets/[kind]/[name]'
+
+
+def test_a_preset_is_opened_under_the_kind_its_name_was_read_from():
+    # The near-duplicate list has a "default"; the cluster-profile list is empty. Opening
+    # cluster-profiles/default asked for a document that does not exist and the page answered 404.
+    answers = {
+        '/curation/projects/ws/cluster_profiles': {'items': []},
+        '/curation/projects/ws/assist_loop_presets': {'items': []},
+        '/curation/projects/ws/near_dup_profiles': {'items': [{'name': 'default'}]},
+    }
+    found = resolve([PRESET_ROUTE], answers)
+    assert found[PRESET_ROUTE].path == '/p/ws/settings/presets/near-dup-profiles/default'
+
+
+def test_a_preset_falls_back_to_the_serving_profile_of_the_deployment():
+    answers = {
+        '/curation/projects/ws/cluster_profiles': {'items': []},
+        '/curation/projects/ws/assist_loop_presets': {'items': []},
+        '/curation/projects/ws/near_dup_profiles': {'items': []},
+        '/curation/serving_profiles': {'items': [{'name': 'two gpus'}]},
+    }
+    found = resolve([PRESET_ROUTE], answers)
+    assert found[PRESET_ROUTE].path == '/p/ws/settings/presets/serving-profiles/two%20gpus'
+
+
 def test_a_read_that_fails_leaves_only_that_route_unresolved():
     answers = library_lists()
     del answers['/curation/projects/lib/library/albums']

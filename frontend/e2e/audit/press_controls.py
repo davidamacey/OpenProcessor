@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,11 @@ ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
 READ_WAIT_MS = 1000
 MAX_CONTROLS = 80
+# One view state gets this long. A press costs up to three seconds on a busy host, so an
+# unbounded view (80 controls, a reopen after each page it leaves) once held a 96-state run for
+# the whole 90 minutes it was given and left nothing behind.
+STATE_BUDGET_S = 240.0
+BUDGET_SKIPPED = 'the time budget of this view state ran out'
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 
 WATCH_JS = """
@@ -352,19 +358,52 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
             fresh.remove(twin)
 
 
+def _not_pressed(control: dict[str, Any]) -> dict[str, Any]:
+    """The record of a control the view state's time budget ran out before."""
+    return {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
+        'skipped': BUDGET_SKIPPED,
+        'changed': False,
+        'left_screen': False,
+        'dialog_opened': False,
+        'new_log_failures': [],
+    }
+
+
+def budget_failures(records: list[dict[str, Any]], budget_s: float) -> list[str]:
+    """One finding when the budget cut a view state short: "every press does something" cannot be
+    claimed for controls that were not pressed, and a slow view must be named, not waited out."""
+    left = [r for r in records if r['skipped'] == BUDGET_SKIPPED]
+    if not left:
+        return []
+    first = left[0]
+    message = (
+        f'press budget of {budget_s:.0f} s ran out: {len(left)} of {len(records)} controls were '
+        f'not pressed (first: {first["role"]} {first["element"]} ({first["name"]}))'
+    )
+    return [message]
+
+
 def press_all(
     page: Any,
     log: Any,
     reopen: Callable[[], tuple[Any, Any]] | None = None,
     max_controls: int = MAX_CONTROLS,
+    budget_s: float = STATE_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[dict[str, Any]]:
-    """Press each control of `page` once. `reopen` gives back a fresh `(page, log)` of the same
-    state; it is used after a press that left the page or left a dialog open."""
+    """Press each control of `page` once, for at most `budget_s` seconds (the controls left when it
+    runs out are recorded as not pressed, see `budget_failures`). `reopen` gives back a fresh
+    `(page, log)` of the same state; it is used after a press that left the page or left a dialog
+    open."""
+    deadline = clock() + budget_s
     page.evaluate(WATCH_JS)
     start_url = page.url
     controls = collect_controls.inspect_page(page)['controls'][:max_controls]
     records = []
     for position, control in enumerate(controls):
+        if clock() >= deadline:
+            records += [_not_pressed(c) for c in controls[position:]]
+            break
         if page.locator(f'[data-audit-id="{control["audit_id"]}"]').count() != 1:
             _retag(page, controls[position:])
         record = _press_one(page, control, log)
@@ -391,7 +430,8 @@ def analyse_presses(session: Any) -> dict[str, Any]:
         'presses': records,
         'failures': [
             f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
-        ],
+        ]
+        + budget_failures(records, STATE_BUDGET_S),
     }
 
 

@@ -142,7 +142,12 @@ export function startGrouping(): Promise<JobRefWire> {
   });
 }
 
-/** The picture of a face at `size` px: the served thumbnail route takes the edge as `size`. */
+/** The edge range the face thumbnail route serves (`size`, pinned to the contract by a test). */
+export const FACE_SIZE_MIN = 32;
+export const FACE_SIZE_MAX = 512;
+
+/** The picture of a face at `size` px, kept inside the range the route serves (it answers 422 outside). */
 export function faceSrc(url: string, size: number): string {
-  return resolveApiUrl(`${url}${qs({ size })}`);
+  const edge = Math.min(FACE_SIZE_MAX, Math.max(FACE_SIZE_MIN, size));
+  return resolveApiUrl(`${url}${qs({ size: edge })}`);
 }

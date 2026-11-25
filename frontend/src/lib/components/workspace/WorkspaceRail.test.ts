@@ -143,9 +143,12 @@ describe('WorkspaceRail', () => {
     flushSync();
     // The legend sits behind an info button next to the heading, in a popover.
     expect(target.querySelector('[data-testid="class-count-legend"]')).toBeNull();
-    target
-      .querySelector<HTMLElement>('[data-testid="class-count-legend-toggle"]')!
-      .click();
+    const toggle = target.querySelector<HTMLElement>(
+      '[data-testid="class-count-legend-toggle"]',
+    )!;
+    // An icon-only button has a tooltip as well as its accessible name (UX rule 2.5).
+    expect(toggle.getAttribute('title')).toBe('What the count colours mean');
+    toggle.click();
     flushSync();
     const legend = target.querySelector('[data-testid="class-count-legend"]')!;
     const text = legend.textContent!.replace(/\s+/g, ' ');
