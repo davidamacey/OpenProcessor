@@ -55,8 +55,13 @@ class FakeApi(ev.HttpApi):
     the reading the active revision's recogniser would give."""
 
     def __init__(
-        self, truth: list[ev.Truth], wrong: dict[str, set[str]], policy_status: int = 200
+        self,
+        truth: list[ev.Truth],
+        wrong: dict[str, set[str]],
+        policy_status: int = 200,
+        kind: str = 'workspace',
     ) -> None:
+        self.kind = kind
         self.truth = truth
         self.wrong = wrong  # reader -> truth ids it reads wrongly
         self.policy_status = policy_status
@@ -69,6 +74,8 @@ class FakeApi(ev.HttpApi):
 
     def get(self, path: str, **params: Any) -> Any:
         self.calls.append(('GET', path))
+        if path == '':
+            return {'slug': 'example', 'kind': self.kind}
         if path == '/identity_text/policy':
             return {'mode': 'off', 'revision': 0}
         if path == '/region_profiles/example':
@@ -136,7 +143,12 @@ def data(tmp_path: Path) -> Path:
 
 def _args(tmp_path: Path, data: Path, profile: Path) -> argparse.Namespace:
     return argparse.Namespace(
-        profile=profile, data=data, work=tmp_path / 'work', reader_row=ev.DEFAULT_ROW
+        profile=profile,
+        data=data,
+        work=tmp_path / 'work',
+        reader_row=ev.DEFAULT_ROW,
+        ingest_root=None,
+        data_api_root=None,
     )
 
 
@@ -229,7 +241,7 @@ def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
     api = FakeApi(truth, wrong={})
     args = _args(tmp_path, data, _profile(tmp_path / 'profile.json'))
     report = ev.run(args, api)
-    assert api.calls[0] == ('GET', '/identity_text/policy')
+    assert api.calls[:2] == [('GET', ''), ('GET', '/identity_text/policy')]
     assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 0}
     assert api.posted['profile']['body']['identity_text'] is True
     assert api.posted['profile']['body']['text_recognizer'] == 'ocr'
@@ -262,6 +274,49 @@ def test_two_readers_give_a_paired_difference(tmp_path: Path, data: Path) -> Non
     assert api.calls.count(('PUT', '/region_profiles/example')) == 1
     assert len(api.rereads) == 2
     score.assert_no_plate_strings(report)
+
+
+def test_the_import_names_the_paths_as_the_api_container_sees_them(
+    tmp_path: Path, data: Path
+) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    args = _args(tmp_path, data, _profile(tmp_path / 'p.json'))
+    args.ingest_root = '/data/source/gate/text'
+    args.data_api_root = '/data/source/openalpr_endtoend'
+    ev.run(args, api)
+    source = api.posted['import']['source']
+    assert source['path'] == '/data/source/gate/text'
+    (annotation,) = source['coco_annotations']
+    assert annotation == {
+        'path': '/data/source/gate/text/annotations.json',
+        'images_dir': '/data/source/openalpr_endtoend/endtoend',
+    }
+    # the file itself is still written where this script runs
+    assert (tmp_path / 'work' / 'annotations.json').exists()
+
+
+def test_without_the_mapping_flags_the_host_paths_are_sent(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    source = api.posted['import']['source']
+    assert source['path'] == str(tmp_path / 'work')
+    assert source['coco_annotations'][0]['images_dir'] == str(data / 'endtoend')
+
+
+def test_a_library_is_refused_before_anything_is_written(tmp_path: Path, data: Path) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={}, kind='library')
+    with pytest.raises(ev.ProjectRefusedError, match='workspace'):
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert [c for c in api.calls if c[0] != 'GET'] == []
+
+
+def test_the_project_defaults_to_a_workspace_slug_and_the_mapping_flags_parse() -> None:
+    args = ev.build_parser().parse_args(
+        ['--profile', 'p.json', '--work', 'w', '--data', 'd', '--ingest-root', '/x']
+    )
+    assert args.project == ev.DEFAULT_PROJECT
+    assert args.ingest_root == '/x'
+    assert args.data_api_root is None
 
 
 def test_policy_422_stops_with_its_own_code(tmp_path: Path, data: Path) -> None:
