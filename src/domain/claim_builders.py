@@ -281,14 +281,16 @@ def duplicate_verdict(
     level: str,
     decision: str,
     photo_key: int | None = None,
+    op_id: str | None = None,
 ) -> list[ClaimDraft]:
     """``POST /near_duplicates/decisions``: a verdict on a pair; the ``DELETE`` is a withdraw of
-    the claim whose payload carries ``verdict_id``."""
+    the claim whose payload carries ``verdict_id``. A library stack edit passes the id of its
+    operation, so the library's undo finds the claim."""
     subject = Subject(SubjectKind.PAIR, photo_key=photo_key, crop_id=first, pair_id=second)
     payload = DuplicateVerdict(id=verdict_id, level=level, decision=decision)
     return [
         ClaimDraft(
-            ActorKind.HUMAN, HUMAN_ACTOR, None, ClaimKind.DUPLICATE_VERDICT, subject, payload
+            ActorKind.HUMAN, HUMAN_ACTOR, op_id, ClaimKind.DUPLICATE_VERDICT, subject, payload
         )
     ]
 

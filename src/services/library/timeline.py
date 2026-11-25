@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 
     from src.db.queries.item_filter.scope import FilterScope
     from src.db.queries.keyset import Segment
+    from src.db.queries.library_filter.objects import LibraryScope
     from src.domain.library_filter import LibraryFilterSpec
     from src.schemas.curation.library_organise import (
         NeighboursQuery,
@@ -78,7 +79,7 @@ def filter_of(model: LibraryFilter) -> LibraryFilterSpec:
 
 async def scope_for(
     session: AsyncSession, project_id: uuid.UUID, f: LibraryFilterSpec
-) -> FilterScope:
+) -> LibraryScope:
     """The library scope a read of ``f`` needs (the class families its ``class_name`` asks, the
     stored rule of its ``smart_album``, the live person of each ``person`` and ``person_any``)."""
     return await query.library_scope(
@@ -88,6 +89,26 @@ async def scope_for(
         smart_albums=() if f.smart_album is None else (f.smart_album,),
         persons=query.persons_of(f),
     )
+
+
+def with_defaults(f: LibraryFilterSpec, *, hide_low_quality: bool) -> LibraryFilterSpec:
+    """``f`` as the library's timeline reads it: a stack of near-copies shows once (``collapse_stacks``
+    left out becomes ``True``) and, while the setting ``hide_low_quality`` is on, only photos at or above
+    the blur limit show (``quality`` left out becomes ``ok``). Neither default applies to the trash or
+    to the photos of an album or a smart album, and a field the person set is kept. Setting a field
+    here is what takes the counts of the list off the stored month summary, so each count is of the
+    photos the list holds."""
+    if f.visibility == 'trash' or f.album is not None or f.smart_album is not None:
+        return f
+    return with_fields(
+        f,
+        collapse_stacks=True if f.collapse_stacks is None else f.collapse_stacks,
+        quality='ok' if f.quality is None and hide_low_quality else f.quality,
+    )
+
+
+def _defaulted(scope: LibraryScope, f: LibraryFilterSpec) -> LibraryFilterSpec:
+    return with_defaults(f, hide_low_quality=scope.hide_low_quality)
 
 
 def _timeline(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
@@ -132,10 +153,11 @@ async def timeline_photos(
         CursorError: a cursor of another order or list (400).
         FilterNotMovedError, ValueError: a pending field or a malformed value (400).
     """
-    f = filter_of(q)
-    spec = query.ListSpec(f, q.order, (parse_bucket(q.bucket),))
+    buckets = (parse_bucket(q.bucket),)
     async with project_tx(session, project_id):
-        scope = await scope_for(session, project_id, f)
+        asked = filter_of(q)
+        scope = await scope_for(session, project_id, asked)
+        spec = query.ListSpec(_defaulted(scope, asked), q.order, buckets)
         built = query.build(scope, spec)
         total = query.carried_total(q.cursor, built.sort.sort_id)
         if total is None:
@@ -225,7 +247,8 @@ async def locate(
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, f)
         key, values = await _target(session, scope, f, q)
-        bucket = query.build(scope, query.ListSpec(f, buckets=(parse_bucket(key),)))
+        listed = _defaulted(scope, f)
+        bucket = query.build(scope, query.ListSpec(listed, buckets=(parse_bucket(key),)))
         before = before_clause(bucket.sort, values)
         sql = exact_count_sql([*bucket.where, before.sql])
         index = (await session.execute(text(sql), {**bucket.params, **before.params})).scalar_one()
@@ -275,6 +298,8 @@ async def neighbours(
     spec = context_spec(q.context, f)
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, spec.filter)
+        if q.context.partition(':')[0] == 'timeline':
+            spec = with_fields(spec, filter=_defaulted(scope, spec.filter))
         built = query.build(scope, spec)
         own_key = await _photo_key(session, project_id, image_id)
         total = await query.count(session, scope, spec)
@@ -400,10 +425,10 @@ async def timeline_buckets(
     Raises:
         FilterNotMovedError, ValueError: a pending field or a malformed value (400).
     """
-    f = filter_of(q)
-    spec = query.ListSpec(f)
     async with project_tx(session, project_id):
-        scope = await scope_for(session, project_id, f)
+        asked = filter_of(q)
+        scope = await scope_for(session, project_id, asked)
+        spec = query.ListSpec(_defaulted(scope, asked))
         built = query.build(scope, spec)
         vis = query.summary_vis_of(scope, spec)
         day = q.granularity == 'day'

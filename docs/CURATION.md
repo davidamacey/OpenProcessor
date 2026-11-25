@@ -138,6 +138,53 @@ photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video ou
 place or album rows, so the other kinds do not cover it). The inference API's searches, clusters and
 duplicates over the built-in `core` library honour its rules the same way.
 
+## Stacks and assisted culling
+
+A group of exact copies and near-copies of a photo library is a **stack**: a dedup group of the current
+image-level duplicate run, named on the wire by its stable group id (the `lineage_id`, which a run carries
+over when more than half of the group stays together). The timeline, and only the timeline, shows a stack as
+one tile (the `collapse_stacks` filter term is on there by default and `false` shows every photo; albums, the
+trash, search results and the photos an action selects are never collapsed); the tile carries `stack_size`
+and the badge `stack`, and a count and its list agree. A stack whose top is trashed, hidden or archived is
+shown as its photos that are in the list, so a photo is never lost by collapsing. A RAW and its JPEG are one
+photo already and are not stacked. There is no burst stack.
+
+The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which
+are compared in a fixed order and the first difference decides: a screenshot or document ranks last, sharper
+faces, fewer clipped pixels, a larger face, a sharper picture, more pixels, an earlier capture time, then the
+lower photo key. Each step is served as a reason (`GET {L}/stacks/{group_id}`: `rank`, `score`, the share
+each tier gave, `reasons`). The ranking is stored after each image-level duplicate run (an untouched group
+keeps its stored top) and when the culling profile is saved. `GET {L}/stacks` lists the stacks that hold two
+photos in view, largest first. `POST {L}/stacks/{group_id}/top` is a person's pick (kept by every re-run; the
+earlier pick is ended in the same operation and stands again when the operation is undone; 409 `revision_conflict` against the stack's `revision`, an
+operation of kind `stack_edit`); `POST .../keep_top` moves the other photos to the trash as one operation
+the library's undo takes back (no source file is touched; `dry_run` counts them). `POST {L}/stacks` makes a
+stack by hand from the named photos (the same `same` verdicts the Duplicates page writes) and answers it at
+once, and `DELETE {L}/stacks/{group_id}` breaks one with `different` verdicts; a stack of more than 30
+photos is refused (422 `stack_too_large`). Both are operations of kind `stack_edit` (the break answers its
+`op_id`; a make is found in the operations list) that the library's undo takes back: the verdicts are
+withdrawn, the verdicts they replaced are written again with their ids, and the stacks come back with their
+lineage ids and picks while the duplicate run is still the one the edit was made in (after a later run only
+the verdicts are undone and the next run groups without them). The next duplicate run keeps both decisions. These routes read
+through the exclusion view: a hidden photo is in no stack and in no count.
+
+**Assisted culling** suggests picks and rejects and never applies them. `GET {L}/culling/suggestions` lists
+the photos of the filter that carry no pick mark: a reject for a screenshot or document (a stored match of a
+utility thing), for a photo blurrier than `blur_max`, and for a near-copy that is not its stack's top (while
+`duplicate_of_top` is on); a pick for the top of a stack that is not a reject. Each suggestion serves its
+reasons with the value measured and the limit it was compared with; a photo clipped beyond `exposure_max`
+gets that reason added to a reject. The list is made in three passes (screenshots and documents, blurry
+photos, stacks), a photo is listed once, the list is not counted (`total_unknown`) and `counts` are those of
+the page. `POST {L}/culling/apply` marks the suggested picks and rejects among the selected photos
+(`accept` is `pick`, `reject` or `both`) as one operation the library's undo takes back; a photo that already
+has a mark is left as it is, `dry_run` counts, and at most 200 photos are written at a time (422 otherwise).
+`GET` and `PUT {L}/culling/profile` serve and save the profile (the config kind `culling_profile`, document
+`default`): `thresholds` (`blur_max`, `exposure_max`, `duplicate_of_top`) and one `weight` per tier, where 0
+turns the tier off and any other value keeps it (the values never reorder the tiers); the answer carries the
+JSON Schema that describes each key, `expected_revision` 0 creates the document and a stale one is 409. A save
+ranks the stored tops of all stacks again in the background (job `library_stack_rank`); until it ends the
+stack routes serve the tops stored before. Nothing is refitted: the numbers are the ones a person saved.
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking

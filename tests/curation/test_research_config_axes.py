@@ -26,6 +26,7 @@ _COLLECTIONS = {
     'assist_loop_preset': f'{SCOPED}/assist_loop_presets',
     'near_dup_profile': f'{SCOPED}/near_dup_profiles',
     'meaning_set': f'{SCOPED}/meaning_sets',
+    'culling_profile': f'{SCOPED}/culling_profiles',
 }
 
 

@@ -29,6 +29,7 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'edited': False,
         'live': False,
         'raw': False,
+        'stack_size': None,
     }
     row.update(over)
     return row

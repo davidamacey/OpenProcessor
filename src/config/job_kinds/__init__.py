@@ -26,6 +26,7 @@ from src.config.job_kinds import (
     library_send,
     library_sidecar,
     library_source_scan,
+    library_stack_rank,
     library_video,
     near_dup,
     promote,
@@ -68,6 +69,7 @@ _MODULES = (
     library_places,
     library_events,
     library_calendar,
+    library_stack_rank,
 )
 
 

@@ -46,6 +46,7 @@ TASK_FAMILIES = (
     'library_places',
     'library_events',
     'library_calendar',
+    'library_stack_rank',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
 FILLED_RESEARCH_MODULES = frozenset({'clustering', 'near_dup', 'source_backfill', 'b2_embedding'})

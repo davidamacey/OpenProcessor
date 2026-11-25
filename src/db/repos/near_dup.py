@@ -469,6 +469,8 @@ class GroupToWrite:
     cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
+    auto_top_key: int | None = None
+    """The stored automatic top of a group carried unchanged into a new run; ``None``: not ranked."""
 
 
 async def write_groups(
@@ -495,6 +497,7 @@ async def write_groups(
                         'member_count': len(g.members),
                         'min_edge_cosine': g.min_edge_cosine,
                         'min_cosine_to_rep': g.min_cosine_to_rep,
+                        'auto_top_key': g.auto_top_key,
                     }
                     for gid, g in chunk
                 ]
@@ -524,6 +527,7 @@ class StoredGroup:
     cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
+    auto_top_key: int | None = None
 
 
 async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) -> list[StoredGroup]:
@@ -546,7 +550,7 @@ async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) ->
     return [
         StoredGroup(
             g.lineage_id, g.representative_id, tuple(sorted(members[gid])), members[gid],
-            float(g.min_edge_cosine), float(g.min_cosine_to_rep),
+            float(g.min_edge_cosine), float(g.min_cosine_to_rep), g.auto_top_key,
         )
         for gid, g in by_id.items()
     ]  # fmt: skip

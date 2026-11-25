@@ -218,6 +218,8 @@ ErrorCode = Literal[
     'place_rules_enabled',
     'location_policy_drop',
     'text_rule_invalid',
+    # the library's stacks
+    'stack_too_large',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

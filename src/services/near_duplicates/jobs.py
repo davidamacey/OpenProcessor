@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.services.jobs.bound import bound_job_project
+from src.services.library.stack_ranking import rank_stacks
 from src.services.near_duplicates import build, chain, rescore
 from src.services.near_duplicates.plan import level_plan
 from src.services.near_duplicates.profiles import active_profile
@@ -55,6 +56,13 @@ def _result(summary: Any) -> dict[str, Any]:
     }
 
 
+async def _ranked(env: Env, run_id: uuid.UUID) -> None:
+    """After an image run: store the automatic top of every group the run left without one (the
+    stacks of the library, :mod:`src.services.library.stack_ranking`)."""
+    if env.plan.level == 'image':
+        await rank_stacks(env.scope, env.project_id, run_id)
+
+
 def _chained(result: dict[str, Any], item_job: uuid.UUID | None) -> dict[str, Any]:
     """``result`` with the item-level job the image run started (None: none was needed or one was
     already active)."""
@@ -69,6 +77,7 @@ async def score(ctx: JobContext) -> dict[str, Any]:
         if summary is None:
             return {'cancelled': True}
         item_job = await chain.after_image_run(env, summary.run_id, touched=None)
+        await _ranked(env, summary.run_id)
     return _chained(_result(summary), item_job)
 
 
@@ -78,6 +87,7 @@ async def group(ctx: JobContext) -> dict[str, Any]:
         await ctx.progress(0, None, 'group')
         summary = await build.group_stored(env, scored=0)
         item_job = await chain.after_image_run(env, summary.run_id, touched=None)
+        await _ranked(env, summary.run_id)
         return _chained(_result(summary), item_job)
 
 
@@ -91,6 +101,7 @@ async def run_rescore(ctx: JobContext) -> dict[str, Any]:
         item_job = await chain.after_image_run(
             env, outcome.summary.run_id, touched=outcome.regrouped
         )
+        await _ranked(env, outcome.summary.run_id)
         result = {
             **_result(outcome.summary),
             'claimed': outcome.claimed,

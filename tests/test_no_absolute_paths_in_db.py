@@ -46,6 +46,8 @@ NOT_STORAGE_KEYS = frozenset(
         'parent_key',
         # the keyset cursor's integer photo key in a raw statement's bind parameters
         'after_key',
+        # the integer photo key a duplicate group's ranking chose as its best pick
+        'auto_top_key',
     }
 )
 

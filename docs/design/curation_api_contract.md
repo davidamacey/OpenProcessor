@@ -3085,8 +3085,7 @@ test-run candidate) gains `text_tier` (`partial` or `none` today: no profile shi
 ## Library wire models: curate (lane W-B, chapter 5)
 
 The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
-`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes other than `sweep`, `candidates` and `decide` are served, the
-stack and culling routes are not yet. `{L}` is
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes other than `sweep`, `candidates` and `decide`, the stack routes and the culling routes are served. `{L}` is
 `/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
 
 | Route | Request | Response |
@@ -3148,12 +3147,34 @@ project applies the rules again when it copies a page and counts the photos they
 
 ### Library filter: stacks and quality
 
-Every library list that takes `LibraryFilter` accepts two more terms. `collapse_stacks` (`true` keeps only the top of each burst stack and
-the photos that are in no stack) and `quality` (`low`: photos below the blur limit; `ok`: the others) are `null` when not sent, so a list
-that sends neither never refuses. Until the curate lane serves them, a sent term answers `400` (the filter registry lists both as pending).
+Every library list that takes `LibraryFilter` accepts two more terms. `collapse_stacks` (`true` keeps only the top of each stack of
+near-copies and the photos that are in no stack; a stack whose top is trashed, hidden or archived stays open) and `quality` (`low`: photos
+below the library's `blur_max`; `ok`: the others) are `null` when not sent. On the timeline routes a `collapse_stacks` left out is `true`
+(unless the visibility is `trash`), and `quality` left out is `ok` while the library setting `hide_low_quality` is on; albums, smart albums,
+search, the trash and the selection an action resolves never collapse. Both terms are served by the family modules `stacks` and `quality`.
+
+### Stacks and assisted culling: refusals and what a route reads
+
+A stack is a dedup group of the current image-level duplicate run; `group_id` is its `lineage_id`. Every stack and culling list reads
+through `query.build`, so a photo a hide rule covers is in no stack, no size and no suggestion. `Stack.revision` is the sum of the
+members' state revisions (they only grow), so any claim on any member changes it. `top_source` is `human` when a person picked.
+`POST {L}/stacks/{group_id}/top` writes an operation of kind `stack_edit` (the photo picked before gets a `stack_pick_set` claim with no stack
+and the new pick is written, in the same operation; the undo is the library's claim walk); `POST {L}/stacks` and `DELETE {L}/stacks/{group_id}` write operations of the same kind (steps `make` and
+`unstack`; `DELETE` answers the `op_id`) whose undo withdraws the verdicts, writes the replaced ones again and, while the
+current run is the one the edit was made in, restores the groups. `CullingSuggestions.counts` are those of the page and the list is not counted (`total_unknown`); a suggestion's
+`reasons` are served sentences with the value measured and the limit. `PUT {L}/culling/profile` starts the job `library_stack_rank`,
+which ranks the stored tops of every stack again.
+
+| Status, code | When |
+|---|---|
+| 409 `revision_conflict` | a top picked against a stale `Stack.revision`, or a profile saved against a stale `expected_revision` (`current_revision` is served) |
+| 409 `no_image_run` | `POST {L}/stacks` before the first image-level duplicate run |
+| 422 `stack_too_large` | `DELETE {L}/stacks/{group_id}` for a stack of more than 30 photos |
+| 422 `validation_failed` | `PUT {L}/culling/profile` with a key or value the profile schema refuses (`reasons` lists them) |
+| 422 `invalid_request` | a top that is not a member of the stack, fewer than two photos to stack, or a culling apply over 200 photos |
 
 ### Stack badge and excluded photos
 
-`PhotoTile` gains `stack_size` (the photos in the burst stack the new `stack` value of `badges` stands for; `null` when the photo is in no
+`PhotoTile` gains `stack_size` (the photos of the stack, in view, the new `stack` value of `badges` stands for; `null` when the photo is in no
 stack). `PhotoDetail` gains `excluded_by`: a list of `ExcludedBy` (`rule_id`, `level`: `show_less`, `block` or `hide`, and the served
 `reason_label`), empty when no rule covers the photo.

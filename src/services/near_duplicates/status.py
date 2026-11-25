@@ -12,7 +12,7 @@ import base64
 import binascii
 import dataclasses
 import uuid
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from src.db.repos import (
     claims,
@@ -35,6 +35,8 @@ from src.services.near_duplicates.profiles import NoActiveProfileError, active_p
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 LEVELS: tuple[wire.Level, ...] = ('image', 'item')
@@ -419,6 +421,50 @@ async def _lock_pair(
     return {member: key for member, key in keys.items() if key in held}
 
 
+class VerdictWrite(NamedTuple):
+    """What a verdict write answers: the new verdict's id and the live verdicts it replaced."""
+
+    verdict_id: uuid.UUID
+    replaced: list[verdicts.VerdictRow]
+
+
+async def write_verdict(
+    session: AsyncSession,
+    project: uuid.UUID,
+    level: wire.Level,
+    pair: tuple[str, str],
+    decision: str,
+    keys: Mapping[str, int],
+    *,
+    op_id: str | None = None,
+) -> VerdictWrite:
+    """The verdict claim of one pair, in the caller's transaction (both members already locked by the
+    caller): a live verdict on the pair is withdrawn in the same write and its id carries over, both
+    members are marked pending, and the verdict's id is answered with the verdicts it replaced.
+    ``pair`` is in sorted order and ``keys`` holds the member key of each of its two ids. Shared by
+    the decisions route (no operation) and the library's stacks (``op_id`` of the stack edit, on the
+    verdict and on the withdraws, so that its undo finds them)."""
+    first, second = pair
+    live = await verdicts.verdicts_of_pair(
+        session, project, level=level, first=first, second=second
+    )
+    verdict_id = live[0].verdict_id if live else uuid.uuid4()
+    drafts = [claim_builders.withdraw_claim(v.claim_id, op_id=op_id) for v in live]
+    drafts += claim_builders.duplicate_verdict(
+        first,
+        second,
+        verdict_id=verdict_id,
+        level=verdicts.CLAIM_LEVEL[level],
+        decision=decision,
+        op_id=op_id,
+    )
+    await claims.append_claims(session, project, drafts)
+    await pending.enqueue_keys(
+        session, project, level, [keys[first], keys[second]], 'vector_changed'
+    )
+    return VerdictWrite(verdict_id, live)
+
+
 async def decide(
     session: AsyncSession, project: uuid.UUID, body: wire.NearDupDecisionIn
 ) -> wire.NearDupDecisionView:
@@ -437,19 +483,9 @@ async def decide(
                 'member_not_found',  # type: ignore[arg-type]
                 f'no {body.level} {missing[0]} in this project',
             )
-        live = await verdicts.verdicts_of_pair(
-            session, project, level=body.level, first=first, second=second
-        )
-        verdict_id = live[0].verdict_id if live else uuid.uuid4()
-        drafts = [claim_builders.withdraw_claim(v.claim_id, op_id=None) for v in live]
-        drafts += claim_builders.duplicate_verdict(
-            first, second, verdict_id=verdict_id, level=verdicts.CLAIM_LEVEL[body.level],
-            decision=body.decision,
-        )  # fmt: skip
-        await claims.append_claims(session, project, drafts)
-        await pending.enqueue_keys(
-            session, project, body.level, [keys[first], keys[second]], 'vector_changed'
-        )
+        verdict_id = (
+            await write_verdict(session, project, body.level, (first, second), body.decision, keys)
+        ).verdict_id
         row = await verdicts.find_verdict(session, project, verdict_id)
     if row is None:
         msg = f'verdict {verdict_id} was written but is not live'

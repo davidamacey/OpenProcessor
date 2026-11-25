@@ -17,6 +17,7 @@ from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping
 
     from src.db.queries.item_filter.scope import Binder
@@ -71,6 +72,14 @@ class LibraryScope(FilterScope):
     """The library's enabled exclusion rules, each person rule bound to the live end of its person's
     merge chain: what the view and created clause sets of :mod:`src.domain.library_visibility` apply
     to every statement of the request."""
+    stack_run_id: uuid.UUID | None = None
+    """The current near-duplicate run at the image level (``None``: none yet): the run whose groups
+    are the library's stacks, read once per request."""
+    blur_max: float | None = None
+    """The blur limit of the library's culling profile, the line the ``quality`` filter draws."""
+    hide_low_quality: bool = False
+    """The library setting ``hide_low_quality``: the timeline then keeps only photos at or above the
+    blur limit."""
 
 
 def _names(value: Any) -> list[str]:
