@@ -263,6 +263,11 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'SELECT box_key FROM box_texts WHERE project_id = %(p)s AND vote_id = %(vote)s',
     ),
     (
+        'ix_box_texts_readings',
+        'box_texts',
+        "SELECT max(box_key) FROM box_texts WHERE project_id = %(p)s AND reader <> 'vote'",
+    ),
+    (
         'ix_membership_state_weight',
         'membership_state',
         ("SELECT subject_key FROM membership_state WHERE entity_key = %(memory)s AND subject_kind = 'photo' "

@@ -13,7 +13,7 @@ Statements and their indexes:
 * :func:`vote_members`: ``ix_box_texts_vote (project_id, vote_id) WHERE vote_id IS NOT NULL``;
 * :func:`items_of_boxes` and :func:`delete_votes`: the primary keys of ``region_boxes`` and
   ``box_texts``;
-* :func:`readings_mark`: ``box_texts_pkey`` read backward and ``ix_region_text_runs_project``;
+* :func:`readings_mark`: ``ix_box_texts_readings`` read backward and ``ix_region_text_runs_project``;
 * :func:`region_work_pending`: ``ix_item_region_results_pending``.
 """
 
@@ -179,7 +179,7 @@ async def member_readings(
 async def readings_mark(session: AsyncSession, project_id: uuid.UUID) -> Mark:
     """The highest key of the stored readings: ``(box_key, run_us)`` (see
     :mod:`src.domain.region_text_watermark`), ``(0, 0)`` for a project with none. Two ``max()``
-    probes: ``box_texts_pkey`` read backward, and ``ix_region_text_runs_project`` from its top."""
+    probes: ``ix_box_texts_readings`` read backward, and ``ix_region_text_runs_project`` from its top."""
     row = (await session.execute(WATERMARK, {'project': project_id})).one()
     return row.box_key, row.run_us
 

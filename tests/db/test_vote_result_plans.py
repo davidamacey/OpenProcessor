@@ -18,7 +18,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _plan_seed import analyse, boxes, library
+from _plan_seed import analyse, boxes, library, neighbour
 from _research_seed import make_profile, make_project
 from _storage_seed import analyser
 
@@ -87,6 +87,15 @@ def world(pg: Any):
             "%s, 'CANARY', 0.9, 0.8, 'partial', gen_random_uuid(), 2, 2 FROM region_boxes "
             'WHERE project_id = %s AND box_key %% 10 = 0',
             (reader, project),
+        )
+        # another project whose readings are newer (higher keys): the watermark of ours must not read them
+        other = neighbour(conn)
+        boxes(conn, other, det)
+        conn.execute(
+            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence, '
+            "conf_char_min) SELECT box_key, project_id, 'ocr', %s, 'OTHER' || box_key, 0.9, 0.8 "
+            'FROM region_boxes WHERE project_id = %s',
+            (reader, other),
         )
         conn.execute(
             'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, '
@@ -190,8 +199,14 @@ def test_the_mark_of_the_readings_reads_the_key_and_the_run_index_from_their_top
 ) -> None:
     conn, project, _items, _votes = world
     plan = _plan(conn, repo.WATERMARK, {'project': project})
-    assert 'box_texts_pkey' in plan, plan
-    assert 'Backward' in plan, plan
+    lines = plan.splitlines()
+    at = next((i for i, line in enumerate(lines) if 'ix_box_texts_readings' in line), None)
+    assert at is not None, plan
+    assert 'Backward' in lines[at], plan
+    # the project is an index condition, not a filter: another project's newer rows are not read
+    assert 'Index Cond' in lines[at + 1], plan
+    assert 'project_id' in lines[at + 1], plan
+    assert 'box_texts_pkey' not in plan, plan
     assert 'ix_region_text_runs_project' in plan, plan
     _no_seq_scan_of_big_tables(plan)
     assert 'Seq Scan on region_text_runs' not in plan, plan

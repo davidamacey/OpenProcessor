@@ -29,6 +29,12 @@ CONCURRENT_INDEXES: tuple[str, ...] = (
         "CREATE INDEX CONCURRENTLY ix_claims_exclusion_rule ON claims ((payload ->> 'rule_id')) "
         "WHERE kind IN ('exclusion_forced', 'exclusion_released')"
     ),
+    # PT3a: the highest key of a project's readings, the vote sweep's watermark
+    # (SELECT max(box_key) FROM box_texts WHERE project_id = :p AND reader <> 'vote')
+    (
+        'CREATE INDEX CONCURRENTLY ix_box_texts_readings ON box_texts (project_id, box_key) '
+        "WHERE reader <> 'vote'"
+    ),
 )
 
 INDEXES: tuple[str, ...] = (

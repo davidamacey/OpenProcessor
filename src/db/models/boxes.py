@@ -64,7 +64,8 @@ class BoxText(Base):
     """One reading per box and reader; a vote over the frames of one vehicle is one row per member
     box with reader ``vote``.
 
-    ``ix_box_texts_vote`` serves the members of one vote."""
+    ``ix_box_texts_vote`` serves the members of one vote; ``ix_box_texts_readings`` the highest
+    ``box_key`` of a project's readings (the vote sweep's watermark)."""
 
     __tablename__ = 'box_texts'
     __table_args__ = (
@@ -74,6 +75,12 @@ class BoxText(Base):
             'project_id',
             'vote_id',
             postgresql_where=text('vote_id IS NOT NULL'),
+        ),
+        Index(
+            'ix_box_texts_readings',
+            'project_id',
+            'box_key',
+            postgresql_where=text("reader <> 'vote'"),
         ),
         check('reader', in_list('reader', READERS)),
         check('tier', 'tier IS NULL OR ' + in_list('tier', TEXT_TIERS)),
