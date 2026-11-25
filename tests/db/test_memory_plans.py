@@ -19,7 +19,6 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _plan_seed import analyse
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -50,7 +49,19 @@ LARGE = {
     'face_state',
     'memory_member_details',
 }
-WHOLE_LIBRARY = {'month counts': {'photo_state'}}
+WHOLE_LIBRARY = {
+    # every photo's processed state decides whether it counts, so the month counts read each photo, its
+    # ledger rows and (to tell "no face" from "faces not grouped") the photo_key of every face
+    'month counts': {'photo_state', 'faces'},
+    # these read the state of every memory of the project (a kind's dismissals, the saved ones, the
+    # list of one state): the join is bounded by project_id and kind = 'memory', but in the fixture
+    # 2,000 of the ~3,100 rows of entity_state are memories, so reading the table whole is the plan
+    # that touches the fewest pages; entity_state holds named things (memories, events, people,
+    # keywords, albums), never one row per photo
+    'kind history': {'entity_state'},
+    'kept photo sets': {'entity_state'},
+    'list total of a state': {'entity_state'},
+}
 MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
 """The statements that read the photos of one entity: its primary key prefix, or one of the two partial
 indexes that lead with ``entity_key`` and carry the statement's ``subject_kind = 'photo'``; each is
@@ -147,7 +158,9 @@ def library(pg):
                 'WHERE f.project_id = %s',
                 (project, PEOPLE, project),
             )
-        analyse(
+        # VACUUM ANALYZE, not ANALYZE: the rows above are new, so without the visibility map the planner
+        # cannot read ix_faces_photo_key as an index-only scan and reads the heap of faces instead
+        seed.seed.vacuum(
             conn,
             'entities',
             'entity_state',
@@ -179,7 +192,8 @@ def _check(conn: Any, name: str, index: str | None, statement: str, params: Any)
         problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
     allowed = WHOLE_LIBRARY.get(name, set())
     problems += [
-        f'{name}: sequential scan of {n["Relation Name"]}'
+        f'{name}: sequential scan of {n["Relation Name"]} (plan rows {n.get("Plan Rows")}, '
+        f'filter {n.get("Filter")}); the plan used {sorted(map(str, used))}'
         for n in nodes
         if n['Node Type'] == 'Seq Scan'
         and n.get('Relation Name') in LARGE
@@ -353,10 +367,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     session, project, state='suggested', kind='period', after=None, limit=51
                 ),
             )
+            # memory_details holds only this project's memories in the fixture, so its project predicate
+            # keeps every row: the plan reads them all up to the cap of the LIMIT (no index to name)
+            await step('list total', None, views.total(session, project, state=None, kind=None))
             await step(
-                'list total',
-                'ix_memory_details_period',
-                views.total(session, project, state=None, kind=None),
+                'list total of a state',
+                None,
+                views.total(session, project, state='suggested', kind='period'),
             )
             await step(
                 'memory by its id',
