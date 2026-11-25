@@ -237,9 +237,16 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 'pk_membership_state|ix_photo_state_taken',
                 query.page_keys(session, scope, spec, cursor=first.next_cursor, limit=200),
             )
+            # The count is the capped count over the photos the list keeps, the exclusion view clauses
+            # included: a semi join that reads the meaning's members (LIMIT cap + 1) and probes
+            # photo_state by its primary key. The partial position index (entity_key, position,
+            # subject_key; photo rows only, revision 0019d) is led by the same equality as the primary
+            # key and the weight index, so it bounds the read to this one meaning's members just as
+            # they do; with the view clauses the planner costs the three alike and may pick any.
             await step(
                 'R3 count',
-                'pk_membership_state|ix_membership_state_weight|ix_photo_state_taken',
+                'pk_membership_state|ix_membership_state_weight|ix_membership_state_position|'
+                'ix_photo_state_taken',
                 query.count(session, scope, spec),
             )
             await step(
