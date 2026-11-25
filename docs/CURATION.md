@@ -325,7 +325,9 @@ cut where two photos were taken more than `text_vote_window_s` seconds apart); a
 number of photos and how many agree. A reading a person typed decides its group and is never
 out-voted; typed readings that disagree leave the group without a vote.
 `POST /curation/projects/{project}/region_text/vote` starts a vote by hand, and a minute tick starts
-one once the readings of a project have been still for 30 seconds.
+one when a project holds readings newer than its last vote, they have been still for 30 seconds
+and no item waits for the region stage. No write sets a flag: the tick compares the highest key of
+the stored readings with the one the last vote covered.
 `POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
 worker, which reads their boxes again with the reader of the active profile (a filter that names a
 text, and a reader chosen for one pass, are refused with 422). Both answer a job reference and

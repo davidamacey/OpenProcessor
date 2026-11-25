@@ -185,6 +185,25 @@ def test_the_runs_list_and_its_count_read_the_project_run_index(world: Any) -> N
         assert 'Seq Scan on region_text_runs' not in plan, plan
 
 
+def test_the_mark_of_the_readings_reads_the_key_and_the_run_index_from_their_top(
+    world: Any,
+) -> None:
+    conn, project, _items, _votes = world
+    plan = _plan(conn, repo.WATERMARK, {'project': project})
+    assert 'box_texts_pkey' in plan, plan
+    assert 'Backward' in plan, plan
+    assert 'ix_region_text_runs_project' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+    assert 'Seq Scan on region_text_runs' not in plan, plan
+
+
+def test_the_pending_work_probe_reads_the_partial_index(world: Any) -> None:
+    conn, project, _items, _votes = world
+    plan = _plan(conn, repo.REGION_WORK_PENDING, {'project': project})
+    assert 'ix_item_region_results_pending' in plan, plan
+    assert 'Seq Scan on item_region_results' not in plan, plan
+
+
 def test_the_items_of_boxes_and_the_delete_of_stale_votes_read_by_key(world: Any) -> None:
     conn, project, _items, _votes = world
     keys = [
