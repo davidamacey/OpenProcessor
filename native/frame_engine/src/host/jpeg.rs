@@ -7,7 +7,11 @@
 //!   corrupt entropy data) fails the decode. Two failures take Pillow's path instead, as the API
 //!   does: the header read's "Could not determine subsampling level" (`tjDecompressHeader3`
 //!   throws it for `TJSAMP_UNKNOWN`) and the warning "Invalid SOS parameters for sequential JPEG".
-//! * Pillow's path (those two, and a CMYK or YCCK file, which Pillow opens as `CMYK`): libjpeg
+//!   A third does too, which the API did not have: "extraneous bytes before marker" (the blocks of
+//!   a restart interval are all decoded and bytes are left over, an encoder fault of Samsung's
+//!   phone previews). The decode that follows lets every libjpeg warning through, as Pillow's does,
+//!   so damage elsewhere in the same file is not told apart (TurboJPEG reports no warning count).
+//! * Pillow's path (those three, and a CMYK or YCCK file, which Pillow opens as `CMYK`): libjpeg
 //!   without the stop on warnings, as Pillow's decoder runs it, except that a file without its
 //!   end-of-image marker is refused (Pillow raises "image file is truncated" with
 //!   `LOAD_TRUNCATED_IMAGES` off). CMYK samples are always inverted (Pillow's raw mode `CMYK;I`,
@@ -29,6 +33,10 @@ use super::modes::cmyk_to_rgb;
 const HEADER_REJECTED: &str = "Could not determine subsampling level";
 /// The libjpeg warning Pillow decodes through (`image_decode.SOS_WARNING`).
 const SOS_WARNING: &str = "Invalid SOS parameters for sequential JPEG";
+/// libjpeg's `JWRN_EXTRANEOUS_DATA` ("Corrupt JPEG data: N extraneous bytes before marker 0xNN"):
+/// bytes between the last block of a restart interval and the next marker. The blocks are all
+/// decoded; Samsung's phone DNGs carry a full-size preview with this encoder fault.
+const EXTRANEOUS_WARNING: &str = "extraneous bytes before marker";
 
 /// One TurboJPEG decompressor, destroyed when dropped.
 struct Handle(NonNull<std::ffi::c_void>);
@@ -133,7 +141,11 @@ pub fn decode(data: &[u8], components: u32, has_end: bool) -> Result<Rgb, String
     if matches!(components, 1 | 3) {
         match strict(data) {
             Ok(rgb) => Ok(rgb),
-            Err(e) if e.contains(HEADER_REJECTED) || e.contains(SOS_WARNING) => {
+            Err(e)
+                if e.contains(HEADER_REJECTED)
+                    || e.contains(SOS_WARNING)
+                    || e.contains(EXTRANEOUS_WARNING) =>
+            {
                 lenient(data, has_end)
             }
             Err(e) => Err(e),

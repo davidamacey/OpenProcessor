@@ -445,7 +445,18 @@ fn decode_on_lane(
     };
     let decoded = clock.time(DECODE, || -> Result<LaneFrame, GpuFault> {
         let decoded = match origin {
-            Origin::Gpu { orientation } => nvjpeg_frame(shared, lane, image, orientation, size)?,
+            Origin::Gpu { orientation } => {
+                match nvjpeg_frame(shared, lane, image.clone(), orientation, size)? {
+                    // nvJPEG refused a baseline JPEG that libjpeg may still read (a Samsung phone's
+                    // DNG preview has a restart interval with bytes left over): the host decode
+                    // has the last word, and is as strict as it always is.
+                    Err("decoder") => {
+                        tracing::warn!("nvJPEG refused a photo: decoding it on the host");
+                        host_frame(shared, &stream, &image, size)?
+                    }
+                    other => other,
+                }
+            }
             Origin::Host => host_frame(shared, &stream, &image, size)?,
         };
         // the upright frame of either route, as `image_decode` converts after the orientation

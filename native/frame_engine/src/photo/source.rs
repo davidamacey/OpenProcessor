@@ -12,7 +12,8 @@ use crate::jpeg_header::{Decoder, Route, oriented_size};
 /// How the decode lane makes the frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
-    /// nvJPEG, then the EXIF tag applied on the card.
+    /// nvJPEG, then the EXIF tag applied on the card. A photo nvJPEG refuses as `decoder` is decoded
+    /// on the host instead; its `decode_route` still says `gpu`.
     Gpu {
         /// The header's EXIF orientation.
         orientation: u32,
