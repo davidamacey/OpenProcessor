@@ -85,7 +85,7 @@ All of this reads a running deployment and writes nothing to it.
   `OP_CROPWRIGHT_LIVE_USER` plus `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path). The projects are
   `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` (library routes) and `OP_CROPWRIGHT_LIVE_PROJECT` (the rest),
   else the first served of each kind.
-- Writes are refused in the browser before they leave (`live_views.install_write_guard`; the live
+- Writes are refused in the browser before they leave (`live_views.guard_live_page`; the live
   tier's rule: GET, HEAD and the contract's read-only POSTs pass). A destructive control is therefore
   pressed only as far as its dialog, which Escape cancels; a button that acts at once is recorded as
   `blocked_writes` and counts as doing something.

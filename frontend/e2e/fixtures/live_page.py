@@ -10,6 +10,7 @@ bounded and only tidy up the picture.
 from __future__ import annotations
 
 import contextlib
+import time
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
@@ -33,11 +34,24 @@ LOADED_JS = r"""
 """
 
 
-def wait_for_screen(page: Any) -> None:
+def wait_for_screen(page: Any, spent_ms: dict[str, int] | None = None) -> None:
     """Block until the screen has content; then, as far as it will, until it has finished loading.
-    A screen that never shows content raises Playwright's timeout error."""
+    A screen that never shows content raises Playwright's timeout error. `spent_ms`, when given,
+    gets the milliseconds of each wait (`mounted`, `loaded`, `idle`), so a slow screen shows which
+    one it was."""
+    spent = spent_ms if spent_ms is not None else {}
+    started = time.monotonic()
     page.wait_for_function(MOUNTED_JS, timeout=MOUNT_WAIT_MS)
+    spent['mounted'] = _since(started)
+    started = time.monotonic()
     with contextlib.suppress(PlaywrightError):
         page.wait_for_function(LOADED_JS, timeout=SETTLE_WAIT_MS)
+    spent['loaded'] = _since(started)
+    started = time.monotonic()
     with contextlib.suppress(PlaywrightError):
         page.wait_for_load_state('networkidle', timeout=IDLE_WAIT_MS)
+    spent['idle'] = _since(started)
+
+
+def _since(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
