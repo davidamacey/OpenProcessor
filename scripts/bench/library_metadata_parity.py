@@ -6,8 +6,11 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
 
     fields     100 % of the capture fields ExifTool reports as present equal the served value,
                n >= MIN_FILES files over >= MIN_MODELS camera models; coordinates within
-               COORD_TOL_DEG, times and offsets exact.
-    tracks     on every video fixture that has a track: point count, first fix and last fix equal
+               COORD_TOL_DEG, times and offsets exact. A lone camera RAW is served as a photo (made
+               from the JPEG inside it) and scored like any photo; a RAW with no JPEG inside is
+               not served by design (its ingest names it ``no_embedded_jpeg``) and is reported
+               apart as ``not_served_by_design``, not scored.
+    tracks    on every video fixture that has a track: point count, first fix and last fix equal
                the ExifTool reference (``-j -n -G3:4 -ee3 -a``: every fix of every sample, thinned
                by the registered rule of one point per second and the last; coordinates within
                COORD_TOL_DEG, time within FIX_TIME_TOL_S), and every served point is a recorded
@@ -83,6 +86,7 @@ if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTH
 
 from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
 from scripts.validation.ch4_live_api import ApiError
+from src.domain.raw_formats import RAW_SUFFIXES
 
 
 if TYPE_CHECKING:
@@ -310,19 +314,45 @@ def _same(key: str, ref: Any, served: Any, tol: float) -> bool:
     return bool(served == ref)
 
 
+_RAW_FILE_TYPES = frozenset(s.removeprefix('.') for s in RAW_SUFFIXES)
+_PICTURE_TAGS = frozenset({'PreviewImage', 'JpgFromRaw', 'OtherImage'})
+
+
+def has_no_picture_inside(row: dict[str, Any]) -> bool:
+    """Whether ExifTool reads the file as a camera RAW (by its content: a ``.TIF`` of a Phase One back
+    is an ``IIQ``) that carries none of the JPEGs a lone RAW is made a photo from (``PreviewImage``,
+    ``JpgFromRaw``, ``OtherImage``). The product does not serve such a file, by design: its ingest
+    names it with the reason ``no_embedded_jpeg``."""
+    if str(row.get('File:FileType', '')).lower() not in _RAW_FILE_TYPES:
+        return False
+    return not any(
+        key.rsplit(':', 1)[-1] in _PICTURE_TAGS
+        and str(value).startswith('(Binary data ')
+        and not str(value).startswith('(Binary data 0 ')
+        for key, value in row.items()
+    )
+
+
 def compare_fields(
     reference: dict[str, dict[str, Any]], served: dict[str, dict[str, Any]], root: Path
 ) -> dict[str, Any]:
-    """Field-by-field parity over every file; a present reference field with no served value fails."""
+    """Field-by-field parity over every file the product is meant to serve; a present reference
+    field with no served value fails. A lone camera RAW is served as a photo (made from the JPEG
+    inside it, its fields read from the RAW itself), so it is compared like any photo; a RAW with no
+    picture inside is counted apart as ``not_served_by_design`` and is not scored."""
     checked = Counter[str]()
     failed = Counter[str]()
     not_served = Counter[str]()
+    by_design = Counter[str]()
     served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
     files = 0
     for source, row in sorted(reference.items()):
         rel = Path(source).relative_to(root).as_posix()
+        if has_no_picture_inside(row):
+            by_design[Path(rel).suffix.lower() or '(none)'] += 1
+            continue
         ref = reference_fields(row)
         files += 1
         if 'camera_model' in ref:
@@ -343,6 +373,8 @@ def compare_fields(
     total, bad = sum(checked.values()), sum(failed.values())
     return {
         'files': files,
+        'reference_files': files + sum(by_design.values()),
+        'not_served_by_design': dict(by_design),
         'models': len(models),
         'fields_checked': total,
         'fields_failed': bad,

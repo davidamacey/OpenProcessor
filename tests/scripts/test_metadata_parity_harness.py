@@ -91,6 +91,65 @@ def test_files_the_library_does_not_serve_are_counted_apart_and_still_fail_the_b
     assert res['parity'] < 1.0  # the bar counts every file the reference reads
 
 
+def _raw_row(name: str, i: int, *, preview: bool, kind: str = 'CR2') -> dict[str, object]:
+    row: dict[str, object] = {
+        **_ref_row(i),
+        'SourceFile': f'{ROOT}/{name}',
+        'File:FileType': kind,
+    }
+    if preview:
+        row['IFD0:PreviewImage'] = '(Binary data 5900891 bytes, use -b option to extract)'
+        row['IFD1:ThumbnailImage'] = '(Binary data 14944 bytes, use -b option to extract)'
+    return row
+
+
+def test_a_lone_raw_is_compared_with_the_photo_the_product_serves_for_it() -> None:
+    from pathlib import Path
+
+    reference = {
+        f'{ROOT}/p0.jpg': _ref_row(0),
+        f'{ROOT}/raw/r1.CR2': _raw_row('raw/r1.CR2', 1, preview=True),
+    }
+    served = {'p0.jpg': _served(0), 'raw/r1.CR2': _served(1)}
+    res = par.compare_fields(reference, served, Path(ROOT))
+    assert res['parity'] == 1.0
+    assert res['not_served_files'] == {}
+    assert res['not_served_by_design'] == {}
+    served['raw/r1.CR2'] = _served(1, lat=-48.0)  # a wrong value of the lone RAW's photo fails
+    assert par.compare_fields(reference, served, Path(ROOT))['parity'] < 1.0
+
+
+def test_a_raw_with_no_picture_inside_is_not_served_by_design_and_is_not_scored() -> None:
+    from pathlib import Path
+
+    reference = {
+        f'{ROOT}/p0.jpg': _ref_row(0),
+        f'{ROOT}/raw/g1.GPR': _raw_row('raw/g1.GPR', 1, preview=False, kind='GPR'),
+        f'{ROOT}/raw/b2.TIF': _raw_row('raw/b2.TIF', 2, preview=False, kind='IIQ'),
+        f'{ROOT}/scan.tif': {
+            **_ref_row(3),
+            'SourceFile': f'{ROOT}/scan.tif',
+            'File:FileType': 'TIFF',
+        },
+    }
+    served = {'p0.jpg': _served(0), 'scan.tif': _served(3)}
+    res = par.compare_fields(reference, served, Path(ROOT))
+    assert res['not_served_by_design'] == {'.gpr': 1, '.tif': 1}
+    assert res['not_served_files'] == {}
+    assert res['parity'] == 1.0
+    assert (res['files'], res['reference_files']) == (2, 4)
+
+
+def test_a_raw_with_a_picture_the_product_did_not_serve_still_fails_the_bar() -> None:
+    from pathlib import Path
+
+    reference = {f'{ROOT}/raw/r1.CR2': _raw_row('raw/r1.CR2', 1, preview=True)}
+    res = par.compare_fields(reference, {}, Path(ROOT))
+    assert res['not_served_files'] == {'.cr2': 1}
+    assert res['not_served_by_design'] == {}
+    assert res['parity'] == 0.0
+
+
 # `exiftool -j -n -G3:4 -ee3 -a` of a GoPro clip: two one-second samples of two fixes each. A
 # sample's GPSDateTime is the time of its first fix; a tag's last value in a sample has no copy number.
 GPMF_JSON = json.dumps(
