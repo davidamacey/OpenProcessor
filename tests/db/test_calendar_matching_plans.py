@@ -36,7 +36,7 @@ ASK = 3
 
 def _sql(statement: Any) -> str:
     """A ``text()`` statement with its ``:name`` placeholders as psycopg's ``%(name)s``."""
-    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', str(statement))
+    return re.sub(r'(?<!:):([a-z_][a-z_0-9]*)', r'%(\1)s', str(statement))
 
 
 def _join(*parts: str) -> str:
@@ -72,7 +72,8 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ('ix_calendar_matches_event_entity_key', 'calendar_matches', _sql(repo._REFS)),
     (
         # the count of an event's photos in an entry's window, over the library filter's conjuncts
-        'pk_membership_state|membership_state_pkey',
+        # the weight index shares the primary key's leading column, entity_key, and covers the read
+        'pk_membership_state|membership_state_pkey|ix_membership_state_weight',
         'membership_state',
         _sql(repo.shares_statement(['s.project_id = CAST(:p AS uuid)', 's.trashed_at IS NULL'])),
     ),
@@ -83,7 +84,8 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ),
     (
         # the smart-album rule field calendar_event: the photos of the events of accepted matches
-        'pk_membership_state|membership_state_pkey',
+        # the probe is by subject (project, kind, photo), so the subject index serves it, not the key
+        'pk_membership_state|membership_state_pkey|ix_membership_state_subject',
         'membership_state',
         _join(
             'SELECT 1 FROM membership_state m WHERE m.project_id = %(p)s',
@@ -246,7 +248,7 @@ def test_each_calendar_matching_statement_uses_its_index_and_never_scans_its_tab
     conn, params = planner
     if statement == '__tick__':
         compiled = library_calendar.syncable_statement(params['p']).compile(
-            dialect=postgresql.dialect()
+            dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
         )
         found = _explain(conn, str(compiled), compiled.params)
     else:
