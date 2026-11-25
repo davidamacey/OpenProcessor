@@ -104,8 +104,8 @@ says what a rule covers and what still waits, and `POST .../library/exclusions/r
 rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
 422 `holiday_rule_not_available` for now. A text rule needs a word it can match: a text with no word
 (punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
-lists the rules that cover it (`excluded_by`); a photo, its preview and its faces still open by id at
-every level.
+lists the rules that cover it (`excluded_by`); a photo, its preview, its faces and the things it was
+recognised as still open by id at every level.
 
 A second undo of the same delete answers 409 `already_undone`. An undo brings back the rule and refolds
 every photo with a live decision under it, including a decision made while the delete ran; the rule's

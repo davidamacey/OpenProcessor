@@ -10,12 +10,16 @@ import sys
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import meaning_reads
+from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.gallery_state import create_machine_entity, store_memberships
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ExclusionDecision
@@ -50,6 +54,7 @@ from src.services.library import (
     summary,
     timeline,
 )
+from src.services.library.meanings import browse, document
 from src.services.library.metadata import keywords, report, tracks
 from src.services.library.people import edits as people_edits, faces, listing
 from src.services.projects.records import record_from_row
@@ -89,6 +94,7 @@ SURFACE_CASES = {
     'trash': 'test_library_route_table: build() applies the view clauses',
     'albums/{album_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
+    'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
 }
 
 
@@ -800,6 +806,115 @@ async def test_a_tracks_photos_along_leave_out_hidden_photos(world: dict[str, An
     assert await along() == {ids[k] for k in keys}
     await create_person_rule(world, 'hide')
     assert await along() == {ids[k] for k in keys[2:]}
+
+
+async def _thing(world: dict[str, Any], name: str, photo_keys: list[int]) -> None:
+    """A thing of the library holding ``photo_keys`` as stored matches, written through the
+    repositories the meanings build uses (an entity, its details row, an edge and a membership per
+    match)."""
+    project = world['project']
+    async with async_session_factory()() as session, project_tx(session, project):
+        analyser = await get_or_create_analyser(
+            session, kind='meanings', name='meaning_set', version='1@test@1', params={}
+        )
+        ref = await create_machine_entity(
+            session, project, 'meaning', name, {'analyser_id': analyser}
+        )
+        await session.execute(
+            text(
+                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+                "document_revision) VALUES (:k, :project, 'theme', 'photo', true, 1)"
+            ),
+            {'k': ref.entity_key, 'project': project},
+        )
+        await session.execute(
+            text(
+                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+                "analyser_id, weight) SELECT :k, :project, 'photo', p, :a, 0.3 "
+                'FROM unnest(CAST(:photos AS bigint[])) p'
+            ),
+            {'k': ref.entity_key, 'project': project, 'a': analyser, 'photos': photo_keys},
+        )
+        await store_memberships(session, project, [(ref.entity_key, k) for k in photo_keys])
+
+
+async def _thing_in_view(world: dict[str, Any]) -> dict[str, Any]:
+    """What each surface that reaches photos through the thing ``beach`` serves now: the list route's
+    photos and total, the count the list of things shows, and the stored matches a typed search of its
+    name fuses."""
+    project = world['project']
+    async with async_session_factory()() as session, project_tx(session, project):
+        rows = await meaning_reads.list_meanings_page(session, project, ['theme'], None, 10)
+        (row,) = [r for r in rows if r.name == 'beach']
+        counted = (await browse._counts(session, project, [row]))[row.entity_key]
+        scope = await query.library_scope(session, project, positions=False)
+        built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+        searched = await search.stored_match_keys(session, project, 'beach', built)
+    async with async_session_factory()() as session:
+        page = await browse.list_meaning_photos(
+            session, project, row.entity_id, cursor=None, limit=50
+        )
+    return {
+        'listed': {p.image_id for p in page.photos},
+        'total': page.total,
+        'count': counted,
+        'searched': set(searched),
+    }
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_hidden_photo_never_comes_back_through_a_thing(world: dict[str, Any]) -> None:
+    """``meanings/{meaning_id}/photos``, the count in the list of things and the stored matches of a
+    typed search that names a thing all read through the view clauses: a photo a hide rule covers is
+    not listed, not counted and not fused into a search. A block rule hides nothing."""
+    keys, ids = world['keys'], world['ids']
+    held = [keys[0], keys[1], keys[3], keys[4]]  # Ana's two photos and two others
+    await _thing(world, 'beach', held)
+    everywhere = {
+        'listed': {ids[k] for k in held},
+        'total': 4,
+        'count': (4, False),
+        'searched': set(held),
+    }
+    assert await _thing_in_view(world) == everywhere
+    rule = await create_person_rule(world, 'block')
+    assert await _thing_in_view(world) == everywhere
+    async with async_session_factory()() as session:
+        rule = await exclusions.patch_rule(
+            session,
+            world['project'],
+            rule.rule_id,
+            ExclusionRulePatch(level='hide', expected_revision=rule.revision),
+        )
+    assert await _thing_in_view(world) == {
+        'listed': {ids[keys[3]], ids[keys[4]]},
+        'total': 2,
+        'count': (2, False),
+        'searched': {keys[3], keys[4]},
+    }
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_hidden_photo_opens_by_id_with_what_it_was_recognised_as(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``photos/{photo_id}/meanings`` is a read of one photo by id, like its detail, preview and faces
+    (which open at every level so a person can see why it is hidden and release it): it names the
+    things of the photo whether or not a hide rule covers it. It lists no photo, so it leaks no other."""
+    monkeypatch.setattr(document, 'load_set', AsyncMock(return_value=None))
+    keys, ids = world['keys'], world['ids']
+    await _thing(world, 'beach', [keys[0], keys[3]])
+    await create_person_rule(world, 'hide')
+
+    async def of(key: int) -> list[str]:
+        async with async_session_factory()() as session:
+            found = await browse.meanings_of_photo(session, world['project'], ids[key], None)
+        return [m.name for m in found.meanings]
+
+    assert await of(keys[0]) == ['beach']
+    assert await of(keys[3]) == ['beach']
 
 
 @pytest.mark.db
