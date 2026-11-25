@@ -653,6 +653,23 @@ answers the counts a purge would delete, for the confirmation. `revoked: false` 
 reached: the local secret is gone either way, and you can remove the app in your Google account's
 security page.
 
+**Calendar files and links.** `POST {L}/calendar/accounts/ics` adds a calendar without Google, as a
+multipart field `file` (an ICS file: a snapshot, read at once, at most 10 MiB) or as JSON `{url}` (a secret
+link to an ICS calendar, for example a "secret address in iCal format"). A link must be https (`webcal://` is
+read as https) and point at a public address: one that points at a service of this deployment, at this
+machine or at a private network answers `422 calendar_url_denied`, and so does a redirect to one; a name
+that does not resolve answers `422 ics_unreachable`. The link is encrypted like a Google token (it is a
+secret: anyone holding it can read the calendar), never shown or logged, and the first fetch is a job. The
+sync job (every 15 minutes, or `POST {L}/calendar/accounts/{account_id}/sync`) fetches it with `ETag` or
+`If-Modified-Since`, so an unchanged calendar costs one request; a failure sets the account's `last_error`
+(`calendar_url_denied`, `ics_unreachable`, `ics_too_large`, `ics_invalid`) and the next pass tries again.
+A calendar link is fetched with a 10 s connect and 30 s read timeout, at most 10 MiB and 3 redirects. A
+repeating entry is stored as its occurrences from your oldest photo to a year ahead (at most 2,000 per series
+and 20,000 entries; a rule finer than daily is skipped; the sync reports what was cut as `capped` and
+`skipped`), and a yearly repeating all-day entry is typed `birthday`. A library holds at most 20 calendar
+files and links. The description of an entry is stored only when `calendar_store_descriptions` is on.
+`DELETE {L}/calendar/accounts/{account_id}` works as for Google (nothing is revoked).
+
 **Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
 `holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
 date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.

@@ -619,7 +619,8 @@ async def mark_needs_reauth(
 
 
 async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
-    """The tick's list: active Google accounts that hold a secret and have a calendar switched on."""
+    """The tick's list: active Google and calendar-link accounts that hold a secret and have a calendar
+    switched on (a file account is a snapshot: nothing to poll)."""
     on = (
         select(1)
         .where(CalendarSource.account_key == CalendarAccount.account_key, CalendarSource.enabled)
@@ -630,7 +631,7 @@ async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> lis
         select(CalendarAccount.account_id)
         .where(
             CalendarAccount.project_id == project,
-            CalendarAccount.provider == 'google',
+            CalendarAccount.provider.in_(('google', 'ics_url')),
             CalendarAccount.status == 'active',
             CalendarAccount.secret_ciphertext.is_not(None),
             on,

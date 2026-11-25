@@ -213,6 +213,11 @@ ErrorCode = Literal[
     'oauth_account_mismatch',
     'calendar_needs_reauth',
     'holiday_place_unsupported',
+    'calendar_url_denied',
+    'calendar_account_limit',
+    'ics_invalid',
+    'ics_too_large',
+    'ics_unreachable',
     # the library's exclusion rules
     'holiday_rule_not_available',
     'person_has_exclusion_rules',

@@ -22,7 +22,7 @@ from _calendar_sync_fakes import USAGE_LIMIT, FakeCtx, SyncRepo, SyncWorld, page
 from cryptography.fernet import Fernet
 from tenacity import wait_none
 
-from src.services.library.calendar import google_sync, secrets as calendar_secrets
+from src.services.library.calendar import google_sync, secrets as calendar_secrets, sync_common
 from src.tasks.runtime.context import JobResult
 
 
@@ -94,6 +94,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
         yield PROJECT
 
     monkeypatch.setattr(google_sync, 'repo', repo)
+    monkeypatch.setattr(sync_common, 'repo', repo)
     monkeypatch.setattr(google_sync, 'settings', SimpleNamespace(read_values=read_values))
     monkeypatch.setattr(google_sync, 'apublish', publish)
     monkeypatch.setattr(google_sync, 'bound_job_project', bound)

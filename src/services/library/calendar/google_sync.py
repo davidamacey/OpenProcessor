@@ -38,8 +38,6 @@ import asyncio
 import datetime as dt
 import functools
 import uuid
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential_jitter
@@ -50,12 +48,19 @@ from src.domain.calendar_events import change_of
 from src.services.events.publish import apublish
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings
-from src.services.library.calendar import google_api, secrets as calendar_secrets
+from src.services.library.calendar import google_api, ics_sync, secrets as calendar_secrets
+from src.services.library.calendar.sync_common import (
+    Counts,
+    DisconnectedError,
+    Plan,
+    window_for,
+    writing,
+)
 from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from src.tasks.runtime.context import JobContext
 
@@ -76,58 +81,8 @@ ERROR_WORDS: Final[Mapping[str, str]] = {
 INSTANCE_PAGE: Final = 250
 MAX_INSTANCES: Final = 2_000
 """The most occurrences kept of one recurring entry; Google's ``maxResults`` is at most 2,500 a page."""
-NO_PHOTO_BEHIND: Final = dt.timedelta(days=365)
-OLDEST_BEHIND: Final = dt.timedelta(days=365 * 30)
-AHEAD: Final = dt.timedelta(days=365)
 RENEW_WITHIN: Final = dt.timedelta(days=90)
 """The occurrences are listed again when the stored window ends within this of now."""
-
-
-@dataclass
-class Counts:
-    upserted: int = 0
-    deleted: int = 0
-    resets: int = 0
-    sources: int = 0
-    capped: int = 0
-
-
-@dataclass(frozen=True)
-class Plan:
-    """What one run of the job shares across its calendars."""
-
-    keep_description: bool
-    now: dt.datetime
-    window: tuple[dt.datetime, dt.datetime]
-    """The span the occurrences of recurring entries are wanted for."""
-    account_key: int
-
-
-class DisconnectedError(Exception):
-    """The person disconnected the account while the job ran: nothing more is written for it."""
-
-
-@asynccontextmanager
-async def _writing(ctx: JobContext, project: uuid.UUID, account_key: int) -> AsyncIterator[Any]:
-    """A session for a write of this job. The account must still be active, checked in the same
-    transaction with a share lock (a disconnect waits for it), so no write lands after a disconnect.
-
-    Raises:
-        DisconnectedError: the account is no longer active or holds no secret.
-    """
-    async with ctx.session() as session:
-        if not await repo.account_is_active(session, project, account_key):
-            raise DisconnectedError
-        yield session
-
-
-def window_for(first_photo: dt.date | None, now: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
-    """From the day of the oldest photo (at most 30 years back; a year back with no photo) to a year ahead."""
-    behind = (now - OLDEST_BEHIND).date()
-    start = (
-        now.date() - NO_PHOTO_BEHIND if first_photo is None else max(first_photo, behind)
-    )  # fmt: skip
-    return dt.datetime.combine(start, dt.time.min, tzinfo=dt.UTC), now + AHEAD
 
 
 def _stale(source: repo.SourceRow, plan: Plan) -> bool:
@@ -216,7 +171,7 @@ async def _instances_of(
             and c.row is not None
         ]
         rows = [c.row for c in changes if c.row is not None][: MAX_INSTANCES - len(listed)]
-        async with _writing(ctx, project, plan.account_key) as session:
+        async with writing(ctx, project, plan.account_key) as session:
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
         listed.extend(r['external_id'] for r in rows)
         page_token = page.get('nextPageToken')
@@ -228,7 +183,7 @@ async def _instances_of(
             break
     else:
         return False
-    async with _writing(ctx, project, plan.account_key) as session:
+    async with writing(ctx, project, plan.account_key) as session:
         counts.deleted += await repo.delete_instances_not_in(
             session, project, source.source_key, master_id, listed
         )
@@ -265,7 +220,7 @@ async def _pass(
         ]
         rows = [c.row for c in changes if c.row is not None]
         dropped = [c.external_id for c in changes if c.row is None]
-        async with _writing(ctx, project, plan.account_key) as session:
+        async with writing(ctx, project, plan.account_key) as session:
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
             counts.deleted += await repo.delete_events(session, project, source.source_key, dropped)
         seen.update(r['external_id'] for r in rows)
@@ -277,7 +232,7 @@ async def _pass(
     else:
         return counts
     widened = _stale(source, plan)
-    async with _writing(ctx, project, plan.account_key) as session:
+    async with writing(ctx, project, plan.account_key) as session:
         if sync_token is None:
             counts.deleted += await repo.delete_events_not_in(
                 session, project, source.source_key, sorted(seen)
@@ -287,7 +242,7 @@ async def _pass(
     for master_id in masters:
         if not await _instances_of(ctx, project, api, source, master_id, plan, counts):
             return counts
-    async with _writing(ctx, project, plan.account_key) as session:
+    async with writing(ctx, project, plan.account_key) as session:
         await repo.finish_source(
             session, project, source.source_key, next_token, plan.window if widened else None
         )
@@ -315,7 +270,7 @@ async def _sync_source(
 async def _needs_reauth(
     ctx: JobContext, project: uuid.UUID, target: repo.SyncTarget, reason: str
 ) -> JobResult:
-    async with _writing(ctx, project, target.account_key) as session:
+    async with writing(ctx, project, target.account_key) as session:
         await repo.mark_needs_reauth(session, project, target.account_key, reason)
         await apublish(
             REAUTH_EVENT,
@@ -350,7 +305,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
             target = await repo.sync_target(session, project, account_id)
-            if target is None or target.provider != 'google':
+            if target is None or target.provider not in ('google', 'ics_url'):
                 return {'status': 'gone'}
             if target.status != 'active':
                 return {'status': target.status}
@@ -361,8 +316,9 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
                 window_for(await repo.earliest_capture(session, project), now),
                 target.account_key,
             )
+        runner = ics_sync.run if target.provider == 'ics_url' else _run
         try:
-            return await _run(ctx, project, target, sources, plan)
+            return await runner(ctx, project, target, sources, plan)
         except DisconnectedError:
             return {'status': 'disconnected'}
 
@@ -377,7 +333,7 @@ async def _run(
     opened = await _open_api(target)
     if isinstance(opened, str):
         if opened == 'google_client_missing':
-            async with _writing(ctx, project, target.account_key) as session:
+            async with writing(ctx, project, target.account_key) as session:
                 await repo.finish_account(session, project, target.account_key, opened)
             return JobResult({'status': 'failed', 'reason': opened}, with_errors=True)
         return await _needs_reauth(ctx, project, target, opened)
@@ -414,7 +370,7 @@ async def _sync_sources(
         total.sources += got.sources
         total.capped += got.capped
         await ctx.progress(done + 1, len(sources), 'calendars', {'upserted': total.upserted})
-    async with _writing(ctx, project, target.account_key) as session:
+    async with writing(ctx, project, target.account_key) as session:
         await repo.finish_account(session, project, target.account_key, last_error)
     result = {
         'sources': total.sources,

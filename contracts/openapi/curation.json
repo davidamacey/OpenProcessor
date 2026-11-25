@@ -9721,6 +9721,11 @@
               "oauth_account_mismatch",
               "calendar_needs_reauth",
               "holiday_place_unsupported",
+              "calendar_url_denied",
+              "calendar_account_limit",
+              "ics_invalid",
+              "ics_too_large",
+              "ics_unreachable",
               "holiday_rule_not_available",
               "person_has_exclusion_rules",
               "place_rules_enabled",
@@ -74881,6 +74886,84 @@
           }
         },
         "summary": "Start Google Sign In",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/ics": {
+      "post": {
+        "description": "Add a calendar from an ICS file (multipart field `file`: a snapshot of its entries) or from a\nsecret link (JSON `{url}`: https only, kept sealed like a token and polled every 15 minutes). A link\nthat is not https or points inside this deployment answers `422 calendar_url_denied`; a file or link\nthat is not a calendar `422 ics_invalid`; too large `413 ics_too_large`.",
+        "operationId": "add_ics_account_curation_projects__project__library_calendar_accounts_ics_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "url": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Ics Account",
         "tags": [
           "Curation",
           "Library calendar"

@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
@@ -37,10 +39,18 @@ from src.schemas.curation.library_calendar import (
     GoogleStartRequest,
     Holidays,
     HolidaysQuery,
+    IcsUrlRequest,
     OAuthStart,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library.calendar import accounts, events, holiday_list, sources
+from src.services.library.calendar import (
+    accounts,
+    events,
+    holiday_list,
+    ics_accounts,
+    ics_fetch,
+    sources,
+)
 from src.services.library.scope import require_library
 
 
@@ -48,7 +58,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
     from typing import Any
 
-    from fastapi import Request, Response
+    from fastapi import Response
 
 TAG = 'Library calendar'
 LIBRARY = [Depends(require_library)]
@@ -120,6 +130,61 @@ router.add_api_route(
     tags=[TAG],
     dependencies=LIBRARY,
     route_class_override=_NoEchoRoute,
+)
+
+_ICS_BODY = {
+    'requestBody': {
+        'required': True,
+        'content': {
+            'multipart/form-data': {
+                'schema': {
+                    'type': 'object',
+                    'required': ['file'],
+                    'properties': {'file': {'type': 'string', 'format': 'binary'}},
+                }
+            },
+            'application/json': {
+                'schema': {
+                    'type': 'object',
+                    'required': ['url'],
+                    'properties': {'url': {'type': 'string', 'minLength': 1, 'maxLength': 2000}},
+                }
+            },
+        },
+    }
+}
+
+
+async def add_ics_account(request: Request, session: DbSessionDep) -> CalendarAccount:
+    """Add a calendar from an ICS file (multipart field `file`: a snapshot of its entries) or from a
+    secret link (JSON `{url}`: https only, kept sealed like a token and polled every 15 minutes). A link
+    that is not https or points inside this deployment answers `422 calendar_url_denied`; a file or link
+    that is not a calendar `422 ics_invalid`; too large `413 ics_too_large`."""
+    project = current_project_id()
+    if request.headers.get('content-type', '').startswith('application/json'):
+        try:
+            link = IcsUrlRequest.model_validate_json(await request.body())
+        except ValidationError as exc:
+            raise RequestValidationError(exc.errors()) from exc
+        return await ics_accounts.add_link(session, project, link.url)
+    sent = (await request.form()).get('file')
+    if not isinstance(sent, UploadFile):
+        raise api_error(422, 'invalid_request', 'send the calendar as the multipart field `file`')
+    return await ics_accounts.add_file(
+        session, project, sent.filename, await sent.read(ics_fetch.MAX_BYTES + 1)
+    )
+
+
+router.add_api_route(
+    '/library/calendar/accounts/ics',
+    add_ics_account,
+    methods=['POST'],
+    status_code=201,
+    response_model=CalendarAccount,
+    tags=[TAG],
+    dependencies=LIBRARY,
+    route_class_override=_NoEchoRoute,
+    openapi_extra=_ICS_BODY,
 )
 
 
