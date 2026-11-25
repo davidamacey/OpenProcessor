@@ -20,6 +20,7 @@ import { setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import { getProject, getProjects } from '$lib/api_projects';
 import { resetForProjectChange } from '$lib/projectChange';
+import { rememberLastUsed } from '$lib/projects/lastUsedProject';
 import { kindOf } from '$lib/projects/projectKind';
 import type { ProjectKind } from '$lib/types';
 import type {
@@ -184,6 +185,7 @@ class ProjectsStore {
     const prev = this.current;
     this.current = project;
     setScopedPrefix(project.prefix);
+    rememberLastUsed(project);
     if (prev && prev.slug === project.slug) return false;
     this.generation += 1;
     if (prev) resetForProjectChange();

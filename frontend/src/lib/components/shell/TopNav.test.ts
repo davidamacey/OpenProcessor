@@ -148,6 +148,44 @@ describe('TopNav', () => {
     expect(new Set(labels).size).toBe(2);
   });
 
+  it('shows the Library | Workspace switch in the bar, before the project switcher', () => {
+    const el = render('/p/default/dashboard');
+    const bar = el.querySelector('[data-testid="space-switch-bar"]')!;
+    // the words from xl up; icons only (named by their tooltips) between md and xl, where the
+    // bar has no room for them
+    const words = (id: string) =>
+      [...bar.querySelectorAll(`[data-testid="${id}"] [role="radio"]`)].map((r) =>
+        r.textContent!.trim(),
+      );
+    expect(words('space-switch-wide')).toEqual(['Library', 'Workspace']);
+    expect(words('space-switch-compact')).toEqual(['', '']);
+    expect(
+      [
+        ...bar.querySelectorAll(`[data-testid="space-switch-compact"] [role="radio"]`),
+      ].map((r) => r.getAttribute('aria-label')),
+    ).toEqual([expect.stringMatching(/^Library:/), expect.stringMatching(/^Workspace:/)]);
+    expect(
+      bar.querySelector('[data-testid="space-switch-compact"]')!.className,
+    ).toContain('xl:hidden');
+    expect(bar.querySelector('[data-testid="space-switch-wide"]')!.className).toContain(
+      'max-xl:hidden',
+    );
+    const switcher = el.querySelector('[data-testid="project-switcher"]')!;
+    expect(
+      bar.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(bar.className).toContain('max-md:hidden');
+  });
+
+  it('puts the switch at the top of the drawer too, and it is labelled there', () => {
+    const el = render('/p/default/dashboard');
+    (el.querySelector('[data-testid="nav-open"]') as HTMLButtonElement).click();
+    flushSync();
+    const slot = document.querySelector('[data-testid="drawer-space-switch"]')!;
+    expect(slot.querySelectorAll('[role="radio"]')).toHaveLength(2);
+    expect(slot.textContent).toContain('Space');
+  });
+
   it('closes the drawer when the screen grows to the desktop nav', () => {
     const listeners = new Set<(e: Event) => void>();
     let matches = false;

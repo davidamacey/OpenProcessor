@@ -27,6 +27,7 @@
    * State and writes live in `projectsAdminController.svelte.ts`.
    */
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import CloneSettingsDialog from '$components/projects/CloneSettingsDialog.svelte';
   import CreateProjectDialog from '$components/projects/CreateProjectDialog.svelte';
@@ -37,6 +38,7 @@
   import PauseProjectDialog from '$components/projects/PauseProjectDialog.svelte';
   import { formatCount } from '$lib/format/count';
   import { projectHref } from '$lib/projectPaths';
+  import { createKindOf } from '$lib/projects/spaceSwitch';
   import {
     createProjectsAdmin,
     type ActionResult,
@@ -51,7 +53,10 @@
 
   const admin = createProjectsAdmin();
 
-  let createOpen = $state(false);
+  // `?create=<kind>` is the space switch's "no project of that kind yet" link: it opens the
+  // create dialog on that kind.
+  const askedKind = createKindOf(page.url.searchParams);
+  let createOpen = $state(askedKind !== null);
   let editing = $state<ProjectSummary | null>(null);
   let cloning = $state<ProjectSummary | null>(null);
   let deleting = $state<ProjectSummary | null>(null);
@@ -388,7 +393,12 @@
   </main>
 </div>
 
-<CreateProjectDialog open={createOpen} {admin} onclose={() => (createOpen = false)} />
+<CreateProjectDialog
+  open={createOpen}
+  {admin}
+  initialKind={askedKind ?? 'workspace'}
+  onclose={() => (createOpen = false)}
+/>
 <EditProjectDialog project={editing} {admin} onclose={() => (editing = null)} />
 <CloneSettingsDialog project={cloning} {admin} onclose={() => (cloning = null)} />
 <DeleteProjectDialog
