@@ -143,6 +143,7 @@ def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
         _no_seq_scan_of_big_tables(plan)
     assert 'pk_item_state' in plan, plan
     assert 'uq_detections_item_analyser' in plan, plan
+    assert 'ix_claims_photo' in plan, plan
 
 
 def test_the_items_that_hold_a_reading_are_found_by_the_item_key_indexes(world: Any) -> None:
@@ -170,11 +171,11 @@ def test_the_delete_of_readings_reads_the_boxes_of_the_items(world: Any) -> None
 
 
 def test_the_counts_of_a_chunk_read_by_item_keys(world: Any) -> None:
-    conn, project, items, _photos, _ids = world
+    conn, project, items, photos, _ids = world
     plan = _plan(
         conn,
         repo.CHUNK_COUNTS,
-        {'project': project, 'items': items, 'share': repo.LINE_OVERLAP},
+        {'project': project, 'photos': photos, 'items': items, 'share': repo.LINE_OVERLAP},
     )
     assert 'ix_claims_photo' in plan, plan
     assert 'ix_text_lines_photo_key' in plan, plan

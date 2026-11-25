@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
-from src.db.repos.identity_text_claims import TEXT_CLAIM
+from src.db.repos.identity_text_claims import IN_SCOPE, TEXT_CLAIM
 from src.db.repos.text_search import put_line_text
 
 
@@ -72,10 +72,11 @@ PHOTO_PAGE: Final = text(
 
 # The items of the photos (ix_items_photo_key) in the purge's scope: every item when no class is
 # named, else an item whose class name (pk_item_state, project_classes) or detector proposal name
-# (uq_detections_item_analyser) is one of the lower-case ``classes``: the items the region stage
-# reads (``in_parent_classes``), whose boxes are the identity text the profile marks. The arrays are
-# cast: an empty list reaches the server with no type, and ``cardinality`` of an untyped parameter is
-# a polymorphic position PostgreSQL cannot resolve.
+# (uq_detections_item_analyser) is one of the lower-case ``classes``, or that a claim ever named so
+# (ix_claims_photo; a class set and then moved away from, withdrawn ones too): the items the region
+# stage reads (``in_parent_classes``), whose boxes are the identity text the profile marks, and whose
+# readings outlive a relabel. The arrays are cast: an empty list reaches the server with no type, and
+# ``cardinality`` of an untyped parameter is a polymorphic position PostgreSQL cannot resolve.
 SCOPED_ITEMS: Final = text(
     'SELECT i.item_key FROM items i WHERE i.project_id = :project '  # nosec B608
     'AND i.photo_key = ANY(CAST(:photos AS bigint[])) '
@@ -85,17 +86,21 @@ SCOPED_ITEMS: Final = text(
     'WHERE s.project_id = :project AND s.item_key = i.item_key '
     'AND lower(k.name) = ANY(CAST(:classes AS text[]))) '
     'OR EXISTS (SELECT 1 FROM detections d WHERE d.project_id = :project '
-    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(CAST(:classes AS text[])))) '
+    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(CAST(:classes AS text[]))) '
+    'OR EXISTS (SELECT 1 FROM claims c WHERE c.project_id = :project AND c.photo_key = i.photo_key '
+    'AND c.subject_crop_id = i.crop_id '
+    "AND lower(c.payload ->> 'class_name') = ANY(CAST(:classes AS text[])))) "
     'ORDER BY i.item_key'
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('classes', type_=ARRAY(Text())))
 
 _TEXT_STATE = '(b.text IS NOT NULL OR b.text_fold IS NOT NULL OR b.text_frame IS NOT NULL)'
 
-# The claims of the given items that hold a reading, by ix_claims_photo and the items' key.
+# The claims of the photos in scope (:data:`~src.db.repos.identity_text_claims.IN_SCOPE`: those of an
+# item that no longer exists too), by ix_claims_photo; the caller adds the kind and the reading.
 _HOLDING_CLAIMS = (
-    'FROM claims c JOIN items i ON i.photo_key = c.photo_key AND i.crop_id = c.subject_crop_id '
-    "WHERE c.project_id = :project AND i.project_id = :project AND c.subject_kind = 'box' "
-    'AND i.item_key = ANY(:items)'
+    'FROM claims c '
+    "WHERE c.project_id = :project AND c.subject_kind = 'box' "
+    f'AND c.photo_key = ANY(CAST(:photos AS bigint[])) AND {IN_SCOPE}'
 )
 
 # The given items (the primary key) that hold a reading in any sink the purge reaches: a box_texts
@@ -146,7 +151,7 @@ CHUNK_COUNTS: Final = text(
     'WHERE tl.project_id = :project AND i.project_id = :project AND b.project_id = :project '
     'AND tl.item_key IS NULL AND i.item_key = ANY(:items) '
     f'AND {_OVERLAP}) AS lines'
-).bindparams(bindparam('items', type_=_KEYS))
+).bindparams(bindparam('items', type_=_KEYS), bindparam('photos', type_=_KEYS))
 
 SINKS: Final = (
     'box_texts',
@@ -207,12 +212,19 @@ async def delete_crop_lines(session: AsyncSession, project: uuid.UUID, items: Se
 
 
 async def chunk_counts(
-    session: AsyncSession, project: uuid.UUID, items: Sequence[int]
+    session: AsyncSession, project: uuid.UUID, photos: Sequence[int], items: Sequence[int]
 ) -> dict[str, int]:
-    """What the items hold per sink (:data:`SINKS`)."""
+    """What the scoped ``items`` hold per sink (:data:`SINKS`), and the claims of the ``photos`` that
+    hold a reading and are in scope (those of an item that no longer exists too)."""
     row = (
         await session.execute(
-            CHUNK_COUNTS, {'project': project, 'items': list(items), 'share': LINE_OVERLAP}
+            CHUNK_COUNTS,
+            {
+                'project': project,
+                'photos': list(photos),
+                'items': list(items),
+                'share': LINE_OVERLAP,
+            },
         )
     ).one()
     return {name: int(getattr(row, name)) for name in SINKS}

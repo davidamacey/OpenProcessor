@@ -4,7 +4,8 @@ It removes every reading of the identity-text objects of a library whose effecti
 what ``raw`` left behind (a mode change from ``raw`` to ``off`` keeps stored data until this runs) is
 gone for good. The scope is the items the active region profile marks as identity text
 (``DetectionProfile.identity_text``; its ``parent_classes``, empty meaning every item): readings of
-other objects stay, and a library whose profile marks nothing refuses. While the job runs the project's
+other objects stay, and a library whose profile marks nothing refuses. An item is in scope by its
+current class or proposal or by any class a claim ever gave it, so a relabel does not hide a reading. While the job runs the project's
 region stage is paused (:func:`~src.services.curation.region_stage_control.region_stage_held`) and
 resumed after, also on a failure. Per chunk of at most :data:`CHUNK` photos, in one transaction under
 the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``erasure.set_guard``):
@@ -12,8 +13,10 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
 * the photos' items are locked (ranks 5 and 6 of the lock order), all of them, in key order, so the
   refold below takes no further lock;
 * the ``box_texts`` rows of the scoped items go, the vote rows with them (S1);
-* the claims that hold a reading are emptied and keep their ids
-  (:mod:`src.db.repos.identity_text_claims`, S3);
+* the claims of the photos that hold a reading are emptied and keep their ids
+  (:mod:`src.db.repos.identity_text_claims`, S3): the withdrawn ones, the claims of an item that has
+  vanished and those of an item relabelled out of the marked classes too, because a redo or a relabel
+  brings them back;
 * the crop OCR lines go with their word copy;
 * the items that held a reading are refolded through ``apply``: ``box_state`` loses its text columns (S2)
   and ``txt.put_box_text`` drops the search copy (S4);
@@ -122,7 +125,7 @@ async def purge_chunk(
     the numbers of the chunk by name (:data:`NAMES`). Runs in the caller's transaction, whose erasure
     guard is set."""
     items = await rows.scoped_items(session, project, photos, classes)
-    before = await rows.chunk_counts(session, project, items)
+    before = await rows.chunk_counts(session, project, photos, items)
     moves = dict.fromkeys(MOVES, 0)
     moves['photos_seen'] = len(photos)
     if any(before.values()):
@@ -130,9 +133,7 @@ async def purge_chunk(
         await lock_photos(session, photos)
         await lock_items(session, await item_keys_of_photos(session, photos))
         moves['box_texts_deleted'] = await rows.delete_box_texts(session, project, affected)
-        moves['claims_emptied'] = await claims.empty_reading_claims(
-            session, project, photos, affected
-        )
+        moves['claims_emptied'] = await claims.empty_reading_claims(session, project, photos, items)
         moves['crop_lines_deleted'] = await rows.delete_crop_lines(session, project, affected)
         if affected:
             await apply(
@@ -140,7 +141,7 @@ async def purge_chunk(
             )
             moves['items_refolded'] = len(affected)
         moves['lines_removed'] = await remove_lines_on_boxes(session, project, items)
-    after = await rows.chunk_counts(session, project, items)
+    after = await rows.chunk_counts(session, project, photos, items)
     return {
         **moves,
         **{f'before_{k}': v for k, v in before.items()},
@@ -158,7 +159,7 @@ async def count_project(
     after = 0
     while photos := await rows.photo_page(session, project, after, CHUNK):
         items = await rows.scoped_items(session, project, photos, classes)
-        found = await rows.chunk_counts(session, project, items)
+        found = await rows.chunk_counts(session, project, photos, items)
         totals = {sink: totals[sink] + found[sink] for sink in totals}
         after = photos[-1]
     return totals

@@ -15,12 +15,28 @@ import asyncio
 import uuid
 from typing import Any
 
+import psycopg
 import pytest
-from _identity_text_world import DRAWN_MOVED, SINKS, holders, marked_profile, planted
+from _identity_text_world import (
+    DRAWN_AT,
+    DRAWN_MOVED,
+    ITEM_BOX,
+    SINKS,
+    claim,
+    holders,
+    marked_profile,
+    planted,
+)
+from _storage_seed import photo
 from sqlalchemy import text
 
+from src.db.repos.claims import append_claims
 from src.db.repos.erasure import set_guard
 from src.db.session import async_session_factory, project_tx
+from src.domain.claim_builders import withdraw_claim
+from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
+from src.domain.claim_payloads import BoxCreated, ClassSet
+from src.domain.claims import ClaimDraft, Subject
 from src.services.curation import identity_text_purge as purge
 
 
@@ -121,6 +137,100 @@ def test_a_second_chunk_finds_nothing(planted: Any) -> None:
     again = asyncio.run(chunk(project, photo_key, row))
     assert {v for k, v in again.items() if k.startswith('before_')} == {0}
     assert again['box_texts_deleted'] == again['claims_emptied'] == again['lines_removed'] == 0
+
+
+VANISHED = 'ZZ99QQ8V1'
+
+
+async def plant_vanished_item(project: uuid.UUID, photo_key: int) -> str:
+    """A photo with no item whose log still holds a drawn box with text and its withdraw: what is left
+    when a person draws a box, undoes it and a re-detect then drops the item. Returns the crop id."""
+    crop = uuid.uuid4().hex
+    created = BoxCreated(
+        item_bbox=ITEM_BOX, bbox=DRAWN_AT, state='accepted', text=VANISHED, region_seq=1
+    )
+    async with async_session_factory()() as session, project_tx(session, project):
+        [created_id] = await append_claims(
+            session,
+            project,
+            [
+                claim(
+                    ClaimKind.BOX_CREATED,
+                    photo_key,
+                    crop,
+                    'b8',
+                    DRAWN_AT,
+                    created,
+                    str(uuid.uuid4()),
+                )
+            ],
+        )
+        await append_claims(session, project, [withdraw_claim(created_id, op_id=str(uuid.uuid4()))])
+    return crop
+
+
+async def claims_of(project: uuid.UUID, photo_key: int) -> list[tuple[str, str | None]]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        rows = await session.execute(
+            text(
+                "SELECT kind, payload ->> 'text' FROM claims WHERE photo_key = :photo "
+                'ORDER BY claim_id'
+            ),
+            {'photo': photo_key},
+        )
+        return [tuple(r) for r in rows]
+
+
+def test_the_claims_of_an_item_that_vanished_are_purged_whatever_the_class_scope(
+    planted: Any, pg_env: Any
+) -> None:
+    project, _photo, row = planted
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        other = photo(conn, project, 'p-vanished')
+    asyncio.run(plant_vanished_item(project, other))
+    assert claims_of_text(project, other) == [('box_created', VANISHED), ('withdraw', None)]
+    done = asyncio.run(chunk(project, other, row, classes=('car',)))
+    assert done['before_claims_created_with_text'] == 1
+    assert done['claims_emptied'] == 1
+    assert {done[f'after_{s}'] for s in purge.rows.SINKS} == {0}
+    assert claims_of_text(project, other) == [('box_created', None), ('withdraw', None)]
+
+
+def claims_of_text(project: uuid.UUID, photo_key: int) -> list[tuple[str, str | None]]:
+    return asyncio.run(claims_of(project, photo_key))
+
+
+async def name_classes(project: uuid.UUID, photo_key: int, names: tuple[str, ...]) -> None:
+    """A person labels the planted item with each class in turn: the log names every one of them."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        crop = (await session.execute(text('SELECT crop_id FROM items LIMIT 1'))).scalar_one()
+        drafts = [
+            ClaimDraft(
+                ActorKind.HUMAN,
+                'person',
+                str(uuid.uuid4()),
+                ClaimKind.CLASS_SET,
+                Subject(
+                    SubjectKind.ITEM, photo_key=photo_key, crop_id=crop.hex, bbox=ITEM_BOX, frame=1
+                ),
+                ClassSet(class_name=name, label_source='human', via='bulk_accept', labeler='human'),
+            )
+            for name in names
+        ]
+        await append_claims(session, project, drafts)
+
+
+async def scoped(project: uuid.UUID, photo_key: int, classes: tuple[str, ...]) -> list[int]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await purge.rows.scoped_items(session, project, [photo_key], classes)
+
+
+def test_an_item_relabelled_out_of_the_marked_classes_stays_in_the_scope(planted: Any) -> None:
+    project, photo_key, _row = planted
+    assert asyncio.run(scoped(project, photo_key, ('bus',))) == []
+    asyncio.run(name_classes(project, photo_key, ('bus', 'truck')))
+    assert len(asyncio.run(scoped(project, photo_key, ('bus',)))) == 1
+    assert asyncio.run(scoped(project, photo_key, ('no such class',))) == []
 
 
 def test_items_outside_the_scope_keep_their_readings(planted: Any) -> None:

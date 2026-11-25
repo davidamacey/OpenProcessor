@@ -40,13 +40,21 @@ _KINDS: Final = ', '.join(f"'{v}'" for v in sorted(_KIND_VALUES))
 TEXT_CLAIM: Final = f"(c.kind IN ({_KINDS}) AND c.payload ->> 'text' <> '')"
 """A box claim that holds a reading: a non-empty text (``None`` and the empty "no text" are not one)."""
 
-# The claims of the scoped items that hold a reading, by ix_claims_photo (the photos) and the items'
-# primary key; the crop id and photo key name the item.
+IN_SCOPE: Final = (
+    'NOT EXISTS (SELECT 1 FROM items i WHERE i.project_id = :project AND i.photo_key = c.photo_key '
+    'AND i.crop_id = c.subject_crop_id AND i.item_key <> ALL(CAST(:items AS bigint[])))'
+)
+"""A claim of the photo is in the purge's scope unless its item exists and is not one of ``:items``.
+A claim names its item by photo and crop id and has no foreign key to it: the claims of an item that
+has vanished (a drawn box that was undone and then lost its detection) still hold their reading, so
+the class scope applies to an item that exists and to nothing else."""
+
+# The claims of the photos that hold a reading and are in scope, by ix_claims_photo (the photos); the
+# item of a claim is looked up by its photo and crop id.
 HOLDING: Final = text(
-    'SELECT to_jsonb(c) AS claim FROM claims c JOIN items i ON i.photo_key = c.photo_key '  # nosec B608
-    'AND i.crop_id = c.subject_crop_id '
-    "WHERE c.project_id = :project AND i.project_id = :project AND c.subject_kind = 'box' "
-    f'AND c.photo_key = ANY(:photos) AND i.item_key = ANY(:items) AND {TEXT_CLAIM} '
+    'SELECT to_jsonb(c) AS claim FROM claims c '  # nosec B608
+    "WHERE c.project_id = :project AND c.subject_kind = 'box' "
+    f'AND c.photo_key = ANY(CAST(:photos AS bigint[])) AND {IN_SCOPE} AND {TEXT_CLAIM} '
     'ORDER BY c.claim_id'
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('items', type_=_KEYS))
 
@@ -96,11 +104,10 @@ async def _withdraw_layers(
 async def empty_reading_claims(
     session: AsyncSession, project: uuid.UUID, photos: Sequence[int], items: Sequence[int]
 ) -> int:
-    """Remove the reading from every claim of the items that holds one, keeping every claim id; how
-    many claims held a reading. Run inside the erasure guard of the project's running row, after the
-    items are locked. A second call finds nothing."""
-    if not items:
-        return 0
+    """Remove the reading from every claim of the photos that holds one and is in scope (the claim of
+    an item that no longer exists, or of one of ``items``), keeping every claim id; how many claims
+    held a reading. Run inside the erasure guard of the project's running row, after the items are
+    locked. A second call finds nothing."""
     held = [
         r.claim
         for r in await session.execute(

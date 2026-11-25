@@ -1,7 +1,7 @@
 """The purge of text on an object, offline: its refusals, its scope, its chunk order, its resume, its
 pause of the region stage, its audit and its counts.
 
-The statements run against PostgreSQL in ``tests/db/test_identity_text_purge.py``; here the repository
+The statements run against PostgreSQL in ``tests/db/test_identity_text_purge_db.py``; here the repository
 calls, the runner and the context are replaced by recorders. Synthetic marks only.
 """
 
@@ -54,6 +54,15 @@ def test_the_statements_hold_the_id_and_the_override_that_keeps_it() -> None:
     assert 'claim_id' in claims.INSERT_AGAIN.text
     for statement in (claims.HOLDING, claims.WITHDRAWS_OF, claims.DELETE_BY_ID):
         assert ':project' in statement.text
+
+
+def test_the_claims_are_selected_by_photo_and_the_item_scope_only_excludes_an_item_that_exists() -> (
+    None
+):
+    assert claims.IN_SCOPE in claims.HOLDING.text
+    assert 'JOIN items' not in claims.HOLDING.text
+    assert claims.IN_SCOPE in purge.rows.CHUNK_COUNTS.text
+    assert 'JOIN items' not in purge.rows._HOLDING_CLAIMS
 
 
 @pytest.fixture
@@ -130,6 +139,39 @@ async def test_a_chunk_with_nothing_to_remove_writes_nothing(
     done = await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
     assert calls == ['scoped', 'count', 'count']
     assert done['box_texts_deleted'] == done['claims_emptied'] == done['lines_removed'] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_claims_and_their_counts_are_read_by_photo_with_the_scoped_items_as_a_filter(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, tuple[Any, ...]] = {}
+    both = iter([{**ZERO, 'claims_created_with_text': 1}, ZERO])
+
+    async def counts(_session: Any, _project: Any, photos: Any, items: Any) -> dict[str, int]:
+        seen.setdefault('counts', (photos, items))
+        return next(both)
+
+    async def empty(_session: Any, _project: Any, photos: Any, items: Any) -> int:
+        seen['empty'] = (photos, items)
+        return 1
+
+    monkeypatch.setattr(purge.rows, 'scoped_items', _returning([]))
+    monkeypatch.setattr(purge.rows, 'affected_items', _returning([]))
+    monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
+    monkeypatch.setattr(purge.claims, 'empty_reading_claims', empty)
+    done = await purge.purge_chunk(None, PROJECT, [3, 4], CLASSES)  # type: ignore[arg-type]
+    assert seen['counts'] == ([3, 4], [])
+    assert seen['empty'] == ([3, 4], [])
+    assert done['claims_emptied'] == 1
+    assert done['items_refolded'] == 0
+
+
+def _returning(value: Any) -> Any:
+    async def call(*_a: Any, **_k: Any) -> Any:
+        return value
+
+    return call
 
 
 class FakeCtx:
