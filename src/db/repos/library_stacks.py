@@ -231,28 +231,44 @@ async def group_members(session: AsyncSession, group_id: uuid.UUID) -> list[int]
     return [int(r[0]) for r in found]
 
 
+@dataclass(frozen=True)
+class GroupToRank:
+    """A group the ranking reads: its members and the place in the run's order (the keyset)."""
+
+    group_id: uuid.UUID
+    member_count: int
+    lineage_id: uuid.UUID
+    members: list[int]
+
+
 async def groups_needing_a_top(
     session: AsyncSession,
     run_id: uuid.UUID,
-    after: uuid.UUID | None,
+    after: tuple[int, uuid.UUID] | None,
     limit: int,
     *,
     redo: bool = False,
-) -> list[tuple[uuid.UUID, list[int]]]:
+) -> list[GroupToRank]:
     """Up to ``limit`` dedup groups of the run with no stored automatic top (every group when
-    ``redo``), by group id after ``after``, each with its members: what the ranking reads."""
-    found = await session.execute(
-        text(
-            'SELECT g.id, array_agg(nm.member_id ORDER BY nm.member_id) AS members '
-            "FROM (SELECT id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
-            'AND (:redo OR auto_top_key IS NULL) '
-            'AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) '
-            'ORDER BY id LIMIT :lim) g JOIN near_dup_members nm ON nm.group_id = g.id '
-            'GROUP BY g.id ORDER BY g.id'
-        ),
-        {'run': run_id, 'after': after, 'lim': limit, 'redo': redo},
+    ``redo``), largest first after ``after`` (the last group's member count and lineage id), each
+    with its members: what the ranking reads. The order is the one of ``ix_near_dup_groups_run``, so
+    a page reads the run's own groups and no other run's."""
+    keyset = ''
+    bound: dict[str, Any] = {'run': run_id, 'lim': limit}
+    if after is not None:
+        keyset = 'AND (member_count < :mc OR (member_count = :mc AND lineage_id > :lid)) '
+        bound |= {'mc': after[0], 'lid': after[1]}
+    sql = (
+        'SELECT g.id, g.member_count, g.lineage_id, '  # nosec B608  constant fragments; values are bound
+        'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
+        "FROM (SELECT id, member_count, lineage_id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
+        f'{"" if redo else "AND auto_top_key IS NULL "}{keyset}'
+        'ORDER BY member_count DESC, lineage_id LIMIT :lim) g '
+        'JOIN near_dup_members nm ON nm.group_id = g.id '
+        'GROUP BY g.id, g.member_count, g.lineage_id ORDER BY g.member_count DESC, g.lineage_id'
     )
-    return [(r[0], [int(k) for k in r[1]]) for r in found]
+    found = await session.execute(text(sql), bound)
+    return [GroupToRank(r[0], int(r[1]), r[2], [int(k) for k in r[3]]) for r in found]
 
 
 async def member_facts(
@@ -426,6 +442,7 @@ async def write_manual_group(
 __all__ = [
     'GroupRow',
     'GroupSnapshot',
+    'GroupToRank',
     'MemberFacts',
     'ShownTop',
     'count_stacks',

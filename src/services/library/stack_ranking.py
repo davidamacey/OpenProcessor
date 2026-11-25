@@ -67,7 +67,7 @@ async def rank_stacks(
     async with scope() as session:
         weights = (await culling_profile.load(session, project_id)).body.weights.model_dump()
     stored = 0
-    after: uuid.UUID | None = None
+    after: tuple[int, uuid.UUID] | None = None
     while True:
         async with scope() as session:
             groups = await repo.groups_needing_a_top(
@@ -75,13 +75,14 @@ async def rank_stacks(
             )
             if not groups:
                 return stored
-            keys = sorted({k for _gid, members in groups for k in members})
+            keys = sorted({k for g in groups for k in g.members})
             facts = await repo.member_facts(session, keys)
             utility = await meaning_reads.utility_photo_keys(session, project_id, keys)
+            wanted = [(g.group_id, g.members) for g in groups]
             stored += await repo.set_auto_tops(
-                session, top_of_each(groups, facts, utility, weights)
+                session, top_of_each(wanted, facts, utility, weights)
             )
-        after = groups[-1][0]
+        after = (groups[-1].member_count, groups[-1].lineage_id)
 
 
 async def run_rank_job(ctx: JobContext) -> dict[str, Any]:

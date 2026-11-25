@@ -41,6 +41,11 @@ LARGE = {
     'claims',
 }
 CURRENT_GROUPS, OLDER_GROUPS = 10_000, 50_000
+PHOTO_STATE_BY_KEYS = 'pk_photo_state|ix_photo_state_added'
+"""A statement that names the asked keys and carries the view's ``s.project_id = :p`` conjunct: the
+planner reads ``photo_state`` either by ``pk_photo_state (photo_key)`` or by ``ix_photo_state_added
+(project_id, photo_key DESC)``, which holds both conditions as index conditions. Each is a probe of
+the asked keys, not a walk of the project."""
 
 
 def _groups(conn: Any, project: Any, run: Any, groups: int, *, ranked: bool) -> None:
@@ -220,7 +225,7 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
             members = await repo.group_members(session, groups[0])
             await step(
                 'facts of the members',
-                'pk_photo_state',
+                PHOTO_STATE_BY_KEYS,
                 repo.member_facts(session, members, plain.where, plain.params),
             )
             await step(
@@ -268,7 +273,7 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
             )
             await step(
                 'culling: unmarked photos among asked',
-                'pk_photo_state',
+                PHOTO_STATE_BY_KEYS,
                 culling.free_in_view(session, members, plain.where, plain.params),
             )
             await step(
