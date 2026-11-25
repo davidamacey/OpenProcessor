@@ -670,6 +670,17 @@ and 20,000 entries; a rule finer than daily is skipped; the sync reports what wa
 files and links. The description of an entry is stored only when `calendar_store_descriptions` is on.
 `DELETE {L}/calendar/accounts/{account_id}` works as for Google (nothing is revoked).
 
+**Matches.** After every calendar sync (for the entries it wrote) and after every build of events (for the events
+it touched), an entry is suggested for an event when at least 60 percent of the event's visible photos were taken
+inside the entry's window: an all-day entry's local days in its own time zone, a timed entry's start to end (an hour
+when it has no end), read as the wall clock of its zone. When a place name of the event is also a word of the entry's
+place text, the score is higher. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
+event card and the reasons (`Photos inside the entry`, `Place agrees`); `POST {L}/calendar/matches/{match_id}/accept`
+and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
+a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
+(`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
+entries of a calendar that is switched off own no event, and an event or trip longer than 45 days is not a candidate.
+
 **Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
 `holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
 date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.

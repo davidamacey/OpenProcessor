@@ -33,6 +33,9 @@ from src.schemas.curation.library_calendar import (
     CalendarDisconnectQuery,
     CalendarEvents,
     CalendarEventsQuery,
+    CalendarMatches,
+    CalendarMatchesQuery,
+    CalendarMatchResult,
     CalendarSources,
     CalendarSourcesPatch,
     GoogleCompleteRequest,
@@ -49,6 +52,7 @@ from src.services.library.calendar import (
     holiday_list,
     ics_accounts,
     ics_fetch,
+    matching,
     sources,
 )
 from src.services.library.scope import require_library
@@ -262,6 +266,46 @@ async def list_calendar_events(
         return await events.list_events(session, current_project_id(), q)
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.get(
+    '/library/calendar/matches',
+    response_model=CalendarMatches,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_matches(
+    q: Annotated[CalendarMatchesQuery, Query()], session: DbSessionDep
+) -> CalendarMatches:
+    """The calendar entries matched to events, newest first, a page at a time: `state=suggested` (the
+    default) are the ones to review. An entry is suggested for an event when most of the event's photos
+    were taken inside it; the reasons say why. Nothing is applied until a person accepts it."""
+    try:
+        return await matching.list_matches(session, current_project_id(), q)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc
+
+
+@router.post(
+    '/library/calendar/matches/{match_id}/accept',
+    response_model=CalendarMatchResult,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def accept_calendar_match(match_id: str, session: DbSessionDep) -> CalendarMatchResult:
+    """Accept a match: the event takes the entry's title in the lists. 404 for an unknown match."""
+    return await matching.decide(session, current_project_id(), match_id, 'accepted')
+
+
+@router.post(
+    '/library/calendar/matches/{match_id}/reject',
+    response_model=CalendarMatchResult,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def reject_calendar_match(match_id: str, session: DbSessionDep) -> CalendarMatchResult:
+    """Reject a match: it is not suggested again for this pair. 404 for an unknown match."""
+    return await matching.decide(session, current_project_id(), match_id, 'rejected')
 
 
 @router.get('/library/holidays', response_model=Holidays, tags=[TAG], dependencies=LIBRARY)

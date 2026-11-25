@@ -50,6 +50,7 @@ from src.domain.place_keys import parse_place_key
 from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings as library_settings
+from src.services.library.calendar import matching as calendar_matching
 
 
 if TYPE_CHECKING:
@@ -356,6 +357,8 @@ async def build_window(
     closed: dict[int, str | None] = {s.photo_key: None for s in shots}
     closed.update({k: 'no_time' for k in extra_keys if k not in closed})
     await _close_ledger(project, analyser_id, closed)
+    async with async_session_factory()() as session, project_tx(session, project):
+        await calendar_matching.match_events(session, project, [*event_keys, *trip_keys])
     return {
         'photos': len(shots),
         'events': len(seg.events),

@@ -81,7 +81,7 @@ def _local(moment: dt.datetime | None, zone: str) -> str | None:
     return moment.astimezone(zone_of(zone)).replace(tzinfo=None).isoformat(timespec='seconds')
 
 
-def _row(entry: repo.EntryRow) -> CalendarEventRow:
+def entry_row(entry: repo.EntryRow) -> CalendarEventRow:
     private = entry.visibility in PRIVATE_VISIBILITIES
     return CalendarEventRow(
         calendar_event_id=str(entry.calendar_event_id),
@@ -114,7 +114,7 @@ async def list_events(
         total = await repo.window_total(session, project, lo, hi, first, last)
     page = found[: q.limit]
     return CalendarEvents(
-        events=[_row(e) for e in page],
+        events=[entry_row(e) for e in page],
         next_cursor=(
             encode_cursor(
                 SORT_ID,

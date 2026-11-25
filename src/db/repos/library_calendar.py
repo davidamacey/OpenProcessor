@@ -742,6 +742,24 @@ async def window_page(
     return [_entry(r) for r in rows]
 
 
+async def entries_by_keys(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, EntryRow]:
+    """These entries of switched-on calendars as the list serves them, by the primary key."""
+    if not keys:
+        return {}
+    rows = await session.execute(
+        select(*_ENTRY)
+        .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+        .where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.calendar_event_key.in_(list(keys)),
+            *_SHOWN,
+        )
+    )
+    return {e.calendar_event_key: e for e in (_entry(r) for r in rows)}
+
+
 async def window_total(
     session: AsyncSession,
     project: uuid.UUID,

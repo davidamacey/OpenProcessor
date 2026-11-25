@@ -45,6 +45,7 @@ class Repos:
         self.full = False
         self.tx = FakeTx()
         self.synced: list[str] = []
+        self.matched: list[tuple[int, list[str]]] = []
 
     async def count_accounts(self, session: Any, project: uuid.UUID) -> int:
         return 20 if self.full else len(self.accounts)
@@ -70,6 +71,12 @@ class Repos:
     async def earliest_capture(self, session: Any, project: uuid.UUID) -> dt.date | None:
         return dt.date(2025, 1, 1)
 
+    async def match_changed(
+        self, session: Any, project: uuid.UUID, source_key: int, ids: list[str]
+    ) -> int:
+        self.matched.append((source_key, ids))
+        return 0
+
     async def start_sync(self, session: Any, project: uuid.UUID, account_id: str) -> None:
         assert not self.tx.open
         self.synced.append(account_id)
@@ -88,6 +95,7 @@ def repos(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Repos:
     monkeypatch.setattr(ics_accounts, 'project_tx', made.tx)
     monkeypatch.setattr(ics_accounts, 'settings', SimpleNamespace(read_values=read_values))
     monkeypatch.setattr(ics_accounts, 'sources', made)
+    monkeypatch.setattr(ics_accounts, 'matching', SimpleNamespace(match_changed=made.match_changed))
     vlm_url_policy.reset_policy_caches()
     monkeypatch.setattr(
         vlm_url_policy,
@@ -117,6 +125,11 @@ def test_a_file_becomes_a_snapshot_account_named_by_its_calendar(repos: Repos) -
     assert [r['summary'] for r in repos.rows] == ['Trip']
     assert account.provider == 'ics_file'
     assert ('source', (501, None)) in repos.finished
+
+
+def test_a_file_is_matched_to_the_events_after_it_is_stored(repos: Repos) -> None:
+    _add_file('holiday.ics', _ics())
+    assert repos.matched == [(501, ['a'])]
 
 
 def test_a_file_without_a_calendar_title_is_named_by_its_file(repos: Repos) -> None:

@@ -51,6 +51,7 @@ class World:
         self.asked: list[tuple[str, str | None]] = []
         self.open_during_fetch: list[bool] = []
         self.retitled: list[tuple[str, str]] = []
+        self.matched: list[tuple[int, list[str]]] = []
 
     async def fetch(self, url: str, validator: str | None = None) -> ics_fetch.Fetched:
         self.asked.append((url, validator))
@@ -90,6 +91,12 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(google_sync, 'bound_job_project', bound)
     monkeypatch.setattr(ics_sync, 'ics_repo', SimpleNamespace(retitle_source=retitle))
     monkeypatch.setattr(ics_sync.ics_fetch, 'fetch', made.fetch)
+
+    async def match_changed(session: Any, project: Any, source_key: int, ids: list[str]) -> int:
+        made.matched.append((source_key, ids))
+        return 0
+
+    monkeypatch.setattr(ics_sync, 'matching', SimpleNamespace(match_changed=match_changed))
     return made
 
 
@@ -104,6 +111,16 @@ def test_the_first_sync_stores_the_entries_the_validator_and_the_calendar_title(
     assert world.retitled == [('Family', 'UTC')]
     assert world.repo.account_errors[world.account.account_key] is None
     assert world.asked == [(URL, None)]
+
+
+def test_the_entries_of_a_pass_are_matched_and_an_unchanged_calendar_is_not(world: World) -> None:
+    world.answers = [
+        ics_fetch.Fetched(_ics('a', 'b'), 'etag:"v1"'),
+        ics_fetch.Fetched(None, 'etag:"v1"'),
+    ]
+    world.run()
+    world.run()
+    assert world.matched == [(world.source.source_key, ['a', 'b'])]
 
 
 def test_a_second_sync_sends_the_validator_and_a_304_changes_nothing(world: World) -> None:

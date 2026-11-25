@@ -18,7 +18,13 @@ from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo, library_calendar_ics as ics_repo
 from src.db.session import project_tx
 from src.services.library import settings
-from src.services.library.calendar import ics, ics_fetch, secrets as calendar_secrets, sources
+from src.services.library.calendar import (
+    ics,
+    ics_fetch,
+    matching,
+    secrets as calendar_secrets,
+    sources,
+)
 from src.services.library.calendar.accounts import to_wire
 from src.services.library.calendar.sync_common import window_for
 from src.services.rejections import rejection
@@ -98,6 +104,9 @@ async def add_file(
         await repo.upsert_events(session, project, source_key, feed.rows)
         await repo.finish_source(session, project, source_key, None)
         await repo.finish_account(session, project, account.account_key, None)
+        await matching.match_changed(
+            session, project, source_key, [r['external_id'] for r in feed.rows]
+        )
     logger.info(
         'calendar_file_added', entries=len(feed.rows), capped=feed.capped, skipped=feed.skipped
     )

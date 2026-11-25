@@ -48,7 +48,12 @@ from src.domain.calendar_events import change_of
 from src.services.events.publish import apublish
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings
-from src.services.library.calendar import google_api, ics_sync, secrets as calendar_secrets
+from src.services.library.calendar import (
+    google_api,
+    ics_sync,
+    matching,
+    secrets as calendar_secrets,
+)
 from src.services.library.calendar.sync_common import (
     Counts,
     DisconnectedError,
@@ -174,6 +179,7 @@ async def _instances_of(
         async with writing(ctx, project, plan.account_key) as session:
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
         listed.extend(r['external_id'] for r in rows)
+        counts.changed.update(r['external_id'] for r in rows)
         page_token = page.get('nextPageToken')
         if page_token is None:
             break
@@ -247,6 +253,7 @@ async def _pass(
             session, project, source.source_key, next_token, plan.window if widened else None
         )
     counts.sources = 1
+    counts.changed |= seen
     return counts
 
 
@@ -369,6 +376,11 @@ async def _sync_sources(
         total.resets += got.resets
         total.sources += got.sources
         total.capped += got.capped
+        if got.changed:
+            async with writing(ctx, project, target.account_key) as session:
+                await matching.match_changed(
+                    session, project, source.source_key, sorted(got.changed)
+                )
         await ctx.progress(done + 1, len(sources), 'calendars', {'upserted': total.upserted})
     async with writing(ctx, project, target.account_key) as session:
         await repo.finish_account(session, project, target.account_key, last_error)

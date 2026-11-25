@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo, library_calendar_ics as ics_repo
-from src.services.library.calendar import ics, ics_fetch, secrets as calendar_secrets
+from src.services.library.calendar import ics, ics_fetch, matching, secrets as calendar_secrets
 from src.services.library.calendar.sync_common import writing
 from src.tasks.runtime.context import JobResult
 
@@ -89,6 +89,9 @@ async def run(
             )
         await repo.finish_source(session, project, source.source_key, got.validator)
         await repo.finish_account(session, project, target.account_key, None)
+        await matching.match_changed(
+            session, project, source.source_key, [r['external_id'] for r in feed.rows]
+        )
     result: dict[str, Any] = {'sources': 1, 'upserted': upserted, 'deleted': deleted}
     if feed.capped or feed.skipped:
         result.update(capped=feed.capped, skipped=feed.skipped)

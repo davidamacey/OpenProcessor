@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import library_calendar as repo
@@ -33,6 +33,8 @@ class Counts:
     resets: int = 0
     sources: int = 0
     capped: int = 0
+    changed: set[str] = field(default_factory=set)
+    """The external ids of the entries a pass wrote: the ones matching looks at again."""
 
 
 @dataclass(frozen=True)
