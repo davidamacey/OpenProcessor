@@ -1,7 +1,7 @@
 """The one eligibility function of the memories engine: what it keeps out, as the conjuncts it builds.
 
 The scenarios with a database (a blocked person, a receipt, an unprocessed photo, a trashed photo, a
-pending assignment, a rule added after a build) are in ``tests/db/test_memory_eligibility_db.py``; these
+pending assignment, a rule added after a build) are in ``tests/library/test_memory_eligibility_db.py``; these
 tests prove the conjuncts and the fail-closed paths without one.
 """
 
