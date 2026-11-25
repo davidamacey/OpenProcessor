@@ -319,11 +319,15 @@ inside such a box are removed when the box is written, and the photo's search do
 
 To remove what `raw` stored, set the project to `off` and run
 `./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
-reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: it removes
-the readings, the claims that hold a typed reading, the text of a drawn box's creation claim (the box
-stays, with the same place and state) and the photo lines on a box, refolds the boxes, and counts every
-place before and after. It refuses unless `OP_IDENTITY_TEXT_MAX_MODE` is `off` in `.env` and in the
-running API, and it excludes a re-read and a vote while it runs; there is no route for it. See
+reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: for the
+objects the active region profile marks as identity text (its `parent_classes`, every item when empty)
+it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
+claim keeps its id, so the box keeps its place, state and lock and the undo history reads as before),
+the crop text lines and the photo lines on a box, refolds the boxes, and counts every place before and
+after. It refuses unless that project's own mode is `off` and an active region profile marks identity
+text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
+pauses the project's region stage while it runs and resumes it after, and it excludes a re-read and a
+vote; there is no route for it. See
 [SECURITY.md](../SECURITY.md#privacy-text-on-objects) for what it does not reach.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`

@@ -198,26 +198,38 @@ key: a reading is plain text or it is not stored.
   of each box (`box_state`) and its fragment search copy, the claims that hold a typed reading or the
   text of a box a person drew, and whole-photo text lines and their search document where they lie on
   such a box. Any caller that can reach the API can read and search them.
-- **Where it never lives.** Logs (a redaction step in the logging setup masks a reading in every log
-  line of the API and the workers), job rows, job events, operations, the run records of the region
+- **Where it never lives.** Logs, job rows, job events, operations, the run records of the region
   text jobs, exports (no mode puts a reading in an export), a cloned project (a clone copies the
   settings, mode included, never a reading), a combined project (a combine copies readings only into a
-  project whose mode is not `off`) and a photo sent to another project.
-  VLM requests carry crop pixels, as before.
+  project whose mode is not `off`) and a photo sent to another project. For logs and job rows this
+  holds on three paths: every database engine hides statement parameters, so a failed write does not
+  print its values; a failed job keeps the type and SQLSTATE of a database error and nothing else of
+  it; and the logging setup of the API and of every worker masks a reading by name, scrubs the
+  `[parameters: ...]` and `DETAIL:` lines of a database error after a traceback is formatted, and the
+  access log carries a request path without its query string (a search by text puts the reading
+  there). VLM requests carry crop pixels, as before.
 - **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
   `off`, a box a worker finds is stored with no text, a typed reading is refused, and a photo's
   text lines on a box are removed when the box is written.
 - **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
-  every place that holds a reading; `--yes` removes them: the readings and their search copy, the claims
-  that hold a typed reading (a box a person drew keeps its place and loses its text), and the photo
-  lines on a box. It is a job of the library workers, one project at a time, and it counts every place
-  before and after and writes a counts-only row to the `privacy_purges` table. It refuses unless the
-  deployment ceiling is `off` in `.env` and in the running API and the library's mode is `off`, so
-  nothing writes a new reading meanwhile; no re-read or vote runs while it does. It is a command
-  line action only: the API has no authentication, so it has no purge route.
+  every place that holds a reading; `--yes` removes them for the objects the active region profile
+  marks as identity text (its `parent_classes`; every item when it names none): the readings and their
+  search copy, the text of the claims that hold a typed reading or a drawn box's text, the crop text
+  lines and the photo lines on a box. A claim keeps its id and everything but its text, so a box keeps
+  its place, state and lock, the item's box does not move and the undo history reads as before. It is a
+  job of the library workers, one project at a time. It counts every place before and after and writes
+  a counts-only row to the `privacy_purges` table, flagged `failed` when it stops early, and it pauses
+  the project's region stage while it runs and resumes it after (a pause you set stays). It refuses
+  unless that library's own mode is `off` and an active region profile marks identity text; a purge of
+  one library needs no change to the others or to the deployment ceiling. No re-read or vote runs while
+  it does. It is a command line action only: the API has no authentication, so it has no purge route.
 - **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
-  or Loki logs written by older versions, the readings a combine copied into another project while
-  that project's mode allowed it (purge that project too), and copies a client already downloaded.
+  or Loki logs written by older versions, exports, training sets and experiment artifacts made before
+  the export manifest dropped its text field (they hold the text per box), the readings a combine
+  copied into another project while that project's mode allowed it (purge that project too), and
+  copies a client already downloaded. A whole-photo text line is stored at ingest, before any box
+  exists, so a plate is word-searchable in `off` until the region stage writes a box over it; the
+  purge removes such a line only where a box of its scope lies on it.
 
 ## External model endpoints and the research judge
 
