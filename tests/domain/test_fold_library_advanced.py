@@ -138,15 +138,17 @@ def test_the_writer_resolves_the_rules_by_set_deletes_the_stale_and_upserts_the_
     h.add(b.exclusion_released(5, rule_id=RULE_B, op_id=OP))
     session = FakeSession(
         FakeResult([Row(rule_id=RULE_A, rule_key=11), Row(rule_id=RULE_B, rule_key=12)]),
-        FakeResult(rowcount=1),
+        FakeResult([13]),  # the delete returns the rule key of the one stale row it removed
         FakeResult(rowcount=2),
+        FakeResult(),
     )
     assert _store(session, {5: h.claims, 6: []}) == 3
-    reads, delete, upsert = (session.sql(i) for i in range(3))
+    reads, delete, upsert, moved = (session.sql(i) for i in range(4))
     assert 'FROM exclusion_rules' in reads
     assert 'rule_id = ANY' in reads
     assert 'project_id' in reads
     assert delete.startswith('DELETE FROM photo_exclusions')
+    assert 'RETURNING p.rule_key' in delete
     assert delete_params(session) == {
         'photos': [5],
         'keep_photos': [5, 5],
@@ -154,6 +156,23 @@ def test_the_writer_resolves_the_rules_by_set_deletes_the_stale_and_upserts_the_
     }
     assert 'INSERT INTO photo_exclusions' in upsert
     assert 'IS DISTINCT FROM' in upsert
+    # a changed decision marks every rule it touched, the dropped one too, so a stored result is stale
+    assert moved.startswith('UPDATE exclusion_rules SET updated_at')
+    assert session.calls[3][1] == {'keys': [11, 12, 13]}
+
+
+def test_the_writer_leaves_the_rules_alone_when_no_decision_changed() -> None:
+    h = History()
+    h.add(b.exclusion_forced(5, rule_id=RULE_A, op_id=OP))
+    session = FakeSession(
+        FakeResult([Row(rule_id=RULE_A, rule_key=11)]), FakeResult(), FakeResult(rowcount=0)
+    )
+    assert _store(session, {5: h.claims}) == 0
+    assert [session.sql(i).split()[0] for i in range(len(session.calls))] == [
+        'SELECT',
+        'DELETE',
+        'INSERT',
+    ]
 
 
 def delete_params(session: FakeSession) -> dict[str, Any]:
@@ -169,10 +188,16 @@ def test_the_writer_deletes_the_rows_of_a_photo_whose_claims_are_all_withdrawn_o
     h.withdraw(only)
     gone = History()
     gone.add(b.exclusion_forced(6, rule_id=RULE_B, op_id=OP))
-    session = FakeSession(FakeResult([]), FakeResult(rowcount=2))
+    session = FakeSession(FakeResult([]), FakeResult([11, 12]))
     assert _store(session, {5: h.claims, 6: gone.claims}) == 2
     assert delete_params(session) == {'photos': [5, 6], 'keep_photos': [], 'keep_rules': []}
-    assert len(session.calls) == 2
+    # nothing is written, the deleted rows' rules are marked changed
+    assert [session.sql(i).split()[0] for i in range(len(session.calls))] == [
+        'SELECT',
+        'DELETE',
+        'UPDATE',
+    ]
+    assert session.calls[2][1] == {'keys': [11, 12]}
 
 
 def test_the_photo_state_writer_folds_the_exclusions_from_the_claims_it_loaded(
