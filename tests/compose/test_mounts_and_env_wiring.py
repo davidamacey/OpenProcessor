@@ -53,6 +53,7 @@ def test_api_evaluator_segmenter_gpu_ids_are_env_driven_not_hardcoded() -> None:
         'curation-evaluator': 'EVALUATOR_GPU_ID',
         'segmenter': 'SEGMENTER_GPU_ID',
         'media-transcode-worker': 'MEDIA_GPU_ID',
+        'library-render': 'MEDIA_GPU_ID',
     }
     for service_name, env_var in expectations.items():
         devices = services[service_name]['deploy']['resources']['reservations']['devices']

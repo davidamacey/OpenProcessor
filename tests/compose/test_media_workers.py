@@ -124,6 +124,39 @@ def test_the_pool_healthcheck_names_the_workers_queue(name: str) -> None:
     assert test[-1] == WORKERS[name]
 
 
+RENDER = 'library-render'
+
+
+def test_the_render_worker_is_the_only_consumer_of_its_queue_in_its_own_profile() -> None:
+    svc = _services()[RENDER]
+    queue = TaskQueues.MEDIA_RENDER
+    assert _consumers(_services(), queue) == [RENDER]
+    assert _consumers(_load_yaml(HARNESS)['services'], queue) == [RENDER]
+    assert svc['profiles'] == ['render']
+    assert QUEUE_PROFILE[queue] == 'render'
+    assert _queues(svc) == {queue}
+    assert f'--hostname {queue}@%h' in _command(svc)
+    assert ' -c 1 ' in _command(svc), 'one render at a time on the one card'
+    assert svc['healthcheck']['test'][-1] == queue
+
+
+def test_the_render_worker_has_its_own_image_the_media_card_and_a_read_only_store() -> None:
+    svc = _services()[RENDER]
+    assert svc['image'].startswith('${OP_LIBRARY_RENDER_IMAGE:-')
+    assert '/openprocessor-library-render:' in svc['image']
+    assert _load_yaml(DEV)['services'][RENDER]['build']['dockerfile'] == (
+        'docker/library-render/Dockerfile'
+    )
+    assert 'env_file' not in svc
+    found = mounts(svc)
+    assert found['/data/store']['read_only'], 'the engine writes the crops; the render never does'
+    assert {t for t, m in found.items() if not m['read_only']} == {'/var/lib/openprocessor'}
+    devices = svc['deploy']['resources']['reservations']['devices']
+    assert devices[0]['device_ids'] == ['${MEDIA_GPU_ID:-0}']
+    assert env(svc)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
+    assert env(svc)['OP_PHOTO_PATH_URL'] == 'http://api:8001'
+
+
 def test_the_harness_runs_both_workers_on_the_harness_image_with_no_gpu() -> None:
     services = _load_yaml(HARNESS)['services']
     for name, queue in WORKERS.items():

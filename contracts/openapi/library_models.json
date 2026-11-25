@@ -14983,6 +14983,7 @@
           {
             "created_at": "2026-11-24T09:00:00Z",
             "duration_s": 62.0,
+            "encoder": "cpu",
             "file_url": "/curation/projects/holiday/library/renders/e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9/file",
             "render_id": "e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9",
             "size_bytes": 48000000,
@@ -15004,6 +15005,22 @@
               }
             ],
             "title": "Duration S"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hardware",
+                  "cpu"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The encoder that ran: `hardware` (NVENC) or `cpu` (libx264). Null until the job starts.",
+            "title": "Encoder"
           },
           "file_url": {
             "anyOf": [
@@ -15051,6 +15068,7 @@
           "duration_s",
           "size_bytes",
           "file_url",
+          "encoder",
           "created_at"
         ],
         "title": "Render",

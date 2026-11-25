@@ -1674,6 +1674,7 @@ export interface Render {
   duration_s: number | null;
   size_bytes: number | null;
   file_url: string | null;
+  encoder: string | null;
   created_at: string;
 }
 

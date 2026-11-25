@@ -70,7 +70,7 @@ async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> 
     return found
 
 
-async def _eligible(
+async def eligible_photo_keys(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
 ) -> set[int]:
     """The photos of ``photo_keys`` a created output may hold: the rules as they are now
@@ -93,7 +93,7 @@ async def _built_on_read(
 ) -> Timeline:
     """The memory's eligible photos, in the generator's order, as a framed timeline."""
     members = await reads.member_rows(session, project, memory.entity_key, MAX_TIMELINE_SHOTS)
-    eligible = await _eligible(session, project, [m.photo_key for m in members])
+    eligible = await eligible_photo_keys(session, project, [m.photo_key for m in members])
     kept = [m for m in members if m.photo_key in eligible]
     seeds: list[ShotSeed] = []
     previous: int | None = None
@@ -115,7 +115,7 @@ async def _as_eligible_now(
     timeline = Timeline.from_document(stored.timeline)
     ids = [s.image_id for s in timeline.items]
     keys = await photo_keys_by_image_id(session, project, ids)
-    eligible = await _eligible(session, project, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, list(keys.values()))
     keep = [keys.get(i) in eligible for i in ids]
     if all(keep):
         return timeline
@@ -156,7 +156,7 @@ async def _require_eligible(
         keys = await photo_keys_by_image_id(session, project, ids)
     except WireIdError as exc:
         raise rejection(422, 'validation_failed', str(exc)) from exc
-    eligible = await _eligible(session, project, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, list(keys.values()))
     refused = sorted({i for i in ids if keys.get(i) not in eligible})
     if refused:
         shown = ', '.join(refused[:REFUSED_SHOWN])

@@ -786,6 +786,38 @@ again, except those whose pan and zoom the person set, which keep it. The stored
 not change. Both routes answer `404` for a memory the library does not hold and `409 project_not_library`
 for a project that is not a library.
 
+## Music and slideshow renders
+
+A slideshow becomes a video file in its own optional image (compose profile `render`, FFmpeg from the
+distribution with free codecs only: H.264 and AAC, never a non-free build). Python draws no photo: for each
+shot the engine cuts the picture at 1.12 times the output's long side, FFmpeg's filter graph does the pan and
+zoom (`zoompan`), the dissolves (`xfade`) and the captions (`overlay`), and Pillow draws only the title card,
+the end card and the caption bands on an empty canvas.
+
+- **Music.** A track is a file with its licence (`own`, `public_domain`, `cc0`, `cc_by`, `other`), an optional
+  mood (`calm`, `warm`, `upbeat`) and, once analysed, its beats. The beats come from Beat This! (MIT code,
+  CPU, in the render image); the analysis runs once per track as job `library_music_analyse`. A starter set
+  of six CC0 tracks (two per mood, from a public archive, each checked against its pinned SHA-1 and size
+  before it is stored) is fetched on first use. A memory with no chosen track gets the track of its mood
+  whose length is closest to the slideshow's, then the lowest track key; with no track of the mood it falls
+  back to tracks with no mood, and with none at all the video is silent. A track whose licence asks for a
+  credit (anything but public domain and CC0) puts its attribution, or `Music: <title> by <artist>, <licence>`,
+  on the end card.
+- **The render.** Job `library_render` starts from the timeline and preset saved on the render row. It drops
+  every shot whose photo a rule now hides, trashes or erases, records the photos that stay as the render's
+  members and their count, builds the filter graph and encodes: NVENC when the worker's own self-test proved
+  it, libx264 otherwise (and once more on libx264 when NVENC cannot open a session). The encoder that ran is
+  in the job's progress counters and is served as `encoder` on the render. The file is written next to its
+  final name and renamed, to `projects/<slug>/library/renders/<render id>.mp4`; a render that does not finish
+  is marked `failed` and leaves no file. The job fails with a stable code: `no_photos`, `engine_busy`,
+  `photo_unreadable`, `music_missing`, `timeout`, `encoder_unavailable`, `out_of_space`, `cancelled`.
+- **Stale renders.** A created output obeys the rules as they are when it is served. A render is stale when a
+  photo it holds is no longer eligible (a rule added later, a trashed or hidden photo) or when it has fewer
+  member rows than photos (an erased photo's row cascades away). Job `library_render_sweep` finds such renders
+  (a keyset walk over the done renders that still have a file), deletes their files and sets `status` `stale`,
+  `stale_at` and `file_deleted_at`; a tick starts it every ten minutes in each library that has a render with
+  a file.
+
 ## Library settings
 
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.

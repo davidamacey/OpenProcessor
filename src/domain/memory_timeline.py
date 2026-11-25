@@ -53,7 +53,9 @@ FULL_FRAME: Final[Rect] = (0.0, 0.0, 1.0, 1.0)
 """The whole photo, no pan or zoom."""
 BEATS_PER_BAR: Final = 4
 _EPS: Final = 1e-9
-_NO_CREDIT: Final = frozenset({'cc0', 'cc0 1.0', 'public domain', 'pd', 'pdm', 'pdm 1.0'})
+_NO_CREDIT: Final = frozenset(
+    {'cc0', 'cc0 1.0', 'public domain', 'public_domain', 'pd', 'pdm', 'pdm 1.0'}
+)
 
 
 @dataclass(frozen=True)

@@ -147,6 +147,7 @@ PARTIAL_INDEXES = {
     'ix_event_details_parent_trip_key',
     'ix_exclusion_candidates_face_key', 'ix_calendar_events_person_entity_key',
     'ix_renders_music_track_key', 'ix_renders_job_id', 'ix_near_dup_groups_auto_top_key',
+    'ix_renders_file',
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_photo_exclusions_rule', 'uq_exclusion_candidates_rule_photo_evidence_face',

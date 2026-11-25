@@ -28,6 +28,11 @@ def test_both_media_queues_are_gated_and_the_other_queues_are_untouched() -> Non
     assert queue_liveness.consumed(worker('cluster', 'arbiter')) == ('cluster', 'arbiter')
 
 
+def test_the_render_queue_is_gated_without_stating_a_capability() -> None:
+    assert queue_liveness.consumed(worker('media_render', 'jobs')) == ('media_render',)
+    assert TaskQueues.MEDIA_RENDER not in queue_liveness.CAPABILITY_PROVIDERS
+
+
 def test_only_the_transcode_queue_states_a_capability() -> None:
     assert set(queue_liveness.CAPABILITY_PROVIDERS) == {TaskQueues.MEDIA_TRANSCODE}
 

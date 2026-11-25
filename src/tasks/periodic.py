@@ -18,6 +18,7 @@ from src.services.periodic import (
     library_events,
     library_person_assign,
     library_places,
+    library_render,
     library_source_scan,
     library_trash,
     near_dup_ticks,
@@ -171,6 +172,12 @@ def library_events_tick() -> None:
 def library_calendar_tick() -> None:
     """Start the calendar sync of every connected Google account in each library."""
     run_periodic('library_calendar', library_calendar.tick())
+
+
+@app.task(name='op.periodic.library_render_sweep', **_TICK)
+def library_render_sweep_tick() -> None:
+    """Start the render sweep in every library that has a render with a file."""
+    run_periodic('library_render_sweep', library_render.tick())
 
 
 @app.task(name='op.periodic.project_size_reconcile', **_TICK)

@@ -98,6 +98,7 @@ _CUSTOM_IMAGE_OVERRIDE_VARS = {
     'segmenter': 'OP_SEGMENTER_IMAGE',
     'frame-engine': 'OP_FRAME_ENGINE_IMAGE',
     'curation-trainer': 'OP_TRAINER_IMAGE',
+    'library-render': 'OP_LIBRARY_RENDER_IMAGE',
 }
 
 

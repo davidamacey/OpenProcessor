@@ -143,6 +143,13 @@ def test_music_credit_asks_for_everything_but_a_public_domain_licence() -> None:
     assert music_credit('Dawn', 'A. Artist', 'CC0', 'Dawn (c) A') == 'Dawn (c) A'
 
 
+def test_the_licence_enum_values_are_read_as_the_wire_serves_them() -> None:
+    """``own|public_domain|cc0|cc_by|other`` (the music upload's licence values)."""
+    assert music_credit('Dawn', 'A. Artist', 'public_domain', None) is None
+    assert music_credit('Dawn', 'A. Artist', 'cc0', None) is None
+    assert music_credit('Dawn', 'A. Artist', 'cc_by', None) == 'Music: Dawn by A. Artist, cc_by'
+
+
 def test_the_document_is_the_wire_model() -> None:
     tl = build_timeline(
         _seeds(6),
