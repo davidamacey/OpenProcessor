@@ -191,6 +191,7 @@ async def _erase_rows(
         rows.file_storage_keys,
         project_key=project.lock_key,
         project_slug=project.slug,
+        photo_sha256s=rows.photo_sha256s,
     )
     return rows, entries
 
