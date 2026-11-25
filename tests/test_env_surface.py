@@ -120,6 +120,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_SEGMENTER_IMAGE',
     'OP_FRAME_ENGINE_IMAGE',
     'OP_TRAINER_IMAGE',
+    'OP_LIBRARY_RENDER_IMAGE',
     'OP_BIND_ADDRESS',
     'OP_UI_BIND_ADDRESS',
     # docker-compose.gpu-clustering.yml's own device pin (make cluster-gpu).

@@ -1,0 +1,8 @@
+# What the render image adds to the API's requirements.txt (docker/library-render/Dockerfile).
+# The CPU build of PyTorch is the newest torch / torchaudio / torchvision set on
+# https://download.pytorch.org/whl/cpu (torchaudio stops at 2.11 there). The API's own torch and
+# torchvision pins (CUDA builds) are left out of this image.
+beat-this==1.1.0  # Beat This! (MIT): https://github.com/CPJKU/beat_this ; needs torch, torchaudio, einops, rotary-embedding-torch, soxr
+torch==2.11.0+cpu
+torchaudio==2.11.0+cpu
+torchvision==0.26.0+cpu

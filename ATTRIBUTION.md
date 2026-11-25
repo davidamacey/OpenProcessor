@@ -226,6 +226,37 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## FFmpeg in the render image (`docker/library-render/`)
+
+### Repository Information
+- **Package:** the Debian trixie `ffmpeg` package (FFmpeg 7.1), https://packages.debian.org/trixie/ffmpeg ; source https://ffmpeg.org/
+- **License:** the Debian build is configured with `--enable-gpl` (libx264) and never `--enable-nonfree`, so the binary is
+  GPL-2.0-or-later (https://ffmpeg.org/legal.html). `tests/docker/test_render_image_licence.py` fails when the built image
+  reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
+
+### Usage in This Project
+- A separate program in the image, run as a child process (`src/services/library/video/ffmpeg.py`) and never linked into
+  Python. It renders a memory's slideshow (`zoompan`, `xfade`, `overlay`; `libx264`, or `h264_nvenc` on a card) and decodes a
+  music file for the beat analysis. The distribution's copyright files are in the image under `/usr/share/doc/ffmpeg/`.
+
+---
+
+## Beat This! (beat and downbeat tracking, render image)
+
+### Repository Information
+- **Package:** `beat-this` 1.1.0 on PyPI; source https://github.com/CPJKU/beat_this (Foscarin, Schlüter and Widmer, ISMIR 2024)
+- **License:** MIT for the code and for the published model weights (README, "License"). The README adds that some of the
+  training files are fully copyrighted or under limited Creative Commons licences and that it is up to the user to assess
+  whether this affects their use. The weights are the `final0` checkpoint (about 78 MB), fetched at image build time and
+  checked against a pinned SHA-256; the worker never downloads at run time.
+
+### Usage in This Project
+- `src/services/library/render/beats.py` finds the beat and downbeat times of an uploaded or starter music track once
+  (`library_music_analyse`); the render cuts to them. The CPU build of PyTorch (BSD-3-Clause) it needs is installed from the PyTorch
+  CPU wheel index in `docker/library-render/requirements.txt`.
+
+---
+
 ## Native frame engine (`native/gpu_frame`)
 
 ### nvJPEG bindings

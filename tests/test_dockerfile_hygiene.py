@@ -29,6 +29,7 @@ _ROOT_CONTEXT = (
     'Dockerfile',
     'Dockerfile.triton',
     'docker/trainer/Dockerfile',
+    'docker/library-render/Dockerfile',
 )
 
 
