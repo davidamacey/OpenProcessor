@@ -5586,6 +5586,46 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CaldavRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/caldav``. The password is written once and never served.",
+        "examples": [
+          {
+            "password": "app-password",
+            "server_url": "https://dav.example.org/",
+            "username": "anna"
+          }
+        ],
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "server_url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Server Url",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "username",
+          "password"
+        ],
+        "title": "CaldavRequest",
+        "type": "object"
+      },
       "CalendarAccount": {
         "additionalProperties": false,
         "description": "A connected calendar. It never carries a secret, a token or a key.",
@@ -10000,6 +10040,9 @@
               "ics_invalid",
               "ics_too_large",
               "ics_unreachable",
+              "caldav_auth_failed",
+              "caldav_unreachable",
+              "caldav_refused",
               "person_has_exclusion_rules",
               "place_rules_enabled",
               "location_policy_drop",
@@ -77404,6 +77447,60 @@
           }
         },
         "summary": "List Calendar Accounts",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/caldav": {
+      "post": {
+        "description": "Connect a CalDAV calendar (iCloud with an app-specific password, Nextcloud, Fastmail) by server\naddress, user name and password. The password is sealed like a token and never served or logged; the\nsame server and user connected again replaces it. The server's calendars are listed switched off, as\nGoogle's are. `422 calendar_url_denied` for an address that is not https or points inside this\ndeployment, `422 caldav_auth_failed` for a refused password, `502 caldav_unreachable` or\n`502 caldav_refused` for a server that does not answer or does not speak CalDAV,\n`409 calendar_account_limit`.",
+        "operationId": "add_caldav_account_curation_projects__project__library_calendar_accounts_caldav_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaldavRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Caldav Account",
         "tags": [
           "Curation",
           "Library calendar"

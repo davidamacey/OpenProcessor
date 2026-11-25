@@ -48,6 +48,7 @@ from src.domain.calendar_events import change_of
 from src.services.jobs.bound import bound_job_project
 from src.services.library import settings
 from src.services.library.calendar import (
+    caldav_sync,
     google_api,
     ics_sync,
     matching,
@@ -284,7 +285,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
             target = await repo.sync_target(session, project, account_id)
-            if target is None or target.provider not in ('google', 'ics_url'):
+            if target is None or target.provider not in ('google', 'ics_url', 'caldav'):
                 return {'status': 'gone'}
             if target.status != 'active':
                 return {'status': target.status}
@@ -295,7 +296,7 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
                 window_for(await repo.earliest_capture(session, project), now),
                 target.account_key,
             )
-        runner = ics_sync.run if target.provider == 'ics_url' else _run
+        runner = {'ics_url': ics_sync.run, 'caldav': caldav_sync.run}.get(target.provider, _run)
         try:
             return await runner(ctx, project, target, sources, plan)
         except DisconnectedError:

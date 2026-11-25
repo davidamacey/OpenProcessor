@@ -4,7 +4,8 @@
 Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-in (with ``account_id``
 set it reconnects that account: there is no other reconnect route) and answers the consent address;
 ``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
-to. ``GET {L}/holidays`` lists the holidays of a year for the library's country. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+to. ``POST {L}/calendar/accounts/caldav`` connects a CalDAV server by address, user name and password (the
+password is written once and never served). ``GET {L}/holidays`` lists the holidays of a year for the library's country. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
 
 ``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
 without echoing that body (:class:`_NoEchoRoute`).
@@ -29,6 +30,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
     BirthdayLink,
     BirthdayLinkRequest,
+    CaldavRequest,
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,
@@ -51,6 +53,7 @@ from src.services.curation.list_cursor import CursorError
 from src.services.library.calendar import (
     accounts,
     birthdays,
+    caldav_accounts,
     events,
     holiday_list,
     ics_accounts,
@@ -192,6 +195,29 @@ router.add_api_route(
     dependencies=LIBRARY,
     route_class_override=_NoEchoRoute,
     openapi_extra=_ICS_BODY,
+)
+
+
+async def add_caldav_account(body: CaldavRequest, session: DbSessionDep) -> CalendarAccount:
+    """Connect a CalDAV calendar (iCloud with an app-specific password, Nextcloud, Fastmail) by server
+    address, user name and password. The password is sealed like a token and never served or logged; the
+    same server and user connected again replaces it. The server's calendars are listed switched off, as
+    Google's are. `422 calendar_url_denied` for an address that is not https or points inside this
+    deployment, `422 caldav_auth_failed` for a refused password, `502 caldav_unreachable` or
+    `502 caldav_refused` for a server that does not answer or does not speak CalDAV,
+    `409 calendar_account_limit`."""
+    return await caldav_accounts.connect(session, current_project_id(), body)
+
+
+router.add_api_route(
+    '/library/calendar/accounts/caldav',
+    add_caldav_account,
+    methods=['POST'],
+    status_code=201,
+    response_model=CalendarAccount,
+    tags=[TAG],
+    dependencies=LIBRARY,
+    route_class_override=_NoEchoRoute,
 )
 
 

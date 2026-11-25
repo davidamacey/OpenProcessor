@@ -218,6 +218,9 @@ ErrorCode = Literal[
     'ics_invalid',
     'ics_too_large',
     'ics_unreachable',
+    'caldav_auth_failed',
+    'caldav_unreachable',
+    'caldav_refused',
     # the library's exclusion rules
     'person_has_exclusion_rules',
     'place_rules_enabled',

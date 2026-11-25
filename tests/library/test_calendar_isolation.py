@@ -15,6 +15,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _caldav_fakes import PASSWORD, SERVER, USER, DavWorld, ics
 from _calendar_fakes import REFRESH_TOKEN, GoogleWorld, secrets_folder
 from db._library_people_seed import PeopleWorld, new_people_world
 
@@ -25,6 +26,7 @@ from src.domain.calendar_events import change_of
 from src.domain.calendar_remote import RemoteCalendar
 from src.schemas.curation.library_calendar import (
     BirthdayLinkRequest,
+    CaldavRequest,
     CalendarEventsQuery,
     CalendarMatchesQuery,
     CalendarSourcesPatch,
@@ -36,6 +38,7 @@ from src.services.library import settings
 from src.services.library.calendar import (
     accounts,
     birthdays,
+    caldav_accounts,
     events,
     holiday_list,
     matching,
@@ -187,6 +190,38 @@ def test_a_disconnect_does_not_revoke_the_grant_the_same_person_holds_in_another
     )
     assert last.revoked is True
     assert google.revoked == [REFRESH_TOKEN]
+
+
+def test_a_caldav_connection_of_another_library_is_neither_replaced_nor_reached(
+    libraries: tuple[PeopleWorld, PeopleWorld], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Library B connects the same server and user as library A: B gets an account of its own, A's sealed
+    connection is untouched, and B's calls with A's account id (sync, sources, disconnect, dry run) are 404."""
+    secrets_folder(tmp_path, monkeypatch)
+    DavWorld().install(monkeypatch).family.put('a.ics', ics('uid-a', 'Dinner'))
+    a, b = libraries
+    body = CaldavRequest(server_url=SERVER, username=USER, password=PASSWORD)
+    in_a = call(a, lambda s: caldav_accounts.connect(s, a.project, body))
+    held = 'SELECT account_id, secret_ciphertext FROM calendar_accounts WHERE project_id = %s'
+    before = a.sql(held, a.project)
+    assert len(before) == 1
+
+    in_b = call(b, lambda s: caldav_accounts.connect(s, b.project, body))
+
+    assert in_b.account_id != in_a.account_id
+    assert a.sql(held, a.project) == before
+    assert [r[0] for r in b.sql(held, b.project)] == [uuid.UUID(in_b.account_id)]
+    _refused(b, lambda s: sources.start_sync(s, b.project, in_a.account_id), 404)
+    _refused(b, lambda s: sources.list_sources(s, b.project, in_a.account_id), 404)
+    for dry_run in (True, False):
+        _refused(
+            b,
+            lambda s, d=dry_run: accounts.disconnect(  # type: ignore[misc]
+                s, b.project, in_a.account_id, purge=True, dry_run=d
+            ),
+            404,
+        )
+    assert a.sql(held, a.project) == before
 
 
 def test_a_sign_in_state_of_another_library_is_refused_before_anything_is_read(

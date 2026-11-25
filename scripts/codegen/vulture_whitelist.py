@@ -108,6 +108,8 @@ _.ModelReady  # docker/test/fake_triton.py; called by gRPC by Triton's method na
 _.RepositoryModelLoad  # docker/test/fake_triton.py; called by gRPC by Triton's method name
 _.ModelInfer  # docker/test/fake_triton.py; called by gRPC by Triton's method name
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
+_.trust_env  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: the system's proxy variables are ignored for a CalDAV server
+_.max_redirects  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: caps the redirects it follows itself
 _.registry_sha  # src/services/training/jobs.py; stored in training_runs.spec, read by name in docker/trainer/job_manifest.py
 
 # Called by tests only, or generated: still without a production caller

@@ -1,4 +1,5 @@
 tests/db/test_calendar_matching_plans.py
+tests/db/test_calendar_caldav_plans.py
 tests/db/test_library_advanced_plans.py
 tests/db/test_exclusion_plans.py
 tests/db/test_identity_text_group_plans.py
