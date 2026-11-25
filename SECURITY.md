@@ -185,6 +185,40 @@ person ids and names on the person items.
   `data/`, container or Loki logs written by older versions (a person rename used to log the
   name), and copies a client already downloaded.
 
+## Privacy: text on objects
+
+A reading of text on an object (a registration plate, a serial number) can identify a person. A
+region profile with `identity_text` set marks its regions as such text, and each library then has a
+mode: `off` reads, stores, shows, searches and exports no text, and `raw` stores it as text. A
+library gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`, and a
+library with no mode of its own gets `off`. There is no mode that hides a stored reading behind a
+key: a reading is plain text or it is not stored.
+
+- **Where a reading lives in `raw`.** The readings of the region stage (`box_texts`), the folded text
+  of each box (`box_state`) and its fragment search copy, the claims that hold a typed reading or the
+  text of a box a person drew, and whole-photo text lines and their search document where they lie on
+  such a box. Any caller that can reach the API can read and search them.
+- **Where it never lives.** Logs (a redaction step in the logging setup masks a reading in every log
+  line of the API and the workers), job rows, job events, operations, the run records of the region
+  text jobs, exports (no mode puts a reading in an export), a cloned project (a clone copies the
+  settings, mode included, never a reading), a combined project (a combine copies readings only into a
+  project whose mode is not `off`) and a photo sent to another project.
+  VLM requests carry crop pixels, as before.
+- **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
+  `off`, a box a worker finds is stored with no text, a typed reading is refused, and a photo's
+  text lines on a box are removed when the box is written.
+- **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
+  every place that holds a reading; `--yes` removes them: the readings and their search copy, the claims
+  that hold a typed reading (a box a person drew keeps its place and loses its text), and the photo
+  lines on a box. It is a job of the library workers, one project at a time, and it counts every place
+  before and after and writes a counts-only row to the `privacy_purges` table. It refuses unless the
+  deployment ceiling is `off` in `.env` and in the running API and the library's mode is `off`, so
+  nothing writes a new reading meanwhile; no re-read or vote runs while it does. It is a command
+  line action only: the API has no authentication, so it has no purge route.
+- **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
+  or Loki logs written by older versions, the readings a combine copied into another project while
+  that project's mode allowed it (purge that project too), and copies a client already downloaded.
+
 ## External model endpoints and the research judge
 
 When external use is enabled, an external VLM endpoint (a registered

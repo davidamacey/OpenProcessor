@@ -314,7 +314,17 @@ creates the setting, later ones send the revision they read and a stale one answ
 any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
 until a purge. While the effective mode is `off`, a reading a worker finds is not stored (not in the
 readings, the box state or the search copy), a typed reading is refused with `400 identity_text_off`,
-and a box a person draws is kept without its text.
+and a box a person draws is kept without its text. A photo's text lines that lie at least half
+inside such a box are removed when the box is written, and the photo's search document is rebuilt.
+
+To remove what `raw` stored, set the project to `off` and run
+`./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
+reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: it removes
+the readings, the claims that hold a typed reading, the text of a drawn box's creation claim (the box
+stays, with the same place and state) and the photo lines on a box, refolds the boxes, and counts every
+place before and after. It refuses unless `OP_IDENTITY_TEXT_MAX_MODE` is `off` in `.env` and in the
+running API, and it excludes a re-read and a vote while it runs; there is no route for it. See
+[SECURITY.md](../SECURITY.md#privacy-text-on-objects) for what it does not reach.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile

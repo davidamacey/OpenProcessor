@@ -195,6 +195,69 @@ cmd_ocr() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_text_data "${flags[@]}"
 }
 
+# identity-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
+# purge script, which removes every stored reading of text on objects (plates and the like) of that
+# project through the job identity_text_purge (the library workers must be running). A real purge is
+# refused unless the deployment ceiling OP_IDENTITY_TEXT_MAX_MODE is off in .env AND in the running
+# api-py (an edited .env that was never applied would let the api keep storing readings while they
+# are removed); the script refuses again unless the library's effective mode is off.
+cmd_identity_text() {
+    local usage="usage: openprocessor identity-text purge --project SLUG [--dry-run | --yes]"
+    local sub="${1:-}" project="" flag="" arg
+    if [[ "$sub" != purge ]]; then
+        log_error "$usage"
+        return 2
+    fi
+    shift
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        case "$arg" in
+            --project)
+                project="${2:-}"
+                if [[ -z "$project" ]]; then
+                    log_error "--project needs a project slug; $usage"
+                    return 2
+                fi
+                shift 2
+                ;;
+            --dry-run|--yes)
+                if [[ -n "$flag" && "$flag" != "$arg" ]]; then
+                    log_error "use --dry-run or --yes, not both; $usage"
+                    return 2
+                fi
+                flag="$arg"
+                shift
+                ;;
+            *)
+                log_error "unknown option '${arg}'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    if [[ -z "$project" ]]; then
+        log_error "name the project: $usage"
+        return 2
+    fi
+    if [[ "$flag" == --yes ]]; then
+        local configured running
+        configured="$(_env_value OP_IDENTITY_TEXT_MAX_MODE | tr '[:upper:]' '[:lower:]')"
+        if [[ "$configured" != off ]]; then
+            log_error "refusing to purge while text on objects may be stored: set OP_IDENTITY_TEXT_MAX_MODE=off in ${PROJECT_DIR}/.env and restart (./openprocessor restart) first"
+            return 2
+        fi
+        if [[ -n "$(dc ps --status running -q api-py 2>/dev/null)" ]]; then
+            running="$(dc exec -T api-py printenv OP_IDENTITY_TEXT_MAX_MODE 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
+            if [[ "$running" != off ]]; then
+                log_error "the running api-py still allows text on objects: ./openprocessor restart api-py, then purge again"
+                return 2
+            fi
+        fi
+    fi
+    local -a flags=(--project "$project")
+    [[ -n "$flag" ]] && flags+=("$flag")
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
+}
+
 cmd_export() {
     local model="${1:-all}"
 
@@ -384,6 +447,12 @@ Recognized text:
   ocr purge [--dry-run] [--yes]
                       Report (default, or --dry-run) or delete (--yes) every recognised text
                       line of every project (the library workers must be running)
+
+Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
+  identity-text purge --project SLUG [--dry-run | --yes]
+                      Report (default, or --dry-run) or remove (--yes) every stored reading of
+                      text on objects of one project; --yes needs OP_IDENTITY_TEXT_MAX_MODE=off
+                      first and the library's mode off (the library workers must be running)
 
 Database (Postgres):
   db backup [--out DIR]

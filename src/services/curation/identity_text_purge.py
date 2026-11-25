@@ -116,6 +116,18 @@ async def purge_chunk(
     }
 
 
+async def count_project(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
+    """What the whole project still holds per sink (:data:`rows.SINKS`): the chunk counts of every page
+    of photos, summed; read only. The dry run prints it and the command checks it is zero afterwards."""
+    totals = dict.fromkeys(rows.SINKS, 0)
+    after = 0
+    while photos := await rows.photo_page(session, project, after, CHUNK):
+        found = await rows.chunk_counts(session, photos, await item_keys_of_photos(session, photos))
+        totals = {sink: totals[sink] + found[sink] for sink in totals}
+        after = photos[-1]
+    return totals
+
+
 async def run_purge_job(ctx: JobContext) -> dict[str, int]:
     """``identity_text_purge``: chunks of photos in key order, each its own transaction; the numbers
     of the whole job (:data:`NAMES`)."""

@@ -443,6 +443,10 @@ main() {
             load_cli_core_lib
             cmd_ocr "$@"
             ;;
+        identity-text)
+            load_cli_core_lib
+            cmd_identity_text "$@"
+            ;;
         db)
             load_cli_db_lib
             cmd_db "$@"

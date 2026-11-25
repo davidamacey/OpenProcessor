@@ -271,6 +271,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/curation/run_probe.py" = ["E402"]
 "scripts/curation/worker/__main__.py" = ["E402"]
 "scripts/purge_face_data.py" = ["E402"]
+"scripts/purge_identity_text.py" = ["E402"]
 "scripts/purge_text_data.py" = ["E402"]
 "scripts/validation/validate_models.py" = ["E402"]
 # The whitelist is read by vulture, never run: each line is a bare attribute read on purpose.

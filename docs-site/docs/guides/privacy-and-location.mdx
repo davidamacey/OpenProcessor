@@ -66,7 +66,7 @@ your network.
 ## Purge commands
 
 Stored faces and recognized text are label data that anyone who can reach the API
-can read. Two command-line purges empty them; there is no purge route, because
+can read. Command-line purges empty them; there is no purge route, because
 the API has no authentication:
 
 ```bash
@@ -74,8 +74,11 @@ the API has no authentication:
 ./openprocessor faces purge --yes         # needs OP_FACES_ENABLED=false first
 ./openprocessor ocr purge --dry-run
 ./openprocessor ocr purge --yes
+./openprocessor identity-text purge --project SLUG --dry-run
+./openprocessor identity-text purge --project SLUG --yes   # needs OP_IDENTITY_TEXT_MAX_MODE=off first
 ```
 
-`ocr purge` empties the core text index. Both write a counts-only record to the
-`privacy_purges` table. They do not reach backups you
+`ocr purge` empties the core text index. `identity-text purge` removes the readings of text on
+objects (plates and the like) of one project that a library in `raw` mode stored. All write a
+counts-only record to the `privacy_purges` table. They do not reach backups you
 took yourself. Details: `SECURITY.md` in the repository.

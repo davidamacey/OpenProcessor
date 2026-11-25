@@ -236,3 +236,22 @@ async def test_a_finished_row_is_not_run_again(job: dict[str, Any]) -> None:
     await purge.run_purge_job(FakeCtx())  # type: ignore[arg-type]
     assert job['after'] == []
     assert job['finished'] == []
+
+
+@pytest.mark.asyncio
+async def test_the_project_count_adds_every_page_of_photos(
+    job: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = iter([{**ZERO, 'box_texts': 2}, {**ZERO, 'box_texts': 1, 'lines': 4}])
+
+    async def counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return next(found)
+
+    async def items(_session: Any, photos: list[int]) -> list[int]:
+        return photos
+
+    monkeypatch.setattr(purge.rows, 'chunk_counts', counts)
+    monkeypatch.setattr(purge, 'item_keys_of_photos', items)
+    total = await purge.count_project(None, PROJECT)  # type: ignore[arg-type]
+    assert job['after'] == [0, 2, 3]
+    assert (total['box_texts'], total['lines'], total['box_state']) == (3, 4, 0)

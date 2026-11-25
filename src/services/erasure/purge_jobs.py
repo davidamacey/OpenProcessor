@@ -40,7 +40,8 @@ async def _projects(find: Callable[..., Awaitable[list[uuid.UUID]]]) -> list[uui
         return sorted(await find(session))
 
 
-async def _wait(project: uuid.UUID, job_id: uuid.UUID, deadline: float) -> JobView:
+async def wait_for(project: uuid.UUID, job_id: uuid.UUID, deadline: float) -> JobView:
+    """Poll the job every ``POLL_S`` until it ends; ``deadline`` is a point on the event loop's clock."""
     loop = asyncio.get_running_loop()
     while True:
         async with async_session_factory()() as session:
@@ -64,7 +65,7 @@ async def purge_everywhere(
             started = await start_job(
                 session, KIND, project, params={'subject': subject}, requested_by=REQUESTER
             )
-        view = await _wait(project, started.job.id, deadline)
+        view = await wait_for(project, started.job.id, deadline)
         if view.status != js.COMPLETED:
             msg = f'job {view.id} ended {view.status}: {view.error_message or "no message"}'
             raise PurgeFailedError(msg)
