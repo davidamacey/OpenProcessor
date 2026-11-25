@@ -3,6 +3,7 @@ against an in-memory config index."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -36,6 +37,7 @@ def record(slug: str) -> ProjectRecord:
         updated_at=now,
         origin=None,
         resources=resources_for_new(slug, base_curation_config()),
+        id=uuid.uuid4(),
     )
 
 

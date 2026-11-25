@@ -4,7 +4,7 @@ target, drafts are never promoted, and a conflicting target is refused before an
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from config_store import memory_config
@@ -25,6 +25,18 @@ from src.services.projects.clone_validate import _validate_clone
 
 
 pytestmark = [pytest.mark.unbound, pytest.mark.usefixtures('isolated_state')]
+
+
+@pytest.fixture(autouse=True)
+def policy_copy(monkeypatch) -> AsyncMock:
+    """The text-on-an-object mode lives in the database; this index-only flow records the call
+    (the copy itself is proven in ``tests/db/test_identity_text_policy_db.py``)."""
+    from src.services.projects import clone_settings
+
+    copy = AsyncMock(return_value=False)
+    monkeypatch.setattr(clone_settings, 'clone_policy', copy)
+    monkeypatch.setattr(clone_settings, 'async_session_factory', MagicMock())
+    return copy
 
 
 async def _target_state(client, target):
@@ -64,6 +76,16 @@ async def test_clone_settings_flow_copies_the_activated_body(monkeypatch, axes):
     act, _cur, active_body, _ = await _target_state(client, target)
     print('target act', act and (act['name'], act['revision']), 'body', active_body)
     assert active_body == {'class_system': 'R1'}
+
+
+@pytest.mark.asyncio
+async def test_clone_settings_copies_the_text_mode_from_the_source_row_to_the_target_row(
+    monkeypatch, policy_copy
+):
+    source, target = record('alpha'), record('beta')
+    await _clone(Fake(), source, target, monkeypatch, axes=None)
+    policy_copy.assert_awaited_once()
+    assert policy_copy.await_args.args[1:] == (source.id, target.id)
 
 
 @pytest.mark.asyncio
