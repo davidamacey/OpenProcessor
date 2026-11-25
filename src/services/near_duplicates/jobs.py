@@ -60,7 +60,7 @@ async def _ranked(env: Env, run_id: uuid.UUID) -> None:
     """After an image run: store the automatic top of every group the run left without one (the
     stacks of the library, :mod:`src.services.library.stack_ranking`)."""
     if env.plan.level == 'image':
-        await rank_stacks(env, run_id)
+        await rank_stacks(env.scope, env.project_id, run_id)
 
 
 def _chained(result: dict[str, Any], item_job: uuid.UUID | None) -> dict[str, Any]:

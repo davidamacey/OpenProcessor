@@ -182,19 +182,25 @@ async def group_members(session: AsyncSession, group_id: uuid.UUID) -> list[int]
 
 
 async def groups_needing_a_top(
-    session: AsyncSession, run_id: uuid.UUID, after: uuid.UUID | None, limit: int
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    after: uuid.UUID | None,
+    limit: int,
+    *,
+    redo: bool = False,
 ) -> list[tuple[uuid.UUID, list[int]]]:
-    """Up to ``limit`` dedup groups of the run with no stored automatic top, by group id after
-    ``after``, each with its members: what the ranking after a run reads."""
+    """Up to ``limit`` dedup groups of the run with no stored automatic top (every group when
+    ``redo``), by group id after ``after``, each with its members: what the ranking reads."""
     found = await session.execute(
         text(
             'SELECT g.id, array_agg(nm.member_id ORDER BY nm.member_id) AS members '
             "FROM (SELECT id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
-            'AND auto_top_key IS NULL AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) '
+            'AND (:redo OR auto_top_key IS NULL) '
+            'AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) '
             'ORDER BY id LIMIT :lim) g JOIN near_dup_members nm ON nm.group_id = g.id '
             'GROUP BY g.id ORDER BY g.id'
         ),
-        {'run': run_id, 'after': after, 'lim': limit},
+        {'run': run_id, 'after': after, 'lim': limit, 'redo': redo},
     )
     return [(r[0], [int(k) for k in r[1]]) for r in found]
 

@@ -51,6 +51,7 @@ TASK_MODULES = (
     'src.tasks.library_places',
     'src.tasks.library_events',
     'src.tasks.library_calendar',
+    'src.tasks.library_stack_rank',
 )
 
 app = build_app(TASK_MODULES)

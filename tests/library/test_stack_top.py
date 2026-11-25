@@ -14,10 +14,9 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
-import psycopg
 import pytest
-from _exclusion_worlds import _analyser, _sql, create_person_rule
-from _research_seed import make_profile
+from _exclusion_worlds import _sql, create_person_rule
+from _stack_worlds import GROUP_A, GROUP_B, seed_run as _seed_run, set_signals as _sharpness
 from sqlalchemy import text
 
 from src.core.exceptions import RequestRejectedError
@@ -40,7 +39,7 @@ from src.services.near_duplicates.grouping import copied, with_lineage
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping
+    from collections.abc import AsyncIterator
 
 PROJECT = uuid.uuid4()
 RUN = uuid.uuid4()
@@ -203,54 +202,6 @@ def test_the_pick_is_a_stack_operation_with_its_own_sentence() -> None:
 
 
 # --- database tests (pending the wave run) --------------------------------------------------------
-
-GROUP_A, GROUP_B = (0, 1, 2), (3, 4, 5)
-"""Positions in ``world['keys']``: A holds Ana's two photos and one more, B three others."""
-
-
-def _seed_run(world: dict[str, Any], groups: list[tuple[int, ...]]) -> list[uuid.UUID]:
-    """A current image run holding ``groups`` (positions in ``world['keys']``); their lineage ids."""
-    pg, project, keys = world['pg'], world['project'], world['keys']
-    lineages = []
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        profile = make_profile(conn, project, 'near_dup_profile')
-        made = conn.execute(
-            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-            "algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, 'image', "
-            "'full', 'current', '{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
-            (project, *profile),
-        ).fetchone()
-        assert made is not None
-        run = made[0]
-        for members in groups:
-            lineage = uuid.uuid4()
-            lineages.append(lineage)
-            row = conn.execute(
-                'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-                "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, "
-                '0.97, 0.97) RETURNING id',
-                (run, lineage, keys[members[0]], len(members)),
-            ).fetchone()
-            assert row is not None
-            group = row[0]
-            for m in members:
-                conn.execute(
-                    'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, '
-                    "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, 0.97)",
-                    (run, keys[m], group, m == members[0]),
-                )
-    return lineages
-
-
-def _sharpness(world: dict[str, Any], values: Mapping[int, float]) -> None:
-    analyser = _analyser(world['pg'], 'signals')
-    for position, value in values.items():
-        _sql(
-            world['pg'],
-            'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness) '
-            'VALUES (%s, %s, %s, %s)',
-            world['keys'][position], world['project'], analyser, value,
-        )  # fmt: skip
 
 
 async def _open(world: dict[str, Any], lineage: uuid.UUID) -> Any:

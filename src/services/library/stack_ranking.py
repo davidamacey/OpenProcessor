@@ -11,17 +11,19 @@ of all the groups of a batch are read in a few statements, never one per member.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_stacks as repo, meaning_reads
+from src.db.repos import library_stacks as repo, meaning_reads, near_dup as near_dup_repo
 from src.domain.stack_pick import Member, rank
+from src.services.jobs.bound import bound_job_project
 from src.services.library import culling_profile
 
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-    from src.services.near_duplicates.runs import Env
+    from src.services.near_duplicates.runs import SessionScope
+    from src.tasks.runtime.context import JobContext
 
 GROUPS_PER_BATCH = 500
 
@@ -57,21 +59,46 @@ def top_of_each(
     return tops
 
 
-async def rank_stacks(env: Env, run_id: uuid.UUID) -> int:
-    """Store the automatic top of every dedup group of ``run_id`` that has none; how many were stored."""
-    async with env.scope() as session:
-        weights = (await culling_profile.load(session, env.project_id)).body.weights.model_dump()
+async def rank_stacks(
+    scope: SessionScope, project_id: uuid.UUID, run_id: uuid.UUID, *, redo: bool = False
+) -> int:
+    """Store the automatic top of every dedup group of ``run_id`` that has none (every group when
+    ``redo``: the profile's weights changed); how many were stored."""
+    async with scope() as session:
+        weights = (await culling_profile.load(session, project_id)).body.weights.model_dump()
     stored = 0
     after: uuid.UUID | None = None
     while True:
-        async with env.scope() as session:
-            groups = await repo.groups_needing_a_top(session, run_id, after, GROUPS_PER_BATCH)
+        async with scope() as session:
+            groups = await repo.groups_needing_a_top(
+                session, run_id, after, GROUPS_PER_BATCH, redo=redo
+            )
             if not groups:
                 return stored
             keys = sorted({k for _gid, members in groups for k in members})
             facts = await repo.member_facts(session, keys)
-            utility = await meaning_reads.utility_photo_keys(session, env.project_id, keys)
+            utility = await meaning_reads.utility_photo_keys(session, project_id, keys)
             stored += await repo.set_auto_tops(
                 session, top_of_each(groups, facts, utility, weights)
             )
         after = groups[-1][0]
+
+
+async def run_rank_job(ctx: JobContext) -> dict[str, Any]:
+    """``library_stack_rank``: every group of the current image run ranked again under the profile's
+    weights. A profile saved while the pass runs makes it go round once more, so the stored tops end up
+    under the revision that was current when it finished."""
+    stored = 0
+    async with bound_job_project(ctx) as project:
+        while not ctx.cancelled():
+            async with ctx.session() as session:
+                revision = (await culling_profile.load(session, project)).revision
+                run = await near_dup_repo.current_run(session, project, 'image')
+            if run is None:
+                return {'groups': stored, 'reason': 'no_image_run'}
+            stored += await rank_stacks(ctx.session, project, run.id, redo=True)
+            await ctx.progress(stored, None, 'stacks', {'groups': stored})
+            async with ctx.session() as session:
+                if (await culling_profile.load(session, project)).revision == revision:
+                    break
+    return {'groups': stored}

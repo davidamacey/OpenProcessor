@@ -39,7 +39,9 @@ class CullingThresholds(_Strict):
         default=DEFAULT_EXPOSURE_MAX,
         ge=0,
         le=1,
-        description='The share of dark or bright clipped pixels above which a reject is suggested.',
+        description='The share of dark or bright clipped pixels above which the reason `many clipped '
+        'pixels` is added to a photo that is suggested as a reject for another reason (a blur, a '
+        'near-copy or a screenshot). It finds no photo by itself.',
     )
     duplicate_of_top: bool = Field(
         default=True,

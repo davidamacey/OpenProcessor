@@ -23,7 +23,7 @@ from _storage_seed import analyser
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
-from src.db.repos import library_stacks as repo
+from src.db.repos import library_culling as culling, library_stacks as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
@@ -247,6 +247,44 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 'revision of a stack',
                 'pk_photo_state',
                 repo.members_revision(session, members),
+            )
+            blurry = await step(
+                'culling: blurry photos',
+                'ix_photo_signals_blur',
+                culling.blurry_page(session, project, 30.0, None, plain.where, plain.params, 51),
+            )
+            await step(
+                'culling: blurry photos after a cursor',
+                'ix_photo_signals_blur',
+                culling.blurry_page(
+                    session,
+                    project,
+                    30.0,
+                    (blurry[-1].sharpness, blurry[-1].photo_key),
+                    plain.where,
+                    plain.params,
+                    51,
+                ),
+            )
+            await step(
+                'culling: unmarked photos among asked',
+                'pk_photo_state',
+                culling.free_in_view(session, members, plain.where, plain.params),
+            )
+            await step(
+                'culling: signals of photos',
+                'pk_photo_signals',
+                culling.signals_of(session, members),
+            )
+            await step(
+                'culling: groups of photos',
+                'pk_near_dup_members',
+                culling.groups_of_members(session, run, members),
+            )
+            await step(
+                'culling: members of a page of groups',
+                'ix_near_dup_members_group',
+                culling.members_of_groups(session, groups, plain.where, plain.params),
             )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)

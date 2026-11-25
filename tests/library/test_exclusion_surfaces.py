@@ -98,6 +98,7 @@ SURFACE_CASES = {
     'stacks': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
     'stacks/{group_id}': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
     'stacks/{group_id}/top': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
+    'culling/suggestions': 'test_culling: test_a_hidden_photo_is_never_suggested',
 }
 
 
