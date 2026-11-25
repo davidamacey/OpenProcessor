@@ -34,9 +34,15 @@ LIBRARY_OPERATION_KINDS = (
     'media_trash',
     'media_restore',
     'exclusion_rule_delete',
+    'memory_timeline_edit',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+MEMORY_TIMELINE_EDIT = 'memory_timeline_edit'
+"""A person's edit of a memory's slideshow timeline (``PUT {L}/memories/{memory_id}/timeline``): one
+``memory_timeline_set`` claim carrying the operation's id, undone by the gallery's claim walk, which
+brings the previous timeline back."""
 
 EXCLUSION_RULE_DELETE = 'exclusion_rule_delete'
 """An exclusion rule deleted: undone by recreating the rule with its ``rule_id`` and refolding the photos
@@ -129,6 +135,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
+    MEMORY_TIMELINE_EDIT: _fixed("Edited a memory's slideshow"),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no
