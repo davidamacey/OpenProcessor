@@ -201,7 +201,7 @@ async def library_scope(
     policy = None
     if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
-    hide_low_quality = row is not None and library_settings.values_of(row.library).hide_low_quality
+    hide_low_quality = (await library_settings.read_values(session, project_id)).hide_low_quality
     stored = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
     named_persons = set(persons)

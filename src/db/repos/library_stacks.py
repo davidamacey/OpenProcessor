@@ -1,0 +1,341 @@
+"""Reads and writes of the library's stacks: the dedup groups of the current image-level run.
+
+A stack is one ``near_dup_groups`` row of purpose ``dedup`` and its ``near_dup_members`` (a member is a
+``photo_key``). Every read of a person's view takes the conjuncts ``query.build`` made over
+``photo_state s`` (the filter and the exclusion view) as ``where`` with their ``params``, so no stack
+shows a photo the view leaves out, and its size counts only the photos shown. Statements, with the index
+each one reads:
+
+- ``stack_page``: groups of the run in the order of ``ix_near_dup_groups_run (run_id, purpose,
+  member_count DESC, lineage_id)`` that hold at least two photos shown; each count is two probes of
+  ``ix_near_dup_members_group`` joined to ``photo_state`` by its primary key.
+- ``shown_tops``: the groups of one page by ``near_dup_groups`` primary key, their members by
+  ``ix_near_dup_members_group``.
+- ``group_of_lineage``: ``ix_near_dup_groups_lineage``; ``group_members``: ``ix_near_dup_members_group``.
+- ``member_facts``: ``photo_state``, ``photos`` and ``photo_signals`` by primary key, ``faces`` by
+  ``ix_faces_photo_key``.
+- ``set_auto_tops``: one ``UPDATE`` per batch by the groups' primary key.
+- ``replace_by_manual_group`` and ``dissolve``: the groups of the named members by
+  ``near_dup_members`` primary key, deleted by ``near_dup_groups`` primary key (their members cascade).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.db.repos.near_dup import GroupToWrite, new_ids, write_groups
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PAGE_SIZE_CAP = 500
+
+
+@dataclass(frozen=True)
+class GroupRow:
+    group_id: uuid.UUID
+    lineage_id: uuid.UUID
+    member_count: int
+    auto_top_key: int | None
+    representative_id: int
+
+
+@dataclass(frozen=True)
+class ShownTop:
+    """One group of a page: the photo that stands for it among those shown, whether a person picked
+    it, and how many photos of the group are shown."""
+
+    group_id: uuid.UUID
+    photo_key: int
+    picked: bool
+    size: int
+
+
+@dataclass(frozen=True)
+class MemberFacts:
+    """What the tiers read of one photo, as stored."""
+
+    photo_key: int
+    pixels: int
+    taken: dt.datetime | None
+    sharpness: float | None
+    exposure: float | None
+    face_sharpness: float | None
+    face_side_px: int | None
+    shown: bool
+    """In the default list: not trashed, hidden or archived."""
+    pick_group: uuid.UUID | None
+    """The stack this photo was picked as the top of (``photo_state.stack_pick_group``)."""
+
+
+def _rows(found: Any) -> list[Any]:
+    return list(found.mappings())
+
+
+async def stack_page(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    after: tuple[int, uuid.UUID] | None,
+    limit: int,
+) -> list[GroupRow]:
+    """Up to ``limit`` groups of the run after ``after`` (the last row's member count and lineage
+    id), largest first, that hold at least two photos ``where`` keeps."""
+    keyset = ''
+    bound: dict[str, Any] = {**params, 'stk_run': run_id, 'stk_lim': min(limit, PAGE_SIZE_CAP + 1)}
+    if after is not None:
+        keyset = 'AND (g.member_count < :stk_mc OR (g.member_count = :stk_mc AND g.lineage_id > :stk_lid)) '
+        bound |= {'stk_mc': after[0], 'stk_lid': after[1]}
+    sql = (
+        'SELECT g.id AS group_id, g.lineage_id, g.member_count, g.auto_top_key, g.representative_id '  # nosec B608  constant fragments; values are bound
+        "FROM near_dup_groups g WHERE g.run_id = :stk_run AND g.purpose = 'dedup' "
+        f'{keyset}'
+        'AND (SELECT count(*) FROM (SELECT 1 FROM near_dup_members nm '
+        'JOIN photo_state s ON s.photo_key = nm.member_id '
+        f'WHERE nm.group_id = g.id AND {" AND ".join(where)} LIMIT 2) v) = 2 '
+        'ORDER BY g.member_count DESC, g.lineage_id LIMIT :stk_lim'
+    )
+    found = await session.execute(text(sql), bound)
+    return [
+        GroupRow(r.group_id, r.lineage_id, r.member_count, r.auto_top_key, r.representative_id)
+        for r in _rows(found)
+    ]
+
+
+async def count_stacks(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    cap: int,
+) -> int:
+    """How many groups of the run hold two photos ``where`` keeps, counted up to ``cap``."""
+    sql = (
+        'SELECT count(*) FROM (SELECT 1 FROM near_dup_groups g '  # nosec B608  constant fragments; values are bound
+        "WHERE g.run_id = :stk_run AND g.purpose = 'dedup' "
+        'AND (SELECT count(*) FROM (SELECT 1 FROM near_dup_members nm '
+        'JOIN photo_state s ON s.photo_key = nm.member_id '
+        f'WHERE nm.group_id = g.id AND {" AND ".join(where)} LIMIT 2) v) = 2 LIMIT :stk_cap) c'
+    )
+    found = await session.execute(text(sql), {**params, 'stk_run': run_id, 'stk_cap': cap})
+    return int(found.scalar_one())
+
+
+async def shown_tops(
+    session: AsyncSession,
+    group_ids: Sequence[uuid.UUID],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[uuid.UUID, ShownTop]:
+    """The photo that stands for each group among the photos ``where`` keeps: the person's pick, else
+    the stored automatic top, else the representative, else the lowest key shown."""
+    sql = (
+        'SELECT DISTINCT ON (v.group_id) v.group_id, v.photo_key, v.picked, v.size FROM ('  # nosec B608  constant fragments; values are bound
+        'SELECT nm.group_id, nm.member_id AS photo_key, '
+        'COALESCE(s.stack_pick_group = g.lineage_id, false) AS picked, '
+        'nm.member_id = COALESCE(g.auto_top_key, g.representative_id) AS auto, '
+        'count(*) OVER (PARTITION BY nm.group_id) AS size '
+        'FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '
+        'JOIN photo_state s ON s.photo_key = nm.member_id '
+        f'WHERE nm.group_id = ANY(:stk_groups) AND {" AND ".join(where)}) v '
+        'ORDER BY v.group_id, v.picked DESC, v.auto DESC, v.photo_key'
+    )
+    found = await session.execute(text(sql), {**params, 'stk_groups': list(group_ids)})
+    return {r.group_id: ShownTop(r.group_id, r.photo_key, r.picked, r.size) for r in _rows(found)}
+
+
+async def group_of_lineage(
+    session: AsyncSession, run_id: uuid.UUID, lineage_id: uuid.UUID
+) -> GroupRow | None:
+    """The dedup group of the run with this lineage id."""
+    found = await session.execute(
+        text(
+            'SELECT id AS group_id, lineage_id, member_count, auto_top_key, representative_id '
+            "FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' AND lineage_id = :l"
+        ),
+        {'run': run_id, 'l': lineage_id},
+    )
+    r = found.mappings().first()
+    if r is None:
+        return None
+    return GroupRow(
+        r['group_id'], r['lineage_id'], r['member_count'], r['auto_top_key'], r['representative_id']
+    )
+
+
+async def group_members(session: AsyncSession, group_id: uuid.UUID) -> list[int]:
+    """The photo keys of a group, ascending."""
+    found = await session.execute(
+        text('SELECT member_id FROM near_dup_members WHERE group_id = :g ORDER BY member_id'),
+        {'g': group_id},
+    )
+    return [int(r[0]) for r in found]
+
+
+async def groups_needing_a_top(
+    session: AsyncSession, run_id: uuid.UUID, after: uuid.UUID | None, limit: int
+) -> list[tuple[uuid.UUID, list[int]]]:
+    """Up to ``limit`` dedup groups of the run with no stored automatic top, by group id after
+    ``after``, each with its members: what the ranking after a run reads."""
+    found = await session.execute(
+        text(
+            'SELECT g.id, array_agg(nm.member_id ORDER BY nm.member_id) AS members '
+            "FROM (SELECT id FROM near_dup_groups WHERE run_id = :run AND purpose = 'dedup' "
+            'AND auto_top_key IS NULL AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) '
+            'ORDER BY id LIMIT :lim) g JOIN near_dup_members nm ON nm.group_id = g.id '
+            'GROUP BY g.id ORDER BY g.id'
+        ),
+        {'run': run_id, 'after': after, 'lim': limit},
+    )
+    return [(r[0], [int(k) for k in r[1]]) for r in found]
+
+
+async def member_facts(
+    session: AsyncSession,
+    photo_keys: Sequence[int],
+    where: Sequence[str] = (),
+    params: Mapping[str, Any] | None = None,
+) -> dict[int, MemberFacts]:
+    """The facts the tiers read for ``photo_keys`` (the ones ``where`` keeps, when given): size,
+    capture time, whole-photo sharpness and exposure, mean face sharpness, largest face side."""
+    keep = ''.join(f' AND {w}' for w in where)
+    sql = (
+        'SELECT s.photo_key, p.width * p.height AS pixels, s.taken_local, sg.sharpness, '  # nosec B608  constant fragments; values are bound
+        'sg.exposure, f.face_sharpness, f.face_side_px, '
+        '(s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived) AS shown, '
+        's.stack_pick_group AS pick_group '
+        'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
+        'LEFT JOIN photo_signals sg ON sg.photo_key = s.photo_key '
+        'LEFT JOIN LATERAL (SELECT avg(fc.sharpness) AS face_sharpness, max(fc.side_px) AS face_side_px '
+        'FROM faces fc WHERE fc.photo_key = s.photo_key) f ON true '
+        f'WHERE s.photo_key = ANY(:stk_keys){keep}'
+    )
+    found = await session.execute(text(sql), {**(params or {}), 'stk_keys': list(photo_keys)})
+    return {
+        r.photo_key: MemberFacts(
+            r.photo_key,
+            int(r.pixels),
+            r.taken_local,
+            None if r.sharpness is None else float(r.sharpness),
+            None if r.exposure is None else float(r.exposure),
+            None if r.face_sharpness is None else float(r.face_sharpness),
+            None if r.face_side_px is None else int(r.face_side_px),
+            bool(r.shown),
+            r.pick_group,
+        )
+        for r in _rows(found)
+    }
+
+
+async def members_revision(session: AsyncSession, photo_keys: Sequence[int]) -> int:
+    """The sum of the members' ``photo_state.revision`` (each counts its claims and withdraws): a
+    number that changes whenever any member gets a claim, the stack's revision for a person's edit."""
+    found = await session.execute(
+        text('SELECT COALESCE(sum(revision), 0) FROM photo_state WHERE photo_key = ANY(:keys)'),
+        {'keys': list(photo_keys)},
+    )
+    return int(found.scalar_one())
+
+
+async def set_auto_tops(session: AsyncSession, tops: Mapping[uuid.UUID, int]) -> int:
+    """Store the automatic top of each group (``group id`` to ``photo key``), one statement."""
+    if not tops:
+        return 0
+    result = await session.execute(
+        text(
+            'UPDATE near_dup_groups g SET auto_top_key = t.top FROM '
+            'unnest(CAST(:groups AS uuid[]), CAST(:tops AS bigint[])) AS t(id, top) WHERE g.id = t.id'
+        ),
+        {'groups': list(tops), 'tops': list(tops.values())},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def live_pick_claims(
+    session: AsyncSession, photo_keys: Sequence[int], lineage_id: uuid.UUID
+) -> list[int]:
+    """The claim ids of the live ``stack_pick_set`` claims for this stack on ``photo_keys``
+    (``ix_claims_photo``)."""
+    found = await session.execute(
+        text(
+            "SELECT c.claim_id FROM claims c WHERE c.photo_key = ANY(:keys) AND c.kind = 'stack_pick_set' "
+            "AND c.payload ->> 'group_id' = :lineage "
+            'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id) '
+            'ORDER BY c.claim_id'
+        ),
+        {'keys': list(photo_keys), 'lineage': str(lineage_id)},
+    )
+    return [int(r[0]) for r in found]
+
+
+async def groups_holding(
+    session: AsyncSession, run_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[uuid.UUID, list[int]]:
+    """The dedup groups of the run that hold any of ``photo_keys``, with every member of each."""
+    found = await session.execute(
+        text(
+            'SELECT g.id, array_agg(m.member_id ORDER BY m.member_id) AS members '
+            'FROM (SELECT DISTINCT group_id FROM near_dup_members WHERE run_id = :run '
+            "AND purpose = 'dedup' AND member_id = ANY(:keys)) h "
+            'JOIN near_dup_groups g ON g.id = h.group_id '
+            'JOIN near_dup_members m ON m.group_id = g.id GROUP BY g.id'
+        ),
+        {'run': run_id, 'keys': list(photo_keys)},
+    )
+    return {r[0]: [int(k) for k in r[1]] for r in found}
+
+
+async def delete_groups(session: AsyncSession, group_ids: Sequence[uuid.UUID]) -> None:
+    """Delete groups; their members go with them (cascade)."""
+    if group_ids:
+        await session.execute(
+            text('DELETE FROM near_dup_groups WHERE id = ANY(:ids)'), {'ids': list(group_ids)}
+        )
+
+
+async def write_manual_group(
+    session: AsyncSession, run_id: uuid.UUID, members: Sequence[int]
+) -> uuid.UUID:
+    """A person's group in the run: every member at cosine 1.0 (a person said they are the same), the
+    lowest key the representative, a new lineage id. Returns the lineage id."""
+    (lineage,) = await new_ids(session, 1)
+    ordered = sorted(members)
+    group = GroupToWrite(
+        lineage_id=lineage,
+        representative_id=ordered[0],
+        members=ordered,
+        cosine_to_rep=dict.fromkeys(ordered, 1.0),
+        min_edge_cosine=1.0,
+        min_cosine_to_rep=1.0,
+    )
+    await write_groups(session, run_id, 'dedup', [group])
+    return lineage
+
+
+__all__ = [
+    'GroupRow',
+    'MemberFacts',
+    'ShownTop',
+    'count_stacks',
+    'delete_groups',
+    'group_members',
+    'group_of_lineage',
+    'groups_holding',
+    'groups_needing_a_top',
+    'live_pick_claims',
+    'member_facts',
+    'members_revision',
+    'set_auto_tops',
+    'shown_tops',
+    'stack_page',
+    'write_manual_group',
+]

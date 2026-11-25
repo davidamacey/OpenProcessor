@@ -45,6 +45,8 @@ TIER_LABELS: Final[Mapping[str, str]] = {
     'taken': 'Taken first',
 }
 """The sentence served for a tier a member wins at."""
+PICKED_LABEL: Final = 'Your pick'
+"""The sentence served first for a member a person chose as the top."""
 TIER_HELP: Final[Mapping[str, str]] = {
     'utility': 'A photo that is a screenshot or a document ranks below one that is not.',
     'face_sharpness': 'Higher mean sharpness of the faces; a photo with no face ranks last.',

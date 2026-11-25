@@ -5,11 +5,13 @@ A stack is a group of purpose ``dedup`` of the current near-duplicate run at the
 group of that run, or that is the top of its group: the photo a person picked (its
 ``photo_state.stack_pick_group`` is the group's lineage id), else the automatic top the ranking
 stored after the run (``near_dup_groups.auto_top_key``), else the group's representative while the
-run is not ranked yet. A pick whose photo has left the group no longer counts.
+run is not ranked yet. A pick whose photo has left the group no longer counts. When the top itself is
+not in the default list (trashed, hidden or archived) the stack falls apart into its members that are,
+until the next ranking: a photo is never lost from the timeline by collapsing.
 
 Every probe is by primary key: the member row by ``(run_id, purpose, member_id)``, its group by
-``near_dup_groups`` primary key, and, only for a photo that is its group's automatic top, the members
-of that one group by ``ix_near_dup_members_group`` joined to ``photo_state`` by its primary key. The
+``near_dup_groups`` primary key, the group's members by ``ix_near_dup_members_group`` joined to
+``photo_state`` by its primary key (the person's pick), and the top's own ``photo_state`` row. The
 tests are TRUE or FALSE, never NULL. The family serves no rule field: collapsing is a way to show a
 list, not something a smart album keeps.
 """
@@ -43,12 +45,14 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
         '(NOT EXISTS (SELECT 1 FROM near_dup_members nm '  # nosec B608  constant fragments; values are bound
         f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key) "
         'OR EXISTS (SELECT 1 FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '
-        f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key "
-        'AND (s.stack_pick_group = g.lineage_id '
-        'OR (s.photo_key = COALESCE(g.auto_top_key, g.representative_id) '
-        'AND NOT EXISTS (SELECT 1 FROM near_dup_members pm '
+        'CROSS JOIN LATERAL (SELECT COALESCE((SELECT pm.member_id FROM near_dup_members pm '
         'JOIN photo_state ps ON ps.photo_key = pm.member_id '
-        'WHERE pm.group_id = g.id AND ps.stack_pick_group = g.lineage_id)))))'
+        'WHERE pm.group_id = g.id AND ps.stack_pick_group = g.lineage_id '
+        'ORDER BY pm.member_id LIMIT 1), g.auto_top_key, g.representative_id) AS top_key) t '
+        f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key "
+        'AND (s.photo_key = t.top_key OR NOT EXISTS (SELECT 1 FROM photo_state ts '
+        'WHERE ts.photo_key = t.top_key AND ts.trashed_at IS NULL AND NOT ts.hidden '
+        'AND NOT ts.archived))))'
     )
 
 

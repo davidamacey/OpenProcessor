@@ -14,9 +14,9 @@ from src.domain.library_operations import (
 )
 
 
-def test_the_eighteen_kinds_are_label_operation_kinds() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 18
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 18
+def test_the_twenty_kinds_are_label_operation_kinds() -> None:
+    assert len(LIBRARY_OPERATION_KINDS) == 20
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 20
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -48,6 +48,10 @@ def test_the_caps_keep_a_longer_history_of_one_photo_acts() -> None:
         ('annotate', {'n_photos': 7}, 'Changed the marks of 7 photos'),
         ('trash', {'n_photos': 40}, 'Moved 40 photos to the trash'),
         ('restore', {'n_photos': 2}, 'Restored 2 photos from the trash'),
+        ('stack_edit', {'step': 'top', 'n_photos': 1}, 'Set the best pick of a stack'),
+        ('stack_edit', {'step': 'make', 'n_photos': 3}, 'Made a stack of 3 photos'),
+        ('stack_edit', {'step': 'unstack', 'n_photos': 1}, 'Broke a stack of 1 photo'),
+        ('stack_edit', {'n_photos': 2}, 'Edited a stack'),
     ],
 )
 def test_the_sentence_of_an_operation(kind: str, params: dict, line: str) -> None:

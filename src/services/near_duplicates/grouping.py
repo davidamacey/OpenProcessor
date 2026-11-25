@@ -111,7 +111,8 @@ def with_lineage(
 
 
 def copied(group: StoredGroup) -> GroupToWrite:
-    """An untouched parent group, carried into an incremental run with its lineage."""
+    """An untouched parent group, carried into an incremental run with its lineage and its stored
+    automatic top (its members did not change, so the ranking need not run again)."""
     return GroupToWrite(
         lineage_id=group.lineage_id,
         representative_id=group.representative_id,
@@ -119,4 +120,5 @@ def copied(group: StoredGroup) -> GroupToWrite:
         cosine_to_rep=group.cosine_to_rep,
         min_edge_cosine=group.min_edge_cosine,
         min_cosine_to_rep=group.min_cosine_to_rep,
+        auto_top_key=group.auto_top_key,
     )

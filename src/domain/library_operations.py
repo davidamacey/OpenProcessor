@@ -34,6 +34,7 @@ LIBRARY_OPERATION_KINDS = (
     'media_trash',
     'media_restore',
     'exclusion_rule_delete',
+    'stack_edit',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -100,6 +101,18 @@ def _annotate(params: Mapping[str, Any]) -> str:
     return f'Changed the marks of {_photos(params)}'
 
 
+_STACK_WORDS: dict[str, str] = {
+    'top': 'Set the best pick of a stack',
+    'make': 'Made a stack of {photos}',
+    'unstack': 'Broke a stack of {photos}',
+}
+
+
+def _stack_edit(params: Mapping[str, Any]) -> str:
+    template = _STACK_WORDS.get(str(params.get('step')), 'Edited a stack')
+    return template.format(photos=_photos(params))
+
+
 def _media(template: str) -> Sentence:
     def sentence(params: Mapping[str, Any]) -> str:
         n = photo_count(params)
@@ -129,6 +142,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
+    'stack_edit': _stack_edit,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

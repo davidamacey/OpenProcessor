@@ -30,9 +30,15 @@ def test_a_collapsed_list_keeps_unstacked_photos_and_the_top_of_each_stack() -> 
     sql = ' AND '.join(built.where)
     assert 'near_dup_members' in sql
     assert "purpose = 'dedup'" in sql
-    assert 'COALESCE(g.auto_top_key, g.representative_id)' in sql
-    assert 's.stack_pick_group = g.lineage_id' in sql
+    assert 'g.auto_top_key, g.representative_id' in sql
+    assert 'ps.stack_pick_group = g.lineage_id' in sql
     assert RUN in built.params.values()
+
+
+def test_a_stack_whose_top_is_not_in_the_list_falls_apart_instead_of_vanishing() -> None:
+    sql = _where(LibraryFilterSpec(collapse_stacks=True), _scope(stack_run_id=RUN))
+    assert 's.photo_key = t.top_key OR NOT EXISTS (SELECT 1 FROM photo_state ts' in sql
+    assert 'ts.trashed_at IS NULL AND NOT ts.hidden AND NOT ts.archived' in sql
 
 
 def test_a_person_pick_beats_the_automatic_top_only_while_it_is_in_the_group() -> None:
