@@ -87,6 +87,16 @@ search, map, table, clusters, review, export, training and the rest) answer a li
 `project_is_library`; a library keeps its settings, jobs, location policy, near-duplicates, ingest,
 class registry and config documents.
 
+## Photos that are several files
+
+A photo can be several files: a RAW beside its JPEG (same folder, same name, capture times within two
+seconds), an edited render (`IMG_E1234` for `IMG_1234`), a Live Photo's clip, an edit recipe or a sidecar.
+They stay one photo in the timeline. The photo's info panel lists every file of it with the name, the kind
+(JPEG, CR2, ...), the size and a Download link for each, as the files are stored: `GET
+.../library/photos/{image_id}` serves `file_size_bytes` and `file_format` for the photo's own file and
+`size_bytes` and `format` for each entry of `files`; `GET .../library/photos/{image_id}/files/{role}` sends
+a member.
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking

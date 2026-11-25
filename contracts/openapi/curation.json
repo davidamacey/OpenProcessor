@@ -30304,13 +30304,17 @@
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
               }
             ],
+            "file_format": "JPEG",
             "file_name": "IMG_0042.JPG",
+            "file_size_bytes": 4200000,
             "file_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/file",
             "files": [
               {
                 "display_name": "IMG_0042.RAF",
+                "format": "RAF",
                 "path": "/curation/files/raw",
-                "role": "raw"
+                "role": "raw",
+                "size_bytes": 25400000
               }
             ],
             "folder": "Trips/2019",
@@ -30395,9 +30399,19 @@
             "title": "Faces",
             "type": "array"
           },
+          "file_format": {
+            "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
+            "title": "File Format",
+            "type": "string"
+          },
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "file_size_bytes": {
+            "description": "The size of the photo's own (original) file in bytes.",
+            "title": "File Size Bytes",
+            "type": "integer"
           },
           "file_url": {
             "title": "File Url",
@@ -30518,6 +30532,8 @@
         "required": [
           "image_id",
           "file_name",
+          "file_size_bytes",
+          "file_format",
           "folder",
           "source_state",
           "width",
@@ -30612,13 +30628,20 @@
         "examples": [
           {
             "display_name": "IMG_0042.RAF",
+            "format": "RAF",
             "path": "/curation/files/raw",
-            "role": "raw"
+            "role": "raw",
+            "size_bytes": 25400000
           }
         ],
         "properties": {
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "format": {
+            "description": "The kind of file in words: JPEG, HEIC, CR2, AAE; empty if none.",
+            "title": "Format",
             "type": "string"
           },
           "path": {
@@ -30636,11 +30659,18 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "size_bytes": {
+            "description": "The size of the file as stored, in bytes.",
+            "title": "Size Bytes",
+            "type": "integer"
           }
         },
         "required": [
           "role",
           "display_name",
+          "size_bytes",
+          "format",
           "path"
         ],
         "title": "PhotoFileWire",

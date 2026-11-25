@@ -591,6 +591,8 @@ export interface PhotoAnnotations {
 export interface PhotoDetail {
   image_id: string;
   file_name: string;
+  file_size_bytes: number;
+  file_format: string;
   folder: string;
   source_state: string;
   width: number;
@@ -624,6 +626,8 @@ export interface PhotoFaceWire {
 export interface PhotoFileWire {
   role: string;
   display_name: string;
+  size_bytes: number;
+  format: string;
   path: string;
 }
 
