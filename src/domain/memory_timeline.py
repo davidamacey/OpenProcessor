@@ -9,8 +9,12 @@ previous one ends); the end card, when the track's licence asks for a credit, fo
 A dissolve of ``transition_s`` starts at the item's ``start_s`` and blends the previous picture into
 this one; the pictures of two items never overlap in time.
 
-Cut placement (plan 30 section 5.1). A shot is held for four beats under 110 BPM and for eight beats
-from 110 BPM on; with no beats it is held ``HOLD_S`` seconds. Each cut is snapped to the nearest beat
+Cut placement (plan 30 section 5.1). The intent of the plan is a shot of about 2 to 2.5 seconds, so a
+shot is held for 2, 4 or 8 beats, whichever count is closest to ``HOLD_TARGET_S`` (2.25 s) at the
+track's tempo; a tie goes to the longer hold (a photo has more time to be read). That gives 4 beats
+at 80, 100 and 120 BPM (3.0, 2.4 and 2.0 s) and 8 beats at 160 BPM (3.0 s), and keeps every cut on a
+beat; a fixed count by a tempo threshold would hold a 109 BPM shot for 2.2 s and a 111 BPM one for
+4.3 s. With no beats a shot is held ``HOLD_S`` seconds. Each cut is snapped to the nearest beat
 after the shot's start, then to the frame grid (``1 / fps``). The first item of a chapter starts on a
 downbeat, and the last item ends on one. A track shorter than the slideshow keeps its beat and bar
 spacing going. A chapter's first item and the first item after the title card dissolve; every other
@@ -37,9 +41,8 @@ VERSION: Final = 1
 FPS: Final = 30
 HOLD_S: Final = 2.4
 """The hold of a shot when the track has no beats."""
-SLOW_BPM: Final = 110.0
-HOLD_BEATS_SLOW: Final = 4
-HOLD_BEATS_FAST: Final = 8
+HOLD_TARGET_S: Final = 2.25
+HOLD_BEATS: Final = (2, 4, 8)
 DISSOLVE_S: Final = 0.5
 TITLE_CARD_S: Final = 3.0
 END_CARD_S: Final = 3.0
@@ -200,6 +203,12 @@ def music_credit(title: str, artist: str, licence: str, attribution: str | None)
     return f'Music: {title} by {artist}, {licence}'
 
 
+def hold_beats(step: float) -> int:
+    """The beats a shot is held for at a beat of ``step`` seconds: the count of :data:`HOLD_BEATS`
+    whose length is closest to :data:`HOLD_TARGET_S`, the longer one on a tie."""
+    return min(HOLD_BEATS, key=lambda n: (round(abs(n * step - HOLD_TARGET_S), 9), -n))
+
+
 def snap_frame(t: float, fps: int = FPS) -> float:
     """``t`` on the frame grid."""
     return round(round(t * fps) / fps, 6)
@@ -219,7 +228,6 @@ class _Grid:
         if not self.usable:
             return
         self.step = statistics.median(b - a for a, b in pairwise(beats))
-        self.bpm = 60.0 / self.step
         bars = sorted(b - music.start_s for b in music.downbeats if b - music.start_s >= 0)
         if len(bars) < 2:
             bars = beats[::BEATS_PER_BAR]
@@ -232,8 +240,7 @@ class _Grid:
 
     @property
     def hold_s(self) -> float:
-        n = HOLD_BEATS_SLOW if self.bpm < SLOW_BPM else HOLD_BEATS_FAST
-        return n * self.step
+        return hold_beats(self.step) * self.step
 
     def beat_near(self, target: float, after: float) -> float:
         return _nearest_after(self.beats, self.step, target, after)

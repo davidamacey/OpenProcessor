@@ -1,0 +1,2 @@
+# Lane L-C4a (chapter 5): the slideshow hold rule changed from a tempo threshold to the beat count nearest to 2.25 s.
+tests/domain/test_memory_timeline.py::test_the_hold_is_four_beats_under_110_bpm_and_eight_from_110	gone: the rule of four beats under 110 BPM and eight from 110 BPM is replaced by the count of 2, 4 or 8 beats nearest to 2.25 s (lane L-C4a; test_the_hold_is_the_beat_count_nearest_to_two_and_a_quarter_seconds)

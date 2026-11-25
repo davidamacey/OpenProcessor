@@ -60,15 +60,32 @@ def test_a_chapter_starts_on_a_downbeat_and_the_slideshow_ends_on_one() -> None:
     assert _near(music.downbeats, last.start_s + last.duration_s) <= FRAME
 
 
-def test_the_hold_is_four_beats_under_110_bpm_and_eight_from_110() -> None:
-    slow = build_timeline(
-        _seeds(3, chapter_every=99), preset='square_1080p', title=None, music=_music(100.0)
+@pytest.mark.parametrize(
+    ('bpm', 'beats', 'seconds'),
+    [
+        (
+            80.0,
+            4,
+            3.0,
+        ),  # 2 beats 1.5 s and 4 beats 3.0 s are 0.75 s from 2.25 s: the tie goes to the longer
+        (100.0, 4, 2.4),
+        (120.0, 4, 2.0),
+        (160.0, 8, 3.0),  # 4 beats 1.5 s and 8 beats 3.0 s tie: the longer
+    ],
+)
+def test_the_hold_is_the_beat_count_nearest_to_two_and_a_quarter_seconds(
+    bpm: float, beats: int, seconds: float
+) -> None:
+    assert mt.hold_beats(60.0 / bpm) == beats
+    tl = build_timeline(
+        _seeds(3, chapter_every=99), preset='square_1080p', title=None, music=_music(bpm)
     )
-    fast = build_timeline(
-        _seeds(3, chapter_every=99), preset='square_1080p', title=None, music=_music(120.0)
-    )
-    assert slow.items[0].duration_s == pytest.approx(4 * 0.6, abs=FRAME)
-    assert fast.items[0].duration_s == pytest.approx(8 * 0.5, abs=FRAME)
+    assert tl.items[0].duration_s == pytest.approx(seconds, abs=FRAME)
+
+
+def test_the_hold_beats_are_two_four_or_eight() -> None:
+    held = {mt.hold_beats(60.0 / bpm) for bpm in range(40, 241)}
+    assert held == {2, 4, 8}
 
 
 def test_items_follow_the_title_card_without_gaps() -> None:
