@@ -121,6 +121,18 @@ async def test_a_rule_added_after_the_pick_removes_the_photo_from_the_strip(
     assert set(after) < set(before)
 
 
+async def test_a_hide_rule_added_after_the_pick_removes_the_photo_from_the_strip(
+    world: dict[str, Any],
+) -> None:
+    await _build(world, DAY)
+    before = await _strip(world, DAY)
+    assert len(before) == 6
+    await create_person_rule(world, 'hide')
+    after = await _strip(world, DAY)
+    assert world['ids'][world['keys'][0]] not in after
+    assert set(after) < set(before)
+
+
 async def test_a_trashed_photo_leaves_the_strip(world: dict[str, Any]) -> None:
     await _build(world, DAY)
     victim = next(iter(_picked(world, DAY)))

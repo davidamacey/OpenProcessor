@@ -31,6 +31,8 @@ PROJECT = uuid.UUID(int=7)
 DAY = dt.date(2026, 6, 4)
 LOCAL_2019 = dt.datetime.combine(dt.date(2019, 1, 1), dt.time.min)
 ELIGIBLE = Eligibility(('s.taken_local IS NOT NULL', 'NOT s.hidden'), {'xe_1': 'v'})
+VIEW = SimpleNamespace(where=('NOT s.trashed', 'NOT photo_exclusions'), params={'flt_1': 'x'})
+"""What ``query.build`` composes for the strip: the view and exclusion clauses of every photo list."""
 SOURCE = Path(featured.__file__).parent
 
 
@@ -232,7 +234,13 @@ def _serve(monkeypatch: pytest.MonkeyPatch, *, stored: list[int], eligible: set[
     monkeypatch.setattr(featured, 'project_tx', tx)
     monkeypatch.setattr(featured.reads, 'photos_of_day', photos_of_day)
     monkeypatch.setattr(featured.eligible_reads, 'eligible_among', among)
+
+    def build(_scope: Any, spec: Any) -> Any:
+        seen['listed'] = spec
+        return SimpleNamespace(where=VIEW.where, params=VIEW.params)
+
     monkeypatch.setattr(featured.query, 'library_scope', scope)
+    monkeypatch.setattr(featured.query, 'build', build)
     monkeypatch.setattr(featured, 'keyed_tiles_for', tiles)
     return seen
 
@@ -243,9 +251,9 @@ def test_the_strip_applies_the_eligibility_again_at_every_read(
     seen = _serve(monkeypatch, stored=[1, 2, 3, 4, 5, 6], eligible={1, 2, 4, 5, 6})
     got = asyncio.run(featured.get_featured(None, PROJECT, DAY))  # type: ignore[arg-type]
     assert seen['keys'] == [1, 2, 3, 4, 5, 6]
-    assert (
-        seen['where'] == ELIGIBLE.where
-    )  # the one eligibility function's conjuncts, as they are now
+    # the view and exclusion clauses of query.build, then the one eligibility function's conjuncts
+    assert seen['where'] == (*VIEW.where, *ELIGIBLE.where)
+    assert seen['params'] == {**VIEW.params, **ELIGIBLE.params}
     assert seen['tiled'] == [1, 2, 4, 5, 6]
     assert len(got.photos) == 5
 
