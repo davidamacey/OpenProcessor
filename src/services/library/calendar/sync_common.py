@@ -12,7 +12,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
+from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo
+from src.services.events.publish import apublish
+from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
@@ -21,9 +24,15 @@ if TYPE_CHECKING:
 
     from src.tasks.runtime.context import JobContext
 
+logger = get_logger(__name__)
+
 NO_PHOTO_BEHIND: Final = dt.timedelta(days=365)
 OLDEST_BEHIND: Final = dt.timedelta(days=365 * 30)
 AHEAD: Final = dt.timedelta(days=365)
+RENEW_WITHIN: Final = dt.timedelta(days=90)
+"""The occurrences are listed again when the stored window ends within this of now."""
+REAUTH_EVENT: Final = 'calendar.needs_reauth'
+EVENT_TOPIC: Final = 'calendar'
 
 
 @dataclass
@@ -64,6 +73,33 @@ async def writing(ctx: JobContext, project: uuid.UUID, account_key: int) -> Asyn
         if not await repo.account_is_active(session, project, account_key):
             raise DisconnectedError
         yield session
+
+
+def window_is_stale(source: repo.SourceRow, plan: Plan) -> bool:
+    """Whether the occurrences of this calendar were listed for a narrower window than the wanted one."""
+    return (
+        source.instances_from is None
+        or source.instances_to is None
+        or plan.window[0] < source.instances_from
+        or source.instances_to < plan.now + RENEW_WITHIN
+    )
+
+
+async def needs_reauth(
+    ctx: JobContext, project: uuid.UUID, target: repo.SyncTarget, reason: str
+) -> JobResult:
+    """The connection is gone or unusable (a revoked grant, a refused password, a secret no key opens): the
+    account stops syncing, a ``calendar.needs_reauth`` event reaches the project's feed, the person reconnects."""
+    async with writing(ctx, project, target.account_key) as session:
+        await repo.mark_needs_reauth(session, project, target.account_key, reason)
+        await apublish(
+            REAUTH_EVENT,
+            {'topic': EVENT_TOPIC, 'account_id': str(target.account_id)},
+            project=project,
+            session=session,
+        )
+    logger.warning('calendar_needs_reauth', reason=reason)
+    return JobResult({'status': 'needs_reauth', 'reason': reason}, with_errors=True)
 
 
 def window_for(first_photo: dt.date | None, now: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
