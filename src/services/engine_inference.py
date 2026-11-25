@@ -44,6 +44,7 @@ from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
 from src.services.core_encoder import EncoderUse, core_encoder
+from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
 from src.services.models.triton_control import TritonControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
@@ -91,11 +92,12 @@ class ImageRejectedError(ValueError):
     (``huge``, ``over_budget``): the caller's picture, not an outage. A ``ValueError`` so the
     routes' existing 400 for a bad picture catches it."""
 
-    def __init__(self, status: str) -> None:
+    def __init__(self, status: str, detail: str | None = None) -> None:
         self.status = status
         self.too_large = status in _TOO_LARGE
         what = 'larger than the engine accepts' if self.too_large else 'not a decodable image'
-        super().__init__(f'Failed to decode image: {what} ({status})')
+        text = f'Failed to decode image: {what} ({status})'
+        super().__init__(text if detail is None else f'{text}: {detail}')
 
 
 def width_mismatch(target: Target, got: int, want: int, encoder: str) -> Exception:
@@ -317,6 +319,12 @@ async def run(
         pool = get_frame_engine_pool()
     for model in plan_models(plan):
         await ensure_loaded(pool, model)
+    try:
+        photo = await decode_input(photo)
+    except RawPreviewError as exc:
+        if exc.kind == UNAVAILABLE:
+            raise EngineUnavailableError(exc.detail) from exc
+        raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
         answer = await frame_engine.process(pool, photo, plan, boxes)
     except frame_engine.EngineCallError as exc:

@@ -23,6 +23,9 @@ ERROR_KIND_UNSUPPORTED_TYPE = 'unsupported_type'
 ERROR_KIND_TOO_LARGE = 'too_large'
 ERROR_KIND_DECODE_FAILED = 'decode_failed'
 ERROR_KIND_DETECTOR_INFER = 'detector_infer'
+# A camera RAW that gave no picture: ExifTool reads the file as no RAW, or the RAW carries no JPEG.
+ERROR_KIND_NOT_A_RAW = 'not_a_raw'
+ERROR_KIND_NO_EMBEDDED_JPEG = 'no_embedded_jpeg'
 ERROR_KIND_BULK_INDEX = 'bulk_index'
 ERROR_KIND_BLUR = 'blur_failed'
 # The engine or the database could not take the photo now; nothing is wrong with the file.

@@ -49,6 +49,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_library import (
@@ -61,9 +62,12 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_NO_EMBEDDED_JPEG,
+    ERROR_KIND_NOT_A_RAW,
     DetectorError,
 )
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
+from src.services.curation.raw_preview import RawPreviewError, decode_input
 from src.services.detection.crop_quality import variance_from_sums
 from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
 from src.services.models import model_wait
@@ -182,10 +186,30 @@ class EngineFailure:
     detail: str
 
 
+#: A camera RAW's refusals by the front, as the ingest error kinds they are.
+_RAW_REFUSAL_KINDS = {
+    raw_preview.NOT_A_RAW: ERROR_KIND_NOT_A_RAW,
+    raw_preview.NO_EMBEDDED_JPEG: ERROR_KIND_NO_EMBEDDED_JPEG,
+}
+
+
+def _raw_failure(error: RawPreviewError) -> EngineFailure:
+    """A RAW that gave no picture as a failure of its photo: a refusal keeps its kind as the reason, a
+    front that could not answer is the transient :data:`CALL_FAILED`, a file that cannot be read the
+    photo's own decode failure."""
+    if error.kind in _RAW_REFUSAL_KINDS:
+        return EngineFailure(_RAW_REFUSAL_KINDS[error.kind], error.detail)
+    if error.kind == raw_preview.UNAVAILABLE:
+        return EngineFailure(CALL_FAILED, error.detail)
+    return EngineFailure(ERROR_KIND_DECODE_FAILED, error.detail)
+
+
 def engine_failure_kind(failure: EngineFailure) -> str:
     """The ingest error kind of an engine failure: transient when a retry later can succeed."""
     if failure.reason in _TRANSIENT_REASONS:
         return ERROR_KIND_ENGINE_UNAVAILABLE
+    if failure.reason in _RAW_REFUSAL_KINDS.values():
+        return failure.reason
     if failure.reason == BRANCH_FAILED:
         return ERROR_KIND_DETECTOR_INFER
     return ERROR_KIND_DECODE_FAILED
@@ -330,6 +354,10 @@ async def call_engine(
     key): the answer when the image was decoded and every branch ran, else why not. With
     ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
     named in ``tolerate`` may fail: the caller reads its state from the answer."""
+    try:
+        photo = await decode_input(photo)
+    except RawPreviewError as exc:
+        return _raw_failure(exc)
     try:
         answer = await frame_engine.process(pool, photo, plan, boxes, derived)
     except frame_engine.EngineCallError as exc:
