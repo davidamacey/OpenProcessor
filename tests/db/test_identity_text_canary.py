@@ -8,8 +8,9 @@ path runs with the marker too: a statement that violates a constraint with the m
 text logged with its traceback, and the request line of a search by the marker.
 
 Before the purge the test asserts the marker is present in exactly the sinks ``INTERFACE.md`` section 4
-names as storing text (S1 to S5), in the raw error text and raw log it would reach (the control, so the
-absence below proves something), and nowhere else in the two schemas. After the purge a scan of every
+names as storing text (S1 to S5), in the database's own error detail (``diag.message_detail``) and in
+the raw log of a handler that prints it (the controls, so the absence below proves something), and
+nowhere else in the two schemas. After the purge a scan of every
 text, JSON, text-array and text-search column of the schemas ``public`` and ``txt`` finds it nowhere,
 the export manifest line built from the stored boxes never held it, and no rendered log line or job
 message holds it. The scan covers the ``character varying``, ``text``, ``json``, ``jsonb``, ``tsvector``
@@ -26,7 +27,7 @@ import io
 import logging
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 import psycopg
 import pytest
@@ -266,19 +267,47 @@ async def run_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> None:
         await purge.purge_chunk(session, project, [photo_key], ())
 
 
-def read_paths(project: uuid.UUID, ids: SimpleNamespace, taps: Taps) -> tuple[str, str]:
-    """Drive the read and failure paths: the export line, a failing write, its log with a traceback,
-    a request line of a search by the marker. Returns the export line and the job message."""
+def database_detail(error: IntegrityError) -> str:
+    """The text of the failure as ``psql`` and the server log print it: the primary message and the
+    ``DETAIL`` line, which names the failing row. psycopg 3 keeps the detail apart from ``str(error)``
+    (``Error.diag.message_detail``, https://www.psycopg.org/psycopg3/docs/api/errors.html), so code
+    that wants the row reads it from there, and so does this control."""
+    origin = cast('psycopg.Error', error.orig)
+    return f'{origin}\nDETAIL:  {origin.diag.message_detail}'
+
+
+class Paths(NamedTuple):
+    """What the read and failure paths produced: the export line, the job message of the failed
+    statement, the job message of a handler that re-raised the database's own text, and that text."""
+
+    line: str
+    message: str
+    wrapped: str
+    detail: str
+
+
+def read_paths(project: uuid.UUID, ids: SimpleNamespace) -> Paths:
+    """Drive the read and failure paths: the export line, a failing write, its log with a traceback
+    and a log of the database's detail (what a handler that prints the row would write), the job
+    messages, a request line of a search by the marker."""
     line, _held = asyncio.run(export_line(project, ids))
     error = asyncio.run(failing_write(project, ids))
+    detail = database_detail(error)
+    journal = logging.getLogger('canary.job')
     try:
         raise error
     except IntegrityError:
-        logging.getLogger('canary.job').exception('job_handler_failed job_id=%s', uuid.uuid4())
+        journal.exception('job_handler_failed job_id=%s', uuid.uuid4())
+    journal.error('job_handler_failed with the detail of the database: %s', detail)
     access = logging.getLogger(app_logging.ACCESS_LOGGER)
     path = f'/curation/projects/p/crops?region_text={STEM}9&limit=5'
     access.info('%s - "%s %s HTTP/%s" %d', '10.0.0.1:5000', 'GET', path, '1.1', 200)
-    return line, failure_message(error)
+    return Paths(
+        line=line,
+        message=failure_message(error),
+        wrapped=failure_message(RuntimeError(detail)),
+        detail=detail,
+    )
 
 
 def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_in_the_raw_error_text(
@@ -292,7 +321,9 @@ def test_before_the_purge_the_marker_is_in_the_storing_sinks_and_in_the_raw_erro
     _line_text, held = asyncio.run(export_line(project, ids))
     assert held, 'the stored record holds no reading: the export check proved nothing'
     error = asyncio.run(failing_write(project, ids))
-    assert STEM in str(error.orig), 'the control: the database error holds the row with the marker'
+    detail = database_detail(error)
+    assert 'Failing row contains' in detail, detail
+    assert STEM in detail, 'the control: the database reports the row with the marker in its detail'
 
 
 def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds_the_marker(
@@ -302,8 +333,14 @@ def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds
     ids = plant_real_paths(project)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         assert tables_holding(conn) == STORING, 'the marker is not planted: nothing to purge'
-    line, message = read_paths(project, ids, logs)
-    assert STEM in logs.raw.getvalue(), 'the control: the unprotected log holds the marker'
+    paths = read_paths(project, ids)
+    # The controls: a log of the database's detail reaches a tap that does not scrub (the raw one) with
+    # the marker, and a handler that re-raises it would carry it into a job message. The protection
+    # sits at the source: the engine hides the statement's parameters and the logger cuts the query
+    # string, so the traceback and the access line never held the marker.
+    assert STEM in logs.raw.getvalue(), 'the control: the unscrubbed log holds the marker'
+    assert STEM in paths.detail, 'the control: the detail a handler could re-raise holds the marker'
+    assert f'{STEM}9' not in logs.raw.getvalue(), 'the access log kept the query string'
     asyncio.run(run_chunk(project, photo_key, row))
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         assert tables_holding(conn) == set()
@@ -312,7 +349,10 @@ def test_after_the_purge_no_table_no_log_line_no_job_message_and_no_export_holds
     rendered = logs.app.getvalue()
     assert rendered.strip(), 'nothing was rendered: the log check proved nothing'
     assert STEM not in rendered
-    assert STEM not in line
-    assert STEM not in message
-    assert message.startswith('IntegrityError: ')
-    assert 'SQLSTATE' in message
+    assert 'DETAIL:' in rendered, 'the detail line was not logged: the scrub proved nothing'
+    assert STEM not in paths.line
+    assert STEM not in paths.message
+    assert STEM not in paths.wrapped
+    assert paths.message.startswith('IntegrityError: ')
+    assert 'SQLSTATE' in paths.message
+    assert paths.wrapped.startswith('RuntimeError: ')
