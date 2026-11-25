@@ -8,7 +8,13 @@ import {
   roleLook,
 } from '$components/library/bundles/bundleView';
 
-const file = (role: string) => ({ role, display_name: `${role}.x`, path: `/f/${role}` });
+const file = (role: string) => ({
+  role,
+  display_name: `${role}.x`,
+  size_bytes: 1,
+  format: 'X',
+  path: `/f/${role}`,
+});
 
 describe('roleLook', () => {
   it('names every served role in words with an icon of the registry', () => {
