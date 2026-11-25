@@ -7,9 +7,13 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
     fields     100 % of the capture fields ExifTool reports as present equal the served value,
                n >= MIN_FILES files over >= MIN_MODELS camera models; coordinates within
                COORD_TOL_DEG, times and offsets exact. A lone camera RAW is served as a photo (made
-               from the JPEG inside it) and scored like any photo; a RAW with no JPEG inside is
-               not served by design (its ingest names it ``no_embedded_jpeg``) and is reported
-               apart as ``not_served_by_design``, not scored.
+               from the JPEG inside it) and scored like any photo. A reference value the product's
+               own rule reads as none (a position that is void, out of range or exactly 0,0, a
+               0000-00-00 time) is absent in the reference too: the harness imports the rule.
+               A RAW with no JPEG inside is an orphan by design (its ingest names it
+               ``no_embedded_jpeg``): it is reported apart as ``not_served_by_design``, never
+               scored, and counts toward n only when ``--ingest-run`` (the saved ingest report) or
+               ``--run-id`` (the run status route) names it with that kind.
     tracks    on every video fixture that has a track: point count, first fix and last fix equal
                the ExifTool reference (``-j -n -G3:4 -ee3 -a``: every fix of every sample, thinned
                by the registered rule of one point per second and the last; coordinates within
@@ -60,6 +64,15 @@ name, so the reference can run inside the stack:
         --exiftool 'docker exec -i op-c4-api-1 exiftool' \\
         --exiftool-path-map /srv/media=/data/source ...
 
+The ``fields`` row on the live stack (the stack's ExifTool, the saved ingest report of the same run;
+the path map also turns the failures' stack paths into host paths):
+
+    library_metadata_parity.py fields --root /srv/media/testset \\
+        --api-base http://127.0.0.1:4703 --project gate-lib \\
+        --source-root /srv/media --ingest-run ingest_run.json \\
+        --exiftool 'docker exec -i op-c4-api-1 exiftool' \\
+        --exiftool-path-map /srv/media=/data/source --out result.json
+
 Every result holds ``exiftool_version`` (``exiftool -ver`` of the binary it used; ``null`` for
 ``roundtrip``, which runs none) and prints it before the score.
 """
@@ -89,9 +102,16 @@ if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTH
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import library_source_manifest as manifest
-from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
-from scripts.validation.ch4_live_api import ApiError
+from scripts.bench.library_parity_api import (
+    ApiParityError,
+    ApiSource,
+    SourceHosts,
+    read_ingest_failures,
+)
+from scripts.validation.ch4_live_api import ApiError, LiveApi
+from src.domain.capture_metadata import local_datetime, parse_location
 from src.domain.raw_formats import RAW_SUFFIXES
+from src.services.curation.raw_preview import NO_EMBEDDED_JPEG
 
 
 if TYPE_CHECKING:
@@ -265,6 +285,11 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
 
     Capture time is ``DateTimeOriginal`` only (``ModifyDate`` is never capture time, 02 section on
     time); the UTC value exists only when an offset is known.
+
+    A value the product's own rule reads as none is absent here too, by the same functions the
+    product runs (:func:`~src.domain.capture_metadata.local_datetime`,
+    :func:`~src.domain.capture_metadata.parse_location`): a camera's unset ``0000:00:00 00:00:00``,
+    and a position that is flagged void, out of range or exactly (0, 0), with its altitude.
     """
     ref: dict[str, Any] = {}
     make = _first(row, 'IFD0:Make')
@@ -273,7 +298,8 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
         ref['camera_make'] = str(make).strip()
     if model:
         ref['camera_model'] = str(model).strip()
-    taken = parse_exif_time(_first(row, 'ExifIFD:DateTimeOriginal'))
+    original = _first(row, 'ExifIFD:DateTimeOriginal')
+    taken = parse_exif_time(original) if local_datetime(original) is not None else None
     if taken:
         taken = whole_seconds(taken)
         ref['taken_local'] = taken
@@ -282,6 +308,8 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
             ref['offset_minutes'] = offset
             local = datetime.fromisoformat(taken)
             ref['taken_utc'] = (local - timedelta(minutes=offset)).isoformat()
+    if parse_location(row) is None:
+        return ref
     lat, lon = _first(row, 'GPS:GPSLatitude'), _first(row, 'GPS:GPSLongitude')
     if isinstance(lat, int | float) and isinstance(lon, int | float):
         ref['lat'] = -abs(lat) if _first(row, 'GPS:GPSLatitudeRef') == 'S' else abs(lat)
@@ -338,13 +366,35 @@ def has_no_picture_inside(row: dict[str, Any]) -> bool:
     )
 
 
+def refused_no_picture(failures: Sequence[dict[str, Any]]) -> frozenset[str]:
+    """The host paths of the files an ingest run refused with ``no_embedded_jpeg``, from its failure
+    list (``path``, ``error_kind``). A failure's path is the stack's (``/data/source/...``) with the
+    file's fingerprint after a unit separator; ``--exiftool-path-map`` turns it into the host path
+    the reference is keyed by."""
+    return frozenset(
+        _runner.to_host(str(f['path']).split('\x1f', 1)[0])
+        for f in failures
+        if f.get('error_kind') == NO_EMBEDDED_JPEG
+    )
+
+
 def compare_fields(
-    reference: dict[str, dict[str, Any]], served: dict[str, dict[str, Any]], root: Path
+    reference: dict[str, dict[str, Any]],
+    served: dict[str, dict[str, Any]],
+    root: Path,
+    refused: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Field-by-field parity over every file the product is meant to serve; a present reference
     field with no served value fails. A lone camera RAW is served as a photo (made from the JPEG
-    inside it, its fields read from the RAW itself), so it is compared like any photo; a RAW with no
-    picture inside is counted apart as ``not_served_by_design`` and is not scored."""
+    inside it, its fields read from the RAW itself), so it is compared like any photo.
+
+    A RAW with no JPEG inside is an orphan by design (its ingest names it ``no_embedded_jpeg``) and
+    never counts toward parity. It counts toward the sample (``files``, ``models``) only when it is
+    ``verified``: ``refused`` holds the host paths the ingest run's failure list names with that kind
+    (:func:`refused_no_picture`), so a RAW the product silently lost is not a sample. A file in
+    ``refused`` is by design whatever the reference's tags say (ExifTool can list a picture that is
+    no JPEG); a file only the reference's tags predict has no picture is ``unverified``: not in the
+    sample, not scored."""
     checked = Counter[str]()
     failed = Counter[str]()
     not_served = Counter[str]()
@@ -352,16 +402,24 @@ def compare_fields(
     served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
-    files = 0
+    files = verified = 0
+    unverified: list[str] = []
     for source, row in sorted(reference.items()):
         rel = Path(source).relative_to(root).as_posix()
-        if has_no_picture_inside(row):
+        is_refused = source in refused and rel not in served
+        no_picture = is_refused or has_no_picture_inside(row)
+        if no_picture:
             by_design[Path(rel).suffix.lower() or '(none)'] += 1
-            continue
+            if not is_refused:
+                unverified.append(rel)
+                continue
         ref = reference_fields(row)
         files += 1
+        verified += no_picture
         if 'camera_model' in ref:
             models.add(f'{ref.get("camera_make", "")}|{ref["camera_model"]}')
+        if no_picture:
+            continue
         if rel not in served:
             not_served[Path(rel).suffix.lower() or '(none)'] += 1
         got = served_fields(served[rel]) if rel in served else {}
@@ -378,8 +436,11 @@ def compare_fields(
     total, bad = sum(checked.values()), sum(failed.values())
     return {
         'files': files,
-        'reference_files': files + sum(by_design.values()),
+        'reference_files': files - verified + sum(by_design.values()),
         'not_served_by_design': dict(by_design),
+        'verified_no_embedded_jpeg': verified,
+        'unverified_no_picture': unverified[:50],
+        'unverified_no_picture_total': len(unverified),
         'models': len(models),
         'fields_checked': total,
         'fields_failed': bad,
@@ -776,6 +837,30 @@ def _served(
     raise ParityError('give --served, or --api-base with --project')
 
 
+def ingest_failures(args: argparse.Namespace) -> list[dict[str, Any]]:
+    """The failures of the ingest run that made the library: from the saved run JSON
+    (``--ingest-run``, the report of ``ch4_load_library.py``) or from the run status route
+    (``--run-id`` with ``--api-base`` and ``--project``); none when neither is given, and then no
+    RAW without a picture can be verified."""
+    if args.ingest_run and args.run_id:
+        raise ParityError('give --ingest-run or --run-id, not both')
+    if args.ingest_run:
+        saved = _load(args.ingest_run)
+        failures = saved.get('failures') if isinstance(saved, dict) else None
+        if not isinstance(failures, list):
+            raise ParityError(f'{args.ingest_run} holds no "failures" list')
+        if saved.get('failures_total', len(failures)) > len(failures):
+            raise ParityError(
+                f'{args.ingest_run} holds {len(failures)} of {saved["failures_total"]} failures'
+            )
+        return failures
+    if args.run_id:
+        if not (args.api_base and args.project):
+            raise ParityError('--run-id needs --api-base and --project')
+        return read_ingest_failures(LiveApi(args.api_base), args.project, args.run_id)
+    return []
+
+
 def run(args: argparse.Namespace) -> int:
     """Print the bars, then the score; exit 0 on pass, 1 on a missed bar, 2 on a short sample."""
     print(bars_text(args.mode))
@@ -789,7 +874,8 @@ def run(args: argparse.Namespace) -> int:
         ok = res['failed'] == 0 and not res['source_changes']
     elif args.mode == 'fields':
         root = args.root.resolve()
-        res = compare_fields(reference_json(list_files(root, False)), _served(args), root)
+        refused = refused_no_picture(ingest_failures(args))
+        res = compare_fields(reference_json(list_files(root, False)), _served(args), root, refused)
         short = res['files'] < MIN_FILES or res['models'] < MIN_MODELS
         ok = res['parity'] >= FIELD_PARITY_BAR
     elif args.mode == 'tracks':
@@ -804,7 +890,8 @@ def run(args: argparse.Namespace) -> int:
     res['exiftool_version'] = version
     if args.out:
         args.out.write_text(json.dumps(res, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    summary = {k: v for k, v in res.items() if k not in {'mismatches', 'failures'}}
+    long_lists = {'mismatches', 'failures', 'unverified_no_picture'}
+    summary = {k: v for k, v in res.items() if k not in long_lists}
     print(json.dumps(summary, sort_keys=True))
     if short:
         print('INSUFFICIENT SAMPLE: below the registered minimum, not scored')
@@ -849,6 +936,17 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='HOST=CONTAINER',
         help='a host folder the --exiftool binary sees under another name (repeatable); '
         'not for geotag, which reads temporary host copies',
+    )
+    p.add_argument(
+        '--ingest-run',
+        type=Path,
+        help='fields: the saved report of the ingest run that made the library (its "failures" '
+        'list); a RAW with no picture inside counts toward n only when it is named there with '
+        'the kind no_embedded_jpeg',
+    )
+    p.add_argument(
+        '--run-id',
+        help='fields: the same, read from the run status route of --api-base --project',
     )
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
     p.add_argument('--before', type=Path, help='roundtrip: library A served dump (offline form)')

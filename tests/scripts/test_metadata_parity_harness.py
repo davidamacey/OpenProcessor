@@ -5,6 +5,7 @@ The reference reader is replaced by canned ExifTool answers; no network and no e
 
 from __future__ import annotations
 
+import argparse
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +33,8 @@ def _ref_row(i: int, lat: float = 48.123456789, model: str | None = None) -> dic
         'GPS:GPSLatitudeRef': 'S',
         'GPS:GPSLongitude': 11.5,
         'GPS:GPSLongitudeRef': 'E',
+        'Composite:GPSLatitude': -lat,  # what ExifTool composes from the value and its reference
+        'Composite:GPSLongitude': 11.5,
     }
 
 
@@ -58,10 +61,43 @@ def test_reference_fields_signs_and_utc() -> None:
 def test_the_reference_altitude_is_the_signed_one_exiftool_composes_from_the_reference() -> None:
     # Composite:GPSAltitude is signed by GPSAltitudeRef; with no reference tag ExifTool composes
     # none (the raw 409 of such a file has no known side of sea level), and the product serves none.
-    below = {'GPS:GPSAltitude': 3.0, 'GPS:GPSAltitudeRef': 1, 'Composite:GPSAltitude': -3.0}
+    fix = {'Composite:GPSLatitude': 47.5, 'Composite:GPSLongitude': 8.25}
+    below = {**fix, 'GPS:GPSAltitude': 3.0, 'GPS:GPSAltitudeRef': 1, 'Composite:GPSAltitude': -3.0}
     assert par.reference_fields(below)['altitude_m'] == -3.0
-    assert par.reference_fields({'GPS:GPSAltitude': 409}) == {}
-    assert par.reference_fields({'Composite:GPSAltitude': 21.5})['altitude_m'] == 21.5
+    assert 'altitude_m' not in par.reference_fields({**fix, 'GPS:GPSAltitude': 409})
+    assert par.reference_fields({**fix, 'Composite:GPSAltitude': 21.5})['altitude_m'] == 21.5
+
+
+@pytest.mark.parametrize(
+    'tags',
+    [
+        # raw.pixls.us DJI and Leica DNG: a position of exactly 0,0
+        {'Composite:GPSLatitude': 0, 'Composite:GPSLongitude': 0},
+        # Panasonic DMC-TZ61 RW2: a latitude of 17056881.85
+        {'Composite:GPSLatitude': 17056881.853375, 'Composite:GPSLongitude': 17056881.85},
+        {'Composite:GPSLatitude': 47.5, 'Composite:GPSLongitude': 181.0},
+        # Hasselblad L2D-20c DNG: a real position flagged void, which the product reads as none
+        {'GPS:GPSStatus': 'V', 'Composite:GPSLatitude': -33.8, 'Composite:GPSLongitude': 151.3},
+    ],
+)
+def test_a_position_the_product_reads_as_none_is_absent_in_the_reference_too(
+    tags: dict[str, object],
+) -> None:
+    row = {**tags, 'GPS:GPSLatitude': 1.0, 'GPS:GPSLongitude': 1.0, 'Composite:GPSAltitude': 5.0}
+    assert not {'lat', 'lon', 'altitude_m'} & par.reference_fields(row).keys()
+
+
+def test_a_time_the_product_reads_as_none_is_absent_in_the_reference_too() -> None:
+    # raw.pixls.us Olympus ORF: a camera whose clock was never set writes zeros
+    unset = {
+        'ExifIFD:DateTimeOriginal': '0000:00:00 00:00:00',
+        'ExifIFD:OffsetTimeOriginal': '+01:00',
+    }
+    assert par.reference_fields(unset) == {}
+    assert par.reference_fields({'ExifIFD:DateTimeOriginal': '2017:5:16 16:44:18'}) == {}
+    assert par.reference_fields({'ExifIFD:DateTimeOriginal': '2017:05:16 16:44:18'}) == {
+        'taken_local': '2017-05-16T16:44:18'
+    }
 
 
 def test_fields_mode_parity_and_mismatch() -> None:
@@ -138,6 +174,90 @@ def test_a_raw_with_no_picture_inside_is_not_served_by_design_and_is_not_scored(
     assert res['not_served_files'] == {}
     assert res['parity'] == 1.0
     assert (res['files'], res['reference_files']) == (2, 4)
+    # nothing names them in an ingest run: predicted by the reference's tags, not verified
+    assert res['verified_no_embedded_jpeg'] == 0
+    assert res['unverified_no_picture'] == ['raw/b2.TIF', 'raw/g1.GPR']
+
+
+def _orphans() -> dict[str, dict[str, object]]:
+    return {
+        f'{ROOT}/p0.jpg': _ref_row(0),
+        f'{ROOT}/raw/g1.GPR': _raw_row('raw/g1.GPR', 1, preview=False, kind='GPR'),
+        # ExifTool lists a PreviewImage of a CR3, but the bytes are no JPEG: the ingest said so
+        f'{ROOT}/raw/c1.CR3': _raw_row('raw/c1.CR3', 2, preview=True, kind='CR3'),
+    }
+
+
+def test_a_raw_the_ingest_run_names_no_embedded_jpeg_counts_toward_n_and_never_toward_parity() -> (
+    None
+):
+    from pathlib import Path
+
+    refused = frozenset({f'{ROOT}/raw/g1.GPR', f'{ROOT}/raw/c1.CR3'})
+    res = par.compare_fields(_orphans(), {'p0.jpg': _served(0)}, Path(ROOT), refused)
+    assert (res['files'], res['reference_files']) == (3, 3)
+    assert res['verified_no_embedded_jpeg'] == 2
+    assert res['models'] == 3
+    assert res['not_served_by_design'] == {'.gpr': 1, '.cr3': 1}
+    assert (res['fields_checked'], res['parity']) == (7, 1.0)  # only p0.jpg is scored: seven fields
+    assert res['unverified_no_picture'] == []
+
+
+def test_a_raw_with_no_picture_that_the_ingest_run_does_not_name_is_not_in_the_sample() -> None:
+    from pathlib import Path
+
+    refused = frozenset({f'{ROOT}/raw/c1.CR3'})  # g1.GPR is predicted but not named
+    res = par.compare_fields(_orphans(), {'p0.jpg': _served(0)}, Path(ROOT), refused)
+    assert (res['files'], res['verified_no_embedded_jpeg']) == (2, 1)
+    assert res['unverified_no_picture'] == ['raw/g1.GPR']
+
+
+def test_a_raw_the_run_refused_but_the_library_serves_is_scored_as_a_photo() -> None:
+    from pathlib import Path
+
+    refused = frozenset({f'{ROOT}/raw/c1.CR3'})
+    served = {'p0.jpg': _served(0), 'raw/c1.CR3': _served(9)}
+    res = par.compare_fields(_orphans(), served, Path(ROOT), refused)
+    assert res['verified_no_embedded_jpeg'] == 0
+    assert res['parity'] < 1.0  # served, so it is compared and the values differ
+
+
+def test_the_refused_files_are_those_the_failures_name_with_that_kind_by_host_path() -> None:
+    par.use_exiftool(par.ExifToolRunner(('exiftool',), (('/srv/set', '/data/source'),)))
+    try:
+        failures = [
+            {'path': '/data/source/raw/a.dng\x1f77:4', 'error_kind': 'no_embedded_jpeg'},
+            {'path': '/data/source/raw/b.raw\x1f78:4', 'error_kind': 'not_a_raw'},
+            {'path': '/data/source/raw/c.dng', 'error_kind': 'decode_failed'},
+        ]
+        assert par.refused_no_picture(failures) == {'/srv/set/raw/a.dng'}
+    finally:
+        par.use_exiftool(par.ExifToolRunner())
+
+
+def _args(**given: object) -> argparse.Namespace:
+    base = {'ingest_run': None, 'run_id': None, 'api_base': None, 'project': None}
+    return argparse.Namespace(**{**base, **given})
+
+
+def test_the_failures_come_from_a_saved_run_and_a_truncated_one_is_refused(tmp_path: Path) -> None:
+    saved = tmp_path / 'run.json'
+    saved.write_text(json.dumps({'failures': [{'path': 'x'}], 'failures_total': 1}))
+    assert par.ingest_failures(_args(ingest_run=saved)) == [{'path': 'x'}]
+    saved.write_text(json.dumps({'failures': [{'path': 'x'}], 'failures_total': 351}))
+    with pytest.raises(par.ParityError, match='1 of 351'):
+        par.ingest_failures(_args(ingest_run=saved))
+    saved.write_text('[]')
+    with pytest.raises(par.ParityError, match='no "failures" list'):
+        par.ingest_failures(_args(ingest_run=saved))
+
+
+def test_the_failures_flags_are_one_source_and_the_route_needs_a_stack() -> None:
+    assert par.ingest_failures(_args()) == []
+    with pytest.raises(par.ParityError, match='not both'):
+        par.ingest_failures(_args(ingest_run='a.json', run_id='r'))
+    with pytest.raises(par.ParityError, match='--api-base and --project'):
+        par.ingest_failures(_args(run_id='r'))
 
 
 def test_a_raw_with_a_picture_the_product_did_not_serve_still_fails_the_bar() -> None:
