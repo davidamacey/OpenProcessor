@@ -592,6 +592,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_viz.ts GET /viz/projection',
   // A spread of the library filter and the page limit (the events list).
   'lib/api_libraryCalendar.ts GET /library/events',
+  // A spread of the match state, the cursor and the page limit (the calendar matches list).
+  'lib/api_libraryCalendar.ts GET /library/calendar/matches',
   // A spread of the library filter and the page limit (the stacks and culling lists).
   'lib/api_libraryStacks.ts GET /library/stacks',
   'lib/api_libraryStacks.ts GET /library/culling/suggestions',
@@ -608,29 +610,6 @@ const FRONT_ROUTES = new Set<string>(
     .map((route) => `${route.method} ${route.path.slice(SCOPE_PREFIX.length)}`),
 );
 
-/** Library routes the gallery screens are coded against, on stub data, before their routers land
- *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
- *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
-const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'GET /identity_text/policy',
-  'PUT /identity_text/policy',
-  'GET /library/holidays',
-  'POST /library/calendar/accounts/ics',
-  'GET /library/calendar/matches',
-  'POST /library/calendar/matches/*/accept',
-  'POST /library/calendar/matches/*/reject',
-  'GET /library/memories',
-  'GET /library/memories/*',
-  'PATCH /library/memories/*',
-  'GET /library/featured',
-  'GET /library/music',
-  'POST /library/music',
-  'DELETE /library/music/*',
-  'GET /library/memories/*/music/suggested',
-  'POST /library/memories/*/renders',
-  'GET /library/renders/*',
-]);
-
 function describeCalls(
   file: string,
   calls: ResolvedCall[],
@@ -643,15 +622,6 @@ function describeCalls(
 
     for (const call of calls) {
       const label = `${call.method} ${call.path}`;
-      if (scope === 'scoped' && PENDING_LIBRARY_ROUTES.has(label)) {
-        it(`${label} is a library route whose router has not landed yet`, () => {
-          expect(
-            findOperation(call.path, call.method, scope),
-            `${label} is in the OpenAPI contract now: remove it from PENDING_LIBRARY_ROUTES`,
-          ).toBeNull();
-        });
-        continue;
-      }
       if (scope === 'scoped' && FRONT_ROUTES.has(label)) {
         it(`${label} is served by the Rust front and is not in the OpenAPI contract`, () => {
           expect(
