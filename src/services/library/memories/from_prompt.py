@@ -39,9 +39,9 @@ from src.services.library import query, search, settings as library_settings
 from src.services.library.memories import shots
 from src.services.library.memories.builder import (
     GENERATOR_VERSION,
-    _chapter_titles,
-    _title_facts,
+    chapter_titles,
     load_profile,
+    title_facts,
 )
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.eligibility import eligibility
@@ -228,7 +228,7 @@ async def _find(
             logger.info('prompt_memory_rule_not_built', error=str(exc))
             continue
         kept = replace(built, where=(*built.where, *e.where), params={**built.params, **e.params})
-        hits = await search._meaning_hits(session, project, space, literal, kept, None)
+        hits = await search.meaning_hits(session, project, space, literal, kept, None)
         if attempt is None or len(hits) >= MIN_PHOTOS:
             return hits, attempt is not None
     return [], False
@@ -322,7 +322,7 @@ async def make_memory(
     )
     templates = load_templates(values.language)
     title, source = await title_of(
-        candidate, _title_facts(candidate, pool, chosen, None, templates, values.language)
+        candidate, title_facts(candidate, pool, chosen, None, templates, values.language)
     )
     cosines = {h.item_key: h.score for h in hits}
     plan = MemoryPlan(
@@ -336,7 +336,7 @@ async def make_memory(
             min(1.0, statistics.fmean(cosines.get(p.shot.photo_key, 0.0) for p in chosen.picks)),
         ),
         selection=chosen,
-        chapter_titles=_chapter_titles(chosen, title, templates),
+        chapter_titles=chapter_titles(chosen, title, templates),
         reasons=(
             ('Your words', _subtitle(prompt)),
             (

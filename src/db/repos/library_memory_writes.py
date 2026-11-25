@@ -90,13 +90,14 @@ async def stored_page(
 
 
 async def created_since(session: AsyncSession, project: uuid.UUID, since: dt.datetime) -> int:
-    """The memories of a kind other than ``period`` that were made since ``since`` (the daily budget of
-    new memories counts them, so a resumed build does not offer more than one run would)."""
+    """The memories the nightly build made since ``since``: every kind but ``period`` (its own cap) and
+    ``prompt`` (a person's own memory, which must not use a slot). The daily budget of new memories counts
+    them, so a resumed build does not offer more than one run would."""
     value = (
         await session.execute(
             text(
                 'SELECT count(*) FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
-                "WHERE d.project_id = :project AND d.kind <> 'period' AND e.created_at >= :since"
+                "WHERE d.project_id = :project AND d.kind NOT IN ('period', 'prompt') AND e.created_at >= :since"
             ),
             {'project': project, 'since': since},
         )

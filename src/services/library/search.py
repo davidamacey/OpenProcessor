@@ -125,7 +125,7 @@ def _words_of(q: str | None) -> str | None:
     return None if q is None or not q.strip() else q.strip()
 
 
-async def _meaning_hits(
+async def meaning_hits(
     session: AsyncSession,
     project_id: uuid.UUID,
     space: ResolvedSpace,
@@ -223,7 +223,7 @@ async def rank(
         lists.append(keys)
         bounded = bounded or len(keys) >= SEARCH_DEPTH
     if vector is not None:
-        hits = await _meaning_hits(session, project_id, space, vector, built, excluded)
+        hits = await meaning_hits(session, project_id, space, vector, built, excluded)
         lists.append([h.item_key for h in hits])
         cosines = {h.item_key: h.score for h in hits}
         bounded = bounded or len(hits) >= SEARCH_DEPTH

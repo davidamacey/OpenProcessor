@@ -153,7 +153,7 @@ async def _meaning_view(
     return event_kind, moods
 
 
-def _title_facts(
+def title_facts(
     c: Candidate,
     pool: shots.Pool,
     chosen: Selection,
@@ -178,7 +178,7 @@ def _title_facts(
     return TitleFacts(facts, variant, event_kind, templates, language)
 
 
-def _chapter_titles(
+def chapter_titles(
     chosen: Selection, title: str, templates: Mapping[str, object]
 ) -> tuple[str, ...]:
     first: dict[int, dt.datetime] = {}
@@ -237,7 +237,7 @@ async def _plan(
         important=important,
     )
     event_kind, moods = await _meaning_view(session, loaded, c)
-    facts = _title_facts(c, pool, chosen, event_kind, templates, language)
+    facts = title_facts(c, pool, chosen, event_kind, templates, language)
     title, source = await title_of(c, facts)
     days = int(c.facts.get('days', 1))
     return MemoryPlan(
@@ -252,7 +252,7 @@ async def _plan(
             shown_days=profile.surfacing.shown_days,
         ),
         selection=chosen,
-        chapter_titles=_chapter_titles(chosen, title, templates),
+        chapter_titles=chapter_titles(chosen, title, templates),
         reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(chosen.picks)))),
     )
 

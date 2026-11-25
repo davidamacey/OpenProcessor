@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.repos.library_memory_reads import and_conjuncts
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -142,7 +144,7 @@ async def total(
         # One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership.
         'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
         "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
-        f'{_and(where)} LIMIT 1) shown ON true '
+        f'{and_conjuncts(where)} LIMIT 1) shown ON true '
         'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
         'LIMIT :cap) c'
     )
@@ -184,10 +186,6 @@ async def chapters(session: AsyncSession, entity_key: int) -> list[ChapterRow]:
     return [ChapterRow(r.idx, r.title, r.caption) for r in rows]
 
 
-def _and(where: Sequence[str]) -> str:
-    return ''.join(f' AND {w}' for w in where)
-
-
 async def member_page(
     session: AsyncSession,
     project: uuid.UUID,
@@ -203,7 +201,7 @@ async def member_page(
         'FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
         'LEFT JOIN memory_member_details d ON d.entity_key = m.entity_key AND d.photo_key = m.subject_key '
         "WHERE m.entity_key = :entity AND m.project_id = :project AND m.subject_kind = 'photo'"
-        f'{_and(where)} '
+        f'{and_conjuncts(where)} '
         'ORDER BY d.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key LIMIT :limit'
     )
     rows = await session.execute(
@@ -248,7 +246,7 @@ async def eligible_covers(
         'JOIN entity_state es ON es.entity_key = m.entity_key '
         'LEFT JOIN memory_member_details d ON d.entity_key = m.entity_key AND d.photo_key = m.subject_key '
         "WHERE m.entity_key = ANY(CAST(:entities AS bigint[])) AND m.project_id = :project AND m.subject_kind = 'photo'"
-        f'{_and(where)} '
+        f'{and_conjuncts(where)} '
         'ORDER BY m.entity_key, (m.subject_key = es.cover_photo_key) DESC, '
         "CASE d.role WHEN 'cover' THEN 0 WHEN 'key' THEN 1 ELSE 2 END, "
         'd.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key'
