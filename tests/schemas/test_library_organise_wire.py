@@ -172,10 +172,16 @@ def test_the_wire_words_match_the_stored_vocabularies() -> None:
 
 #: The one field the wire names differently: the full serial is never served, only its end.
 CAPTURE_RENAMES = {'camera_serial': 'serial_suffix'}
+CAPTURE_NOT_SERVED = {'exported_edits'}
+"""The input of an import: it becomes claims at ingest and is never a value the file has."""
 
 
 def test_capture_wire_has_every_field_of_capture_metadata() -> None:
-    domain = {CAPTURE_RENAMES.get(n, n) for n in CaptureMetadata.__dataclass_fields__}
+    domain = {
+        CAPTURE_RENAMES.get(n, n)
+        for n in CaptureMetadata.__dataclass_fields__
+        if n not in CAPTURE_NOT_SERVED
+    }
     assert domain == set(CaptureWire.model_fields)
 
 

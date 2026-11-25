@@ -18,12 +18,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from src.domain.capture_metadata import (
+    EXPORT_CREATOR,
+    EXPORT_ORIGIN_PREFIX,
     XMP_ALTITUDE_REF_TAG as ALTITUDE_REF_TAG,
     XMP_ALTITUDE_TAG as ALTITUDE_TAG,
+    XMP_CREATOR_TOOL_TAG as CREATOR_TOOL_TAG,
     XMP_DATE_CREATED_TAG as DATE_CREATED_TAG,
     XMP_DATE_TAG as DATE_TAG,
     XMP_DESCRIPTION_TAG as DESCRIPTION_TAG,
     XMP_HIERARCHY_TAG as HIERARCHY_TAG,
+    XMP_IDENTIFIER_TAG as IDENTIFIER_TAG,
     XMP_LATITUDE_TAG as LATITUDE_TAG,
     XMP_LONGITUDE_TAG as LONGITUDE_TAG,
     XMP_SUBJECT_TAG as SUBJECT_TAG,
@@ -123,6 +127,16 @@ def _keywords(paths: Iterable[str]) -> dict[str, list[str]]:
     return {SUBJECT_TAG: sorted(flat), HIERARCHY_TAG: sorted(tree)}
 
 
+def marker_tags(origin: str) -> dict[str, list[str]]:
+    """What makes the file an OpenProcessor export: ``CreatorTool`` and an ``Identifier`` naming the
+    library it came from. The reader (``capture_metadata``) keeps such a sidecar apart from a
+    foreign tool's: its values are a person's edits, imported as claims into another library."""
+    return {
+        CREATOR_TOOL_TAG: [EXPORT_CREATOR],
+        IDENTIFIER_TAG: [f'{EXPORT_ORIGIN_PREFIX}{origin}'],
+    }
+
+
 def sidecar_tags(
     *,
     taken_local: dt.datetime | None,
@@ -134,12 +148,14 @@ def sidecar_tags(
     caption: str | None,
     keyword_paths: Sequence[str],
     location_policy: str,
+    origin: str,
 ) -> dict[str, list[str]]:
     """The tag values of one photo's sidecar, empty when the photo has nothing to write.
 
     ``taken_local`` and ``taken_utc`` are the served times (``photo_state``); their difference is
     the offset. ``altitude_m`` belongs to ``lat``/``lon`` and is passed only when it is the
-    position's own.
+    position's own. ``origin`` is the exporting library's public id: a sidecar that has any value
+    also names its maker and that library (:func:`marker_tags`).
     """
     tags: dict[str, list[str]] = {}
     if taken_local is not None:
@@ -154,7 +170,7 @@ def sidecar_tags(
         if value is not None:
             tags[tag] = [value]
     tags.update(_keywords(keyword_paths))
-    return tags
+    return {**tags, **marker_tags(origin)} if tags else tags
 
 
 def tags_wire(tags: Mapping[str, Sequence[str]]) -> dict[str, str | list[str]]:

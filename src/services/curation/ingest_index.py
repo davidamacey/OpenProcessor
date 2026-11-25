@@ -99,6 +99,7 @@ from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.events.publish import apublish_crops_created
+from src.services.library.metadata.sidecar_import import import_exported_edits
 from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content_image_id
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
@@ -744,14 +745,28 @@ def _library_photos(group: _Group) -> list[LibraryPhoto]:
     return photos
 
 
+def _exported_edits(group: _Group) -> dict[int, dict[str, Any]]:
+    """The edits an OpenProcessor sidecar carried for each photo this group stored as new (a
+    library only; a photo already held is never read for them again)."""
+    found: dict[int, dict[str, Any]] = {}
+    if not is_library():
+        return found
+    for i in sorted(group.inserted):
+        capture = group.prepared[i].ctx.capture
+        if capture is not None and capture.exported_edits:
+            found[group.photo_keys[i]] = capture.exported_edits
+    return found
+
+
 async def _store_group(
     session: AsyncSession,
     service: CurationIngestService,
     project: uuid.UUID,
     prepared: Sequence[PreparedImage],
     policy: str | None,
-) -> list[IndexOutcome]:
-    """The group's transaction (the module text's steps, in that order)."""
+) -> tuple[list[IndexOutcome], dict[int, dict[str, Any]]]:
+    """The group's transaction (the module text's steps, in that order), and the sidecar edits of
+    the photos it stored new, for :func:`_commit` to import once the group is committed."""
     lock_key = current_project_key()
     spaces = await _write_spaces(session, project, lock_key, library=is_library())
     context = await fold_context(session, project)
@@ -814,7 +829,7 @@ async def _store_group(
     if images:
         await enqueue_pending(session, project, 'image', images, 'added')
     await apublish_crops_created(new_items, session=session)
-    return [group.outcomes[i] for i in range(len(prepared))]
+    return [group.outcomes[i] for i in range(len(prepared))], _exported_edits(group)
 
 
 async def _commit(
@@ -824,7 +839,10 @@ async def _commit(
     policy: str | None,
 ) -> list[IndexOutcome]:
     async with async_session_factory()() as session, project_tx(session, project):
-        return await _store_group(session, service, project, prepared, policy)
+        outcomes, exported = await _store_group(session, service, project, prepared, policy)
+    if exported:  # after the commit: the import's own transactions never nest in the group's
+        await import_exported_edits(project, exported)
+    return outcomes
 
 
 async def commit_group(

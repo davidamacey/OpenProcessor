@@ -7,17 +7,21 @@
 //! `XMP-xmp`, `XMP-photoshop` and `XMP-aux` tags). Python's `parse_capture(tags, sidecar_tags)` is
 //! the same merge, held to this one by the generated cases.
 //!
-//! The sidecar the exporter writes (`INTERFACE.md` section 7) is never read back: it holds the
-//! person's edits, which are claims, and reading it would turn claims into read values.
+//! The sidecar the exporter writes (`INTERFACE.md` section 7) names its maker (`CreatorTool`) and
+//! its library (`Identifier`). It holds the person's edits, which are claims, so it is not merged
+//! into the read values: [`merge_sidecar`] returns them apart, in `exported_edits`, for the library
+//! that imports the file to turn into claims.
 
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::clock;
 use super::{
     CAPTION_MAX, CAPTION_TAGS, CaptureLocation, CaptureMetadata, ExifStatus, FILE_ERROR_KEY,
-    LocationPrecision, TITLE_MAX, TITLE_TAGS, first_text, keywords, location, orientation, text,
+    FLAT_KEYWORD_TAGS, HIERARCHY_TAG, KEYWORDS_MAX, LocationPrecision, TITLE_MAX, TITLE_TAGS,
+    first_text, keyword_items, keywords, location, orientation, text,
 };
 
 /// The XMP date tags of a sidecar, in the order a date is taken from.
@@ -27,10 +31,13 @@ const DATES: [&str; 3] = [
     "XMP-photoshop:DateCreated",
 ];
 
+/// The tag that names the library an OpenProcessor sidecar was exported from.
+pub const IDENTIFIER_TAG: &str = "XMP-xmp:Identifier";
+
 /// The tags a read of a sidecar file asks ExifTool for. `Composite:GPSAltitude` is the signed
 /// altitude; `Composite` has no latitude or longitude for XMP, whose own tags are signed decimals
 /// with `-n`.
-pub const SIDECAR_TAGS: [&str; 15] = [
+pub const SIDECAR_TAGS: [&str; 16] = [
     "XMP-exif:DateTimeOriginal",
     "XMP-xmp:CreateDate",
     "XMP-photoshop:DateCreated",
@@ -46,11 +53,12 @@ pub const SIDECAR_TAGS: [&str; 15] = [
     "XMP-exif:GPSLatitude",
     "XMP-exif:GPSLongitude",
     "Composite:GPSAltitude",
+    IDENTIFIER_TAG,
 ];
 
 /// Every tag a sidecar read asks for: [`SIDECAR_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const SIDECAR_READ_TAGS: [&str; 16] = {
-    let mut tags = [FILE_ERROR_KEY; 16];
+pub const SIDECAR_READ_TAGS: [&str; 17] = {
+    let mut tags = [FILE_ERROR_KEY; 17];
     let mut i = 0;
     while i < SIDECAR_TAGS.len() {
         tags[i] = SIDECAR_TAGS[i];
@@ -105,8 +113,81 @@ fn sidecar_location(tags: &Map<String, Value>) -> Option<CaptureLocation> {
     })
 }
 
+/// The `CreatorTool` the exporter writes, and the prefix of its `Identifier` (the library it came
+/// from). Python's `EXPORT_CREATOR` and `EXPORT_ORIGIN_PREFIX`.
+const EXPORT_CREATOR: &str = "OpenProcessor";
+const EXPORT_ORIGIN_PREFIX: &str = "openprocessor:";
+const CREATOR_TOOL_TAG: &str = "XMP-xmp:CreatorTool";
+
+/// The keyword paths of an exported sidecar: each hierarchical keyword as `A/B/C`, then the flat
+/// ones that are not the leaf of such a path (ignoring case), sorted, at most [`KEYWORDS_MAX`].
+fn keyword_paths(tags: &Map<String, Value>) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    let mut leaves = HashSet::new();
+    for item in keyword_items(tags.get(HIERARCHY_TAG)) {
+        let Some(Value::String(path)) = item else {
+            continue;
+        };
+        let levels: Vec<String> = path
+            .split('|')
+            .filter_map(|level| text(Some(&Value::String(level.to_owned()))))
+            .collect();
+        if let Some(leaf) = levels.last() {
+            leaves.insert(leaf.to_lowercase());
+            paths.insert(levels.join("/"));
+        }
+    }
+    for key in FLAT_KEYWORD_TAGS {
+        for word in keyword_items(tags.get(key)).into_iter().filter_map(text) {
+            if !leaves.contains(&word.to_lowercase()) {
+                paths.insert(word);
+            }
+        }
+    }
+    paths.into_iter().take(KEYWORDS_MAX).collect()
+}
+
+/// The library an exported sidecar names in its `Identifier`.
+fn origin(tags: &Map<String, Value>) -> Option<String> {
+    keyword_items(tags.get(IDENTIFIER_TAG))
+        .into_iter()
+        .filter_map(text)
+        .find_map(|word| {
+            word.strip_prefix(EXPORT_ORIGIN_PREFIX)
+                .filter(|rest| !rest.is_empty())
+                .map(str::to_owned)
+        })
+}
+
+/// The edits an OpenProcessor sidecar carried, `None` when it carried none.
+fn exported_edits(wanted: &Map<String, Value>) -> Option<Value> {
+    let when = clock::sidecar_clock(wanted, &DATES);
+    let place = sidecar_location(wanted);
+    let title = first_text(wanted, &TITLE_TAGS, TITLE_MAX, false);
+    let caption = first_text(wanted, &CAPTION_TAGS, CAPTION_MAX, true);
+    let words = keyword_paths(wanted);
+    if when.is_none() && place.is_none() && title.is_none() && caption.is_none() && words.is_empty()
+    {
+        return None;
+    }
+    Some(json!({
+        "origin": origin(wanted),
+        "taken_local": when.as_ref().and_then(|c| c.local.clone()),
+        "offset_minutes": when.as_ref().and_then(|c| c.offset_minutes),
+        "lat": place.as_ref().map(|p| p.latitude),
+        "lon": place.as_ref().map(|p| p.longitude),
+        "altitude_m": place.as_ref().and_then(|p| p.altitude_m),
+        "title": title,
+        "caption": caption,
+        "keywords": words,
+    }))
+}
+
 /// `base` with what the sidecar's `sidecar_tags` say: its value beats the embedded one, field by
 /// field; its date replaces the whole time (value, zone and source); a field it lacks is unchanged.
+///
+/// A sidecar OpenProcessor exported (its `CreatorTool`) is not merged: it holds a person's edits,
+/// which are returned in `exported_edits` and leave the file's own values as they are.
 #[must_use]
 pub fn merge_sidecar(
     mut base: CaptureMetadata,
@@ -116,6 +197,10 @@ pub fn merge_sidecar(
         .iter()
         .filter_map(|key| Some(((*key).to_owned(), sidecar_tags.get(*key)?.clone())))
         .collect();
+    if text(wanted.get(CREATOR_TOOL_TAG)).as_deref() == Some(EXPORT_CREATOR) {
+        base.exported_edits = exported_edits(&wanted);
+        return base;
+    }
     let when = clock::sidecar_clock(&wanted, &DATES);
     let place = sidecar_location(&wanted);
     let words = keywords(&wanted);
