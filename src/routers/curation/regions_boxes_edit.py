@@ -39,7 +39,7 @@ class BoxWriteElement(BaseModel):
     ``box_id`` alone (no other keys) is left untouched (sibling-preserving,
     any_domain_plan.md §7.7)."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     box_id: str | None = None
     bbox_norm: list[float] | None = None
@@ -50,7 +50,7 @@ class BoxWriteElement(BaseModel):
 class ItemRegionsRequest(BaseModel):
     """Body for ``PUT /crops/{crop_id}/regions``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     boxes: list[BoxWriteElement] = Field(default_factory=list)
     frame: Literal['source', 'parent'] = 'source'
@@ -62,7 +62,7 @@ class ItemRegionsRequest(BaseModel):
 class ItemBatchRegionsRequest(BaseModel):
     """Body for ``PUT /crops/batch_regions``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     crop_ids: list[str]
     boxes: list[BoxWriteElement] = Field(default_factory=list)
@@ -81,7 +81,7 @@ class ItemBatchRegionsRequest(BaseModel):
 class BoxPatchRequest(BaseModel):
     """Body for ``PATCH /crops/{crop_id}/regions/{box_id}``."""
 
-    model_config = {'extra': 'forbid'}
+    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
 
     state: str | None = None
     text: str | None = None

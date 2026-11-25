@@ -41,7 +41,8 @@ QUERY_IDS_MAX = 200
 class ItemFilter(BaseModel):
     """Predicates over stored items. Every field unset = no constraint."""
 
-    model_config = ConfigDict(extra='forbid')
+    # ``region_text`` and ``item_text`` are text typed into a search: an error must not print them.
+    model_config = ConfigDict(extra='forbid', hide_input_in_errors=True)
 
     class_names: list[str] = Field(default_factory=list)
     exclude_class_names: list[str] = Field(default_factory=list)
