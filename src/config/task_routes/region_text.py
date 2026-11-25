@@ -8,4 +8,5 @@ from src.config.queue import TaskQueues
 ROUTES: dict[str, str] = {
     'op.region_text.reread': TaskQueues.LIBRARY,
     'op.region_text.vote': TaskQueues.LIBRARY,
+    'op.region_text.purge': TaskQueues.LIBRARY,
 }

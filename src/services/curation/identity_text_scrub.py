@@ -4,7 +4,7 @@ Ingest stores a photo's whole-photo lines before the region stage makes any box,
 held back when they are written. While the library's mode is ``off`` and its active profile marks its
 regions as identity text, the end of the region write calls :func:`scrub_marked_lines`: the lines that lie
 at least half inside a box of the written items are deleted and the photo's search document is rebuilt
-from what is left. The purge calls the same function for the items of each chunk.
+from what is left. The purge calls :func:`remove_lines_on_boxes`, the same without the mode check, for the items of each chunk.
 """
 
 from __future__ import annotations
@@ -37,16 +37,23 @@ def holds_boxes(results: Sequence[ResultWrite], claims: Sequence[ClaimDraft]) ->
     )
 
 
-async def scrub_marked_lines(
+async def remove_lines_on_boxes(
     session: AsyncSession, project: uuid.UUID, item_keys: Iterable[int]
 ) -> int:
-    """Remove the whole-photo lines on a box of ``item_keys`` and refresh the photos' search
-    documents, when the project's mode is ``off`` for its marked regions; the number of lines removed.
-    Idempotent."""
-    keys = sorted(set(item_keys))
-    if not keys or await texts_admitted(session, project):
-        return 0
-    lines = await drop_overlapping_lines(session, project, keys)
+    """Remove the whole-photo lines on a box of ``item_keys`` and rebuild the search documents of the
+    photos that lost one, whatever the mode; the number of lines removed. Idempotent."""
+    lines = await drop_overlapping_lines(session, project, item_keys)
     if lines:
         await refresh_search_copy(session, set(lines))
     return len(lines)
+
+
+async def scrub_marked_lines(
+    session: AsyncSession, project: uuid.UUID, item_keys: Iterable[int]
+) -> int:
+    """:func:`remove_lines_on_boxes` when the project's mode is ``off`` for its marked regions, else
+    nothing; the number of lines removed."""
+    keys = sorted(set(item_keys))
+    if not keys or await texts_admitted(session, project):
+        return 0
+    return await remove_lines_on_boxes(session, project, keys)

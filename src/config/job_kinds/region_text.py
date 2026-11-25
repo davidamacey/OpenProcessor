@@ -1,7 +1,8 @@
 """Job kinds of text on an object (research plate text plan 09h section 5.3, vote named as in
 INTERFACE.md section 4 of chapter 5).
 
-Both kinds share the exclusive group ``region_text_write`` over the whole project, so no two
+The three kinds (the purge of readings, ``identity_text_purge``, is started by the command line only)
+share the exclusive group ``region_text_write`` over the whole project, so no two
 writers of readings run at once and the vote sweep's start while a re-read is live answers
 ``job_busy`` and waits for its next tick. They run on the library queue: the re-read only queues
 items for the region worker and the vote reads and writes rows, so neither needs a card or a
@@ -39,6 +40,17 @@ KINDS: tuple[JobKind, ...] = (
         project_scope='project',
         soft_limit_s=3 * _HOUR_S,
         hard_limit_s=3 * _HOUR_S + _QUARTER_S,
+        max_queue_wait_s=_DAY_S,
+        exclusive_group=GROUP,
+        auto_resume=True,
+    ),
+    JobKind(
+        name='identity_text_purge',
+        task_name='op.region_text.purge',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=6 * _HOUR_S,
+        hard_limit_s=6 * _HOUR_S + _QUARTER_S,
         max_queue_wait_s=_DAY_S,
         exclusive_group=GROUP,
         auto_resume=True,

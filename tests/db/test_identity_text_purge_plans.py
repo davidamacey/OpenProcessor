@@ -1,10 +1,10 @@
 """Plans of the statements that take text on an object out of the stored rows (pending the wave run:
 needs PostgreSQL 18 and a library of 100,000 photos, one item and one box each, one whole-photo line
-per photo, and a neighbour project beside it).
+and one reading per photo, a text claim on one photo in a hundred, and a neighbour project beside it).
 
-Every statement is a module constant of ``src/db/repos/identity_text_purge.py``, explained as the owner
-role with the planner at its defaults. The plan must name the index of the statement and hold no
-sequential scan of a large table.
+Every statement is a module constant of ``src/db/repos/identity_text_purge.py`` or
+``identity_text_claims.py``, explained as the owner role with the planner at its defaults. The plan must
+name the index of the statement and hold no sequential scan of a large table.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from typing import Any
 
 import psycopg
 import pytest
-from _plan_seed import analyse, boxes, library, neighbour
+from _plan_seed import analyse, boxes, claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
 
-from src.db.repos import identity_text_purge as repo
+from src.db.repos import identity_text_claims as claim_repo, identity_text_purge as repo
 
 
 pytestmark = pytest.mark.db
@@ -28,30 +28,53 @@ BIG = ('photos', 'items', 'region_boxes', 'box_state', 'box_texts', 'text_lines'
 SAMPLE = 1000
 
 
+def _seed_text(conn: Any, project: uuid.UUID, reader: int) -> None:
+    conn.execute(
+        'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+        "SELECT project_id, photo_key, %s, 0, 'LINE' || photo_key, '{0.1,0.1,0.2,0.2}'::real[] "
+        'FROM photos WHERE project_id = %s ORDER BY photo_key',
+        (reader, project),
+    )
+    conn.execute(
+        'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text, confidence) '
+        "SELECT box_key, project_id, 'ocr', %s, 'READ' || box_key, 0.9 FROM region_boxes "
+        'WHERE project_id = %s ORDER BY box_key',
+        (reader, project),
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        'subject_crop_id, subject_box_id, subject_bbox, subject_frame, payload) '
+        "SELECT project_id, 'human', 'api', 'box_created', 'box', photo_key, crop_id, 'b9', "
+        '\'{0.1,0.1,0.5,0.5}\'::real[], 1, \'{"text": "TYPED"}\'::jsonb FROM items '
+        'WHERE project_id = %s AND item_key %% 100 = 0 ORDER BY item_key',
+        (project,),
+    )
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any):
-    """``(connection, project, a sample of items)``."""
+    """``(connection, project, a sample of items, their photos, a sample of claim ids)``."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = make_project(conn, f'itpurge-{uuid.uuid4().hex[:8]}')
         library(conn, project)
         det = analyser(conn, 'region_stage', 'region', '1')
         boxes(conn, project, det)
+        claims(conn, project)
         reader = analyser(conn, 'text_reader', 'reader', '1')
-        conn.execute(
-            'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
-            "SELECT project_id, photo_key, %s, 0, 'LINE' || photo_key, '{0.1,0.1,0.2,0.2}'::real[] "
-            'FROM photos WHERE project_id = %s ORDER BY photo_key',
-            (reader, project),
-        )
+        _seed_text(conn, project, reader)
         other = neighbour(conn)
         boxes(conn, other, det)
-        conn.execute(
-            'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
-            "SELECT project_id, photo_key, %s, 0, 'OTHER' || photo_key, '{0.1,0.1,0.2,0.2}'::real[] "
-            'FROM photos WHERE project_id = %s ORDER BY photo_key',
-            (reader, other),
+        _seed_text(conn, other, reader)
+        analyse(
+            conn,
+            'photos',
+            'items',
+            'region_boxes',
+            'box_state',
+            'box_texts',
+            'text_lines',
+            'claims',
         )
-        analyse(conn, 'photos', 'items', 'region_boxes', 'box_state', 'text_lines')
         items = [
             r[0]
             for r in conn.execute(
@@ -59,7 +82,20 @@ def world(pg: Any):
                 (project, SAMPLE),
             )
         ]
-        yield conn, project, items
+        photos = [
+            r[0]
+            for r in conn.execute(
+                'SELECT photo_key FROM items WHERE item_key = ANY(%s) ORDER BY photo_key', (items,)
+            )
+        ]
+        ids = [
+            r[0]
+            for r in conn.execute(
+                'SELECT claim_id FROM claims WHERE project_id = %s ORDER BY claim_id LIMIT %s',
+                (project, SAMPLE),
+            )
+        ]
+        yield conn, project, items, photos, ids
 
 
 def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
@@ -75,7 +111,7 @@ def _no_seq_scan_of_big_tables(plan: str) -> None:
 
 
 def test_the_scrub_reads_the_photo_index_of_the_lines_and_the_box_key(world: Any) -> None:
-    conn, project, items = world
+    conn, project, items, _photos, _ids = world
     plan = _plan(
         conn,
         repo.DROP_OVERLAPPING_LINES,
@@ -83,4 +119,56 @@ def test_the_scrub_reads_the_photo_index_of_the_lines_and_the_box_key(world: Any
     )
     assert 'ix_text_lines_photo_key' in plan, plan
     assert 'uq_box_state_item_box' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_page_of_photos_reads_the_project_photo_index(world: Any) -> None:
+    conn, project, _items, _photos, _ids = world
+    plan = _plan(conn, repo.PHOTO_PAGE, {'project': project, 'after': 0, 'limit': 1000})
+    assert 'ix_photos_project_photo' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_items_that_hold_a_reading_are_found_by_their_photo_and_the_item_key_indexes(
+    world: Any,
+) -> None:
+    conn, project, _items, photos, _ids = world
+    plan = _plan(conn, repo.AFFECTED_ITEMS, {'project': project, 'photos': photos})
+    for index in ('ix_items_photo_key', 'uq_region_boxes_item_box', 'uq_box_state_item_box'):
+        assert index in plan, plan
+    assert 'ix_claims_photo' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_delete_of_readings_reads_the_boxes_of_the_items(world: Any) -> None:
+    conn, project, items, _photos, _ids = world
+    plan = _plan(conn, repo.DELETE_BOX_TEXTS, {'project': project, 'items': items})
+    assert 'uq_region_boxes_item_box' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_counts_of_a_chunk_read_by_item_and_photo_keys(world: Any) -> None:
+    conn, _project, items, photos, _ids = world
+    plan = _plan(
+        conn,
+        repo.CHUNK_COUNTS,
+        {'items': items, 'photos': photos, 'share': repo.LINE_OVERLAP},
+    )
+    assert 'ix_claims_photo' in plan, plan
+    assert 'ix_text_lines_photo_key' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_claims_of_the_photos_read_the_photo_index(world: Any) -> None:
+    conn, project, _items, photos, _ids = world
+    for statement in (claim_repo.DELETE_TEXT_SET, claim_repo.TEXT_BOX_CHAIN):
+        plan = _plan(conn, statement, {'project': project, 'photos': photos})
+        assert 'ix_claims_photo' in plan, plan
+        _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_withdraws_of_claims_read_the_withdraw_index(world: Any) -> None:
+    conn, _project, _items, _photos, ids = world
+    plan = _plan(conn, claim_repo.WITHDRAWS_OF, {'ids': ids})
+    assert 'uq_claims_withdraws' in plan, plan
     _no_seq_scan_of_big_tables(plan)

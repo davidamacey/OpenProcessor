@@ -22,6 +22,7 @@ from src.services.jobs.service import start_job
 
 REREAD = 'region_text_reread'
 VOTE = 'region_text_vote'
+PURGE = 'identity_text_purge'
 
 
 async def _start(kind: str, project):
@@ -34,8 +35,13 @@ def test_both_kinds_share_one_group_over_the_whole_project() -> None:
     assert KINDS[REREAD].exclusive_scope == KINDS[VOTE].exclusive_scope == ''
 
 
+def test_the_purge_is_in_the_same_group_over_the_whole_project() -> None:
+    assert KINDS[PURGE].exclusive_group == KINDS[REREAD].exclusive_group
+    assert KINDS[PURGE].exclusive_scope == ''
+
+
 def test_both_kinds_run_on_the_library_queue_and_are_routed_there() -> None:
-    for kind in (REREAD, VOTE):
+    for kind in (REREAD, VOTE, PURGE):
         assert KINDS[kind].queue == TaskQueues.LIBRARY
         assert ROUTES[KINDS[kind].task_name] == TaskQueues.LIBRARY
 
@@ -49,7 +55,9 @@ def test_a_filter_with_text_would_put_a_reading_in_the_job_row() -> None:
 
 @pytest.mark.db
 @pytest.mark.asyncio
-@pytest.mark.parametrize(('first', 'second'), [(VOTE, REREAD), (REREAD, VOTE)])
+@pytest.mark.parametrize(
+    ('first', 'second'), [(VOTE, REREAD), (REREAD, VOTE), (REREAD, PURGE), (PURGE, VOTE)]
+)
 async def test_a_start_while_the_other_kind_is_live_is_job_busy(
     pg, job_env, producer, wakes, first: str, second: str
 ) -> None:
