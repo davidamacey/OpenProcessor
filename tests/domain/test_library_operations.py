@@ -10,13 +10,14 @@ from src.domain.library_operations import (
     LIBRARY_OPERATION_KINDS,
     LIBRARY_SINGLE_OPS_KEEP,
     OPERATION_SENTENCES,
+    PERSON_OPERATION_KINDS,
     photo_count,
 )
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 23
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 23
+    assert len(LIBRARY_OPERATION_KINDS) == 24
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 24
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -36,6 +37,19 @@ def test_a_timeline_edit_is_a_library_operation_with_its_own_sentence() -> None:
     assert OPERATION_SENTENCES['memory_timeline_edit']({'count': 1}) == (
         "Edited a memory's slideshow"
     )
+
+
+def test_an_exclusion_decision_is_named_by_what_the_person_decided() -> None:
+    line = OPERATION_SENTENCES['exclusion_decide']
+    assert line({'decision': 'forced', 'n_photos': 1}) == 'Kept 1 photo under an exclusion rule'
+    assert line({'decision': 'released', 'n_photos': 4}) == (
+        'Released 4 photos from an exclusion rule'
+    )
+
+
+def test_an_exclusion_decision_writes_people_so_it_holds_the_people_lock() -> None:
+    assert 'exclusion_decide' in PERSON_OPERATION_KINDS
+    assert set(PERSON_OPERATION_KINDS) <= set(LIBRARY_OPERATION_KINDS)
 
 
 def test_every_kind_has_a_sentence_and_nothing_else_does() -> None:

@@ -3098,13 +3098,13 @@ test-run candidate) gains `text_tier` (`partial` or `none` today: no profile shi
 ## Library wire models: curate (lane W-B, chapter 5)
 
 The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
-`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes other than `sweep`, `candidates` and `decide`, the stack routes and the culling routes are served. `{L}` is
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes (the search for more photos of a person, the candidates and the decision on them included), the stack routes and the culling routes are served. `{L}` is
 `/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
 
 | Route | Request | Response |
 |---|---|---|
 | `GET {L}/exclusions` | | `ExclusionRules` |
-| `POST {L}/exclusions` | `ExclusionRuleCreate` | `ExclusionCreated` (the rule and, for a person rule, the `sweep_job_id`) |
+| `POST {L}/exclusions` | `ExclusionRuleCreate` | `ExclusionCreated` (the rule and, for a person rule, the `sweep_job_id` of the search that starts; null for any other rule) |
 | `GET`, `PATCH {L}/exclusions/{rule_id}` | `ExclusionRulePatch` (with `expected_revision`) | `ExclusionRule` |
 | `DELETE {L}/exclusions/{rule_id}` | | `LibraryOpResponse` |
 | `POST {L}/exclusions/preview` | `ExclusionPreviewRequest` | `ExclusionPreview` |

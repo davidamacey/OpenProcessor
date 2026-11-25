@@ -54,6 +54,7 @@ TASK_MODULES = (
     'src.tasks.library_render',
     'src.tasks.library_stack_rank',
     'src.tasks.library_memories',
+    'src.tasks.library_exclusion',
 )
 
 app = build_app(TASK_MODULES)

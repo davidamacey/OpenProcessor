@@ -31,12 +31,20 @@ def _tiles(model: type[BaseModel]) -> bool:
     return False
 
 
+# Lists of the photos a rule covers, which exist to be decided: the view clauses must not hide them from
+# the person deciding, so they are not built through ``query.build()``. Another library's rule is a 404
+# and its photos are in no list (tests/library/test_exclusion_review.py).
+COVERED_PHOTO_LISTS = frozenset({'ExclusionCandidates'})
+
+
 def list_routes() -> list[Any]:
     found = []
     for route in api_routes(app):
         if not route.path.startswith(LIBRARY):
             continue
         model = route.response_model
+        if isinstance(model, type) and model.__name__ in COVERED_PHOTO_LISTS:
+            continue
         if isinstance(model, type) and (_tiles(model) or model.__name__ in PHOTO_LIST_ANSWERS):
             found.append(route)
     return found

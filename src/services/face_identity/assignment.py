@@ -12,6 +12,11 @@ assigns, from 0.30 a question, below nothing. It never goes to a person it refus
 that already holds a face of its photo, to a merged-away person (only chain ends are targets) or to
 a person whose forget is running; among the new faces of one photo only the best keeps a person.
 Every photo of the call gets its ``face_grouping`` row ``done``, a photo with no face included.
+
+A new face that scores as the excluded person of an enabled exclusion rule but was not placed in that
+person (below the question band, or in the context band with the person close by in time) is written
+as a candidate of the rule in the same transaction (:func:`inherit_candidates`), so its photo is
+covered before the ledger row says the photo is processed.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ from src.services.face_identity.grouping import (
     refusals,
 )
 from src.services.jobs.bound import bound_job_project
+from src.services.library.exclusion_sweep import inherit_candidates
 
 
 if TYPE_CHECKING:
@@ -136,6 +142,15 @@ async def assign_new_faces(
     ]
     await repo.replace_face_edges(session, project, sorted(still), repo.PLACING, writes)
     await store_face_states(session, project, locked)
+    await inherit_candidates(
+        session,
+        project,
+        [f for f in new if f.face_key in still],
+        vectors,
+        (ref_person, ref_vectors),
+        decisions,
+        {face: c.person for face, c in chosen.items() if face in still},
+    )
     grouping = analysers.by_name['face_grouping']
     await record_ledger(
         session, project, [LedgerEntry(p, 'face_grouping', grouping, 'done') for p in photos]

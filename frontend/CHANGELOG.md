@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Exclusion routes: the endpoint catalogue test now resolves `POST /library/exclusions/*/sweep`, `GET /library/exclusions/*/candidates` and `POST /library/exclusions/*/candidates/decide` against the contract (the backend serves the search for more photos of a person, its candidates and the decision on them); the screens already call them.
 - Library memories: the endpoint catalogue test now resolves `GET` and `PUT /library/memories/*/timeline` against the contract (the backend serves the slideshow timeline of a memory). No screen uses them yet.
 - The nginx access log no longer records the Google sign-in code: a request whose query holds a `code` is logged as its path only (`/?code=...&state=...` becomes `/`), and the query of a Referer is never logged. `src/lib/nginxAccessLog.test.ts` runs the two `map` blocks of `nginx.conf` on sample addresses.
 - Library events routes: the endpoint catalogue test now resolves `GET /library/events`, `GET /library/events/*` and `POST /library/events/rebuild` against the contract (the backend serves them).

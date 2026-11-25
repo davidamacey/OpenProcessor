@@ -39,6 +39,7 @@ LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 LIBRARY_MEMORIES_HOUR_UTC = 3
+LIBRARY_EXCLUSION_HOUR_UTC = 2
 DAILY_EXPIRES_S = 6 * 60 * 60
 
 
@@ -112,6 +113,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['library_memories'] = _daily_at(
         'op.periodic.library_memories', LIBRARY_MEMORIES_HOUR_UTC
+    )
+    schedule['library_exclusion'] = _daily_at(
+        'op.periodic.library_exclusion', LIBRARY_EXCLUSION_HOUR_UTC
     )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S

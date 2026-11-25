@@ -16,6 +16,7 @@ from src.services.periodic import (
     keyword_import,
     library_calendar,
     library_events,
+    library_exclusion,
     library_memories,
     library_person_assign,
     library_places,
@@ -185,6 +186,12 @@ def library_calendar_tick() -> None:
 def library_render_sweep_tick() -> None:
     """Start the render sweep in every library that has a render with a file."""
     run_periodic('library_render_sweep', library_render.tick())
+
+
+@app.task(name='op.periodic.library_exclusion', **_TICK)
+def library_exclusion_tick() -> None:
+    """Audit the person rules of every library and start a sweep where a person changed."""
+    run_periodic('library_exclusion', library_exclusion.tick())
 
 
 @app.task(name='op.periodic.project_size_reconcile', **_TICK)
