@@ -343,9 +343,9 @@ def test_a_thousand_random_memory_claims_rebuild_to_the_same_rows(pg) -> None:
         generator = analyser(conn, kind='memories', name='memory_generator')
         for photo in photos[:GENERATED]:
             conn.execute(
-                'INSERT INTO entity_edges (entity_key, subject_kind, subject_key, analyser_id) '
-                "VALUES (%s, 'photo', %s, %s)",
-                (memory, photo, generator),
+                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+                "analyser_id) VALUES (%s, %s, 'photo', %s, %s)",
+                (memory, project, photo, generator),
             )
 
     async def refold_members() -> None:

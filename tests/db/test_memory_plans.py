@@ -119,10 +119,10 @@ def library(pg):
                 (project,),
             )
             conn.execute(
-                'INSERT INTO entity_edges (entity_key, subject_kind, subject_key, analyser_id) '
-                "SELECT s.entity_key, 'photo', s.subject_key, %s FROM membership_state s JOIN "
-                "entities e ON e.entity_key = s.entity_key AND e.kind = 'memory' "
-                'WHERE s.project_id = %s',
+                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+                "analyser_id) SELECT s.entity_key, s.project_id, 'photo', s.subject_key, %s "
+                'FROM membership_state s JOIN entities e ON e.entity_key = s.entity_key AND '
+                "e.kind = 'memory' WHERE s.project_id = %s",
                 (gen, project),
             )
             conn.execute(
