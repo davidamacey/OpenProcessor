@@ -32,7 +32,8 @@ PICTURE_LIBRARIES = re.compile(r'from PIL|import PIL|import cv2|from cv2')
 CLOSED_REASONS = frozenset(
     {
         'client_bytes',  # receives a client's bytes and passes them on without decoding them
-        'not_a_picture_upload',  # model weights, a dataset archive or GPX track files
+        'not_a_picture_upload',  # model weights, a dataset archive, GPX track files or a music track
+        'draws_on_empty_canvas',  # draws a render's cards and captions on a blank canvas; opens no photo
         'sidecar',  # runs only inside a model side-car image
         'export_metadata_writer',  # the ExifTool writer of export copies; no pixel is read
         'judge_sheet',  # pastes already-cut crops into one numbered sheet for the VLM judge
@@ -67,6 +68,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
     'src/routers/curation/library_calendar.py': 'not_a_picture_upload',
+    'src/routers/curation/library_create.py': 'not_a_picture_upload',
     'src/routers/curation/library_tracks.py': 'not_a_picture_upload',
     'src/routers/curation/search_image.py': 'client_bytes',
     'src/routers/detect.py': 'client_bytes',
@@ -99,6 +101,7 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/labeling/contact_sheet.py': 'judge_sheet',
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
+    'src/services/library/render/overlays.py': 'draws_on_empty_canvas',
 }
 # fmt: on
 
