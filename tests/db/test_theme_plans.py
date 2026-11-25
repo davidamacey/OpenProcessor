@@ -88,6 +88,9 @@ def library(pg):
                 'WHERE f.project_id = %s',
                 (project, PEOPLE, project),
             )
+            # The shared library seed already places its located photos; this plan wants a town on
+            # three photos in four, so it replaces those rows.
+            conn.execute('DELETE FROM photo_places WHERE project_id = %s', (project,))
             conn.execute(
                 'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, '
                 'country_code, admin1, locality) SELECT photo_key, project_id, %s, '
