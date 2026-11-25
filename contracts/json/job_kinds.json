@@ -8,6 +8,7 @@
     "LIBRARY_CALENDAR_SYNC": 61,
     "LIBRARY_CORE_ENSURE": 36,
     "LIBRARY_EVENTS": 64,
+    "LIBRARY_EXCLUSION_NIGHTLY": 66,
     "LIBRARY_EXCLUSION_RULES": 60,
     "LIBRARY_KEYWORD_IMPORT": 34,
     "LIBRARY_MEANINGS_BUILD": 63,
@@ -568,6 +569,24 @@
       "slice_s": null,
       "soft_limit_s": 3600,
       "task_name": "op.library_events.run"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_exclusion_sweep",
+      "exclusive_scope": "rule_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_exclusion_sweep",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.library_exclusion.sweep"
     },
     {
       "auto_resume": true,

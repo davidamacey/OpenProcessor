@@ -402,8 +402,9 @@ async def _entity_id(
 async def create_rule(
     session: AsyncSession, project: uuid.UUID, request: ExclusionRuleCreate
 ) -> ExclusionCreated:
-    """``POST {L}/exclusions``: a new enabled rule at revision 1. ``sweep_job_id`` is null: the sweep
-    of a person rule is lane L-B2's.
+    """``POST {L}/exclusions``: a new enabled rule at revision 1. ``sweep_job_id`` is null here: the
+    route goes through :func:`src.services.library.exclusion_sweep.create_rule`, which queues the sweep
+    of a person rule and fills it.
 
     Raises:
         RequestRejectedError: 422 for a subject the library does not hold, a subject that cannot be
@@ -543,8 +544,9 @@ async def undo_rule_delete(
     and the photos of every live forced or released claim naming it refolded so their decisions apply
     again (read from the claims, not from the list the delete stored: a decision made while the delete
     ran is in no list); the operation is marked undone. The photos refolded (a photo erased since is
-    skipped). The rule's candidates are not brought back: the sweep that wrote them is not on this
-    branch, so a photo only a candidate covered shows again until a sweep runs.
+    skipped). The rule's candidates are not brought back (they went with the rule): the rule has no
+    audit row, so the nightly check sweeps it again, and a photo only a candidate covered shows
+    until then.
 
     Raises:
         RequestRejectedError: 409 ``already_undone`` when a request undid it first (the status is read

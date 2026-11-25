@@ -41,9 +41,10 @@ EXPECTED = {
     'library_memories',
     'library_meanings',
     'library_render_sweep',
+    'library_exclusion',
     'project_size_reconcile',
 }
-AT_A_TIME_OF_DAY = {'library_memories', 'library_meanings'}
+AT_A_TIME_OF_DAY = {'library_memories', 'library_meanings', 'library_exclusion'}
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +117,12 @@ def test_the_meanings_build_runs_every_night_at_half_past_one_before_the_memorie
     entry = build_schedule()['library_meanings']
     assert entry['schedule'] == crontab(hour=1, minute=30)
     assert entry['task'] == 'op.periodic.library_meanings'
+
+
+def test_the_exclusion_check_runs_every_night_at_two_utc_before_the_memories_build() -> None:
+    entry = build_schedule()['library_exclusion']
+    assert entry['schedule'] == crontab(hour=2, minute=0)
+    assert entry['task'] == 'op.periodic.library_exclusion'
 
 
 def test_the_memories_build_runs_every_night_at_three_utc() -> None:

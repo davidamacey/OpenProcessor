@@ -114,8 +114,25 @@ recognised as still open by id at every level.
 
 A second undo of the same delete answers 409 `already_undone`. An undo brings back the rule and refolds
 every photo with a live decision under it, including a decision made while the delete ran; the rule's
-review candidates are not brought back, so a photo only a candidate covered shows again until a search for more
-photos runs.
+review candidates are not brought back (they went with the rule), so a photo only a candidate covered shows
+again until the nightly check, which finds a rule with no search on record, runs the search again.
+
+**Finding the person in more photos.** A person rule also covers the photos where the person is small, turned
+away or uncertain. `POST .../library/exclusions` of a person rule starts a search for them (its job is
+`sweep_job_id`), `POST .../library/exclusions/{rule_id}/sweep` starts it again (409 `job_busy` while one runs,
+422 for a rule that names no person), and a nightly check starts it for a rule whose person you have since
+confirmed, rejected or merged a face of. The search takes the person's own faces, finds the faces nearest to
+them and keeps a face as a candidate when its likeness reaches the threshold fitted for the library's face
+model, or falls just below it while the person is in a photo taken within ten minutes; a face you rejected for
+the person is never proposed. A new photo's faces are checked the same way as it is stored, so its photo is
+covered before it can be listed. A face model with no fitted threshold fails the search with the code
+`exclusion_thresholds_missing` and the coverage shows the search as failed; the photos stay covered by the
+faces already placed. `GET .../library/exclusions/{rule_id}/candidates` lists the photos waiting for a decision,
+best match first (a photo once, with its evidence: `face`, `context` or `body`), and `POST
+.../candidates/decide` with `forced` keeps the photos under the rule and confirms their candidate faces as the
+person's, or with `released` frees the photos and rejects the faces for the person. A decision is one
+operation in `GET .../library/operations` that its undo takes back. Each search and each nightly check leaves a
+counts-only audit row that the coverage answer lists.
 
 Counts are measured inside a 2 second budget. When one runs over, `n_excluded`, `n_waiting`,
 `n_waiting_faces` and the numbers of a preview are `null` (unknown), never 0, and the screen says "Too many

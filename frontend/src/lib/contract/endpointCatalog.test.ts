@@ -614,9 +614,6 @@ const FRONT_ROUTES = new Set<string>(
 const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /identity_text/policy',
   'PUT /identity_text/policy',
-  'POST /library/exclusions/*/sweep',
-  'GET /library/exclusions/*/candidates',
-  'POST /library/exclusions/*/candidates/decide',
   'GET /library/holidays',
   'POST /library/calendar/accounts/ics',
   'GET /library/calendar/matches',

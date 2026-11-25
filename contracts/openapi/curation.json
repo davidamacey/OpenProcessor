@@ -6514,6 +6514,50 @@
         "title": "CancelResponse",
         "type": "object"
       },
+      "CandidateEvidence": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "kind": "face",
+            "score": 0.47
+          }
+        ],
+        "properties": {
+          "face_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The face, for evidence of kind `face`.",
+            "title": "Face Id"
+          },
+          "kind": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "score",
+          "face_id"
+        ],
+        "title": "CandidateEvidence",
+        "type": "object"
+      },
       "CaptureLocationWire": {
         "additionalProperties": false,
         "description": "A valid fix, signed decimal degrees (WGS 84).",
@@ -15893,6 +15937,221 @@
         "title": "ExcludedBy",
         "type": "object"
       },
+      "ExclusionCandidatePhoto": {
+        "additionalProperties": false,
+        "description": "A photo tile with why the rule might cover it.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "evidence": [
+              {
+                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "kind": "face",
+                "score": 0.47
+              }
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "evidence"
+        ],
+        "title": "ExclusionCandidatePhoto",
+        "type": "object"
+      },
+      "ExclusionCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions/{rule_id}/candidates``: highest score first.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "evidence": [
+                  {
+                    "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                    "kind": "face",
+                    "score": 0.47
+                  }
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionCandidatePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos"
+        ],
+        "title": "ExclusionCandidates",
+        "type": "object"
+      },
       "ExclusionCoverage": {
         "additionalProperties": false,
         "description": "``GET {L}/exclusions/{rule_id}/coverage``: never says done while photos are waiting.",
@@ -16068,6 +16327,44 @@
           "sweep_job_id"
         ],
         "title": "ExclusionCreated",
+        "type": "object"
+      },
+      "ExclusionDecisionRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/{rule_id}/candidates/decide``: answers a ``LibraryOpResponse``.",
+        "examples": [
+          {
+            "decision": "forced",
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "decision": {
+            "description": "`forced` keeps the photos under the rule, `released` takes them out of it.",
+            "enum": [
+              "forced",
+              "released"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids",
+          "decision"
+        ],
+        "title": "ExclusionDecisionRequest",
         "type": "object"
       },
       "ExclusionOptions": {
@@ -79679,7 +79976,7 @@
         ]
       },
       "post": {
-        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday the library's country does not have (or\nwith no holiday country set), or a library that holds 200 rules already.",
+        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday the library's country does not have (or\nwith no holiday country set), or a library that holds 200 rules already. A person rule starts a\nsweep for more photos of the person; `sweep_job_id` is its job, null for any other rule.",
         "operationId": "create_exclusion_curation_projects__project__library_exclusions_post",
         "parameters": [
           {
@@ -80004,6 +80301,152 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/exclusions/{rule_id}/candidates": {
+      "get": {
+        "description": "The photos a sweep found that wait for a decision, best match first, each with its evidence\n(`face`, `context` or `body`). A photo is listed once.",
+        "operationId": "list_exclusion_candidates_curation_projects__project__library_exclusions__rule_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exclusion Candidates",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}/candidates/decide": {
+      "post": {
+        "description": "Keep photos under the rule (`forced`) or release them (`released`), as one operation `op_id`\nundoes. A candidate face is confirmed or rejected for the rule's person with it. A photo id the\nlibrary does not hold is left out.",
+        "operationId": "decide_exclusion_candidates_curation_projects__project__library_exclusions__rule_id__candidates_decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Exclusion Candidates",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/exclusions/{rule_id}/coverage": {
       "get": {
         "description": "What the rule covers, its candidates, the photos decided, the photos not yet checked for\nfaces, and its newest sweeps (null sweep fields while it has none).",
@@ -80051,6 +80494,59 @@
           }
         },
         "summary": "Exclusion Coverage",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}/sweep": {
+      "post": {
+        "description": "Search the library again for the photos of the rule's person (a job). 404 for an unknown rule,\n422 for a rule that names no person, 409 `job_busy` while a sweep of the rule runs. The job fails\nwith `exclusion_thresholds_missing` when the library's face model has no fitted thresholds.",
+        "operationId": "sweep_exclusion_curation_projects__project__library_exclusions__rule_id__sweep_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sweep Exclusion",
         "tags": [
           "Curation",
           "Library exclusions"

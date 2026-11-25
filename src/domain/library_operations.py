@@ -34,6 +34,7 @@ LIBRARY_OPERATION_KINDS = (
     'media_trash',
     'media_restore',
     'exclusion_rule_delete',
+    'exclusion_decide',
     'memory_timeline_edit',
     'stack_edit',
     'memory_edit',
@@ -52,12 +53,24 @@ EXCLUSION_RULE_DELETE = 'exclusion_rule_delete'
 decided under it, never by a claim walk (a rule is not a claim). ``params`` hold ``rule`` (its columns),
 ``photo_keys`` (the photos decided under it) and ``n_photos``."""
 
+EXCLUSION_DECIDE = 'exclusion_decide'
+"""A person's yes or no on the candidates of an exclusion rule (``POST .../candidates/decide``): an
+``exclusion_forced`` or ``exclusion_released`` claim on each photo and a ``face_confirmed`` or
+``face_rejected`` claim on each candidate face, undone by withdrawing them. ``params`` hold ``rule``,
+``decision`` (``forced`` or ``released``), ``n_photos`` and ``n_faces``."""
+
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
 (a video and a track have no claims). ``params`` hold ``media`` (``video`` or ``track``), ``ids`` (their wire
 ids) and ``count``."""
 
-PERSON_OPERATION_KINDS = ('person_edit', 'person_merge', 'person_split', 'face_confirm')
+PERSON_OPERATION_KINDS = (
+    'person_edit',
+    'person_merge',
+    'person_split',
+    'face_confirm',
+    'exclusion_decide',
+)
 """The operations that write people: they hold the people lock, and the erasure of a person removes them."""
 
 LIBRARY_SINGLE_OPS_KEEP = 5_000
@@ -135,6 +148,13 @@ def _memory_edit(params: Mapping[str, Any]) -> str:
     return _MEMORY_STATE_WORDS.get(str(params.get('state')), 'Edited a memory')
 
 
+def _exclusion_decide(params: Mapping[str, Any]) -> str:
+    """Kept under the rule, or released from it, by the decision the person made."""
+    if params.get('decision') == 'released':
+        return f'Released {_photos(params)} from an exclusion rule'
+    return f'Kept {_photos(params)} under an exclusion rule'
+
+
 def _media(template: str) -> Sentence:
     def sentence(params: Mapping[str, Any]) -> str:
         n = photo_count(params)
@@ -164,6 +184,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
+    EXCLUSION_DECIDE: _exclusion_decide,
     MEMORY_TIMELINE_EDIT: _fixed("Edited a memory's slideshow"),
     'stack_edit': _stack_edit,
     'memory_edit': _memory_edit,

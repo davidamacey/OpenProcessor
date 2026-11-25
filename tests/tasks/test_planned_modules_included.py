@@ -49,6 +49,7 @@ TASK_FAMILIES = (
     'library_render',
     'library_stack_rank',
     'library_memories',
+    'library_exclusion',
     'library_meanings',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
