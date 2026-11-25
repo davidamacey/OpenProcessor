@@ -65,11 +65,9 @@ def configure_worker_logging(**_: Any) -> None:
     loggers alone when this signal has a receiver
     (https://docs.celeryq.dev/en/stable/userguide/signals.html#setup-logging)."""
     # Imported here: src.core pulls in the inference clients (test_no_cuda_import).
-    from src.config import get_settings
-    from src.core.logging import configure_logging
+    from src.core.logging import configure_logging_from_settings
 
-    settings = get_settings()
-    configure_logging(json_logs=settings.json_logs, log_level=settings.log_level)
+    configure_logging_from_settings()
 
 
 app = build_app(TASK_MODULES)

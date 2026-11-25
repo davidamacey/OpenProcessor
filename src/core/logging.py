@@ -208,6 +208,16 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
         access.addFilter(StripQueryString())
 
 
+def configure_logging_from_settings() -> None:
+    """:func:`configure_logging` with the deployment's ``json_logs`` and ``log_level`` settings: the one
+    call every process that logs makes at start (a worker script's ``main``, a Celery worker's
+    ``setup_logging`` signal)."""
+    from src.config import get_settings
+
+    settings = get_settings()
+    configure_logging(json_logs=settings.json_logs, log_level=settings.log_level)
+
+
 def get_logger(name: str) -> Any:
     """
     Get a structured logger instance.

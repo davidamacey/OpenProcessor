@@ -11,7 +11,7 @@ import argparse
 import asyncio
 import sys
 
-from src.core.logging import get_logger
+from src.core.logging import configure_logging_from_settings, get_logger
 from src.db.engine import run_with_engine
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
@@ -92,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    configure_logging_from_settings()
     args = parse_args(argv)
     if args.project:
         bind_script_project(args.project)
