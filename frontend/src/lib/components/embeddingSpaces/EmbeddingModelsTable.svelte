@@ -9,7 +9,12 @@
   let { models }: Props = $props();
 </script>
 
-<section class="surface relative min-w-0 overflow-x-auto p-4" aria-label="Encoders">
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<section
+  class="surface relative min-w-0 overflow-x-auto p-4"
+  tabindex="0"
+  aria-label="Encoders"
+>
   <h2 class="mb-2 text-title font-semibold">Encoders this deployment can serve</h2>
   <table class="w-full text-left text-body" data-testid="model-table">
     <thead class="text-meta text-fg-3">

@@ -13,6 +13,13 @@ function rule(selector: string): string {
   return css.slice(start, css.indexOf('}', start));
 }
 
+describe('app.css links in text', () => {
+  it('underlines a link inside a sentence, so colour is not the only cue (WCAG 2.2, 1.4.1)', () => {
+    const body = rule('p a:not(.btn):not(.btn-sm):not(.chip):not(.link-meta)');
+    expect(body).toContain('text-decoration: underline');
+  });
+});
+
 describe('app.css target-size classes', () => {
   it.each(['.link-meta', '.link-cell'])('%s is at least 24 px high', (selector) => {
     expect(rule(selector)).toContain('min-height: 1.5rem');
