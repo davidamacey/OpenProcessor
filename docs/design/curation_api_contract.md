@@ -2891,6 +2891,14 @@ All under `{L}`; a workspace project answers `409 project_not_library`. An id th
 | GET | `{L}/videos/{video_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
 | GET | `{L}/videos/{video_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
 
+The four file routes (`file`, `remux`, `hls/index.m3u8`, `hls/{name}`) send their bytes in one of two ways. Called
+directly, they stream the file with the ranges above. A request that carries `X-Accel-Support: x-accel-redirect` (set
+by Cropwright's nginx, which clears a client's own value) gets the same checks and the same refusals, and then `200`
+with an empty body, the same `Content-Type`, `Content-Disposition` and `Cache-Control`, and `X-Accel-Redirect:
+/_op_store/<key path>` or `/_op_source/<path>`; nginx drops the body and sends the file from its read-only mounts with
+its own `ETag`, `Last-Modified` and `Range` handling (one range at most). The path is built from the storage key alone
+(`src/domain/accel_paths.py`); a file under a source path alias, which nginx does not mount, is streamed.
+
 `PlaybackPlan` reasons for `mode: none` (`state: unavailable`) are served as the `note`: the original is
 missing, the browser cannot play the format, no working video encoder, the media service is not running, the
 video is longer than 4 hours (the transcode bound), it is too large for the cache, every way failed. A

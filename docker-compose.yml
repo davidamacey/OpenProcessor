@@ -1400,6 +1400,13 @@ services:
     volumes:
       # The htpasswd login, read-only. /dev/null (an empty file) while basic auth is off.
       - ${OP_CROPWRIGHT_BASIC_AUTH_FILE:-/dev/null}:/run/secrets/cropwright_htpasswd:ro
+      # The files of library videos, so nginx sends their bytes itself (X-Accel-Redirect; the API only
+      # checks the request and names the file): the store holds the prepared versions and kept
+      # originals, the source folder the originals read in place. Read-only, at the paths the internal
+      # locations of frontend/nginx.conf alias. A deployment without them still plays: nginx asks the API
+      # to stream the bytes.
+      - openprocessor-store:/data/store:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     healthcheck:
       # 127.0.0.1, not localhost: localhost resolves to ::1 and nginx listens on IPv4 only.
       # /nginx-health is the one route that stays open behind basic auth.

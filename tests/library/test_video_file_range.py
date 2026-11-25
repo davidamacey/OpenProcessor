@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
-from src.routers.curation import library_videos
+from src.routers.curation import _accel_send, library_videos
 from src.routers.curation._range_send import SingleRangeFileResponse, first_range_scope
 from src.services.library.video import files
 from src.services.library.video.files import VideoFile, find_video_file, media_type_of
@@ -68,7 +68,7 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> _Sessions:
     monkeypatch.setattr(library_videos, 'async_session_factory', live)
     monkeypatch.setattr(library_videos, 'project_tx', tx)
     monkeypatch.setattr(library_videos, 'current_project_id', uuid.uuid4)
-    monkeypatch.setattr(library_videos, 'SingleRangeFileResponse', Guarded)
+    monkeypatch.setattr(_accel_send, 'SingleRangeFileResponse', Guarded)
     return live
 
 
@@ -77,13 +77,18 @@ def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """The file the fake row names: ``served['present']`` and ``served['found']`` steer the row."""
     movie = tmp_path / 'IMG_0001.MOV'
     movie.write_bytes(DATA)
-    state: dict[str, Any] = {'path': movie, 'present': True, 'found': True}
+    state: dict[str, Any] = {
+        'path': movie,
+        'key': 'source/source_root/IMG_0001.MOV',
+        'present': True,
+        'found': True,
+    }
 
     async def find(*_a: Any) -> VideoFile | None:
         if not state['found']:
             return None
         path = state['path']
-        return VideoFile(path, path.name, media_type_of(path.name), state['present'])
+        return VideoFile(path, state['key'], path.name, media_type_of(path.name), state['present'])
 
     monkeypatch.setattr(library_videos, 'find_video_file', find)
     return state
@@ -190,6 +195,63 @@ def test_no_session_is_open_while_the_file_streams(client: TestClient, sessions:
     assert sessions.live == 0
 
 
+# --- behind Cropwright's nginx: the answer is a redirect, nginx sends the bytes ---------------------
+
+ACCEL = {'X-Accel-Support': 'x-accel-redirect'}
+
+
+def test_with_the_proxy_header_the_answer_is_empty_and_names_the_internal_path(
+    client: TestClient, sessions: _Sessions
+) -> None:
+    got = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    assert got.status_code == 200
+    assert got.content == b''
+    assert got.headers['x-accel-redirect'] == '/_op_source/IMG_0001.MOV'
+    assert got.headers['content-type'] == 'video/mp4'
+    assert got.headers['content-disposition'] == 'inline; filename="IMG_0001.MOV"'
+    assert got.headers['cache-control'] == 'private, max-age=3600'
+    assert sessions.live == 0
+
+
+def test_the_range_is_left_to_nginx_not_read_by_the_route(client: TestClient) -> None:
+    got = client.get(f'/videos/{VIDEO_ID}/file', headers={**ACCEL, 'Range': 'bytes=0-99'})
+    assert (got.status_code, got.content) == (200, b'')
+    assert got.headers['x-accel-redirect'] == '/_op_source/IMG_0001.MOV'
+
+
+@pytest.mark.parametrize('value', ['', 'yes', 'X-ACCEL-REDIRECT', '1'])
+def test_any_other_value_of_the_header_still_streams(client: TestClient, value: str) -> None:
+    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'X-Accel-Support': value})
+    assert got.status_code == 200
+    assert got.content == DATA
+    assert 'x-accel-redirect' not in got.headers
+
+
+def test_a_root_nginx_does_not_mount_streams_even_with_the_header(
+    client: TestClient, served: dict[str, Any]
+) -> None:
+    served['key'] = 'source/phone/IMG_0001.MOV'
+    got = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    assert got.content == DATA
+    assert 'x-accel-redirect' not in got.headers
+
+
+def test_the_checks_come_before_the_redirect(
+    client: TestClient, served: dict[str, Any], tmp_path: Path
+) -> None:
+    served['found'] = False
+    assert client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL).status_code == 404
+    served['found'] = True
+    served['present'] = False
+    gone = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    assert (gone.status_code, gone.json()['detail']['error']) == (404, 'source_missing')
+    served['present'] = True
+    served['path'] = tmp_path / 'gone.MOV'
+    again = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    assert (again.status_code, again.json()['detail']['error']) == (404, 'source_missing')
+    assert 'x-accel-redirect' not in again.headers
+
+
 # --- the row and its root ---------------------------------------------------------------------------
 
 
@@ -221,7 +283,11 @@ def row(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_the_path_comes_from_the_rooted_store(row: dict[str, Any]) -> None:
     found = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
     assert found == VideoFile(
-        Path('/data/source/phone/IMG_0001.MOV'), 'IMG_0001.MOV', 'video/mp4', present=True
+        Path('/data/source/phone/IMG_0001.MOV'),
+        'source/phone/IMG_0001.MOV',
+        'IMG_0001.MOV',
+        'video/mp4',
+        present=True,
     )
     row['source_state'] = 'missing'
     gone = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]

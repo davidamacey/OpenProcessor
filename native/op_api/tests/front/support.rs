@@ -108,6 +108,7 @@ fn stub_router(state: StubState) -> Router {
         .route("/events", get(events))
         .route("/hold", get(hold))
         .route("/headers-out", get(headers_out))
+        .route("/accel", get(accel))
         .route("/cors-upstream", get(cors_upstream))
         .route("/status/{code}", any(status))
         .route("/watch", any(watch))
@@ -250,6 +251,30 @@ async fn headers_out() -> Response {
     headers.insert("keep-alive", "timeout=5".parse().unwrap());
     headers.append("set-cookie", "a=1".parse().unwrap());
     headers.append("set-cookie", "b=2".parse().unwrap());
+    response
+}
+
+/// What a video route of the Python API answers: an empty body with `X-Accel-Redirect` when the
+/// proxy in front said it can serve an internal path, the bytes themselves otherwise.
+async fn accel(headers: HeaderMap) -> Response {
+    let supported = headers
+        .get("x-accel-support")
+        .is_some_and(|value| value == "x-accel-redirect");
+    if !supported {
+        return "streamed by the API".into_response();
+    }
+    let mut response = Response::new(Body::empty());
+    let out = response.headers_mut();
+    out.insert(
+        "x-accel-redirect",
+        "/_op_store/projects/7/seg_00001.m4s".parse().unwrap(),
+    );
+    out.insert("content-type", "video/mp4".parse().unwrap());
+    out.insert("cache-control", "private, max-age=3600".parse().unwrap());
+    out.insert(
+        "content-disposition",
+        "inline; filename=\"a.mp4\"".parse().unwrap(),
+    );
     response
 }
 

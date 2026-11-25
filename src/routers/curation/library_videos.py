@@ -14,17 +14,17 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import Depends, Query, Response
+from fastapi import Depends, Query, Request, Response
 
 from src.config.media import MediaSettings
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory, project_tx
+from src.routers.curation._accel_send import send_stored_file
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
 from src.routers.curation._library_ids import missing, wire_uuid
-from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.library_organise import MediaTrashRequest, MediaTrashResponse
 from src.schemas.curation.library_video import (
     TrackVideos,
@@ -71,11 +71,13 @@ async def get_video_route(video_id: str, session: DbSessionDep) -> VideoDetail:
     tags=['Library tracks'],
     dependencies=_LIBRARY,
 )
-async def get_video_file_route(video_id: str) -> Response:
+async def get_video_file_route(video_id: str, request: Request) -> Response:
     """The original file as stored, with byte ranges: a request with a `Range` header answers `206` with
     that part (`416` past the end; more than one range is answered for the first), so a player can seek
-    without downloading the whole file. No database session is open while the file streams. 404 for an id
-    this library does not hold, the typed `source_missing` 404 when the file is gone."""
+    without downloading the whole file. No database session is open while the file streams. Behind
+    Cropwright's nginx the answer is empty with an `X-Accel-Redirect` and nginx sends the bytes and the
+    ranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file
+    is gone."""
     project = current_project_id()
     wanted = wire_uuid('video', video_id)
     async with async_session_factory()() as session, project_tx(session, project):
@@ -84,11 +86,12 @@ async def get_video_file_route(video_id: str) -> Response:
         raise missing('video', video_id)
     if not found.present or not await asyncio.to_thread(found.path.is_file):
         raise source_missing(str(found.path))
-    return SingleRangeFileResponse(
+    return send_stored_file(
+        request,
+        found.key,
         found.path,
         media_type=found.media_type,
         filename=found.file_name,
-        content_disposition_type='inline',
         headers={'Cache-Control': CACHE_CONTROL},
     )
 

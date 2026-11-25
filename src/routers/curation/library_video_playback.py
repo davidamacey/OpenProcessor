@@ -8,7 +8,8 @@
 
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
 (``require_library``). The decision is ``src/domain/video_playback.py``; the files are sent after the
-database session is closed. Both proxies in front (the Rust front and nginx) stream the bytes.
+database session is closed. Behind Cropwright's nginx a file answer is empty with an ``X-Accel-Redirect``
+(``_accel_send``) and nginx sends the bytes; otherwise the Rust front streams them.
 """
 
 from __future__ import annotations
@@ -16,15 +17,15 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Annotated, Final
 
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.config.project_context import current_project_id
 from src.db.session import async_session_factory
 from src.domain.video_codec import HLS_MIME
+from src.routers.curation._accel_send import accel_supported, send_stored_file
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._library_ids import missing, wire_uuid
-from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.library_video import PlaybackPlan, PlaybackQuery, PlaybackRequest
 from src.services.library.scope import require_library
 from src.services.library.video import playback, prepared_files
@@ -88,23 +89,33 @@ def _not_ready(status: int, message: str, **headers: str) -> HTTPException:
 
 
 async def _prepared_response(
-    found: prepared_files.PreparedFile | None, video_id: str, media_type: str, name: str = ''
+    request: Request,
+    found: prepared_files.PreparedFile | None,
+    video_id: str,
+    media_type: str,
+    name: str = '',
 ) -> Response:
     """Send a prepared file, or the 503 a client retries, or the 404 it does not."""
     if found is None:
         raise missing('video', video_id)
-    if found.path is None:
+    if found.path is None or found.key is None:
         if found.retry:
             raise _not_ready(
                 503, 'this part is not ready yet', **{'Retry-After': str(RETRY_AFTER_S)}
             )
         raise _not_ready(404, 'this prepared version is not ready')
-    if name == INDEX_NAME:
+    playlist = name == INDEX_NAME
+    if playlist and not accel_supported(request):
         # replaced in place when the job ends: one read, so size and bytes agree
         content = await asyncio.to_thread(found.path.read_bytes)
         return Response(content, media_type=media_type, headers={'Cache-Control': 'no-cache'})
-    return SingleRangeFileResponse(
-        found.path, media_type=media_type, headers={'Cache-Control': CACHE_CONTROL}
+    # nginx opens the playlist once, and the job replaces it by rename, so its size and bytes agree too
+    return send_stored_file(
+        request,
+        found.key,
+        found.path,
+        media_type=media_type,
+        headers={'Cache-Control': 'no-cache' if playlist else CACHE_CONTROL},
     )
 
 
@@ -114,12 +125,12 @@ async def _prepared_response(
     tags=_TAGS,
     dependencies=_LIBRARY,
 )
-async def get_video_remux_route(video_id: str) -> Response:
+async def get_video_remux_route(video_id: str, request: Request) -> Response:
     """The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the
     original's file route. 404 until the version is ready."""
     wanted = wire_uuid('video', video_id)
     found = await prepared_files.remux_answer(async_session_factory(), current_project_id(), wanted)
-    return await _prepared_response(found, video_id, REMUX_MIME)
+    return await _prepared_response(request, found, video_id, REMUX_MIME)
 
 
 @router.get(
@@ -128,10 +139,10 @@ async def get_video_remux_route(video_id: str) -> Response:
     tags=_TAGS,
     dependencies=_LIBRARY,
 )
-async def get_video_hls_playlist_route(video_id: str) -> Response:
+async def get_video_hls_playlist_route(video_id: str, request: Request) -> Response:
     """The HLS playlist: every segment listed from the first second, `#EXT-X-ENDLIST` at the end, so a
     player plays it from 0 with the true duration. 404 until the job has written it."""
-    return await _hls(video_id, INDEX_NAME)
+    return await _hls(request, video_id, INDEX_NAME)
 
 
 @router.get(
@@ -140,17 +151,17 @@ async def get_video_hls_playlist_route(video_id: str) -> Response:
     tags=_TAGS,
     dependencies=_LIBRARY,
 )
-async def get_video_hls_file_route(video_id: str, name: str) -> Response:
+async def get_video_hls_file_route(video_id: str, name: str, request: Request) -> Response:
     """`init.mp4` or one `seg_NNNNN.m4s`. A part the job has not written yet answers 503 with
     `Retry-After` while the job is alive (a player retries a 5xx) and 404 once it is not; any other
     name is 404."""
-    return await _hls(video_id, name)
+    return await _hls(request, video_id, name)
 
 
-async def _hls(video_id: str, name: str) -> Response:
+async def _hls(request: Request, video_id: str, name: str) -> Response:
     wanted: uuid.UUID = wire_uuid('video', video_id)
     found = await prepared_files.hls_answer(
         async_session_factory(), current_project_id(), wanted, name
     )
     mime = HLS_MIME if name == INDEX_NAME else _SEGMENT_MIME
-    return await _prepared_response(found, video_id, mime, name)
+    return await _prepared_response(request, found, video_id, mime, name)

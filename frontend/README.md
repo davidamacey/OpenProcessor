@@ -173,6 +173,23 @@ the browser keeps only `sessionStorage` state that is rebuilt on demand (the
 clusters sort and unlabeled toggle, and a one-reload guard for a failed
 chunk load).
 
+### Video files and the mounts
+
+nginx sends the bytes of a library video itself (the standard `X-Accel-Redirect` pattern): the API checks
+the project and the request and answers with an empty body that names the file, and nginx serves it with
+`sendfile` and its own byte ranges. For that the container needs two **read-only** mounts, which the root
+`docker-compose.yml` gives the `cropwright` service:
+
+| Container path | Compose source                          | What nginx serves from it                               |
+| -------------- | --------------------------------------- | ------------------------------------------------------- |
+| `/data/store`  | `openprocessor-store` volume            | prepared versions (remux, HLS) and kept originals       |
+| `/data/source` | `${OP_SOURCE_ROOT_HOST:-./data/source}` | the originals read in place from the main source folder |
+
+They are reached only through two `internal` locations (`/_op_store/`, `/_op_source/`), so a client cannot ask
+for them. A container started without the mounts still plays video: nginx asks the API to stream the bytes
+(`@op_video_stream`). A folder added through `OP_SOURCE_PATH_ALIASES` is not mounted here and is streamed by
+the API.
+
 ## Development
 
 **Build the Docker image from source** with the dev overlay at the repository root:

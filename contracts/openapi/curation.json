@@ -78504,7 +78504,7 @@
     },
     "/curation/projects/{project}/library/videos/{video_id}/file": {
       "get": {
-        "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. 404 for an id\nthis library does not hold, the typed `source_missing` 404 when the file is gone.",
+        "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. Behind\nCropwright's nginx the answer is empty with an `X-Accel-Redirect` and nginx sends the bytes and the\nranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file\nis gone.",
         "operationId": "get_video_file_route_curation_projects__project__library_videos__video_id__file_get",
         "parameters": [
           {
