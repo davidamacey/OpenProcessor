@@ -226,7 +226,8 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
             )
             await step(
                 'scoped photos of a person',
-                MEMBERS_OF_ENTITY,
+                # a person scope starts from that person's faces, which is the bound that matters
+                f'{MEMBERS_OF_ENTITY}|ix_face_state_person_entity_key',
                 themes.scoped_photos(
                     session,
                     project,
