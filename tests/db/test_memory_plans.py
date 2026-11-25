@@ -301,7 +301,9 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             )
             await step(
                 'eligible among',
-                'pk_photo_state',
+                # equality on both columns is served by pk_photo_state and by ix_photo_state_added
+                # (project_id, photo_key DESC); the planner picks either, as for 'photo weights'
+                'pk_photo_state|ix_photo_state_added',
                 reads.eligible_among(session, project, photos, where, params),
             )
             await step(
