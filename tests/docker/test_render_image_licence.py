@@ -92,6 +92,32 @@ def test_the_dockerfile_checks_the_checkpoint_against_a_hash_and_takes_ffmpeg_fr
     assert 'ln -s /usr/bin/ffmpeg /opt/ffmpeg/ffmpeg' in text
 
 
+def test_the_checkpoint_hash_is_pinned_in_the_dockerfile_so_the_release_build_needs_no_argument() -> (
+    None
+):
+    """build_and_publish.sh passes no checkpoint argument; the pinned default is what it builds with."""
+    text = DOCKERFILE.read_text(encoding='utf-8')
+    (pin,) = re.findall(r'^ARG BEAT_THIS_CHECKPOINT_SHA256=(\S*)$', text, re.M)
+    assert re.fullmatch(r'[0-9a-f]{64}', pin), 'the default is a full lower-case sha256'
+    assert 'https://github.com/CPJKU/beat_this' in text, 'the pin cites the project page'
+    assert re.search(r'read\s+20\d\d-\d\d-\d\d', text), 'the pin records the date it was read'
+    assert 'https://cloud.cp.jku.at/public.php/dav/files/' in text
+    build = (REPO_ROOT / 'scripts' / 'release' / 'build_and_publish.sh').read_text(encoding='utf-8')
+    assert 'BEAT_THIS' not in build, 'one pinned value: the script must not carry a second copy'
+
+
+def test_a_checkpoint_that_does_not_match_the_hash_stops_the_build() -> None:
+    """The weights stage is one RUN under ``bash -o pipefail``: a failing ``sha256sum -c`` ends it."""
+    text = DOCKERFILE.read_text(encoding='utf-8')
+    weights = text.split('AS weights', 1)[1].split('\nFROM ', 1)[0]
+    assert 'SHELL ["/bin/bash", "-o", "pipefail", "-c"]' in weights
+    lines = [ln for ln in weights.split('RUN test -n', 1)[1].splitlines() if not ln.startswith('#')]
+    run = '\n'.join(lines)
+    assert '| sha256sum -c -' in run
+    assert run.rstrip().endswith('sha256sum -c -'), 'the check is the last command of the RUN'
+    assert '|| true' not in run
+
+
 def _in_image(*argv: str) -> str:
     done = subprocess.run(  # nosec B603 B607 - fixed docker argv
         ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(IMAGE), *argv],

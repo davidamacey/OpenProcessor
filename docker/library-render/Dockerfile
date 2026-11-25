@@ -18,7 +18,8 @@
 #
 # The Beat This! checkpoint (MIT, like the code) is fetched once at build time and checked against
 # BEAT_THIS_CHECKPOINT_SHA256; the worker reads the local file and never downloads at run time.
-# Build with --build-arg BEAT_THIS_CHECKPOINT_SHA256=<sha256 of final0.ckpt>; without it the build fails.
+# The hash is pinned below as the ARG default, so build_and_publish.sh builds it with no extra argument;
+# an empty value (--build-arg BEAT_THIS_CHECKPOINT_SHA256=) or a file that does not match fails the build.
 # Beat This! README, "Pretrained models": https://github.com/CPJKU/beat_this
 
 # -----------------------------------------------------------------------------
@@ -76,7 +77,10 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-ARG BEAT_THIS_CHECKPOINT_SHA256=
+# SHA-256 of final0.ckpt (81,058,141 bytes) fetched from BEAT_THIS_CHECKPOINT_URL, the checkpoint
+# link of the Beat This! README, "Pretrained models" (https://github.com/CPJKU/beat_this).
+# Hash read 2026-11-25. The build stops on any other content; a new checkpoint is a deliberate edit.
+ARG BEAT_THIS_CHECKPOINT_SHA256=8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331
 ARG BEAT_THIS_CHECKPOINT_URL=https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt
 RUN test -n "${BEAT_THIS_CHECKPOINT_SHA256}" \
     || { echo "set --build-arg BEAT_THIS_CHECKPOINT_SHA256 to the sha256 of final0.ckpt" >&2; exit 1; }; \
