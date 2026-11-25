@@ -183,6 +183,27 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'AND file_deleted_at IS NULL AND render_key > %(after)s ORDER BY render_key LIMIT 100'),
     ),
     (
+        'uq_renders_render_id',
+        'renders',
+        # renders.load: the job reads its render by the wire id
+        ('SELECT render_key, memory_entity_key, timeline, preset, status FROM renders '
+        "WHERE project_id = %(p)s AND render_id = '00000000-0000-7000-8000-000000000001'"),
+    ),
+    (
+        'pk_render_members',
+        'render_members',
+        # renders.member_keys: the members of a page of renders (the sweep and the file route)
+        'SELECT render_key, photo_key FROM render_members WHERE render_key = ANY(%(keys)s)',
+    ),
+    (
+        'pk_renders',
+        'renders',
+        # renders.mark_swept: the stale renders of a page
+        ("UPDATE renders SET status = 'stale', stale_at = now(), file_deleted_at = now() "
+        "WHERE render_key = ANY(%(keys)s) AND status = 'done' AND file_deleted_at IS NULL "
+        'RETURNING render_key'),
+    ),
+    (
         'pk_event_meanings',
         'event_meanings',
         'SELECT meaning_entity_key, score FROM event_meanings WHERE entity_key = ANY(%(keys)s)',

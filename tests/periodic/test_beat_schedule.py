@@ -37,6 +37,7 @@ EXPECTED = {
     'library_places',
     'library_events',
     'library_calendar',
+    'library_render_sweep',
     'project_size_reconcile',
 }
 

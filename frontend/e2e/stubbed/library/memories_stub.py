@@ -387,6 +387,7 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
             duration_s=19.2 if done else None,
             size_bytes=4_800_000 if done else None,
             file_url=f'{L}/renders/{render_id}/file' if done else None,
+            encoder='cpu' if status != 'queued' else None,
         )
 
     stub.on('GET', r'/library/renders/([^/]+)$', read_render)

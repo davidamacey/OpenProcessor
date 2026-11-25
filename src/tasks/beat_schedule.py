@@ -34,6 +34,7 @@ VIDEO_CACHE_INTERVAL_S = 10 * 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
+LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 
 
@@ -91,6 +92,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_places'] = _every('op.periodic.library_places', 30)
     schedule['library_events'] = _every('op.periodic.library_events', 300)
     schedule['library_calendar'] = _every('op.periodic.library_calendar', 900)
+    schedule['library_render_sweep'] = _every(
+        'op.periodic.library_render_sweep', LIBRARY_RENDER_SWEEP_INTERVAL_S
+    )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
     )

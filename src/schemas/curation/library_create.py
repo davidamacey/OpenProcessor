@@ -58,6 +58,7 @@ MemoryRole = Literal['cover', 'key', 'member']
 PromptLength = Literal['short', 'standard', 'long']
 RenderPreset = Literal['landscape_1080p', 'portrait_1080p', 'square_1080p']
 RenderStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
+RenderEncoder = Literal['hardware', 'cpu']
 Transition = Literal['cut', 'dissolve']
 VlmTitles = Literal['off', 'hosted_text_only']
 MeaningKind = Literal['theme', 'event_kind', 'utility', 'setting']
@@ -615,6 +616,7 @@ class Render(LibraryResponse):
         duration_s=62.0,
         size_bytes=48_000_000,
         file_url=f'{_LIB}/renders/{RENDER_ID}/file',
+        encoder='cpu',
         created_at='2026-11-24T09:00:00Z',
     )
 
@@ -623,6 +625,9 @@ class Render(LibraryResponse):
     duration_s: float | None
     size_bytes: int | None
     file_url: str | None = Field(description='Null until `done`, and when `stale`.')
+    encoder: RenderEncoder | None = Field(
+        description='The encoder that ran: `hardware` (NVENC) or `cpu` (libx264). Null until the job starts.'
+    )
     created_at: str
 
 
