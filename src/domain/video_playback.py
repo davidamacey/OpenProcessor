@@ -41,6 +41,7 @@ Reason = Literal[
     'too_long',
     'too_large_for_cache',
     'all_failed',
+    'unsupported_input',
 ]
 State = Literal['ready', 'not_started', 'preparing', 'failed']
 
@@ -101,6 +102,8 @@ def decide(
 
 
 def _remux_refusal(facts: VideoFacts, workers: Workers, fits: Mapping[str, bool]) -> Reason | None:
+    if facts.container is None:
+        return 'unsupported_input'
     if not needs_remux(facts):  # never ProRes: a stream a browser cannot decode is not copied
         return 'browser_cannot_play'
     if not workers.remux:
@@ -111,6 +114,8 @@ def _remux_refusal(facts: VideoFacts, workers: Workers, fits: Mapping[str, bool]
 def _transcode_refusal(
     facts: VideoFacts, workers: Workers, fits: Mapping[str, bool]
 ) -> Reason | None:
+    if facts.container is None:
+        return 'unsupported_input'
     if not workers.nvenc:
         return 'no_encoder'
     if (facts.duration_s or 0.0) > MEDIA_TRANSCODE_MAX_DURATION_S:
@@ -159,6 +164,8 @@ def unavailable_note(reason: Reason, facts: VideoFacts) -> str:
     if reason == 'too_long':
         hours = MEDIA_TRANSCODE_MAX_DURATION_S / 3600
         return f'This video is too long to convert here ({hours:g} hours at most).'
+    if reason == 'unsupported_input':
+        return _FAILURES[reason]
     return _REASONS[reason]
 
 

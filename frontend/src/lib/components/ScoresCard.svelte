@@ -251,12 +251,14 @@
           {@const entry = coverage[id]}
           <tr class="border-b border-line">
             <td class="py-1.5">
-              <input
-                type="checkbox"
-                checked={!!selected[id]}
-                onchange={() => toggleScorer(id)}
-                aria-label={`Select ${id}`}
-              />
+              <label class="flex min-h-6 min-w-6 items-center justify-center">
+                <input
+                  type="checkbox"
+                  checked={!!selected[id]}
+                  onchange={() => toggleScorer(id)}
+                  aria-label={`Select ${id}`}
+                />
+              </label>
             </td>
             <td class="py-1.5 text-meta"><code>{id}</code></td>
             <td class="py-1.5 text-meta text-fg-3"><code>{entry?.field ?? '—'}</code></td>

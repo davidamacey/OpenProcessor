@@ -8,8 +8,9 @@
 //! into a scratch folder the caller owns, and returns its bytes. Where the bytes are kept is the
 //! caller's business; the original photo is not touched, and not even opened.
 //!
-//! The exported sidecar is never read back by the capture reader (`capture::sidecar_read`): it
-//! holds the person's edits, which are claims.
+//! The exported sidecar names its maker (`XMP-xmp:CreatorTool`) and the library it came from
+//! (`XMP-xmp:Identifier`). The capture reader (`capture::sidecar_read`) does not merge such a file
+//! into the read values: it holds the person's edits, which another library imports as claims.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,7 +22,7 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// `GPSLongitude` take signed decimal degrees and are written as the `deg,min.mmN` text XMP
 /// defines; the offset of a capture time is part of the date value, because XMP has no separate
 /// offset tag.
-pub const ALLOWED_TAGS: [&str; 10] = [
+pub const ALLOWED_TAGS: [&str; 12] = [
     "XMP-exif:DateTimeOriginal",
     "XMP-photoshop:DateCreated",
     "XMP-exif:GPSLatitude",
@@ -32,6 +33,8 @@ pub const ALLOWED_TAGS: [&str; 10] = [
     "XMP-dc:Description",
     "XMP-dc:Subject",
     "XMP-lr:HierarchicalSubject",
+    "XMP-xmp:CreatorTool",
+    "XMP-xmp:Identifier",
 ];
 
 /// The longest value of one tag, in bytes.

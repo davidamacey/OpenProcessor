@@ -30,6 +30,15 @@ SOURCES = [
 ]
 
 IMAGE = '0123456789abcdef0123456789abcdef'
+#: Content hashes of RAW files: a leading zero, the SHA-256 of ``abc``, all ones and all fs.
+RAW_SHAS = [
+    '00' + '1' * 62,
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    '1' * 64,
+    'f' * 64,
+    'e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361',
+    '0123456789abcdef' * 4,
+]
 #: Values that round at the fifth decimal, in every way a float can: exact ties of a binary
 #: fraction (``0.03125``), decimal ties that sit just above or below, and the ends of the range.
 EDGES = [
@@ -117,7 +126,7 @@ def render() -> str:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from src.domain import derived_keys as dk
-    from src.domain.storage_keys import crop_key, make_key, rust_key
+    from src.domain.storage_keys import crop_key, make_key, raw_preview_key, rust_key
     from src.services.detection.geometry import bbox_norm
 
     boxes = _boxes()
@@ -154,8 +163,20 @@ def render() -> str:
             for r in dk.RENDITIONS
         ],
         'keys': [],
+        'raw_previews': [],
     }
     for project_key in (1, 12, 987654321):
+        for sha in RAW_SHAS:
+            python = raw_preview_key(project_key, sha)
+            cases['raw_previews'].append(
+                {
+                    'project_key': project_key,
+                    'sha256': sha,
+                    'path': dk.raw_preview_path(sha),
+                    'rust_key': rust_key(python),
+                    'python_key': python,
+                }
+            )
         for box, v in zip(boxes[:3], variants[:3], strict=True):
             name = dk.crop_name(box, **v)
             python = crop_key(project_key, IMAGE, name)

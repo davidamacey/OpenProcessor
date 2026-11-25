@@ -1,8 +1,10 @@
 """Country agreement of the library's offline place lookup on labelled photos (owed by lane L-A6).
 
 The lookup is the product's own: the nearest-town statement of ``src.db.repos.library_places``
-(``NEAREST``) over the loaded GeoNames ``geo_places`` and the rule of the place job
-(:func:`src.services.library.places.place_row`: the nearest town within ``MAX_KM``, else no place).
+(``NEAREST``) over the loaded GeoNames ``geo_places``, the country-outline statement (``COUNTRY_OF``)
+over ``geo_country_shapes``, and the rule of the place job
+(:func:`src.services.library.places.place_row`: the nearest town within ``MAX_KM``, else the country
+outline the position lies in, else no place).
 A labelled photo is a position and the ISO country it was taken in; a photo with no place counts as a
 miss. The bar is an agreement of at least 0.98 with a 95 percent Wilson lower bound of at least 0.97 on
 at least 1,000 labelled photos; the script exits 1 below the bar and 2 with too few photos.
@@ -15,7 +17,8 @@ the photos' own EXIF positions with the country of the site they were found at. 
     library_eval_places.py --commons-manifest pin.json --site-country Lisbon=PT --site-country Paris=FR
 
 Run it against a database that holds the loaded data set (``python -m
-src.services.library.places_load``); it only reads ``geo_places``.
+src.services.library.places_load``); it only reads ``geo_places`` and ``geo_country_shapes``, as the app role through the product's
+``OP_DB_*`` settings (the same ones the API reads), never the superuser.
 """
 
 from __future__ import annotations
@@ -76,30 +79,50 @@ def read_commons(path: Path, site_country: dict[str, str]) -> list[Label]:
     return [(i['lat'], i['lon'], site_country[i['site']]) for i in images]
 
 
-def lookup(conn: Any, labels: Sequence[Label]) -> list[str | None]:
-    """The country the product names for each position, ``None`` where it names no place."""
-    sql = re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(library_places.NEAREST))
+def _positions(conn: Any, statement: Any, keys: list[int], chunk: Sequence[Label]) -> list[Any]:
+    """The rows of one of the repository's ``unnest(keys, lats, lons)`` statements on a raw psycopg
+    connection: its ``:name`` binds become ``%(name)s`` and its three arrays are typed."""
+    sql = re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
     for name in ('keys', 'lats', 'lons'):
         sql = sql.replace(
             f'%({name})s', f'%({name})s::{"bigint" if name == "keys" else "float8"}[]'
         )
+    params = {'keys': keys, 'lats': [c[0] for c in chunk], 'lons': [c[1] for c in chunk]}
+    return list(conn.execute(sql, params).fetchall())
+
+
+def lookup(conn: Any, labels: Sequence[Label]) -> list[str | None]:
+    """The country the product names for each position, ``None`` where it names no place: the
+    nearest town within ``MAX_KM``, else the country outline the position lies in."""
     found: dict[int, str | None] = {}
     for start in range(0, len(labels), CHUNK):
         chunk = labels[start : start + CHUNK]
         keys = list(range(start, start + len(chunk)))
-        rows = conn.execute(
-            sql,
-            {'keys': keys, 'lats': [c[0] for c in chunk], 'lons': [c[1] for c in chunk]},
-        ).fetchall()
-        for key, geonames_id, name, country, admin1, admin2, km in rows:
+        countries = dict(_positions(conn, library_places.COUNTRY_OF, keys, chunk))
+        for key, geonames_id, name, country, admin1, admin2, km in _positions(
+            conn, library_places.NEAREST, keys, chunk
+        ):
             near = (
                 None
                 if geonames_id is None
                 else library_places.NearestPlace(geonames_id, name, country, admin1, admin2, km)
             )
-            row = place_row(key, 0, near, 'store')
+            row = place_row(key, 0, near, 'store', countries.get(key))
             found[key] = None if row is None else row['country_code']
     return [found.get(i) for i in range(len(labels))]
+
+
+def lookup_as_app(labels: Sequence[Label]) -> list[str | None]:
+    """``lookup`` on a connection of the product's own app role (``OP_DB_*`` settings); ``geo_places``
+    holds no project data, so no superuser and no secrets file beyond the app's own are needed."""
+    from src.db.engine import one_off_connection
+
+    with one_off_connection('app', 'op-places-eval') as sa:
+        conn = sa.connection.driver_connection
+        if conn is None:
+            raise SystemExit('no database connection')
+        conn.autocommit = True
+        return lookup(conn, labels)
 
 
 def report(labels: Sequence[Label], named: Sequence[str | None]) -> dict[str, Any]:
@@ -138,12 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.labels
         else read_commons(args.commons_manifest, dict(s.split('=', 1) for s in args.site_country))
     )
-    from scripts.validation.ch2_seed_rows import connect_super, raw_of
-
-    with connect_super() as sa:
-        conn = raw_of(sa)
-        conn.autocommit = True
-        named = lookup(conn, labels)
+    named = lookup_as_app(labels)
     result = report(labels, named)
     print(json.dumps(result, indent=2, sort_keys=True))
     if len(labels) < MIN_PHOTOS:

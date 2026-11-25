@@ -9,6 +9,7 @@ without holding more decoded images than the process admission gate allows.
 from __future__ import annotations
 
 from src.config.env import env_str
+from src.domain.raw_formats import RAW_SUFFIXES
 
 
 DEFAULT_LOOPBACK_URL = 'http://api:8000'
@@ -24,7 +25,7 @@ DEFAULT_EXTENSIONS: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif'
 # the S3 listing, which read ``DEFAULT_EXTENSIONS`` and a source's own list, never see them.
 VIDEO_EXTENSIONS: tuple[str, ...] = ('.mov', '.mp4', '.m4v', '.3gp')
 TRACK_EXTENSIONS: tuple[str, ...] = ('.gpx',)
-RAW_EXTENSIONS: tuple[str, ...] = ('.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2')
+RAW_EXTENSIONS: tuple[str, ...] = RAW_SUFFIXES
 MEMBER_EXTENSIONS: tuple[str, ...] = ('.aae', '.xmp', *RAW_EXTENSIONS)
 LIBRARY_MEDIA_EXTENSIONS: tuple[str, ...] = (
     *VIDEO_EXTENSIONS,

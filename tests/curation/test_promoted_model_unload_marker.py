@@ -4,6 +4,7 @@ explicit reload route bring it back."""
 
 from __future__ import annotations
 
+import errno
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -79,6 +80,23 @@ async def test_the_explicit_reload_loads_it_and_clears_the_marker(
     assert result['reloaded'] == ['cars__det']
     assert not (repo / 'cars__det' / UNLOADED_MARKER).exists()
     assert loads
+
+
+@pytest.mark.asyncio
+async def test_the_tick_reloads_from_a_read_only_model_repo(
+    repo: Path, loads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The periodic worker mounts the model repo read-only: the API owns the marker. A tick finds no
+    marker (it skips a model that has one), so it has nothing to clear and must not write; even
+    ``unlink(missing_ok=True)`` fails with EROFS on such a mount."""
+
+    def read_only(_model_dir: Path, _unloaded: bool) -> None:
+        raise OSError(errno.EROFS, 'Read-only file system')
+
+    monkeypatch.setattr(triton_http, 'set_explicitly_unloaded', read_only)
+    result = await reload_promoted_models(_promoter(repo))
+    assert result == {'status': 'ok', 'reloaded': ['cars__det'], 'failed': []}
+    assert loads == ['/v2/repository/models/cars__det/load']
 
 
 @pytest.mark.asyncio

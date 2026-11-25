@@ -47,9 +47,33 @@ async def test_known_paths_ask_the_repository_for_the_project_and_return_its_ans
         asked.append((project, list(identifiers)))
         return {'client-b.jpg': 'i2'}
 
+    async def workspace(_session: Any, _project: Any) -> bool:
+        return False
+
     monkeypatch.setattr(photos_repo, 'known_source_identifiers', known)
+    monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
     assert await known_image_paths(object(), ['client-b.jpg', 'x']) == {'client-b.jpg': 'i2'}  # type: ignore[arg-type]
     assert asked == [(PROJECT, ['client-b.jpg', 'x'])]
+
+
+@pytest.mark.asyncio
+async def test_a_library_does_not_answer_the_id_of_a_trashed_or_hidden_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def known(_session: Any, _project: Any, _identifiers: Any) -> dict[str, str]:
+        return {'a.jpg': 'i1', 'b.jpg': 'i2', 'c.jpg': 'i3'}
+
+    async def library(_session: Any, _project: Any) -> bool:
+        return True
+
+    async def hidden(_session: Any, project: Any, level: Any, ids: Any) -> set[str]:
+        assert (project, level, sorted(ids)) == (PROJECT, 'image', ['i1', 'i2', 'i3'])
+        return {'i2', 'i3'}
+
+    monkeypatch.setattr(photos_repo, 'known_source_identifiers', known)
+    monkeypatch.setattr(ingest_reads.photo_state, 'is_library', library)
+    monkeypatch.setattr(ingest_reads.library_hidden, 'hidden_wire_ids', hidden)
+    assert await known_image_paths(object(), ['a.jpg', 'b.jpg', 'c.jpg']) == {'a.jpg': 'i1'}  # type: ignore[arg-type]
 
 
 class _Rows:

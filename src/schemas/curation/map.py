@@ -12,7 +12,9 @@ from src.schemas.curation.library_organise import LibraryFilter
 
 class MapMeta(BaseModel):
     """What the Map page needs before it draws. `available` is false (and the page is hidden)
-    when the project's location policy is `drop` or no image has a stored position."""
+    when the project's location policy is `drop` or no image has a stored position. A library map
+    is also available when a video's or a GPX file's GPS track is stored; `n_located` still counts
+    images only and `bounds` covers the tracks too."""
 
     available: bool
     location_policy: Literal['drop', 'store_coarse', 'store']

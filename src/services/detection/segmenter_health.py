@@ -39,6 +39,9 @@ async def _segmenter_health(url: str) -> tuple[str, str | None]:
             return 'unavailable', f'segmenter /health returned HTTP {r.status_code}'
         body = r.json()
         if not body.get('loaded'):
+            reason = body.get('reason')
+            if reason:  # the segmenter says why it will not load (a refused Hugging Face token)
+                return 'unavailable', f'segmenter not ready: {reason}'
             return (
                 'unavailable',
                 f'segmenter reachable but not loaded (status={body.get("status")!r})',

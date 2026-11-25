@@ -43,8 +43,8 @@ project, and a project of the other size is refused until then.
 ## What it needs
 
 - **GPU memory** on the Triton card: about 6 GB at the sizes the `full` profile uses, 3.3 GB idle
-  there; at the smallest sizes (region 16 MiB, pool 282 MiB, budget 185 MiB, one lane, one worker:
-  one photo of 26 MP) the planning figure is about 1.5 GB, to be measured at the chapter 1 gate
+  there; at the smallest sizes (region 16 MiB, pool 727 MiB, budget 630 MiB, one lane, one worker:
+  one photo of 100 MP) the planning figure is about 2 GB, to be measured at the chapter 1 gate
   (the installer writes the sizes for your card). A wide-gamut photo (Display P3, Adobe RGB) adds
   48 MiB per profile, at most two profiles, from the pool.
   See [GPU sizing](../deployment/gpu-sizing.mdx).
@@ -100,7 +100,10 @@ lines of the same process (a `fork_posix.cc` warning, an ExifTool failure) are o
 [gRPC status codes](https://grpc.io/docs/guides/status-codes/).
 
 A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt), and one
-larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode.
+larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode. A photo
+the engine itself refuses (its own `INTERNAL` error or an `INVALID_ARGUMENT`) fails at once as
+`detector_infer` with the engine's words; only `UNAVAILABLE`, `DEADLINE_EXCEEDED` and
+`RESOURCE_EXHAUSTED` after the client's retries are `engine_unavailable`.
 
 ## Derived files
 
@@ -127,7 +130,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_WORKERS` | `16` | photos processed at once; lower it on a small card |
 | `OP_FRAME_ENGINE_MAX_IN_FLIGHT` | `128` | requests admitted at once; above it the engine answers overload and the API retries |
 | `OP_FRAME_ENGINE_LANES` | the CPU cores, lowered to what fits on the card | decode lanes; each one's nvJPEG memory grows to about 8.1 MiB per megapixel of the largest photo it decodes and is not part of the pool cap |
-| `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (185 MiB, the smallest size, holds one 26 MP photo) |
+| `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (630 MiB, the smallest size, holds one 100 MP photo) |
 | `OP_FRAME_ENGINE_REGION_MIB` | `1024` | the shared-memory region to Triton; a photo with hundreds of detections wants more |
 | `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the colour tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
 | `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | you have bigger images (or want a lower refusal limit) |

@@ -563,3 +563,108 @@ def test_segmenter_tier_turned_on_later_keeps_the_explicit_gpu(shimmed: Shimmed)
     again = install(shimmed, '--no-start', tiers='core,segmenter', HF_TOKEN_FILE=str(tok))
     assert again.returncode == 0, again.stderr[-1500:]
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
+
+
+# --- a running install's own GPU use never refuses its own upgrade ----------------------
+
+THREE_UUIDS = '0, GPU-aaaa\n1, GPU-bbbb\n2, GPU-cccc\n'
+GPU_PLAN_GATE = 'triton=0,segmenter=0,vlm=0,trainer=2'
+# GPU 0 (48 GB) holds 41 GB: 40 GB of it by the processes below, 1 GB by pid 999.
+BUSY_GPU0 = (
+    '0, NVIDIA RTX A6000, 49140, 41000, 8.6\n'
+    '1, NVIDIA GeForce RTX 3080 Ti, 12288, 2300, 8.6\n'
+    '2, NVIDIA RTX A6000, 49140, 0, 8.6\n'
+)
+
+
+def _running_install(shimmed: Shimmed, own_pids: str, apps: str) -> Path:
+    """An installed project whose containers' processes hold GPU memory."""
+    shimmed.gpus(TWO_GPUS)
+    first = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers='core')
+    assert first.returncode == 0, first.stderr[-1500:]
+    inst = shimmed.root / 'inst'
+    shimmed.containers(
+        [
+            (PROJECT, str(inst), f'{PROJECT}-triton-server-1', ''),
+            (PROJECT, str(inst), f'{PROJECT}-vlm-1', ''),
+        ]
+    )
+    shimmed.flag('own_pids', own_pids)
+    shimmed.flag('gpu_uuids.csv', THREE_UUIDS)
+    shimmed.flag('compute_apps.csv', apps)
+    shimmed.gpus(BUSY_GPU0)
+    return inst
+
+
+def test_no_start_rerun_with_an_explicit_plan_counts_its_own_vram_as_free(
+    shimmed: Shimmed,
+) -> None:
+    inst = _running_install(
+        shimmed,
+        '4242\n4243\n',
+        '4242, GPU-aaaa, 20000\n4243, GPU-aaaa, 20000\n999, GPU-aaaa, 1000\n',
+    )
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert 'GPU plan refused' not in again.stderr
+    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+
+
+def test_no_start_rerun_still_refuses_when_another_project_holds_the_card(
+    shimmed: Shimmed,
+) -> None:
+    _running_install(
+        shimmed,
+        '4242\n',
+        '4242, GPU-aaaa, 1000\n999, GPU-aaaa, 20000\n998, GPU-aaaa, 20000\n',
+    )
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 4, again.stderr[-1500:]
+    assert 'GPU plan refused' in again.stderr
+
+
+def _stops(shimmed: Shimmed) -> list[str]:
+    return [ln for ln in shimmed.mutating_docker_calls() if ' stop' in ln]
+
+
+def test_rerun_that_restarts_stops_its_own_services_before_it_plans_the_gpus(
+    shimmed: Shimmed,
+) -> None:
+    # nvidia-smi lists no process of this project (another pid namespace): attribution finds
+    # nothing, so only stopping the stack shows the card as it will be when the models export.
+    inst = _running_install(shimmed, '4242\n', '')
+    shimmed.flag('gpus_after_stop.csv', TWO_GPUS)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert 'GPU plan refused' not in again.stderr, again.stderr[-1500:]
+    assert len(_stops(shimmed)) == 1, shimmed.mutating_docker_calls()
+    assert f'-p {PROJECT} ' in _stops(shimmed)[0]
+    assert env_value(inst / '.env', 'TRITON_GPU_ID') == '0'
+    assert again.returncode == 0, again.stderr[-1500:]
+
+
+def test_rerun_that_restarts_still_refuses_when_another_project_holds_the_card(
+    shimmed: Shimmed,
+) -> None:
+    # The card stays full after this project's containers stop: someone else holds it.
+    _running_install(shimmed, '4242\n', '')
+    shimmed.flag('gpus_after_stop.csv', BUSY_GPU0)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 4, again.stderr[-1500:]
+    assert 'GPU plan refused' in again.stderr
+    assert len(_stops(shimmed)) == 1
+
+
+def test_no_start_rerun_leaves_the_running_services_alone(shimmed: Shimmed) -> None:
+    _running_install(shimmed, '4242\n', '4242, GPU-aaaa, 40000\n')
+    again = install(shimmed, '--no-start', '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert _stops(shimmed) == []
+
+
+def test_rerun_with_no_running_service_stops_nothing(shimmed: Shimmed) -> None:
+    shimmed.gpus(TWO_GPUS)
+    assert install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers='core').returncode == 0
+    reset(shimmed)
+    again = install(shimmed, '--gpu-plan', GPU_PLAN_GATE, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert _stops(shimmed) == []

@@ -368,7 +368,13 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     assert 'scripts' not in dirs, 'the api image must copy a runtime subset of scripts/'
     needed = _scripts_modules_imported(['src', 'config_templates', 'scripts/curation'])
     needed |= _scripts_modules_imported(
-        ['scripts/datasets', 'scripts/db', 'scripts/healthcheck', 'scripts/flower']
+        [
+            'scripts/datasets',
+            'scripts/db',
+            'scripts/healthcheck',
+            'scripts/flower',
+            'scripts/library',
+        ]
     )
     needed |= _COCO_SAMPLE | _SHELL_LIBS
     missing = sorted(n for n in _with_sourced_libs(needed) if not _covered(n, dirs, files))
@@ -428,6 +434,79 @@ def test_api_image_copies_every_path_its_compose_services_run() -> None:
         p: sorted(users) for p, users in sorted(needed.items()) if not _covered(p, dirs, files)
     }
     assert missing == {}, f'api target does not COPY paths its services run: {missing}'
+
+
+_CLI_SHELL = (
+    'openprocessor',
+    *sorted(p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / 'scripts/lib').glob('*.sh')),
+)
+_DC_RUN = re.compile(r'\bdc\s+(?:run|exec)\b(?P<args>[^|;&]*)')
+_PY_MODULE = re.compile(r'\bpython3?\s+-m\s+(scripts(?:\.\w+)+)')
+
+
+def _service_targets() -> dict[str, str]:
+    """``compose service -> root Dockerfile target`` from each service's image name
+    (openprocessor -> api, openprocessor-<target> -> that target)."""
+    compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
+    out: dict[str, str] = {}
+    for name, svc in compose.items():
+        m = re.search(r'/openprocessor(?:-(\w+))?:', str(svc.get('image', '')))
+        if m and (m.group(1) or 'api') in _TARGETS:
+            out[name] = m.group(1) or 'api'
+    return out
+
+
+def _cli_script_modules() -> list[tuple[str, str, str]]:
+    """``(shell file, module, service)`` for every ``python -m scripts.x`` the CLI runs in a service.
+
+    A call goes through ``dc run|exec <service>`` directly or through a shell function whose
+    body does (model_setup.sh's ``_ms_export``).
+    """
+    services = _service_targets()
+    texts = {rel: (REPO_ROOT / rel).read_text(encoding='utf-8') for rel in _CLI_SHELL}
+    wrappers: dict[str, str] = {}
+    for text in texts.values():
+        for fn, body in re.findall(r'^(\w+)\(\)\s*\{(.*)$', text, re.M):
+            for m in _DC_RUN.finditer(body):
+                svc = next((w for w in m.group('args').split() if w in services), None)
+                if svc:
+                    wrappers[fn] = svc
+    found: list[tuple[str, str, str]] = []
+    for rel, text in texts.items():
+        for line in text.splitlines():
+            mod = _PY_MODULE.search(line)
+            if not mod or line.lstrip().startswith('#'):
+                continue
+            svc = None
+            dc = _DC_RUN.search(line)
+            if dc:
+                svc = next((w for w in dc.group('args').split() if w in services), None)
+            svc = svc or next(
+                (s for fn, s in wrappers.items() if re.search(rf'\b{fn}\b', line)), None
+            )
+            if svc:
+                found.append((rel, mod.group(1), svc))
+    return found
+
+
+def test_every_script_module_the_cli_runs_is_copied_into_its_service_image() -> None:
+    """`openprocessor faces purge`, `ocr purge`, `places install` and the like run
+    ``python -m scripts.x`` in a container; an image target that does not COPY the file fails
+    them with ModuleNotFoundError."""
+    calls = _cli_script_modules()
+    assert {m for _, m, _ in calls} >= {
+        'scripts.purge_face_data',
+        'scripts.library.install_places',
+        'scripts.datasets.fetch_coco_subset',  # reached through the _ms_export wrapper
+    }
+    targets = _service_targets()
+    missing = []
+    for rel, module, svc in calls:
+        path = module.replace('.', '/') + '.py'
+        dirs, files = _copied_scripts('Dockerfile', targets[svc])
+        if 'scripts' not in dirs and not _covered(path, dirs, files):
+            missing.append(f'{rel}: {module} in {svc} (target {targets[svc]}) needs {path}')
+    assert missing == [], missing
 
 
 def test_export_image_copies_every_scripts_file_it_imports_or_sources() -> None:

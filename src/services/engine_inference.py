@@ -47,6 +47,7 @@ from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
 from src.domain.quality_signals import face_sharpness
 from src.services.core_encoder import EncoderUse, core_encoder
+from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
 from src.services.models.triton_control import TritonControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
@@ -101,11 +102,12 @@ class ImageRejectedError(ValueError):
     (``huge``, ``over_budget``): the caller's picture, not an outage. A ``ValueError`` so the
     routes' existing 400 for a bad picture catches it."""
 
-    def __init__(self, status: str) -> None:
+    def __init__(self, status: str, detail: str | None = None) -> None:
         self.status = status
         self.too_large = status in _TOO_LARGE
         what = 'larger than the engine accepts' if self.too_large else 'not a decodable image'
-        super().__init__(f'Failed to decode image: {what} ({status})')
+        text = f'Failed to decode image: {what} ({status})'
+        super().__init__(text if detail is None else f'{text}: {detail}')
 
 
 def width_mismatch(target: Target, got: int, want: int, encoder: str) -> Exception:
@@ -340,6 +342,12 @@ async def run(
     for model in plan_models(plan):
         await ensure_loaded(pool, model)
     try:
+        photo = await decode_input(photo)
+    except RawPreviewError as exc:
+        if exc.kind == UNAVAILABLE:
+            raise EngineUnavailableError(exc.detail) from exc
+        raise ImageRejectedError(exc.kind, exc.detail) from exc
+    try:
         answer = await frame_engine.process(pool, photo, plan, boxes)
     except frame_engine.EngineCallError as exc:
         logger.warning(
@@ -465,10 +473,18 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
     blur = np.asarray(out[wire.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
     boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
     w, h = eng.width, eng.height
+    # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
+    # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
+    # area left inside the frame is dropped with its row of every list.
+    norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
+    inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
+    boxes, norm, landmarks, scores = boxes[inside], norm[inside], landmarks[inside], scores[inside]
+    if embedded:
+        vectors = vectors[inside]
     result: dict[str, Any] = {
         'status': 'success',
         'num_faces': len(boxes),
-        'face_boxes': (boxes / np.array([w, h, w, h], np.float32)).tolist(),
+        'face_boxes': norm.tolist(),
         'face_scores': scores.tolist(),
         'face_landmarks': (landmarks / np.array([w, h] * 5, np.float32)).tolist(),
         'face_quality': _quality(boxes, h, w).tolist(),

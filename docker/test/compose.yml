@@ -529,6 +529,9 @@ services:
   # docker-compose.yml.
   library-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    # The api mounts plus the op_vector password: a send into a new target builds the target's
+    # per-space vector tables as that role (docker-compose.yml). A YAML list cannot extend an
+    # anchor, so the list is written out.
     volumes:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
@@ -536,9 +539,12 @@ services:
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
-    environment: *process-env
+    environment:
+      <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
     command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
     depends_on: *worker-deps
     healthcheck:

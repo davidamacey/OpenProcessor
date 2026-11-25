@@ -1003,6 +1003,7 @@ export interface LibrarySummary {
   favourites: number;
   albums: number;
   places_total: number;
+  places_data_set: string | null;
 }
 
 export interface LocationRequest {
@@ -1432,6 +1433,8 @@ export interface PhotoAnnotations {
 export interface PhotoDetail {
   image_id: string;
   file_name: string;
+  file_size_bytes: number;
+  file_format: string;
   folder: string;
   source_state: string;
   width: number;
@@ -1466,6 +1469,8 @@ export interface PhotoFaceWire {
 export interface PhotoFileWire {
   role: string;
   display_name: string;
+  size_bytes: number;
+  format: string;
   path: string;
 }
 
@@ -1811,6 +1816,7 @@ export interface SendToProjectResponse {
   n_items: number;
   classes: ObjectCount[];
   n_left_out_by_rules: number;
+  n_left_out_trashed: number;
   job_id: string | null;
 }
 

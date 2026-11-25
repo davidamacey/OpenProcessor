@@ -117,6 +117,14 @@ def test_the_transcode_worker_reserves_the_media_card_with_the_video_capability(
     assert env(svc)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
 
 
+def test_the_transcode_worker_names_a_writable_cuda_jit_cache_the_child_inherits() -> None:
+    """ffmpeg runs with no HOME, so the driver's default cache (`~/.nv/ComputeCache`) is not usable;
+    both names start with `CUDA_`, a prefix `ffmpeg.child_env` passes on (its own test)."""
+    svc_env = env(_services()[TRANSCODE])
+    assert svc_env['CUDA_CACHE_PATH'].startswith('/home/appuser/')
+    assert int(svc_env['CUDA_CACHE_MAXSIZE']) >= 1 << 30
+
+
 @pytest.mark.parametrize('name', sorted(WORKERS))
 def test_the_pool_healthcheck_names_the_workers_queue(name: str) -> None:
     test = _services()[name]['healthcheck']['test']

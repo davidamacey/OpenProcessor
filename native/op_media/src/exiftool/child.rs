@@ -52,6 +52,8 @@ pub(super) struct Child {
     stdout: ChildStdout,
     drain: JoinHandle<()>,
     next_id: u64,
+    /// What the process answered to `-ver`, as `(major, minor)`.
+    version: (u32, u32),
 }
 
 impl Drop for Child {
@@ -90,13 +92,21 @@ impl Child {
             stdout,
             drain,
             next_id: 1,
+            version: MIN_VERSION,
         };
         let answer = child.execute(&[b"-ver"], START_BOUND, MAX_OUTPUT).await?;
-        if parse_version(&answer).is_some_and(|v| v >= MIN_VERSION) {
-            Ok(child)
-        } else {
-            Err(ChildError::NotExifTool)
+        match parse_version(&answer) {
+            Some(version) if version >= MIN_VERSION => {
+                child.version = version;
+                Ok(child)
+            }
+            _ => Err(ChildError::NotExifTool),
         }
+    }
+
+    /// The version this process answered to `-ver`.
+    pub(super) fn version(&self) -> (u32, u32) {
+        self.version
     }
 
     /// Whether the process has already exited (so it must not be reused).

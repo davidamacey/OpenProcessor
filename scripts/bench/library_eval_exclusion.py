@@ -429,7 +429,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if args.fit:
         if not args.sets or not args.face_model:
             ap.error('--fit needs --set and --face-model')
-        faces = people.pool({name: people.load_set(name, path) for name, path in args.sets})
+        faces = people.pool({name: people.load_set(path) for name, path in args.sets})
         result, code = fit_thresholds(faces, args.seed, args.face_model)
         print(json.dumps(result, indent=1, default=float))
         return code

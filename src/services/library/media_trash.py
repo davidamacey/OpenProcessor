@@ -18,7 +18,7 @@ from src.db.repos import library_media_trash as repo
 from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP
-from src.schemas.curation.library_organise import (
+from src.schemas.curation.library_trash import (
     MediaTrashResponse,
     TrashPage,
     TrashTrackTile,

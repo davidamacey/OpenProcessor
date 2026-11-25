@@ -11,7 +11,9 @@ ledger rows closed, so a position that changes meanwhile reopens its row and is 
 The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
 ``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``) and so
 names no more than the rounded coordinate already shows; ``store`` keeps the town. A position with
-no town within :data:`MAX_KM` (open sea, poles) has no place row.
+no town within :data:`MAX_KM` (Antarctica, Greenland's ice, the outback) is placed by the country
+outline it lies in, with that country only: no region, no town, no ``geonames_id``, under ``store`` and
+``store_coarse`` alike. A position in no outline (open sea) has no place row.
 """
 
 from __future__ import annotations
@@ -36,12 +38,33 @@ MAX_KM = 100.0
 """How far the nearest town may be: beyond it the position names no place."""
 
 
+def _country_row(photo_key: int, analyser_id: int, country: str) -> dict[str, Any]:
+    return {
+        'photo_key': photo_key,
+        'analyser_id': analyser_id,
+        'geonames_id': None,
+        'country_code': country,
+        'admin1': None,
+        'admin2': None,
+        'locality': None,
+    }
+
+
 def place_row(
-    photo_key: int, analyser_id: int, found: repo.NearestPlace | None, policy: str
+    photo_key: int,
+    analyser_id: int,
+    found: repo.NearestPlace | None,
+    policy: str,
+    country: str | None = None,
 ) -> dict[str, Any] | None:
-    """The ``photo_places`` row of a photo under ``policy``, or ``None`` when it has no place."""
-    if policy == 'drop' or found is None or found.km > MAX_KM:
+    """The ``photo_places`` row of a photo under ``policy``, or ``None`` when it has no place.
+
+    ``found`` is the nearest town; ``country`` the country outline the position lies in, used only
+    when no town is within :data:`MAX_KM`."""
+    if policy == 'drop':
         return None
+    if found is None or found.km > MAX_KM:
+        return None if country is None else _country_row(photo_key, analyser_id, country)
     coarse = policy != 'store'
     return {
         'photo_key': photo_key,
@@ -67,8 +90,12 @@ async def place_batch(
     held = await lock_photos(session, keys)
     located = {} if policy == 'drop' else await repo.positions(session, held)
     nearest = await repo.nearest_places(session, located)
+    no_town = {k: at for k, at in located.items() if (n := nearest.get(k)) is None or n.km > MAX_KM}
+    countries = await repo.countries_at(session, no_town)
     rows = [
-        row for k in held if (row := place_row(k, analyser_id, nearest.get(k), policy)) is not None
+        row
+        for k in held
+        if (row := place_row(k, analyser_id, nearest.get(k), policy, countries.get(k))) is not None
     ]
     placed = {r['photo_key'] for r in rows}
     await repo.write_places(session, project, rows)

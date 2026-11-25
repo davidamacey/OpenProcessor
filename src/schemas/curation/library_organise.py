@@ -12,8 +12,8 @@ field. Each model carries one example in ``json_schema_extra``; the frontend stu
 ``contracts/openapi/library_models.json``.
 
 What stays here: the shared bases and examples, the filter and the selection, the photo tile and
-detail, the summary, the timeline, the acts, trash, albums, places, search and facets. The saved
-rules and smart albums are ``library_rules``.
+detail, the summary, the timeline, the acts, albums, places, search and facets. The trash is
+``library_trash``; the saved rules and smart albums are ``library_rules``.
 """
 
 from __future__ import annotations
@@ -378,10 +378,20 @@ class PhotoSignalWire(LibraryResponse):
 class PhotoFileWire(LibraryResponse):
     """One other file of a photo: motion clip, edited copy, recipe, raw file or sidecar."""
 
-    model_config = example(role='raw', display_name='IMG_0042.RAF', path='/curation/files/raw')
+    model_config = example(
+        role='raw',
+        display_name='IMG_0042.RAF',
+        size_bytes=25_400_000,
+        format='RAF',
+        path='/curation/files/raw',
+    )
 
     role: FileRole
     display_name: str
+    size_bytes: int = Field(description='The size of the file as stored, in bytes.')
+    format: str = Field(
+        description='The kind of file in words: JPEG, HEIC, CR2, AAE; empty if none.'
+    )
     path: str = Field(description='The served path of the file.')
 
 
@@ -421,6 +431,8 @@ class PhotoDetail(LibraryResponse):
     model_config = example(
         image_id=IMAGE_ID,
         file_name='IMG_0042.JPG',
+        file_size_bytes=4_200_000,
+        file_format='JPEG',
         folder='Trips/2019',
         source_state='present',
         width=4000,
@@ -447,6 +459,10 @@ class PhotoDetail(LibraryResponse):
 
     image_id: str
     file_name: str
+    file_size_bytes: int = Field(
+        description="The size of the photo's own (original) file in bytes."
+    )
+    file_format: str = Field(description='The kind of the original file in words: JPEG, HEIC, CR2.')
     folder: str
     source_state: SourceState
     width: int
@@ -493,6 +509,7 @@ class LibrarySummary(LibraryResponse):
         favourites=120,
         albums=9,
         places_total=87,
+        places_data_set='geonames-2026-11-24',
     )
 
     photos_total: int
@@ -505,6 +522,13 @@ class LibrarySummary(LibraryResponse):
     favourites: int
     albums: int
     places_total: int
+    places_data_set: str | None = Field(
+        description=(
+            'The version of the GeoNames place data loaded on this deployment (`geonames-<date>`); '
+            'null while none is loaded, so no photo has a place name until '
+            '`openprocessor places install` has run.'
+        )
+    )
 
 
 class TimelineBucketsQuery(LibraryFilter):
@@ -638,192 +662,6 @@ class TrashRequest(LibraryWire):
 
     selection: LibrarySelection
     dry_run: bool = False
-
-
-class TrashTile(PhotoTile):
-    model_config = example(**sample(PhotoTile), trashed_at='2026-11-01T10:00:00', days_left=12)
-
-    trashed_at: str
-    days_left: int
-
-
-class TrashVideoTile(LibraryResponse):
-    """A video in the trash: the file's name (never its storage key) and the days it has left."""
-
-    model_config = example(
-        video_id=IMAGE_ID,
-        file_name='IMG_0042.MOV',
-        start_utc='2026-05-01T09:30:00',
-        duration_s=12.5,
-        trashed_at='2026-11-01T10:00:00',
-        days_left=12,
-    )
-
-    video_id: str
-    file_name: str
-    start_utc: str | None
-    duration_s: float | None
-    trashed_at: str
-    days_left: int
-
-
-class TrashTrackTile(LibraryResponse):
-    """A GPX track in the trash."""
-
-    model_config = example(
-        track_id=IMAGE_ID,
-        file_name='walk.gpx',
-        start_utc='2026-05-01T09:30:00',
-        n_points=1200,
-        trashed_at='2026-11-01T10:00:00',
-        days_left=12,
-    )
-
-    track_id: str
-    file_name: str
-    start_utc: str | None
-    n_points: int
-    trashed_at: str
-    days_left: int
-
-
-class MediaTrashRequest(LibraryWire):
-    """``POST {L}/videos/trash`` and ``/restore``, ``POST {L}/tracks/trash`` and ``/restore``."""
-
-    model_config = example(ids=[IMAGE_ID], dry_run=False)
-
-    ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
-    dry_run: bool = False
-
-
-class MediaTrashResponse(LibraryResponse):
-    """What a move changed (or, on a dry run, would change); the operation to undo it by."""
-
-    model_config = example(n_changed=2, dry_run=False, op_id=ALBUM_ID)
-
-    n_changed: int = Field(
-        description='Rows moved; an id of another project or an unknown id is skipped.'
-    )
-    dry_run: bool
-    op_id: str | None = Field(
-        description='The recorded operation (undo it by id); null on a dry run.'
-    )
-
-
-class TrashPage(CountedPage):
-    model_config = page_example(
-        photos=[sample(TrashTile)],
-        videos=[],
-        tracks=[],
-        n_videos=0,
-        n_tracks=0,
-        retention_days=30,
-    )
-
-    photos: list[TrashTile]
-    videos: list[TrashVideoTile] = Field(
-        default_factory=list, description='Filled for `kind=video`.'
-    )
-    tracks: list[TrashTrackTile] = Field(
-        default_factory=list, description='Filled for `kind=track`.'
-    )
-    n_videos: int = Field(
-        default=0, description='Trashed videos (the tab counts), capped at 10,001.'
-    )
-    n_tracks: int = Field(default=0, description='Trashed GPS tracks, capped at 10,001.')
-    retention_days: int
-
-
-class KeptProject(LibraryResponse):
-    """A project whose trained model still uses copies of erased photos."""
-
-    model_config = example(project='cars', n_photos=3)
-
-    project: str
-    n_photos: int
-
-
-class KeptForModels(LibraryResponse):
-    """Copies kept because a trained model used them; the backend writes the sentence."""
-
-    model_config = examples(
-        {'n_photos': 0, 'projects': [], 'sentence': ''},
-        {
-            'n_photos': 5,
-            'projects': [
-                {'project': 'cars', 'n_photos': 3},
-                {'project': 'vans', 'n_photos': 2},
-            ],
-            'sentence': '5 photos stay as training data of the models of cars and vans.',
-        },
-    )
-
-    n_photos: int
-    projects: list[KeptProject]
-    sentence: str = Field(description='The served sentence; empty when nothing is kept.')
-
-
-class TrashEmptyRequest(LibraryWire):
-    model_config = example(dry_run=True, confirm_count=None)
-
-    dry_run: bool = False
-    confirm_count: int | None = Field(
-        default=None, ge=0, description='The count the person saw; required unless a dry run.'
-    )
-
-    @model_validator(mode='after')
-    def _confirmed(self) -> Self:
-        if not self.dry_run and self.confirm_count is None:
-            raise ValueError('confirm_count is required unless dry_run')
-        return self
-
-
-class TrashEmptyJobResult(LibraryResponse):
-    """The ``result`` of the empty-trash job."""
-
-    model_config = example(
-        n_photos=12,
-        n_items=20,
-        n_faces=9,
-        n_videos=1,
-        n_tracks=2,
-        n_track_points=2400,
-        kept_for_models=sample(KeptForModels),
-    )
-
-    n_photos: int
-    n_items: int
-    n_faces: int
-    n_videos: int = 0
-    n_tracks: int = 0
-    n_track_points: int = 0
-    kept_for_models: KeptForModels
-
-
-class TrashEmptyResponse(LibraryResponse):
-    """``POST {L}/trash/empty``: the dry-run counts, or the job that does it."""
-
-    model_config = example(
-        dry_run=True,
-        n_photos=12,
-        n_items=20,
-        n_faces=9,
-        n_videos=1,
-        n_tracks=2,
-        n_track_points=2400,
-        kept_for_models=sample(KeptForModels, 1),
-        job_id=None,
-    )
-
-    dry_run: bool
-    n_photos: int
-    n_items: int
-    n_faces: int
-    n_videos: int = 0
-    n_tracks: int = 0
-    n_track_points: int = 0
-    kept_for_models: KeptForModels
-    job_id: str | None = Field(description='Null on a dry run.')
 
 
 class Album(LibraryResponse):

@@ -30,6 +30,8 @@ ErrorCode = Literal[
     'project_failed',
     # a library route called on a workspace project
     'project_not_library',
+    # a workspace route called on a library project
+    'project_is_library',
     'project_busy',
     'slug_taken',
     'slug_retired',
@@ -330,6 +332,7 @@ ValidationCode = Literal[
     'source_not_found',
     'source_busy',
     'source_not_ready',
+    'source_is_library',
     'slug_taken',
     'slug_retired',
     'slug_invalid',

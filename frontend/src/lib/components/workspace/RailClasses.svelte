@@ -130,6 +130,7 @@
             type="button"
             class="btn-icon btn-ghost btn-sm"
             aria-label="What the count colours mean"
+            title="What the count colours mean"
             data-testid="class-count-legend-toggle"
             {...attrs}
           >

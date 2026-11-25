@@ -92,6 +92,7 @@ from src.db.models.jobs import (
     WorkerCapability,
 )
 from src.db.models.library import (
+    GeoCountryShape,
     GeoPlace,
     LibraryVideo,
     MediaTrack,
@@ -227,6 +228,7 @@ __all__ = [
     'Face',
     'FaceState',
     'FeaturedLog',
+    'GeoCountryShape',
     'GeoPlace',
     'GpuDevice',
     'GpuReservation',

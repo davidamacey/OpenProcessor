@@ -80,6 +80,9 @@ class World:
     confirmed: set[int] = field(default_factory=set)
     """Faces a person confirmed: anchors whose claim places them, so the run writes them no
     placing edge (an undo of the confirm then leaves the face to the machine)."""
+    through: int = 0
+    """The highest face key the library held when the run read it: faces above it are new to the
+    next run (:mod:`src.services.library.people.chain` counts those no person holds)."""
 
 
 @dataclass(frozen=True)
@@ -226,7 +229,8 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
     end = {fp.face_key: chain_end(fp.person_key, decisions.merged) for fp in people}
     owning = {fp.face_key for fp in people if fp.state in repo.OWNING}
     frozen = {f for f in owning if end[f] in decisions.closed}
-    faces = [f for f in await repo.project_faces(session, project) if f.face_key not in frozen]
+    everyone = await repo.project_faces(session, project)
+    faces = [f for f in everyone if f.face_key not in frozen]
     vectors = await face_vectors(session, project, [f.face_key for f in faces])
     faces = [f for f in faces if f.face_key in vectors]
     refused = await refusals(session, faces, decisions.merged)
@@ -240,6 +244,7 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
         previous,
         refused,
         confirmed,
+        max((f.face_key for f in everyone), default=0),
     )
 
 
@@ -551,7 +556,12 @@ async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> di
         await ctx.progress(done, len(parts), 'write')
     persons = {plan.keys.get(e.slot) for e in plan.edges if e.analyser == 'face_grouping'}
     persons.discard(None)  # a slot whose every edge a chunk dropped made no person
-    return {'faces': len(plan.faces), 'persons': len(persons), 'rows_changed': changed}
+    return {
+        'faces': len(plan.faces),
+        'persons': len(persons),
+        'rows_changed': changed,
+        'face_key_max': world.through,
+    }
 
 
 async def run_group_job(ctx: JobContext) -> dict[str, int]:

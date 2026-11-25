@@ -227,18 +227,27 @@ export interface ApiFetchOptions {
   global?: boolean;
 }
 
-function requestHeaders(init: RequestInit): Record<string, string> {
-  return {
-    Accept: 'application/json',
-    // A multipart body (ingestUpload) must let the browser set its
-    // own `Content-Type: multipart/form-data; boundary=...` — a
-    // hardcoded `application/json` here breaks the boundary and the
-    // backend can't parse the parts at all.
-    ...(init.body && !(init.body instanceof FormData)
-      ? { 'Content-Type': 'application/json' }
-      : {}),
-    ...((init.headers ?? {}) as Record<string, string>),
-  };
+/** Bodies the browser types itself (a multipart boundary, a form encoding, a blob's own type):
+ *  a hardcoded `application/json` would break them. */
+function hasBrowserTypedBody(body: RequestInit['body']): boolean {
+  return (
+    body instanceof FormData || body instanceof URLSearchParams || body instanceof Blob
+  );
+}
+
+/**
+ * The one place the JSON defaults are set. A `Headers` object is case-insensitive
+ * (https://fetch.spec.whatwg.org/#headers-class), so a caller's `content-type` replaces the
+ * default instead of sitting beside it, which the browser would send as one doubled value that
+ * FastAPI refuses to parse as JSON. A caller never needs to name the JSON content type.
+ */
+function requestHeaders(init: RequestInit): Headers {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+  if (init.body && !hasBrowserTypedBody(init.body) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return headers;
 }
 
 async function readOkBody<T>(res: Response, assertFresh: () => void): Promise<T> {

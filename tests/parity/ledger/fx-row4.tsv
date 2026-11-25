@@ -1,0 +1,2 @@
+# Lane fx-row4: the sidecar import tags the keywords of one photo per operation, not one act per distinct set.
+tests/library/test_sidecar_import.py::test_keywords_are_tagged_one_act_per_distinct_set	gone: the import gives every photo its own deterministic operation, so photos are no longer grouped by keyword set; replaced by test_keywords_become_the_paths_of_one_tag_per_photo and the operation-id tests

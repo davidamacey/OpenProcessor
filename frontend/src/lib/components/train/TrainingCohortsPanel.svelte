@@ -133,7 +133,7 @@
             {#if ctl.previewable(row, column)}
               <button
                 type="button"
-                class="text-accent-text underline-offset-2 hover:underline"
+                class="link-cell"
                 onclick={() => void ctl.openPreview(row, column)}
                 aria-label="Preview {text} {column.label} for {row.class_name}"
                 >{text}</button

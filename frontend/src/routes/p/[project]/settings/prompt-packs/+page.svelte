@@ -61,7 +61,12 @@
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <section class="surface overflow-x-auto p-4" aria-label="Packs">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <section
+        class="surface relative min-w-0 overflow-x-auto p-4"
+        tabindex="0"
+        aria-label="Packs"
+      >
         <table class="w-full text-left text-body" data-testid="packs-table">
           <thead class="text-meta text-fg-3">
             <tr>

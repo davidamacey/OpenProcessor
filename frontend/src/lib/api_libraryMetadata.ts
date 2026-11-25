@@ -59,9 +59,9 @@ export function getMediaMetadata(
   );
 }
 
-/** The headers and body of a JSON write; the call names its own method. */
-function json(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
-  return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+/** The body of a JSON write (`apiFetch` sets the content type); the call names its own method. */
+function json(body: unknown): Pick<RequestInit, 'body'> {
+  return { body: JSON.stringify(body) };
 }
 
 /** `POST {L}/media/capture_time`: shift the time, set the UTC offset, or set the time. With

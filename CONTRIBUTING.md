@@ -224,6 +224,20 @@ release images (the Rust front `openprocessor-server`, `export`, `evaluator`, th
 frame engine, the trainer, Cropwright): a release is cut with `scripts/release/build_and_publish.sh`,
 which builds all of them.
 
+The Cropwright entrypoint rewrites nginx's config at container start, so a config nginx refuses
+shows only as a restart loop. After the image audit, `build_and_publish.sh` runs
+`scripts/release/smoke_cropwright_nginx.sh <image>`: for seven variants (defaults, basic auth,
+gateway sub-paths, small and large size caps, a custom prefix and upstreams, everything on) it runs
+the image's own `/docker-entrypoint.d/40-runtime-config.sh` and then `nginx -t`
+([nginx switches](https://nginx.org/en/docs/switches.html)); a rejected variant fails the release
+before anything is pushed. It needs no network: every `proxy_pass` is the variable form behind a
+`resolver` ([proxy_pass](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)), so
+`nginx -t` resolves no host. Run it by hand on a built image with
+`bash scripts/release/smoke_cropwright_nginx.sh <image>`. A `proxy_buffer_size` change needs matching
+[`proxy_buffers`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffers) and
+[`proxy_busy_buffers_size`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_busy_buffers_size);
+`tests/release/test_cropwright_nginx_smoke.py` checks that rule offline on `frontend/nginx.conf`.
+
 ```bash
 ./scripts/docker-build-push.sh all      # build and push to Docker Hub (also: api, triton)
 ./scripts/docker-build-push.sh local    # build locally without pushing

@@ -92,7 +92,14 @@ All of this reads a running deployment and writes nothing to it.
 - `e2e/live/test_route_sweep.py::test_every_app_route_mounts_with_real_ids` is one browser pass per
   route: it mounts, no console error, no failed request, no sideways scroll at 800 px, and axe at
   1440 and 430 px finds nothing serious or critical. Every axe finding is written to `axe.json`
-  (`OP_LIVE_AXE_OUT`, else beside the pictures).
+  (`OP_LIVE_AXE_OUT`, else beside the pictures). The video page is not opened there: it writes when
+  it opens (it asks the server for a playable version), so `live_routes.py` lists it as covered by
+  the writes tier and `e2e/live/test_live_video_page.py` (marker `writes`) opens it and waits for a
+  playable state.
+- `e2e/live/test_seed_sweep_ids.py` (marker `writes`, run it before the sweep) makes sure the three
+  documents the sweep needs a real id of exist, by name and only when missing: a smart album
+  ("gate smart album") in the library project, an open-vocab set ("gate-vocab") and a region
+  profile ("gate-region") in the workspace project (`fixtures/live_seeds.py`).
 - `--screenshots-dir DIR` (pytest option) makes the video-on-map tests shoot the marker at the start,
   middle and end of each video into `DIR`, named by video id. The live run is
   `e2e/live/test_live_video_on_map.py` (marker `writes`: opening a video starts the media workers):

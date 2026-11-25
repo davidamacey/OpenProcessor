@@ -20,6 +20,7 @@ from src.clients.photo_path import (
     PhotoPathClient,
     PhotoPathError,
     PhotoPathUnavailableError,
+    RawPreview,
     SidecarItem,
     SidecarWritten,
     UnservablePathError,
@@ -35,7 +36,12 @@ from src.config.curation import CurationConfig
 from src.config.env import EnvError
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
-from src.domain.gps_track import AudioStreamFacts, FileTracks, VideoStreamFacts
+from src.domain.gps_track import (
+    TRACKS_READER_VERSION,
+    AudioStreamFacts,
+    FileTracks,
+    VideoStreamFacts,
+)
 
 
 if TYPE_CHECKING:
@@ -237,6 +243,36 @@ async def test_originals_present_sends_rust_keys_and_maps_each_entry_in_order() 
         True,
         False,
         PhotoPathError(key=foreign, kind='not_allowed', detail='another project'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_picture() -> None:
+    seen: list[Any] = []
+    preview = f'projects/12/derived/raw_previews/ab/{SHA}.jpg'
+    a, b, c = 'source/source_root/a.cr2', 'source/source_root/b.tif', 'source/source_root/c.raw'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        refusal = {'kind': 'no_embedded_jpeg', 'detail': 'this IIQ file carries none'}
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': a, 'preview_key': preview, 'size': 9, 'created': True},
+                    {'key': b, 'error': refusal},
+                    {'key': c, 'preview_key': None, 'size': 77, 'created': False},
+                ]
+            },
+        )
+
+    got = await _client(handler).raw_preview(12, [a, b, c])
+
+    assert seen == [('/internal/photo-path/v1/raw_preview', {'project_key': 12, 'keys': [a, b, c]})]
+    assert got == [
+        RawPreview(key=f'store/{preview}', size=9, created=True),
+        PhotoPathError(key=b, kind='no_embedded_jpeg', detail='this IIQ file carries none'),
+        RawPreview(key=None, size=77, created=False),
     ]
 
 
@@ -583,6 +619,7 @@ def test_the_client_needs_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _tracks_document(**overrides: Any) -> dict[str, Any]:
     document: dict[str, Any] = {
+        'reader': TRACKS_READER_VERSION,
         'has_track': True,
         'device': 'GoPro HERO10',
         'content_identifier': None,
@@ -668,6 +705,24 @@ async def test_an_unknown_or_missing_key_in_the_tracks_answer_is_a_call_error(
 ) -> None:
     client = _client(_echo(lambda b: [{'key': k, 'tracks': document} for k in b['keys']]))
     with pytest.raises(PhotoPathCallError, match='tracks answer'):
+        await client.tracks('source/source_root/a.mp4', 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'document',
+    [
+        _tracks_document(reader='tracks@1'),
+        {k: v for k, v in _tracks_document().items() if k != 'reader'},
+    ],
+)
+async def test_a_front_that_reads_tracks_another_way_than_this_code_expects_is_a_call_error(
+    document: dict[str, Any],
+) -> None:
+    """The stored tracks name the reader that made them (``library_videos.tracks_reader``); a front
+    whose reader version is not the one this code stores would stamp rows with a wrong version."""
+    client = _client(_echo(lambda b: [{'key': k, 'tracks': document} for k in b['keys']]))
+    with pytest.raises(PhotoPathCallError, match='tracks'):
         await client.tracks('source/source_root/a.mp4', 1)
 
 

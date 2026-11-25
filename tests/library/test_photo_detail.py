@@ -88,7 +88,10 @@ def test_the_folder_of_a_name() -> None:
 
 
 def test_a_role_with_two_files_carries_n(bound_library) -> None:
-    files = _files('a' * 32, [('edited', 'k/IMG_E1.JPG'), ('raw', 'k/a.RAF'), ('raw', 'k/b.RAF')])
+    files = _files(
+        'a' * 32,
+        [('edited', 'k/IMG_E1.JPG', 11), ('raw', 'k/a.RAF', 22), ('raw', 'k/b.RAF', 33)],
+    )
     paths = [f.path.split('/library/photos/')[1] for f in files]
     assert paths == [
         f'{"a" * 32}/files/edited',
@@ -96,6 +99,38 @@ def test_a_role_with_two_files_carries_n(bound_library) -> None:
         f'{"a" * 32}/files/raw?n=1',
     ]
     assert [f.display_name for f in files] == ['IMG_E1.JPG', 'a.RAF', 'b.RAF']
+
+
+def test_each_file_of_a_bundle_carries_its_size_and_format(bound_library) -> None:
+    files = _files(
+        'a' * 32,
+        [
+            ('edited', 'k/IMG_E1.jpeg', 4096),
+            ('raw', 'k/IMG_1.CR2', 25_000_000),
+            ('recipe', 'k/x.AAE', 0),
+        ],
+    )
+    assert [(f.size_bytes, f.format) for f in files] == [
+        (4096, 'JPEG'),
+        (25_000_000, 'CR2'),
+        (0, 'AAE'),
+    ]
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        ('IMG_1.JPG', 'JPEG'),
+        ('IMG_1.jpeg', 'JPEG'),
+        ('IMG_1.HEIF', 'HEIC'),
+        ('IMG_1.heic', 'HEIC'),
+        ('1002__Canon - EOS M3 - RAW (3:2).CR2', 'CR2'),
+        ('a.tif', 'TIF'),
+        ('noext', ''),
+    ],
+)
+def test_the_format_of_a_file_is_its_suffix_in_words(name: str, expected: str) -> None:
+    assert photo_detail.file_format(name) == expected
 
 
 @pytest.mark.asyncio

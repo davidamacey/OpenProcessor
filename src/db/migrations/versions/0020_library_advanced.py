@@ -1,7 +1,7 @@
 """The advanced library features: curate, create, calendar, music, text readings and meanings.
 
 Revision ID: 0020_library_advanced
-Revises: 0019i_item_read_indexes
+Revises: 0019l_video_tracks_reader
 
 Chapter 5, lane B0a. Everything chapter 5 needs, in one revision so no later lane writes a migration:
 the tables of exclusion rules, events, memories, calendars, music, renders, the text policy and meanings
@@ -42,7 +42,7 @@ from src.db.migrations.schema_0020 import changes, indexes, tables
 
 
 revision = '0020_library_advanced'
-down_revision = '0019i_item_read_indexes'
+down_revision = '0019l_video_tracks_reader'
 branch_labels = None
 depends_on = None
 

@@ -72,6 +72,17 @@ def crop_key(project_key: int, image_id: str, name: str) -> str:
     )
 
 
+def raw_preview_key(project_key: int, sha256: str) -> str:
+    """The key of a camera RAW's embedded JPEG in the store:
+    ``store/projects/<key>/derived/raw_previews/<sha256[0:2]>/<sha256>.jpg``. The front writes it
+    (``raw_preview`` call); Python reads it."""
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(project_key).split('/'),
+        *derived_keys.raw_preview_path(sha256).split('/'),
+    )
+
+
 # The kinds of derived file Python may write and delete in the store (the engine's ``DerivedKind``
 # names ``exports``, ``training``, ``snapshots`` and ``video`` in ``native/op_storage/src/keys.rs``).
 STORE_WRITABLE_KINDS = frozenset({'exports', 'training', 'snapshots', 'video'})

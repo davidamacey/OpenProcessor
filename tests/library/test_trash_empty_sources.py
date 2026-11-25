@@ -20,7 +20,8 @@ import psycopg
 import pydantic
 import pytest
 
-from src.schemas.curation.library_organise import KeptForModels, LibrarySelection, TrashEmptyRequest
+from src.schemas.curation.library_organise import LibrarySelection
+from src.schemas.curation.library_trash import KeptForModels, TrashEmptyRequest
 from src.services.erasure import files, kept, runner
 from src.services.library import tiles, trash
 from src.services.library.annotations import run_photo_act, trash_act

@@ -38,7 +38,10 @@ pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 Statement = tuple[str, dict[str, Any]]
-LARGE = ('photo_state', 'photo_places', 'analysis_ledger', 'photo_search', 'geo_places')
+LARGE = (
+    'photo_state', 'photo_places', 'analysis_ledger', 'photo_search', 'geo_places',
+    'geo_country_shapes',
+)  # fmt: skip
 
 
 def _psycopg(sql: str) -> str:
@@ -53,6 +56,15 @@ def _built(project: Any, **f: Any) -> query.BuiltList:
 def _nearest(_project: Any) -> Statement:
     n = 50
     return str(library_places.NEAREST), {
+        'keys': list(range(1, n + 1)),
+        'lats': [-80.0 + 3.1 * i for i in range(n)],
+        'lons': [-170.0 + 6.5 * i for i in range(n)],
+    }
+
+
+def _country(_project: Any) -> Statement:
+    n = 50
+    return str(library_places.COUNTRY_OF), {
         'keys': list(range(1, n + 1)),
         'lats': [-80.0 + 3.1 * i for i in range(n)],
         'lons': [-170.0 + 6.5 * i for i in range(n)],
@@ -104,6 +116,7 @@ def _filter_where(project: Any) -> Statement:
 # (case, index the plan must use (``a|b``: either), statement of the bound project)
 CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('nearest town of 50 positions', 'ix_geo_places_point', _nearest),
+    ('country outline of 50 positions', 'ix_geo_country_shapes_box', _country),
     ('open geocoder rows', 'ix_analysis_ledger_open', _pending),
     ('countries of the favourites', 'ix_photo_state_favourite', _places('country', None, favourite=True)),
     ('regions of a country', 'ix_photo_places_filter|ix_photo_state_favourite', _places('admin1', 'country', favourite=True)),

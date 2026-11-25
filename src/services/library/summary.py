@@ -3,7 +3,9 @@
 ``photos_total`` and ``photos_undated`` are the timeline's own totals (``sum_timeline_now``, shown
 photos); ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
 calls too, so the two cannot differ. While an exclusion rule hides photos, the photo counts are the
-grouped counts of the lists they open (``query.count``), never the summed tallies. ``coverage`` counts only the open ledger rows: a ``skipped`` row
+grouped counts of the lists they open (``query.count``), never the summed tallies.
+``places_data_set`` is the loaded GeoNames version (``None`` until ``places install`` has run).
+``coverage`` counts only the open ledger rows: a ``skipped`` row
 counts as done, as nothing is left to compute for it.
 """
 
@@ -12,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from src.db.queries.library_filter.exclusions import rules_of
-from src.db.repos import library_photo_reads as reads
+from src.db.repos import library_photo_reads as reads, library_places as places_repo
 from src.db.repos.library_track_reads import track_total, video_total
 from src.domain.library_filter import UNDATED, LibraryFilterSpec
 from src.domain.library_visibility import has_view
@@ -109,4 +111,5 @@ async def library_summary(session: AsyncSession, scope: FilterScope) -> LibraryS
         favourites=await count_favourites(session, scope),
         albums=await reads.album_count(session, project),
         places_total=await count_places(session, scope),
+        places_data_set=await places_repo.dataset_version(session),
     )

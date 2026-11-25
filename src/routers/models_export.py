@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from src.core.disk_space import DISK_GUARD
+from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
 from src.schemas.model_admin import ExportRequest
 from src.schemas.models import ExportFormat, ExportStatus, ExportTaskResponse, ExportTaskStatus
@@ -112,10 +113,7 @@ async def upload_model(
 
     # Validate file size
     if len(content) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(
-            status_code=400,
-            detail=f'File too large. Maximum size: {MAX_FILE_SIZE_MB}MB',
-        )
+        raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
 
     if len(content) < 1000:
         raise HTTPException(status_code=400, detail='File too small to be a valid model')

@@ -16,11 +16,12 @@
   import { projectHref } from '$lib/projectPaths';
   import {
     SETTINGS_GROUP_LABELS,
-    SETTINGS_SECTIONS,
     searchSections,
     sectionOfPath,
+    sectionsFor,
     type SettingsNeed,
   } from '$lib/settings/settingsNav';
+  import { projectsStore } from '$stores/projects.svelte';
   import { openVocabAvailability } from '$lib/openVocab/openVocabAvailability.svelte';
   import { packsAvailability } from '$lib/packs/packsAvailability.svelte';
   import { profilesAvailability } from '$lib/profiles/profilesAvailability.svelte';
@@ -43,7 +44,7 @@
     openVocab: () => openVocabAvailability.available,
   };
   const offered = $derived(
-    SETTINGS_SECTIONS.filter((s) => !s.needs || served[s.needs]() === true),
+    sectionsFor(projectsStore.kind).filter((s) => !s.needs || served[s.needs]() === true),
   );
 
   let query = $state('');

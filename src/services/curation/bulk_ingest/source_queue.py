@@ -42,7 +42,16 @@ MAX_ATTEMPTS = repo.MAX_ATTEMPTS
 VERSION_SEP = '\x1f'
 # Failures that retrying cannot fix.
 TERMINAL_ERROR_KINDS = frozenset(
-    {'gone', 'too_large', 'unsupported_type', 'empty', 'decode_failed', 'unservable_path'}
+    {
+        'gone',
+        'too_large',
+        'unsupported_type',
+        'empty',
+        'decode_failed',
+        'unservable_path',
+        'not_a_raw',
+        'no_embedded_jpeg',
+    }
 )
 STATES = ('pending', 'claimed', 'done', 'failed', 'dead')
 

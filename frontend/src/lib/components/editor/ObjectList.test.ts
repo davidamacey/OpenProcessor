@@ -88,6 +88,13 @@ describe('ObjectList', () => {
     expect(c.ondelete).toHaveBeenCalledWith('c1');
   });
 
+  it('keeps every button a 24 px pointer target (WCAG 2.2, 2.5.8)', () => {
+    render([row()], 'c1');
+    const buttons = [...target.querySelectorAll('li button')];
+    expect(buttons).toHaveLength(3);
+    for (const b of buttons) expect(b.classList.contains('min-h-6')).toBe(true);
+  });
+
   it('registers no keydown listener on window', () => {
     const add = vi.spyOn(window, 'addEventListener');
     render([row()]);

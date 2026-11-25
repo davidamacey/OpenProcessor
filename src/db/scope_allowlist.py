@@ -36,3 +36,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.library.calendar.grants',  # before a Google revoke: does another project's account hold the same person
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
 )
+
+REBIND_PROJECT_MODULES: tuple[str, ...] = (
+    'src.services.projects.combine.runs',  # a send's job is the library's, its combine run row is the target's
+)

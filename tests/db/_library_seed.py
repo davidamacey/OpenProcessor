@@ -20,6 +20,7 @@ from _storage_seed import analyser
 __all__ = [
     'NEIGHBOUR_PHOTOS',
     'ROWS',
+    'geo_country_shapes',
     'geo_places',
     'library_state',
     'neighbour',
@@ -37,6 +38,7 @@ PLAYABLE_READY = 200
 TRACKS = 500
 TRACK_POINTS = 200_000
 GEO_PLACES = 200_000
+GEO_SHAPES = 30_000
 MINUTES_IN_SEVEN_YEARS = 7 * 365 * 24 * 60
 
 # the photos of the project numbered 1..total in key order: every statement below reads this
@@ -220,6 +222,20 @@ def geo_places(conn: Any) -> None:
     analyse(conn, 'geo_places')
 
 
+def geo_country_shapes(conn: Any) -> None:
+    """About 30,000 rings on a world grid, the size of GeoNames' ``shapes_all_low``: 250 countries,
+    each of many polygons, every ring a small square (shared reference data: no project)."""
+    conn.execute(
+        'INSERT INTO geo_country_shapes (country_geonames_id, country_code, part, ring, outline, '
+        "dataset_version) SELECT g %% 250 + 1, 'DE', g / 250, 0, "
+        "polygon(box(point(x, y), point(x + 0.2, y + 0.2))), '1' "
+        'FROM (SELECT g, -179.8 + (g %% 1800) * 0.2 AS x, -85 + (g / 1800) * 5 AS y '
+        'FROM generate_series(0, %s) AS g) p ORDER BY g',
+        (GEO_SHAPES - 1,),
+    )
+    analyse(conn, 'geo_country_shapes')
+
+
 def seed_library(conn: Any) -> uuid.UUID:
     """A library of :data:`ROWS` photos beside a neighbour that holds more rows of every table.
 
@@ -235,5 +251,6 @@ def seed_library(conn: Any) -> uuid.UUID:
         photos_only(conn, other, NEIGHBOUR_PHOTOS)
         library_state(conn, other, 40_000)
         geo_places(conn)
+        geo_country_shapes(conn)
     vacuum(conn, 'photos', 'items', 'item_state', 'geo_places', *_TABLES)
     return project

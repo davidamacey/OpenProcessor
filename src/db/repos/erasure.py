@@ -72,6 +72,9 @@ class ChunkRows:
     photo_storage_keys: tuple[str, ...]
     file_storage_keys: tuple[str, ...]
     """``photo_files.storage_key`` of the chunk's member files."""
+    photo_sha256s: tuple[str | None, ...] = ()
+    """The content hash (hex) of each of ``photo_storage_keys``, in the same order, ``None`` where the
+    photo has none recorded."""
 
     @property
     def wire_ids(self) -> tuple[str, ...]:
@@ -219,15 +222,16 @@ async def lock_photos_for_erase(
 # Everything a chunk deletes by, in one statement: the photos (wire id, original), their member
 # files, items (crop id), faces and region boxes. Each branch is a foreign-key index scan.
 _CHUNK_ROWS = text(
-    """SELECT 'photo' AS kind, photo_key AS key, image_id AS wire, storage_key FROM photos
+    """SELECT 'photo' AS kind, photo_key AS key, image_id AS wire, storage_key,
+  encode(content_sha256, 'hex') AS sha FROM photos
   WHERE project_id = :p AND photo_key = ANY(:photos)
-UNION ALL SELECT 'file', photo_key, NULL, storage_key FROM photo_files
+UNION ALL SELECT 'file', photo_key, NULL, storage_key, NULL FROM photo_files
   WHERE project_id = :p AND photo_key = ANY(:photos)
-UNION ALL SELECT 'item', item_key, crop_id, NULL FROM items
+UNION ALL SELECT 'item', item_key, crop_id, NULL, NULL FROM items
   WHERE project_id = :p AND photo_key = ANY(:photos)
-UNION ALL SELECT 'face', face_key, face_id, NULL FROM faces
+UNION ALL SELECT 'face', face_key, face_id, NULL, NULL FROM faces
   WHERE project_id = :p AND photo_key = ANY(:photos)
-UNION ALL SELECT 'box', b.box_key, NULL, NULL FROM region_boxes b JOIN items i ON i.item_key = b.item_key
+UNION ALL SELECT 'box', b.box_key, NULL, NULL, NULL FROM region_boxes b JOIN items i ON i.item_key = b.item_key
   WHERE i.project_id = :p AND i.photo_key = ANY(:photos)"""
 ).bindparams(bindparam('photos', type_=_KEYS))
 
@@ -253,6 +257,7 @@ async def chunk_rows(
         crop_ids=tuple(r.wire for r in found['item']),
         photo_storage_keys=tuple(r.storage_key for r in found['photo']),
         file_storage_keys=tuple(r.storage_key for r in found['file']),
+        photo_sha256s=tuple(r.sha for r in found['photo']),
     )
 
 

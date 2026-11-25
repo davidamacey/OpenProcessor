@@ -33,7 +33,9 @@ use gpu_frame::OutputTensor;
 
 use self::ctc::CtcDecoder;
 use self::db::{DbParams, TextBox, boxes_from_map, sort_reading_order};
-use self::lines::{REC_HEIGHT, det_size, line_map, plan_batches, rec_ratio, resized_width};
+use self::lines::{
+    REC_HEIGHT, det_size, is_readable, line_map, plan_batches, rec_ratio, resized_width,
+};
 use self::slots::LineRead;
 use super::{InputSpec, fp32_output, int32_output};
 use crate::kernels::{Filter, Resample};
@@ -132,7 +134,7 @@ pub fn settle(answer: &[OutputTensor], spec: &OcrSpec, w: u32, h: u32) -> Result
     };
     let mut boxes: Vec<TextBox> = boxes_from_map(&pred, mw, mh, (w, h), params)
         .into_iter()
-        .filter(|b| rec_ratio(&b.quad).is_some())
+        .filter(|b| is_readable(&b.quad))
         .collect();
     let max = usize::try_from(spec.max_lines).unwrap_or(usize::MAX);
     let mut overflow = 0;

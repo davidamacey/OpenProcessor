@@ -54,7 +54,23 @@ def test_each_upsert_conflicts_on_its_primary_key_and_orders_its_rows_by_the_gro
 
 def test_a_delta_for_an_erased_photo_is_not_applied_to_a_row_that_cannot_exist() -> None:
     sql = repo.compact_sql()
-    assert 'EXISTS (SELECT 1 FROM photos p WHERE p.photo_key = m.photo_key)' in sql
+    assert 'm.photo_key IN (SELECT photo_key FROM live)' in sql
+
+
+def test_the_photos_of_the_count_deltas_are_key_share_locked_in_key_order_before_the_insert() -> (
+    None
+):
+    """A plain ``EXISTS`` reads a snapshot: an erasure that commits after it makes the foreign key
+    check of the insert fail. ``FOR KEY SHARE`` (PostgreSQL 18, SELECT locking clause) waits for
+    that erasure and skips the row it deleted, so the insert only sees photos that cannot go."""
+    sql = repo.compact_sql()
+    live = re.search(r'live AS MATERIALIZED \((.*?)\),\s*k6 AS', sql, re.DOTALL)
+    assert live, 'the locked photo set is a materialized CTE read by the photo_counts upsert'
+    body = ' '.join(live.group(1).split())
+    assert 'FROM photos' in body
+    assert 'SELECT photo_key FROM moved WHERE kind = 6' in body
+    assert body.endswith('ORDER BY photo_key FOR KEY SHARE OF photos')
+    assert 'EXISTS (SELECT 1 FROM photos' not in sql
 
 
 def test_every_kind_has_one_spec_with_its_view_and_a_truth_query() -> None:

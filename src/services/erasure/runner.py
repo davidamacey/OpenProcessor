@@ -44,7 +44,7 @@ from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
-from src.schemas.curation.library_organise import KeptForModels, TrashEmptyJobResult
+from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import vector_delete_statement
 from src.services.jobs.service import start_job
@@ -195,6 +195,7 @@ async def _erase_rows(
         rows.file_storage_keys,
         project_key=project.lock_key,
         project_slug=project.slug,
+        photo_sha256s=rows.photo_sha256s,
     )
     return rows, entries
 

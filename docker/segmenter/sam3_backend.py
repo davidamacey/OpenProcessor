@@ -39,6 +39,29 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('segmenter')
 
+SAM3_REPO = 'facebook/sam3'
+"""The gated Hugging Face repo ``sam3.model_builder`` downloads the checkpoint from."""
+
+
+class CredentialError(RuntimeError):
+    """The Hugging Face token is missing, or has no access to the gated weights repo."""
+
+
+def _credential_message() -> str:
+    return (
+        f'segmenter needs a Hugging Face token with access to {SAM3_REPO}: accept the model terms '
+        'on huggingface.co, then set HF_TOKEN in .env (re-run ./setup-openprocessor.sh '
+        '--reset-hf-token to be asked for it) and restart the segmenter'
+    )
+
+
+def _refused_by_hub(exc: Exception) -> bool:
+    """Whether ``exc`` is a Hugging Face HTTP error that answered 401 or 403 (``GatedRepoError``,
+    ``RepositoryNotFoundError`` for a private repo); judged by the response, so this module needs
+    no ``huggingface_hub`` import."""
+    status = getattr(getattr(exc, 'response', None), 'status_code', None)
+    return status in (401, 403)
+
 
 # verified against the upstream source (facebookresearch/sam3,
 # ``sam3/model/sam3_image_processor.py``, ``Sam3Processor.__init__``) --
@@ -206,7 +229,12 @@ def load_one_instance(device: str) -> tuple[Any, Any]:
         enable_masks,
     )
     t0 = time.perf_counter()
-    model = build_sam3_image_model(compile=use_compile, enable_segmentation=enable_masks)
+    try:
+        model = build_sam3_image_model(compile=use_compile, enable_segmentation=enable_masks)
+    except Exception as exc:
+        if _refused_by_hub(exc):
+            raise CredentialError(_credential_message()) from None
+        raise
     if device != 'cpu':
         model = model.to(device)
     n_disabled = _disable_activation_checkpointing(model)
@@ -283,6 +311,10 @@ def load_processors() -> list[Any]:
 
     If shared-mode init fails (upstream API drift, OOM, …) this falls
     back to the independent path rather than failing the boot.
+
+    Raises:
+        CredentialError: the weights repo refused the token (or none was given); no fallback
+            helps, so it is raised at once for the caller to report.
     """
     _export_hf_token()
     device = device_name()
@@ -312,6 +344,8 @@ def load_processors() -> list[Any]:
                     _patch_processor_for_no_masks(processor)
                 instances.append(processor)
             _log_vram('after-shared-pool-ready')
+        except CredentialError:
+            raise  # the independent pool needs the same token
         except Exception:
             log.exception(
                 'shared-weights mode failed; falling back to an independent-weights '

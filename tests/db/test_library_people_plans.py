@@ -30,7 +30,12 @@ import pytest
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import capped_count_sql, facet_sql
 from src.db.queries.library_filter.objects import LibraryScope
-from src.db.repos import gallery_state as gs, library_people_reads as reads, library_search_reads
+from src.db.repos import (
+    gallery_state as gs,
+    library_people_reads as reads,
+    library_search_reads,
+    person_faces,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -160,6 +165,20 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         _psycopg(reads._LAST_RUN),
         {'group_kind': 'library_people_group', 'assign_kind': 'library_people_assign'},
     ),
+    (
+        'last full run mark',
+        'ix_jobs_project_recent',
+        ('jobs',),
+        _psycopg(person_faces._LAST_FULL_RUN),
+        {'kind': 'library_people_group'},
+    ),
+    (
+        'faces no person holds since the mark',
+        'pk_faces|uq_faces_face_id',
+        ('face_state', 'faces'),
+        _psycopg(person_faces._UNHELD_SINCE),
+        {},
+    ),
 )  # fmt: skip
 
 
@@ -167,6 +186,15 @@ def _entity_id(conn: Any, key: int) -> Any:
     row = conn.execute('SELECT entity_id FROM entities WHERE entity_key = %s', (key,)).fetchone()
     assert row is not None
     return row[0]
+
+
+def _recent_mark(conn: Any, project: uuid.UUID) -> int:
+    """The face key a full run read a day ago: the library's newest few thousand faces are newer."""
+    row = conn.execute(
+        'SELECT max(face_key) - 3000 FROM faces WHERE project_id = %s', (project,)
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 @pytest.fixture(scope='module')
@@ -209,6 +237,7 @@ def planner(pg):
                 'ks0': 5,
                 'ks1': 0,
                 'cap': 10_001,
+                'mark': _recent_mark(conn, people.project),
             },
         )
 

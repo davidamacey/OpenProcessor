@@ -20,7 +20,7 @@ from src.db.repos.library_media_trash import media_counts
 from src.db.repos.library_trash import database_now, trash_counts, trashed_at_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
-from src.schemas.curation.library_organise import TrashEmptyResponse, TrashPage, TrashTile
+from src.schemas.curation.library_trash import TrashEmptyResponse, TrashPage, TrashTile
 from src.services.erasure.kept import kept_preview
 from src.services.erasure.runner import TRASH, TrashedBefore
 from src.services.jobs.service import start_job

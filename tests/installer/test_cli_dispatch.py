@@ -45,7 +45,7 @@ def test_bench_is_not_a_subcommand() -> None:
 
 def test_other_subcommands_still_dispatch() -> None:
     dispatch = CLI.read_text()
-    for name in ('profile', 'test', 'clean', 'curation', 'faces'):
+    for name in ('profile', 'test', 'clean', 'curation', 'faces', 'places'):
         assert re.search(rf'^\s*{name}\)', dispatch, re.MULTILINE), name
 
 

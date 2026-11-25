@@ -765,6 +765,23 @@ gpu_own_usage() {
         END { for (g in sum) print g, sum[g] }' <<< "$apps"
 }
 
+# stop_own_services_for_gpu_plan -- a re-run that goes on to start services is stop-the-world
+# (INSTALLATION.md, "Upgrades are stop-the-world"): the install's own running containers are
+# stopped before the GPUs are read. They hold VRAM that the GPU plan and the engine exports need
+# (the exports run while only Triton is recreated, so a running vlm or segmenter would still
+# hold its card), and nvidia-smi pids are not reliably mapped to containers. Other projects'
+# containers are not touched (`-p` scopes compose to this project), so a card they hold still
+# counts as used. `compose stop` leaves the containers in place for `up -d`
+# (https://docs.docker.com/reference/cli/docker/compose/stop/); it only reaches profiled
+# services when `--profile "*"` enables them all (https://docs.docker.com/compose/how-tos/profiles/).
+stop_own_services_for_gpu_plan() {
+    local running
+    running="$(docker ps -q --filter "label=com.docker.compose.project=${OP_PROJECT}" 2>/dev/null || true)"
+    [[ -n "$running" ]] || return 0
+    log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan and the model exports, and the upgrade starts them again (if the plan is refused they stay stopped: ./openprocessor start)"
+    dc --profile '*' stop || die "could not stop the running services of '${OP_PROJECT}' for the GPU plan"
+}
+
 # gpu_subtract_own GPUS OWN -- GPUS rows "index total used" minus OWN rows
 # "index mib" (never below 0)
 gpu_subtract_own() {
@@ -803,11 +820,13 @@ _profile_for_free_gb() { if (( $1 >= $(_profile_min_free_gb full) )); then echo 
 
 # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; mirrors
 # "frame_engine_*" in config_templates/profiles/*.json. A profile without room for the working
-# sizes runs the engine at its smallest sizes with one decode lane and one worker.
+# sizes runs the engine at its smallest sizes with one decode lane and one worker; those sizes
+# hold one photo of the engine's largest size (OP_FRAME_ENGINE_MAX_MEGAPIXELS, 100), so no profile
+# refuses a photo the engine decodes at all (tests/test_frame_engine_profile_sizes.py).
 _frame_engine_sizes_for_profile() {
     case "$1" in
         full) echo "1024 4096 2048 16 16" ;;
-        *) echo "16 282 185 1 1" ;;
+        *) echo "16 727 630 1 1" ;;
     esac
 }
 
@@ -2820,6 +2839,9 @@ do_install() {
     # --- GPUs and tiers -------------------------------------------------------
     log_step "GPUs"
     local raw_gpus gpus=""
+    if (( existing )) && [[ "$OP_NO_START" != 1 && "$OP_DRY_RUN" != 1 ]]; then
+        stop_own_services_for_gpu_plan
+    fi
     raw_gpus="$(gpu_query || true)"
     gpus="$(printf '%s\n' "$raw_gpus" | gpu_normalize)"
     if (( existing )) && [[ -n "$gpus" ]]; then
@@ -3079,6 +3101,12 @@ do_install() {
         else
             log_warn "sample data skipped: the stack is not healthy"
         fi
+    fi
+    log_step "Place names (GeoNames, CC BY 4.0)"
+    if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
+        model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
+    else
+        log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
     fi
     state_write
     print_summary "$(_health_host)"

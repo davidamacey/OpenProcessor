@@ -48,7 +48,15 @@ def _stub(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> None:
         assert level == 'image'
         return set(members) - {KEYS[A]}
 
+    async def is_library(_s: object, _p: object) -> bool:
+        return True
+
+    async def nothing_trashed(_s: object, _p: object, _level: str, _ids: Any) -> set[str]:
+        return set()
+
     monkeypatch.setattr(service, 'project_tx', tx)
+    monkeypatch.setattr(service.photo_state, 'is_library', is_library)
+    monkeypatch.setattr(service.library_hidden, 'hidden_wire_ids', nothing_trashed)
     monkeypatch.setattr(service.verdicts, 'page_verdicts', page)
     monkeypatch.setattr(service, 'view_filter', the_view)
     monkeypatch.setattr(service.photos, 'photo_keys_by_image_id', keys)

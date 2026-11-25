@@ -105,10 +105,21 @@ INSPECT_JS = """
     const id = el.getAttribute('data-testid') || el.id;
     return id ? `${tag}[${id}]` : `${tag}.${(el.className && el.className.baseVal === undefined ? el.className : '').toString().split(/\\s+/)[0]}`;
   };
+  // UX rule 6.2: text is cut only with an ellipsis and a tooltip that carries the whole text. A
+  // tooltip on the element or an ancestor that holds the text meets it. A drawing surface
+  // (role=application: the image editor's canvas) clips its picture by design, not text.
+  const tooltipped = (el) => {
+    const holder = el.closest('[title]');
+    return !!holder && holder.getAttribute('title').includes(text(el));
+  };
   const clipped = (el) => {
+    // A field scrolls its value; focusing it shows the rest.
+    if (el.matches('input, textarea, select')) return false;
     const cs = getComputedStyle(el);
-    const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis';
-    return hides && el.scrollWidth > el.clientWidth + 1;
+    const ellipsis = cs.textOverflow === 'ellipsis';
+    const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || ellipsis;
+    if (!hides || el.scrollWidth <= el.clientWidth + 1) return false;
+    return !(el.getAttribute('role') === 'application' || (ellipsis && tooltipped(el)));
   };
   // A ::before or ::after laid over the control widens what a finger hits without widening its
   // box. The reach is what the browser answers to for points around the control.
@@ -138,6 +149,16 @@ INSPECT_JS = """
     }
     return x1 > x0 ? { width: x1 - x0, height: y1 - y0 } : null;
   };
+  // A box that scrolls and is in the tab order only so the keyboard can scroll it (axe's
+  // `scrollable-region-focusable`): a section, group or region, not something to press.
+  const NATIVE = 'button, a[href], input, select, textarea, summary, [role=button], [role=link], '
+    + '[role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=checkbox], '
+    + '[role=radio], [role=switch], [role=combobox], [role=option], [role=listbox]';
+  const scrollRegion = (el) => {
+    if (el.matches(NATIVE) || !el.matches('[tabindex]:not([tabindex="-1"])')) return false;
+    const cs = getComputedStyle(el);
+    return ['auto', 'scroll'].includes(cs.overflowX) || ['auto', 'scroll'].includes(cs.overflowY);
+  };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
     const own = el.getBoundingClientRect();
@@ -165,8 +186,13 @@ INSPECT_JS = """
       inline_link: el.tagName === 'A' && cs.display === 'inline' && !rowBlock,
       main_act: el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
         || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit'),
+      scroll_region: scrollRegion(el),
+      pressed: el.getAttribute('aria-pressed') === 'true',
       hover_only: !el.checkVisibility({ opacityProperty: true }),
       visually_hidden: visuallyHidden(el),
+      // A box drawn on a photo is as large as the object it marks (WCAG 2.5.8, "essential"); the
+      // list beside the picture is the 24 px way to the same act.
+      drawn_size: el.getAttribute('data-target-size') === 'drawn',
       width: Math.round(r.width * 10) / 10,
       height: Math.round(r.height * 10) / 10,
       enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
@@ -199,10 +225,16 @@ FOCUS_REVEAL_WAIT_MS = 600
 """How long a control hidden at rest may take to show after focus (a CSS opacity transition)."""
 
 
-def inspect_page(page: Any) -> dict[str, Any]:
-    """What the page's controls look like and sound like; no judgment."""
+def inspect_page(page: Any, *, focus_reveal: bool = True) -> dict[str, Any]:
+    """What the page's controls look like and sound like; no judgment.
+
+    `focus_reveal=False` skips the keyboard-focus check of controls hidden at rest, which costs up
+    to a second and a half for each kind of hidden control; only the audit of how the controls look
+    needs its answer (`hover_only`), pressing them does not.
+    """
     data: dict[str, Any] = page.evaluate(INSPECT_JS)
-    _clear_focus_revealed(page, data['controls'])
+    if focus_reveal:
+        _clear_focus_revealed(page, data['controls'])
     return data
 
 
@@ -444,7 +476,7 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
         if c['icon_only'] and not c['tooltip']:
             found.append(f'{where} ({c["name"] or "unnamed"}): icon-only without a tooltip')
         small = min(c['width'], c['height']) < MIN_TARGET_PX
-        if small and not c['inline_link'] and not c['visually_hidden']:
+        if small and not c['inline_link'] and not c['visually_hidden'] and not c.get('drawn_size'):
             found.append(f'{where} ({c["name"]}): target {c["width"]}x{c["height"]} px under 24')
         if c['clipped']:
             found.append(f'{where} ({c["name"]}): text is clipped')
@@ -832,6 +864,7 @@ def _audit_one(
         'failures': [],
     }
     session = Session(browser, app_url, view, state, width, live=live)
+    started = time.monotonic()
     try:
         session.reopen()
         folder = out / view.id
@@ -864,7 +897,17 @@ def _audit_one(
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
         session.close()
+    # One line per state as it ends, so a run that is stopped or slow still shows where it is.
+    sys.stderr.write(progress_line(entry, time.monotonic() - started))
+    sys.stderr.flush()
     return entry
+
+
+def progress_line(entry: dict[str, Any], seconds: float) -> str:
+    return (
+        f'{entry["view"]}/{entry["state"]} at {entry["width"]} px: '
+        f'{len(entry["failures"])} failures, {seconds:.0f} s\n'
+    )
 
 
 def analyse_controls(session: Session) -> dict[str, Any]:

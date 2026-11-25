@@ -49,10 +49,20 @@ def test_it_starts_the_job_as_the_beat_with_the_slot_key(calls: list[dict[str, A
             'kind': 'sum_compact',
             'project': PROJECT,
             'params': {'level': 'image'},
+            'parent_job_id': None,
             'requested_by': runner.BEAT_REQUESTER,
             'idempotency_key': 'sum_compact:1',
         }
     ]
+
+
+def test_a_follow_up_names_its_parent_and_its_requester(calls: list[dict[str, Any]]) -> None:
+    parent = uuid.uuid4()
+    asyncio.run(
+        runner.start_job_or_busy(PROJECT, 'k', 'k:1', requested_by='a-chain', parent_job_id=parent)
+    )
+    assert calls[0]['parent_job_id'] == parent
+    assert calls[0]['requested_by'] == 'a-chain'
 
 
 def test_a_busy_group_answers_false_and_any_other_refusal_propagates(

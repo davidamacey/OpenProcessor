@@ -144,21 +144,34 @@ async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     return PlaceWire(country=country, admin1=first, locality=town, label=label)
 
 
-def _files(image_id: str, files: Sequence[tuple[str, str]]) -> list[PhotoFileWire]:
+_FORMAT_WORDS: Final = {'JPG': 'JPEG', 'HEIF': 'HEIC'}
+
+
+def file_format(name: str) -> str:
+    """The kind of a file in words: its suffix upper case, ``JPEG`` for ``.jpg`` and ``HEIC`` for
+    ``.heif``; empty when the name has no suffix. A camera RAW shows its own suffix (``CR2``)."""
+    suffix = posixpath.splitext(name)[1].removeprefix('.').upper()
+    return _FORMAT_WORDS.get(suffix, suffix)
+
+
+def _files(image_id: str, files: Sequence[tuple[str, str, int]]) -> list[PhotoFileWire]:
     base = f'{project_api_base()}/library/photos/{image_id}/files'
     per_role: dict[str, int] = {}
-    for role, _key in files:
+    for role, _key, _size in files:
         per_role[role] = per_role.get(role, 0) + 1
     seen: dict[str, int] = {}
     out: list[PhotoFileWire] = []
-    for role, key in files:
+    for role, key, size in files:
         n = seen.get(role, 0)
         seen[role] = n + 1
         suffix = f'?n={n}' if per_role[role] > 1 else ''
+        name = posixpath.basename(key)
         out.append(
             PhotoFileWire(
                 role=role,
-                display_name=posixpath.basename(key),
+                display_name=name,
+                size_bytes=size,
+                format=file_format(name),
                 path=f'{base}/{role}{suffix}',
             )
         )
@@ -226,9 +239,12 @@ async def read_photo_detail(
     group = groups.get('dedup') or groups.get('leak')
     people, faces = await _people_and_faces(session, project, photo_key)
     prefix = project_api_base()
+    file_name = stored_file_name(base['source_identifier'], base['storage_key'])
     return PhotoDetail(
         image_id=image_id,
-        file_name=stored_file_name(base['source_identifier'], base['storage_key']),
+        file_name=file_name,
+        file_size_bytes=base['size_bytes'],
+        file_format=file_format(file_name),
         folder=stored_folder(base['source_identifier'], base['storage_key']),
         source_state=base['source_state'],
         width=base['width'],

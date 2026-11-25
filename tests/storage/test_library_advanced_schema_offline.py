@@ -62,7 +62,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert module.down_revision == '0019i_item_read_indexes'
+    assert module.down_revision == '0019l_video_tracks_reader'
 
 
 def test_every_planned_table_is_created_once_in_dependency_order_with_its_columns() -> None:

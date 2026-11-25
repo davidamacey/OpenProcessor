@@ -1,4 +1,5 @@
-"""The place job's statements and the loader's: nearest town, positions, ``photo_places``, ``geo_places``.
+"""The place job's statements and the loader's: nearest town, country outline, positions,
+``photo_places``, ``geo_places``, ``geo_country_shapes``.
 
 The work list is the open ``geocoder`` ledger rows (``ix_analysis_ledger_open``: ``state <> 'done'``
 rows only, ordered by ``photo_key`` inside a project). The nearest town is one statement for a whole
@@ -7,6 +8,14 @@ which the GiST index ``ix_geo_places_point`` serves as a nearest-neighbour scan
 (https://www.postgresql.org/docs/18/gist.html, built-in operator classes: ``point_ops`` orders by
 ``<->``). The ``<->`` of a ``point`` is planar in degrees, so the eight nearest by it are re-ordered
 by the great-circle distance and the first is the answer; the antimeridian is not wrapped.
+
+A position with no town in reach is placed by the country outline it lies in (:data:`COUNTRY_OF`).
+``geo_country_shapes`` holds one built-in ``polygon`` per ring (ring 0 the outer boundary of a part,
+the rings above it its holes). The statement finds the candidate outer rings through the GiST index on
+``box(outline)`` (``box @> box``, ``box_ops``, https://www.postgresql.org/docs/18/gist.html), tests the
+position exactly with ``polygon @> point`` (https://www.postgresql.org/docs/18/functions-geometry.html;
+a point on the boundary is inside), and drops a ring whose hole of the same part holds the position.
+Where outlines overlap the lowest country geonameId answers, so the result never depends on row order.
 """
 
 from __future__ import annotations
@@ -30,6 +39,7 @@ EARTH_RADIUS_KM = 6371.0088
 CANDIDATES = 8
 SEED_CHUNK = 50_000
 GEO_CHUNK = 5_000
+SHAPE_CHUNK = 500
 
 _PENDING = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'geocoder' "
@@ -63,7 +73,43 @@ NEAREST = text(
     bindparam('lats', type_=ARRAY(Float(53))),
     bindparam('lons', type_=ARRAY(Float(53))),
 )
+COUNTRY_OF = text(
+    """
+    SELECT t.photo_key, c.country_code
+    FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
+    JOIN LATERAL (
+      SELECT o.country_code
+      FROM geo_country_shapes o
+      WHERE o.ring = 0
+        AND box(o.outline) @> box(point(t.lon, t.lat), point(t.lon, t.lat))
+        AND o.outline @> point(t.lon, t.lat)
+        AND NOT EXISTS (
+          SELECT 1 FROM geo_country_shapes h
+          WHERE h.country_geonames_id = o.country_geonames_id AND h.part = o.part
+            AND h.ring > 0 AND h.outline @> point(t.lon, t.lat)
+        )
+      ORDER BY o.country_geonames_id
+      LIMIT 1
+    ) c ON TRUE
+    """
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('lats', type_=ARRAY(Float(53))),
+    bindparam('lons', type_=ARRAY(Float(53))),
+)
 _DATASET = text('SELECT dataset_version FROM geo_places LIMIT 1')
+_SHAPES_OF = text('SELECT 1 FROM geo_country_shapes WHERE dataset_version = :version LIMIT 1')
+_DELETE_SHAPES = text('DELETE FROM geo_country_shapes')
+_INSERT_SHAPES = text(
+    """
+    INSERT INTO geo_country_shapes (country_geonames_id, country_code, part, ring, outline,
+                                    dataset_version)
+    SELECT t.id, t.code, t.part, t.ring, CAST(t.outline AS polygon), t.version
+    FROM unnest(CAST(:ids AS integer[]), CAST(:codes AS text[]), CAST(:parts AS integer[]),
+                CAST(:rings AS integer[]), CAST(:outlines AS text[]), CAST(:versions AS text[]))
+         AS t(id, code, part, ring, outline, version)
+    """
+)
 _SEED = text(
     """
     INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state)
@@ -150,9 +196,52 @@ async def nearest_places(
     return out
 
 
+async def countries_at(
+    session: AsyncSession, located: Mapping[int, tuple[float, float]]
+) -> dict[int, str]:
+    """The ISO country whose outline holds each position, in one statement; a position in no outline
+    (open sea) is absent."""
+    if not located:
+        return {}
+    keys = sorted(located)
+    rows = await session.execute(
+        COUNTRY_OF,
+        {
+            'keys': keys,
+            'lats': [located[k][0] for k in keys],
+            'lons': [located[k][1] for k in keys],
+        },
+    )
+    return {r.photo_key: r.country_code for r in rows}
+
+
 async def dataset_version(session: AsyncSession) -> str | None:
-    """The version of the loaded data set, ``None`` while ``geo_places`` is empty."""
-    return (await session.execute(_DATASET)).scalar_one_or_none()
+    """The version of the loaded data set: the towns of ``geo_places`` together with the country
+    outlines of the same version. ``None`` while either is missing, so a place job never marks a photo
+    done against half a data set."""
+    version: str | None = (await session.execute(_DATASET)).scalar_one_or_none()
+    if version is None:
+        return None
+    has_outlines = (await session.execute(_SHAPES_OF, {'version': version})).first()
+    return version if has_outlines is not None else None
+
+
+async def replace_country_shapes(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+    """Replace every ring of ``geo_country_shapes`` by ``rows`` (country geonameId, ISO code, part,
+    ring, outline text, version), in the caller's transaction: readers see the old set until it
+    commits, and a ring the new set no longer has is gone."""
+    await session.execute(_DELETE_SHAPES)
+    for start in range(0, len(rows), SHAPE_CHUNK):
+        ids, codes, parts, rings, outlines, versions = (
+            [r[i] for r in rows[start : start + SHAPE_CHUNK]] for i in range(6)
+        )
+        await session.execute(
+            _INSERT_SHAPES,
+            {
+                'ids': ids, 'codes': codes, 'parts': parts, 'rings': rings,
+                'outlines': outlines, 'versions': versions,
+            },
+        )  # fmt: skip
 
 
 async def write_places(

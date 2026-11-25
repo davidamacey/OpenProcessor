@@ -80,11 +80,14 @@ class FakeApi:
 
 PREFIX = '/curation/projects/lib'
 PROGRESS = {'discovered': 4, 'failed': 0, 'ingested': 4, 'processed': 4}
+PEOPLE_STATUS = {'faces_total': 9, 'faces_unassigned': 2, 'last_run_at': '2026-11-24T10:00:00Z'}
 
 
 def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, str], Any]:
     return {
-        ('GET', '/curation/projects?'): {'projects': [{'slug': 'lib', 'prefix': PREFIX}]},
+        ('GET', '/curation/projects?'): {
+            'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active', 'kind': 'library'}]
+        },
         ('GET', f'{PREFIX}/ingest/sources'): {'items': []},
         ('POST', f'{PREFIX}/ingest/sources/s1/run'): {'run_id': 'r1'},
         ('POST', f'{PREFIX}/ingest/sources'): {
@@ -96,6 +99,10 @@ def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, 
             'failures', {'items': [], 'total': 0, 'offset': 0, 'limit': 500}
         ),
         ('GET', f'{PREFIX}/ingest/bulk/r1'): statuses,
+        ('GET', f'{PREFIX}/jobs?kind=library_metadata_scan'): extra.get('scans', {'items': []}),
+        ('GET', f'{PREFIX}/jobs?kind=library_people_group'): extra.get('groups', {'items': []}),
+        ('GET', f'{PREFIX}/library/people/grouping/status'): extra.get('people', PEOPLE_STATUS),
+        ('GET', f'{PREFIX}/library'): {'videos_total': 3, 'tracks_total': 1},
     }
 
 
@@ -131,6 +138,118 @@ def test_a_run_waits_on_the_events_until_the_run_ends_then_reports_counts():
     assert api.calls[2][2] == {'name': 'coco', 'backend': 'folder', 'folder': '/d/coco'}
 
 
+def _scan(status: str, job_id: str = 'm1') -> dict[str, Any]:
+    return {'id': job_id, 'status': status, 'result': {'videos': 3, 'gpx_files': 1}}
+
+
+def test_a_library_run_waits_for_the_metadata_scan_it_started_and_reports_its_counts():
+    done = {'status': 'completed', 'progress': PROGRESS}
+    old = {'items': [_scan('completed', 'm0')]}
+    api = FakeApi(
+        run_routes(
+            [done],
+            scans=[
+                old,
+                {'items': [_scan('running'), _scan('completed', 'm0')]},
+                {'items': [_scan('completed')]},
+            ],
+        )
+    )
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['metadata_scan'] == {
+        'job_id': 'm1',
+        'status': 'completed',
+        'result': {'videos': 3, 'gpx_files': 1},
+        'timed_out': False,
+    }
+    assert report['library'] == {'videos_total': 3, 'tracks_total': 1}
+
+
+def test_a_run_that_started_no_metadata_scan_reports_none():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['metadata_scan'] is None
+    assert 'library' not in report
+
+
+def test_a_metadata_scan_that_does_not_end_in_time_exits_3():
+    scans = [{'items': []}, {'items': [_scan('running')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], scans=scans))
+    ticks = iter([0.0, 0.0, 1.0, 100.0, 200.0, 300.0, 400.0, 500.0])
+    report, code = load.run_folder(api, args_of(timeout=10.0), clock=lambda: next(ticks))
+    assert code == 3
+    assert report['metadata_scan']['timed_out'] is True
+
+
+def test_a_failed_metadata_scan_exits_1():
+    scans = [{'items': []}, {'items': [_scan('failed')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], scans=scans))
+    report, code = load.run_folder(api, args_of())
+    assert code == 1
+    assert report['metadata_scan']['status'] == 'failed'
+
+
+def _group(status: str, job_id: str = 'g1') -> dict[str, Any]:
+    return {'id': job_id, 'status': status, 'result': {'faces': 9, 'persons': 2}}
+
+
+def test_a_library_run_waits_for_the_people_grouping_it_started_and_reports_the_people_status():
+    done = {'status': 'completed', 'progress': PROGRESS}
+    groups = [
+        {'items': [_group('completed', 'g0')]},
+        {'items': [_group('running'), _group('completed', 'g0')]},
+        {'items': [_group('completed'), _group('completed', 'g0')]},
+    ]
+    api = FakeApi(run_routes([done], groups=groups))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['people'] == {
+        'job_id': 'g1',
+        'status': 'completed',
+        'result': {'faces': 9, 'persons': 2},
+        'timed_out': False,
+    }
+    assert report['people_status'] == PEOPLE_STATUS
+
+
+def test_a_library_run_that_started_no_grouping_still_reports_the_people_status():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['people'] is None
+    assert report['people_status'] == PEOPLE_STATUS
+
+
+def test_a_people_grouping_that_does_not_end_in_time_exits_3():
+    groups = [{'items': []}, {'items': [_group('running')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], groups=groups))
+    ticks = iter([0.0, 0.0, 1.0, 100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0])
+    report, code = load.run_folder(api, args_of(timeout=10.0), clock=lambda: next(ticks))
+    assert code == 3
+    assert report['people']['timed_out'] is True
+
+
+def test_a_failed_people_grouping_exits_1():
+    groups = [{'items': []}, {'items': [_group('failed')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], groups=groups))
+    report, code = load.run_folder(api, args_of())
+    assert code == 1
+    assert report['people']['status'] == 'failed'
+
+
+def test_a_workspace_run_reads_no_people_routes():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    api.routes[('GET', '/curation/projects?')] = {
+        'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active', 'kind': 'workspace'}]
+    }
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert 'people' not in report
+    assert not [c for c in api.calls if 'people' in c[1] or 'group' in c[1]]
+
+
 def test_a_run_with_failures_lists_each_file_and_its_served_reason_and_exits_1():
     failed = {**PROGRESS, 'failed': 1}
     page = {
@@ -162,13 +281,71 @@ def test_a_missing_project_is_an_error_unless_the_run_may_create_it():
     routes[('GET', '/curation/projects?')] = {'projects': []}
     with pytest.raises(live_api.ApiError, match='no project'):
         load.run_folder(FakeApi(routes), args_of())
-    routes[('POST', '/curation/projects')] = {'project': {'slug': 'lib', 'prefix': PREFIX}}
+    row = {'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}
+    routes[('GET', '/curation/projects?')] = [{'projects': []}, {'projects': [row]}]
+    routes[('POST', '/curation/projects')] = {
+        'project': {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    }
     api = FakeApi(routes)
     _report, code = load.run_folder(api, args_of(create='library'))
     assert code == 0
     create = next(c for c in api.calls if c[0] == 'POST' and c[1] == '/curation/projects')
     assert create[2]['kind'] == 'library'
     assert create[3]['Idempotency-Key']
+
+
+def _project_rows(*statuses: str) -> dict[tuple[str, str], Any]:
+    rows = [
+        {'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': status}]} for status in statuses
+    ]
+    return {('GET', '/curation/projects?'): rows}
+
+
+def test_a_project_that_is_still_building_is_waited_for_until_it_is_active():
+    api = FakeApi(_project_rows('building', 'building', 'active'))
+    naps: list[float] = []
+    row = load.wait_active(api, 'lib', 60.0, sleep=naps.append)
+    assert row['status'] == 'active'
+    assert naps == [load.ACTIVE_POLL_S] * 2
+
+
+def test_the_wait_for_active_is_bounded_and_a_failed_project_is_refused_at_once():
+    ticks = iter(range(0, 1000, 100))
+    with pytest.raises(live_api.ApiError, match="'building'"):
+        load.wait_active(
+            FakeApi(_project_rows('building')),
+            'lib',
+            250.0,
+            clock=lambda: next(ticks),
+            sleep=lambda _s: None,
+        )
+    naps: list[float] = []
+    with pytest.raises(live_api.ApiError, match="'failed'"):
+        load.wait_active(FakeApi(_project_rows('failed')), 'lib', 60.0, sleep=naps.append)
+    assert naps == []
+
+
+def test_a_run_into_a_project_that_was_just_created_waits_for_it_to_be_active(monkeypatch):
+    routes = run_routes([{'status': 'completed', 'progress': PROGRESS}])
+    routes[('POST', '/curation/projects')] = {
+        'project': {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    }
+    building = {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    active = {**building, 'status': 'active'}
+    routes[('GET', '/curation/projects?')] = [
+        {'projects': []},
+        {'projects': [building]},
+        {'projects': [active]},
+    ]
+    api = FakeApi(routes)
+    monkeypatch.setattr(load.time, 'sleep', lambda _s: None)  # the poll pause only
+    _report, code = load.run_folder(api, args_of(create='library'))
+    assert code == 0
+    first_source_call = next(i for i, c in enumerate(api.calls) if 'ingest/sources' in c[1])
+    last_project_read = max(
+        i for i, c in enumerate(api.calls) if c[1].startswith('/curation/projects?')
+    )
+    assert last_project_read < first_source_call
 
 
 def test_the_idempotency_key_is_the_same_for_the_same_project_so_a_repeat_is_safe():
@@ -203,7 +380,9 @@ def test_send_takes_the_first_photos_of_the_timeline_page_by_page_and_dry_runs_o
     ]
     api = FakeApi(
         {
-            ('GET', '/curation/projects?'): {'projects': [{'slug': 'lib', 'prefix': PREFIX}]},
+            ('GET', '/curation/projects?'): {
+                'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}]
+            },
             ('GET', f'{PREFIX}/library/timeline/buckets'): {
                 'buckets': [{'key': '2026-07', 'count': 6}]
             },

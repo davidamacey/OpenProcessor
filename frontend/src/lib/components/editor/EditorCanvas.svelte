@@ -56,6 +56,8 @@
     ongesture?: (active: boolean) => void;
     /** The zoom as a percentage of the picture's own pixels. */
     onzoom?: (percent: number) => void;
+    /** Whether the picture is shown whole (no zoom, no pan). */
+    onfitted?: (fitted: boolean) => void;
   }
 
   let {
@@ -75,6 +77,7 @@
     onselect,
     ongesture,
     onzoom,
+    onfitted,
   }: Props = $props();
 
   const LEVELS = [1280, 2560, 4096, 8192];
@@ -121,6 +124,9 @@
   });
   $effect(() => {
     onzoom?.(percent);
+  });
+  $effect(() => {
+    onfitted?.(vp.scale <= 1);
   });
 
   function measure(): void {

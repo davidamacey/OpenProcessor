@@ -103,10 +103,10 @@
   >
     <span class="font-medium">Ignored</span>
     {#if crop.excluded_reason}
-      <span class="ml-1 text-warn-text/80">({crop.excluded_reason})</span>
+      <span class="ml-1 text-warn-text">({crop.excluded_reason})</span>
     {/if}
     {#if crop.excluded_at}
-      <span class="ml-1 text-warn-text/60 tabular-nums" title={crop.excluded_at}
+      <span class="ml-1 text-warn-text tabular-nums" title={crop.excluded_at}
         >{formatTimestamp(crop.excluded_at)}</span
       >
     {/if}
@@ -213,7 +213,7 @@
     <dd class="text-warn-text">
       {crop.vlm_suggested_class_name ?? '—'}
       {#if crop.vlm_confidence}
-        <span class="ml-1 text-warn-text/70 tabular-nums">{crop.vlm_confidence}</span>
+        <span class="ml-1 text-warn-text tabular-nums">{crop.vlm_confidence}</span>
       {/if}
     </dd>
   {/if}

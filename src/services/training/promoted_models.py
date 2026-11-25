@@ -123,6 +123,12 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
     return tuple(entries)
 
 
+def is_core_model(model_name: str) -> bool:
+    """True for a model of the fixed pipeline roster (:func:`_core_models`): the deployment's base
+    models, which the models list shows to every project whatever its ``model_prefix``."""
+    return any(name == model_name for name, *_ in _core_models())
+
+
 async def project_owns_model(model_name: str) -> bool:
     """True if ``model_name`` (a ``triton_name``) belongs to the bound
     project's namespace (projects_plan.md §5.3/§5.5: ``triton_name =
@@ -166,7 +172,6 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
     `/curation/train/promote`", independent of Triton's own load state. Another project's shared
     models come from ``discover_foreign_shared_models``, on request only.
     """
-    fixed_names = {name for name, *_ in _core_models()}
     return [
         {
             'name': live.promotion.triton_model_name,
@@ -175,7 +180,7 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
             'promoted_at': live.promotion.promoted_at.isoformat(),
         }
         for live in await model_registry.owned_live(get_curation_config().project_slug)
-        if live.promotion.triton_model_name not in fixed_names
+        if not is_core_model(live.promotion.triton_model_name)
     ]
 
 
@@ -187,6 +192,7 @@ async def is_promoted(triton_name: str) -> bool:
 __all__ = [
     '_core_models',
     'discover_promoted_models',
+    'is_core_model',
     'is_promoted',
     'model_owner_project',  # re-exported from model_classes for convenience
     'project_owns_model',

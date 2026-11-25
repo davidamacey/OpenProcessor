@@ -150,7 +150,7 @@ failures of a request body are the standard FastAPI `422` list.
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
 | `500` | `internal_isolation_error` (a cross-project access was refused), `path_escape` |
 | `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a Triton load refusal on promote |
-| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), an OpenSearch outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, nothing stored) |
+| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), an OpenSearch outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
 | `504` | `test_timeout` |
 
 The full code enumeration is `ConfigErrorDetail.error` in the OpenAPI
@@ -1618,6 +1618,12 @@ The search routes take `space` and `fuse`, and echo the `space` they ranked in; 
 | POST | `/near_duplicates/decisions` | `same` or `different` for a pair; `201` |
 | DELETE | `/near_duplicates/decisions/{decision_id}` | `204` |
 
+On a library project the groups and decisions leave out its trashed and hidden photos: a group counts and lists
+only its shown members (a hidden representative gives way to the shown member closest to it), a group left
+with fewer than two shown members is not listed (its detail is `404 group_not_found`), and a pin on a hidden
+photo is not listed. A groups page reads on past the groups this leaves empty until it holds `limit` groups or the run ends, at most five extra reads; after those it returns what it has (possibly none) with the `next_cursor` that goes on. The run and
+status counts are of the stored run.
+
 `409 near_dup_stale` (with `detail.code`) answers a freeze or an export when a holdout is already
 frozen and the groups are stale; before the first freeze an export is never refused, and the first
 freeze needs a current item-level run. The freeze response counts `moved_by_near_dup`. Both exports
@@ -2893,6 +2899,14 @@ All under `{L}`; a workspace project answers `409 project_not_library`. An id th
 | GET | `{L}/videos/{video_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
 | GET | `{L}/videos/{video_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
 
+The four file routes (`file`, `remux`, `hls/index.m3u8`, `hls/{name}`) send their bytes in one of two ways. Called
+directly, they stream the file with the ranges above. A request that carries `X-Accel-Support: x-accel-redirect` (set
+by Cropwright's nginx, which clears a client's own value) gets the same checks and the same refusals, and then `200`
+with an empty body, the same `Content-Type`, `Content-Disposition` and `Cache-Control`, and `X-Accel-Redirect:
+/_op_store/<key path>` or `/_op_source/<path>`; nginx drops the body and sends the file from its read-only mounts with
+its own `ETag`, `Last-Modified` and `Range` handling (one range at most). The path is built from the storage key alone
+(`src/domain/accel_paths.py`); a file under a source path alias, which nginx does not mount, is streamed.
+
 `PlaybackPlan` reasons for `mode: none` (`state: unavailable`) are served as the `note`: the original is
 missing, the browser cannot play the format, no working video encoder, the media service is not running, the
 video is longer than 4 hours (the transcode bound), it is too large for the cache, every way failed. A
@@ -2910,7 +2924,7 @@ container, never for ProRes, and its strings read `hvc1` and AAC; `transcode` is
 `OP_MEDIA_TRANSCODE=nvenc` (read in `src/config/media.py`, with `OP_MEDIA_CACHE_MAX_GB`, which must
 be above 0; a bad value refuses the start).
 
-A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (default `workspace`) and `ProjectSummary.kind`. It is fixed at create (`PatchProjectRequest` refuses unknown fields, so a `kind` on `PATCH` is a 422). A library route on a workspace project answers `409 project_not_library`.
+A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (default `workspace`) and `ProjectSummary.kind`. It is fixed at create (`PatchProjectRequest` refuses unknown fields, so a `kind` on `PATCH` is a 422). A library route on a workspace project answers `409 project_not_library`. The reverse holds too: a library hides trashed and hidden photos (and its exclusion rules) only on its own `{L}` routes, so every other route under `/projects/{project}` that reads the photos answers a library `409 project_is_library` (`{"detail": {"error": "project_is_library", "message": ..., "project": slug}}`, the shape of `project_not_library`). The routes a library keeps are listed with a reason each in `src/routers/curation/_library_routes.py` (`LIBRARY_OPEN_ROUTES`: health, events, settings, keymap, jobs, location policy, near duplicates, ingest and its profiles, the class registry, the config documents, the model and embedding settings, and the thumbnail and file of an image the library's own URLs point to); a route not listed is refused.
 
 ## Library routes: people
 
@@ -2938,7 +2952,9 @@ typed words as a `text` item, each with the filter to apply; people are a slot o
 GeoJSON `MapCellCollection` (`application/geo+json`), as the workspace map does, but from `photo_state`: the position after the
 edits and geotags, with the library filter (the families and the visibility list). Under `location_policy` `drop` nothing is served;
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
-`409 project_not_library`.
+`409 project_not_library`. In `MapMeta` the library map is `available` when a photo or a visible GPS track (a video's own or a
+GPX file's) has a stored position, so a library of tracked videos and no located photo still has its map; `bounds` covers the
+photos and the tracks, and `n_located` and `n_without_location` count photos only.
 
 ## The `core` library routes (lane K1a, chapter 4)
 

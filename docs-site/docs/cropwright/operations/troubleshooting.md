@@ -30,10 +30,12 @@ and on a current OpenProcessor release.
 ## Upload fails with a 413
 
 Either the server-path batch's own item cap, or nginx's
-`client_max_body_size` (`OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`). The upload
-run controller retries once at half the chunk size on the backend's own
-JSON 413; an nginx HTML 413 stops the run outright rather than retrying —
-raise the cap and re-run.
+`client_max_body_size` (`OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`). nginx
+answers its own refusal in the API's 413 shape (`File too large. Maximum: <N>MB`,
+`max_file_size_mb`, `request_id`, and `code: proxy_body_too_large`), naming the cap that
+refused. The upload run controller retries once at half the chunk size on the backend's
+own 413 (no `code`); the proxy's `proxy_body_too_large` stops the run outright rather
+than retrying — raise the cap and re-run.
 
 ## A class hotkey binding was silently rejected
 

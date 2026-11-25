@@ -56,6 +56,64 @@ def test_a_chunk_names_derived_files_sidecars_originals_and_upload_copies() -> N
     ]
 
 
+def test_a_raw_photo_names_the_picture_kept_under_its_content_and_no_other_photo_does() -> None:
+    other = 'cd' * 32
+    entries = files.chunk_entries(
+        [],
+        ['source/photos/IMG_1.CR2', 'source/photos/b.jpg', 'source/photos/c.TIF'],
+        [],
+        project_key=PROJECT_KEY,
+        project_slug=SLUG,
+        photo_sha256s=[SHA, other, other],
+    )
+    assert [e for e in entries if e.startswith('rawpreview:')] == [
+        f'rawpreview:{SHA}',
+        f'rawpreview:{other}',
+    ]
+    assert files.split_entries(entries, PROJECT_KEY).raw_previews == {
+        f'rawpreview:{SHA}': f'raw_previews/ab/{SHA}.jpg',
+        f'rawpreview:{other}': f'raw_previews/cd/{other}.jpg',
+    }
+
+
+def test_a_photo_with_no_recorded_content_names_no_picture() -> None:
+    entries = files.chunk_entries(
+        [],
+        ['source/photos/IMG_1.CR2'],
+        [],
+        project_key=PROJECT_KEY,
+        project_slug=SLUG,
+        photo_sha256s=[None],
+    )
+    assert not [e for e in entries if e.startswith('rawpreview:')]
+
+
+@pytest.mark.asyncio
+async def test_the_pictures_of_erased_raws_are_removed_by_path_and_the_entries_cleared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = MagicMock()
+    client.forget_derived = AsyncMock(return_value=2)
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
+    cleared: list[list[str]] = []
+
+    async def clear(_project: Any, row: Any, done: Any, _removed: int) -> Any:
+        cleared.append(sorted(done))
+        return row
+
+    monkeypatch.setattr(files, '_clear', clear)
+    other = 'cd' * 32
+    row = type('Row', (), {'pending_files': (f'rawpreview:{other}', f'rawpreview:{SHA}')})()
+    project = type('Project', (), {'lock_key': PROJECT_KEY, 'slug': SLUG})()
+
+    await files.remove_pending(project, row)
+
+    client.forget_derived.assert_awaited_once_with(
+        PROJECT_KEY, paths=[f'raw_previews/ab/{SHA}.jpg', f'raw_previews/cd/{other}.jpg']
+    )
+    assert cleared == [sorted([f'rawpreview:{SHA}', f'rawpreview:{other}'])]
+
+
 def test_an_original_of_another_project_is_not_ours() -> None:
     assert (
         storage_keys.original_sha(f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}', PROJECT_KEY)
@@ -311,6 +369,38 @@ def test_an_explicit_set_erases_only_those_photos_and_keeps_the_others(pg: Any) 
     assert result.n_photos == 2
     assert _rows(pg, 'SELECT photo_key FROM photos WHERE project_id = %s', (project,)) == [
         (keys[2],)
+    ]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_picture_of_an_erased_camera_raw_goes_with_it_and_a_jpeg_names_none(
+    pg: Any, front: MagicMock
+) -> None:
+    """The photo's content hash, read in the chunk's one statement, names the picture the front kept
+    for a RAW (``raw_previews/<xx>/<sha256>.jpg``); a photo that is no RAW candidate names none."""
+    import psycopg
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-raw')
+    job = _job(pg, project)
+
+    async def scenario() -> list[int]:
+        keys = await library_photos(project, 2)
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            for key, name, sha in ((keys[0], 'a.CR2', SHA), (keys[1], 'b.jpg', 'cd' * 32)):
+                conn.execute(
+                    'UPDATE photos SET storage_key = %s, content_sha256 = decode(%s, %s) '
+                    'WHERE photo_key = %s',
+                    (f'source/photos/{name}', sha, 'hex', key),
+                )
+        await runner.erase_photos(job, project, runner.PhotoKeys(tuple(keys)), reach_copies=False)
+        return keys
+
+    asyncio.run(scenario())
+    paths = [c.kwargs['paths'] for c in front.forget_derived.await_args_list if 'paths' in c.kwargs]
+    assert [p for group in paths for p in group if p.startswith('raw_previews/')] == [
+        f'raw_previews/ab/{SHA}.jpg'
     ]
 
 

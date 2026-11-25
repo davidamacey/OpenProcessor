@@ -3,13 +3,19 @@
 
 Source: https://download.geonames.org/export/dump/ (licence Creative Commons Attribution 4.0,
 https://creativecommons.org/licenses/by/4.0/, stated in that folder's readme.txt; the credit is in
-ATTRIBUTION.md). Three files go into ``--out`` (a new, empty directory):
+ATTRIBUTION.md). Five files go into ``--out`` (a new, empty directory):
 
 * ``cities500.zip``: every place with a population above 500 or the seat of an administrative
   division down to PPLA4 (about 237,000 rows); tab-separated UTF-8, the ``geoname`` table columns;
 * ``admin1CodesASCII.txt``: ``code<TAB>name<TAB>name ascii<TAB>geonameid``, the code being
   ``<country>.<admin1 code>``;
-* ``admin2Codes.txt``: ``<country>.<admin1>.<admin2><TAB>name<TAB>name ascii<TAB>geonameid``.
+* ``admin2Codes.txt``: ``<country>.<admin1>.<admin2><TAB>name<TAB>name ascii<TAB>geonameid``;
+* ``countryInfo.txt``: one line per country, the ISO code in column 0 and the country's geonameid in
+  column 16;
+* ``shapes_all_low.zip``: ``shapes_all_low.txt``, the country boundaries in the readme's "Boundaries"
+  format (header ``geoNameId<TAB>geoJSON``, then a country's geonameid and its GeoJSON ``Polygon`` or
+  ``MultiPolygon`` per line; about 250 countries, Antarctica included, 38,000 rings). They place a
+  photo that is far from every town in its country.
 
 ``manifest.json`` records the date, the URLs, the sizes, the SHA-256 of each file and the data set
 version (``geonames-<date>``) that the loader (``python -m src.services.library.places_load``) stores
@@ -34,9 +40,21 @@ from scripts.datasets._common import FetchError, download, sha256_file, write_js
 
 
 BASE = 'https://download.geonames.org/export/dump/'
-FILES = ('cities500.zip', 'admin1CodesASCII.txt', 'admin2Codes.txt')
+FILES = (
+    'cities500.zip',
+    'admin1CodesASCII.txt',
+    'admin2Codes.txt',
+    'countryInfo.txt',
+    'shapes_all_low.zip',
+)
 LICENCE = 'CC-BY-4.0'
-MIN_BYTES = {'cities500.zip': 5_000_000, 'admin1CodesASCII.txt': 50_000, 'admin2Codes.txt': 500_000}
+MIN_BYTES = {
+    'cities500.zip': 5_000_000,
+    'admin1CodesASCII.txt': 50_000,
+    'admin2Codes.txt': 500_000,
+    'countryInfo.txt': 20_000,
+    'shapes_all_low.zip': 500_000,
+}
 
 
 def main(argv: list[str] | None = None) -> int:

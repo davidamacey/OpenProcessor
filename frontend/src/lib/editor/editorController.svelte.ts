@@ -104,6 +104,7 @@ export function createEditorController(deps: EditorDeps) {
   );
   let filmstrip = $state.raw<Filmstrip | null>(null);
   let zoomPercent = $state(100);
+  let fitted = $state(true);
   let canvas: CanvasApi | null = null;
 
   const stack = new CommandStack({
@@ -420,6 +421,12 @@ export function createEditorController(deps: EditorDeps) {
     },
     set zoomPercent(v: number) {
       zoomPercent = v;
+    },
+    get fitted() {
+      return fitted;
+    },
+    set fitted(v: boolean) {
+      fitted = v;
     },
     stack,
     attachCanvas(api: CanvasApi | null) {

@@ -20,7 +20,6 @@ from src.schemas.curation.library_organise import (
     MAX_SELECTION_IDS,
     PERSON_ID,
     CountedPage,
-    KeptForModels,
     LibraryFilter,
     LibraryResponse,
     LibrarySelection,
@@ -32,6 +31,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.library_trash import KeptForModels
 
 
 PersonSort = Literal['photos', 'name', 'recent']
@@ -326,6 +326,7 @@ class SendToProjectResponse(LibraryResponse):
         n_items=180,
         classes=[sample(ObjectCount)],
         n_left_out_by_rules=0,
+        n_left_out_trashed=0,
         job_id=None,
     )
 
@@ -335,6 +336,9 @@ class SendToProjectResponse(LibraryResponse):
     classes: list[ObjectCount]
     n_left_out_by_rules: int = Field(
         default=0, description='Photos left out by rules; 0 until the rules of chapter 5 exist.'
+    )
+    n_left_out_trashed: int = Field(
+        default=0, description='Photos of the selection that are in the trash: never sent.'
     )
     job_id: str | None = Field(description='Null on a dry run.')
 

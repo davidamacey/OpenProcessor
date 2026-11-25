@@ -114,6 +114,14 @@ redirect to the same path under the default project. Links and `goto()` are buil
   (an archived project opened by link is fetched by slug), calls `setScopedPrefix(<served
 prefix>)` and runs every registered reset hook on a project change before loading the
   scoped region profile and vocabularies.
+- A section is for a project kind (`kinds` in the one table in `$lib/projectPaths`): a library
+  has Library, Ingest, Models and Settings only, because the server answers it `409
+project_is_library` on the workspace routes that read photos. The nav reads the table, and
+  the project layout's load sends a library that opens another section (`sectionRedirect`) to its
+  home; `/p/<slug>` lands on `defaultSectionFor(kind)`. A new section picks its kinds in that table.
+  What a library lacks inside Ingest and Settings (the Test panels, the import tab, the
+  clustering panels, the scores page) is the one table in `$lib/projects/projectPanels`
+  (`panelFor`, `pageFor`, `pageRedirect`); no component asks the kind itself.
 - Combine projects and model sharing show served refusals and `class_mapping` verbatim.
   Class identity is the name, never an index.
 
@@ -235,7 +243,9 @@ Popover, Menu); `.btn`, `.chip`, `.input` and `.select` in `app.css` are the con
 kit renders. Page and nav labels come from the one table in `$lib/projectPaths`. A default
 rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
 utility. Never fetch full-resolution images in grids; use
-`{prefix}/crops/{id}/thumbnail`. The API serves all images; Cropwright mounts no volumes.
+`{prefix}/crops/{id}/thumbnail`. The API serves all images. The one exception is library video bytes:
+the API answers those with `X-Accel-Redirect` and nginx sends the file from the read-only `/data/store` and
+`/data/source` mounts (`nginx.conf`, `nginx-accel-file.conf`); the frontend code is unaware of it.
 
 ### Security
 

@@ -53,6 +53,8 @@ const RAW_COLOUR =
   /(?<![\w-])(?:[a-z0-9-]+:)*(?:bg|text|border(?:-[trblxyse])?|ring|divide|outline|fill|stroke|from|to|via|accent|placeholder|decoration|shadow)-(?:zinc|slate|gray|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?![\w-])/;
 // The seven size tokens (text-caption..text-kpi) are the only sizes; Tailwind's own scale is not.
 const TW_SIZE = /\btext-(xs|sm|base|lg|xl|[2-9]xl)\b/;
+// A text colour with an alpha (`text-warn-text/80`) is a lower contrast than its token measured.
+const FADED_TEXT = /(?<![\w-])(?:[a-z0-9-]+:)*text-[a-z0-9-]+\/\d{1,3}(?![\w-])/;
 // `font-mono` is for code editors only; an id, hash or path is a `<code>` element.
 const MONO_CLASS = /\bfont-mono\b/;
 // A `<code>` that wraps a sentence. A class list or a string literal of the word is not a class use.
@@ -342,6 +344,10 @@ describe('product source', () => {
 
   it('colours from the tokens, never a raw palette class', () => {
     expect(offenders((c) => RAW_COLOUR.test(c), 'colour')).toEqual([]);
+  });
+
+  it('never fades text with an alpha (text-warn-text/80): the tokens are the contrast', () => {
+    expect(offenders((c) => FADED_TEXT.test(c), 'none')).toEqual([]);
   });
 
   it('sizes text only with the seven scale tokens, never a Tailwind size utility', () => {

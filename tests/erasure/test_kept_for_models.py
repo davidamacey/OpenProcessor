@@ -15,7 +15,7 @@ import pytest
 from _copy_world import add_copy, job, library_world, rows, slug_of, trash, workspace
 from test_training_protection_record import _export, _run_and_model
 
-from src.schemas.curation.library_organise import KeptProject
+from src.schemas.curation.library_trash import KeptProject
 from src.services.erasure import copies, kept, runner
 
 

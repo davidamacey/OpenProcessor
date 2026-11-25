@@ -32,10 +32,11 @@ must actually open a sample of them after each run.
 
 `test_every_app_route_mounts_with_real_ids` then visits every route of the app, 57 `+page.svelte`
 files today, with ids read from the deployment itself (`fixtures/live_routes.py`: a photo, an album,
-a person, a track, a video, a smart album, and the config-store names); a library screen whose id
-cannot be read fails, one that needs something a user does first (a combine job) is skipped with the
-reason. It also fails on a console error and on a request that failed, which the hand-written
-list above does not.
+a person, a track, a smart album, and the config-store names); a library screen whose id cannot
+be read fails, one that needs something a user does first (a combine job) is skipped with the
+reason, and so is the video page, which writes when it opens: the writes tier covers it
+(`test_live_video_page.py`). It also fails on a console error and on a request that failed,
+which the hand-written list above does not.
 
 This is deliberately a shallow "did it mount cleanly" sweep, not a
 feature check — see test_data_agreement.py and test_deep_link.py for

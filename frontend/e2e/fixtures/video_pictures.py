@@ -25,6 +25,10 @@ STAGES = (('start', 0.0), ('middle', 0.5), ('end', 1.0))
 # The player is a `<video>` or, for a transcoded version, the `<hlsjs-video>` element.
 PLAYER_JS = "(document.querySelector('video') || document.querySelector('hlsjs-video'))"
 
+# True once the page has a player that knows its length: a version the browser can play is ready
+# (a `NaN` or 0 duration is a player still waiting for its source).
+PLAYABLE_JS = f'() => {{ const v = {PLAYER_JS}; return !!v && v.duration > 0; }}'
+
 
 def take(page: Any, directory: Path | None, video_id: str, stage: str) -> Path | None:
     """A full-page picture named `<video_id>-<stage>.png` in `directory`; nothing without one."""

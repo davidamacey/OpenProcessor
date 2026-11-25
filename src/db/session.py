@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.engine import current_async_engine, get_sync_engine
-from src.db.scope_allowlist import DEPLOYMENT_TX_MODULES
+from src.db.scope_allowlist import DEPLOYMENT_TX_MODULES, REBIND_PROJECT_MODULES
 
 
 if TYPE_CHECKING:
@@ -157,6 +157,34 @@ def project_tx(
 ) -> AbstractAsyncContextManager[AsyncSession]:
     """A transaction that sees only ``project``'s rows; commits on exit, rolls back on error."""
     return _scoped(session, Scope('project', _project_id(project)))
+
+
+@asynccontextmanager
+async def _rebound(session: AsyncSession, scope: Scope) -> AsyncIterator[AsyncSession]:
+    outer = _scope.get()
+    if outer is None or outer.kind != 'project' or not session.in_transaction():
+        msg = 'a rebound project needs a session inside a project transaction'
+        raise ScopeError(msg)
+    token = _scope.set(scope)
+    try:
+        await session.execute(_APPLY_SCOPE, {'scope': scope.kind, 'pid': scope.project_id})
+        yield session
+    finally:
+        _scope.reset(token)
+    # clean exit only: after an error the caller's transaction rolls back and the binding with it
+    await session.execute(_APPLY_SCOPE, {'scope': outer.kind, 'pid': outer.project_id})
+
+
+def rebound_project(
+    session: AsyncSession, project: uuid.UUID | str
+) -> AbstractAsyncContextManager[AsyncSession]:
+    """Inside the open ``project_tx`` transaction, bind another project for a block, then bind the
+    first one again: for the one row a job's transaction writes that a policy keys on another
+    project (a send's ``combine_runs`` row names its target, its job names the library). The rows
+    still go through row-level security, under that project's binding. Allowed only to the modules
+    in ``src.db.scope_allowlist.REBIND_PROJECT_MODULES``."""
+    _require(REBIND_PROJECT_MODULES, 'rebound_project')
+    return _rebound(session, Scope('project', _project_id(project)))
 
 
 def sync_project_tx(session: Session, project: uuid.UUID | str) -> AbstractContextManager[Session]:

@@ -133,6 +133,7 @@ def summary(lib: Library) -> dict[str, Any]:
         'favourites': lib.total // 9,
         'albums': 4,
         'places_total': len(PLACES),
+        'places_data_set': 'geonames-2026-11-24',
     }
 
 

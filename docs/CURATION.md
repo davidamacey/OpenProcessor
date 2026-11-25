@@ -81,7 +81,33 @@ before anything is written.
 
 A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
-`PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
+`PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`. A library hides trashed and hidden
+photos only on its own `/library` routes, so the workspace routes that read photos (images, crops,
+search, map, table, clusters, review, export, training and the rest) answer a library 409
+`project_is_library`; a library keeps its settings, jobs, location policy, near-duplicates, ingest,
+class registry and config documents.
+
+## Photos that are several files
+
+A photo can be several files: a RAW beside its JPEG (same folder, same name, capture times within two
+seconds), an edited render (`IMG_E1234` for `IMG_1234`), a Live Photo's clip, an edit recipe or a sidecar.
+They stay one photo in the timeline. The photo's info panel lists every file of it with the name, the kind
+(JPEG, CR2, ...), the size and a Download link for each, as the files are stored: `GET
+.../library/photos/{image_id}` serves `file_size_bytes` and `file_format` for the photo's own file and
+`size_bytes` and `format` for each entry of `files`; `GET .../library/photos/{image_id}/files/{role}` sends
+a member.
+
+A camera RAW with no JPEG of its name beside it is a photo of its own. The library lists the files that
+ExifTool reads as a camera RAW (CR2, NEF, ARW, DNG, RW2 and the other makers' formats, and a `.tif` or
+`.tiff` whose content is a RAW, such as the `.TIF` of a Phase One back) as photos. What the library shows,
+thumbnails, detects and finds on is the full-size JPEG the camera stored inside the RAW, made once per RAW
+and kept in the project's derived files; the RAW stays the original, is the file the photo records, and is
+what Download sends. A TIFF that is no RAW is read as the TIFF it is, and a file with a RAW name that
+ExifTool reads as a JPEG, PNG, GIF, BMP, WebP or HEIF (a Raspberry Pi `.raw`, a phone's `.dng` that is a
+JPEG) is that picture. A file ExifTool does not read as a
+camera RAW, or a RAW that carries no JPEG, is not made a photo: the run's failures name the file with the
+kind `not_a_raw` or `no_embedded_jpeg` and the reason, and a RAW stays an orphan file of the media pass.
+Erasing the photo erases the picture kept for it.
 
 ## Exclusion rules
 
@@ -584,6 +610,25 @@ a position (`has_location` says a fix was in the file); `GET /crops/{crop_id}` a
 inclusive ISO days, matched on the UTC capture time and, where the offset is unknown, on the wall-clock
 time read as UTC (floating time, so a photo near midnight may land on the neighbouring day).
 
+### XMP sidecars
+
+A photo library can export what a person changed (capture time with its offset, position under the
+location policy, title, caption, keywords) as standard `.xmp` sidecars: `POST
+/curation/projects/{project}/library/sidecars/export`. The files are made by ExifTool and kept in the
+project's derived store, never beside an original; source folders are never written. Each file names its
+maker (`xmp:CreatorTool` is `OpenProcessor`) and the library it came from (`xmp:Identifier` is
+`openprocessor:<library id>`).
+
+An exported sidecar is imported only into a different library. To move edits to another library, put
+the photo and its sidecar side by side (`photo.jpg` and `photo.jpg.xmp`) in a folder the other library
+reads. When that library ingests the photo as a new one, the sidecar's values become **claims** of an
+import (the operation "Imported the edits of N photos from XMP sidecars"), not values the file has: the
+photo's own embedded values stay as read, a person's later edit beats the import, and undoing the
+operation takes it back. A library never reads the sidecar of a photo it already holds and ignores a
+sidecar that names itself, so an export does not come back as the library's own data. A sidecar another
+tool wrote (Lightroom, darktable) keeps the XMP convention: its values beat the embedded ones as read
+values.
+
 ### Location policy
 
 `GET` / `PUT /curation/projects/{project}/location_policy` set what a project keeps of a photo's
@@ -633,6 +678,11 @@ encoded to AAC when a browser cannot decode it. It takes seconds, not a re-encod
 convert fails with a plain reason, and a failed preparation is asked again at once when the cause was transient
 (a timeout, a cancel, no room, a lost worker) and after 10 minutes otherwise. A preparation whose job died is shown as
 failed and replaced by the next ask.
+
+Behind Cropwright the bytes of a video (the original, a remux, the HLS playlist and segments) are sent by nginx from
+disk: the API checks the project and the request, then answers with an empty body and an `X-Accel-Redirect` header
+naming the file, which nginx serves from read-only mounts of the store and the source folder, with its own byte
+ranges. A request that does not come through Cropwright's nginx is answered by the API with the bytes, as before.
 
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90

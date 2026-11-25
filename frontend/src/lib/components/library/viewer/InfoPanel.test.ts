@@ -24,6 +24,9 @@ import { mountUi } from '$lib/test/mountUi';
 const photo = {
   image_id: 'p1',
   file_name: 'IMG_1.JPG',
+  file_size_bytes: 4_200_000,
+  file_format: 'JPEG',
+  file_url: '/curation/projects/p/images/p1/file',
   folder: 'Trips',
   source_state: 'present',
   width: 3000,
@@ -72,6 +75,17 @@ afterEach(() => {
   for (const name of SLOT_NAMES) {
     SLOTS[name].splice(0, SLOTS[name].length, ...(real[name] ?? []));
   }
+});
+
+describe('the info panel file section', () => {
+  it('shows the photo own file with its kind, size and a download of the original', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    const section = panel.querySelector('[aria-labelledby=info-files]');
+    expect(section?.textContent).toContain('JPEG · 4.0 MB');
+    expect(
+      section?.querySelector('[data-testid=file-download]')?.getAttribute('href'),
+    ).toBe('/curation/projects/p/images/p1/file');
+  });
 });
 
 describe('the info panel mount points', () => {

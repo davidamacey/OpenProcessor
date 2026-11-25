@@ -28,6 +28,7 @@ ph_library_ingest() {
     ingest_images_into "$lib_api"
     api GET "${lib_api}/ingest/status"; expect 200
     stored="$(jqb '.total // 0')"
+    [[ "$stored" =~ ^[0-9]+$ && "$stored" -gt 0 ]] || fail "library ${lib} stores ${stored} photos after the upload"
     # the month counts must add up to the photos the library stored
     _buckets_add_up() {
         api GET "${lib_api}/library/timeline/buckets"

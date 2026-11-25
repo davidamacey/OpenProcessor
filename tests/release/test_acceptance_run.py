@@ -488,6 +488,23 @@ def test_installer_phases_pass_the_installer_args_through(fake, tmp_path):
     ]
 
 
+def test_no_installer_phases_keeps_the_install_dir_but_never_runs_the_installer(fake, tmp_path):
+    inst = tmp_path / 'inst'
+    inst.mkdir()
+    argv_log = tmp_path / 'argv.log'
+    cli = inst / 'openprocessor'
+    cli.write_text(f'#!/bin/bash\necho "$@" >> {argv_log}\n')
+    cli.chmod(0o755)
+    proc, data = run(
+        fake(), tmp_path, '--only', 'installer_rerun,installer_repair,installer_upgrade',
+        '--install-dir', str(inst), '--no-installer-phases',
+    )  # fmt: skip
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)
+    assert {ph[n]['status'] for n in ('installer_rerun', 'installer_repair')} == {'skip'}
+    assert not argv_log.exists()
+
+
 def _fake_stack(tmp_path: Path) -> tuple[Path, Path, Path]:
     """An install dir whose CLI starts the evaluator, and a docker that reports it."""
     inst = tmp_path / 'inst'

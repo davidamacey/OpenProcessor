@@ -19,7 +19,7 @@ from src.db.repos import erasure as repo
 from src.db.repos.projects import get_by_id
 from src.db.repos.training_protection import models_protecting
 from src.db.session import async_session_factory, deployment_tx
-from src.schemas.curation.library_organise import KeptForModels, KeptProject
+from src.schemas.curation.library_trash import KeptForModels, KeptProject
 from src.services.curation.training_protection import MAX_PROTECTION_IDS
 
 

@@ -82,7 +82,7 @@ def test_every_planned_table_is_created_once_with_its_columns_in_order() -> None
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        later = plan.COLUMNS_0019F.get(table, ())
+        later = plan.later_columns(table)
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]

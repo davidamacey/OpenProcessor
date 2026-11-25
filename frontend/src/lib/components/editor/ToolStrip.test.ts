@@ -51,6 +51,28 @@ const btn = (id: string) =>
   target.querySelector(`[data-action="${id}"]`) as HTMLButtonElement;
 
 describe('ToolStrip', () => {
+  it('Fit and Zoom out say so and do nothing while the picture already fits', () => {
+    const c = render({ fitted: true });
+    for (const id of ['editor.zoom_fit', 'editor.zoom_out']) {
+      expect(btn(id).getAttribute('aria-disabled')).toBe('true');
+      expect(btn(id).disabled).toBe(false);
+      expect(btn(id).title).toContain('already fits');
+      btn(id).click();
+    }
+    expect(c.onfit).not.toHaveBeenCalled();
+    expect(c.onzoomout).not.toHaveBeenCalled();
+    expect(btn('editor.zoom_in').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('Fit and Zoom out act once the picture is zoomed', () => {
+    const c = render({ fitted: false });
+    expect(btn('editor.zoom_fit').getAttribute('aria-disabled')).toBeNull();
+    btn('editor.zoom_fit').click();
+    btn('editor.zoom_out').click();
+    expect(c.onfit).toHaveBeenCalledTimes(1);
+    expect(c.onzoomout).toHaveBeenCalledTimes(1);
+  });
+
   it('marks the active tool', () => {
     render({ tool: 'draw' });
     expect(btn('editor.tool_draw').getAttribute('aria-pressed')).toBe('true');

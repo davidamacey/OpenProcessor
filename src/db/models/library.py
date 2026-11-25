@@ -30,7 +30,7 @@ from src.db.base import Base
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
 from src.db.models.storage_common import fk_index, project_column
-from src.db.types import NOW, UUIDV7, check, in_list
+from src.db.types import NOW, UUIDV7, Polygon, check, in_list
 
 
 SMART_ALBUM_KINDS = ('smart_album', 'saved_search')
@@ -145,6 +145,9 @@ class LibraryVideo(Base):
     frame_rate: Mapped[float | None] = mapped_column(REAL)
     rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
     trashed_at: Mapped[dt.datetime | None]
+    # The tracks reader (``TRACKS_READER_VERSION``) that stored the embedded track; the scan reads a
+    # file again when it is not the current one. NULL: stored before the versions (0019l).
+    tracks_reader: Mapped[str | None]
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())
@@ -320,6 +323,27 @@ class GeoPlace(Base):
 Index(
     'ix_geo_places_point',
     func.point(GeoPlace.lon, GeoPlace.lat),
+    postgresql_using='gist',
+)
+
+
+class GeoCountryShape(Base):
+    """Shared reference data (no project): one ring of a country boundary. ``ring`` 0 is the outer
+    boundary of polygon ``part``, 1 and up are its holes."""
+
+    __tablename__ = 'geo_country_shapes'
+
+    country_geonames_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    country_code: Mapped[str] = mapped_column(CHAR(2))
+    part: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ring: Mapped[int] = mapped_column(Integer, primary_key=True)
+    outline: Mapped[str] = mapped_column(Polygon)
+    dataset_version: Mapped[str]
+
+
+Index(
+    'ix_geo_country_shapes_box',
+    func.box(GeoCountryShape.outline),
     postgresql_using='gist',
 )
 

@@ -30,7 +30,7 @@ from _library_media_trash_seed import MediaWorld, media_world
 
 
 if TYPE_CHECKING:
-    from src.schemas.curation.library_organise import MediaTrashResponse
+    from src.schemas.curation.library_trash import MediaTrashResponse
 
 
 pytestmark = [pytest.mark.db]

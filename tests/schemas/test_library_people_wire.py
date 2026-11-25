@@ -13,13 +13,7 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import PERSON_STATES
 from src.schemas.curation import library_people as wire
-from src.schemas.curation.library_organise import (
-    CountedPage,
-    KeptForModels,
-    LibraryResponse,
-    ObjectCount,
-    sample,
-)
+from src.schemas.curation.library_organise import CountedPage, LibraryResponse, ObjectCount, sample
 from src.schemas.curation.library_people import (
     WIRE_MODELS,
     FaceActRequest,
@@ -33,6 +27,7 @@ from src.schemas.curation.library_people import (
     SendToProjectResponse,
     SplitRequest,
 )
+from src.schemas.curation.library_trash import KeptForModels
 
 
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
@@ -133,7 +128,7 @@ def test_forget_carries_the_kept_for_models_of_organise_not_a_copy() -> None:
         for p in SCHEMA_DIR.glob('*.py')
         if re.search(r'^class KeptForModels\b', p.read_text(), re.M)
     ]
-    assert hits == ['library_organise.py']
+    assert hits == ['library_trash.py']
     assert ForgetResponse.model_validate({**_example(ForgetResponse)}).kept_for_models.n_photos == 0
 
 

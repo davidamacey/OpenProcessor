@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from src.db.models.datasets import CombineRun, CombineSource
-from src.db.session import deployment_tx
+from src.db.session import deployment_tx, rebound_project
 
 
 if TYPE_CHECKING:
@@ -55,20 +55,24 @@ async def insert_rows(
 ) -> None:
     """The run and its sources, in the transaction that inserts the job (``start_job`` ``with_rows``)."""
     assert target.id is not None
-    session.add(
-        CombineRun(
-            job_id=job.id,
-            target_project_id=target.id,
-            holdout_mode=holdout_column(holdout),
-            class_mapping=document,
+    # ``combine_runs`` and its sources are secured on the target (a send's job is the library's)
+    async with rebound_project(session, target.id):
+        session.add(
+            CombineRun(
+                job_id=job.id,
+                target_project_id=target.id,
+                holdout_mode=holdout_column(holdout),
+                class_mapping=document,
+            )
         )
-    )
-    await session.flush()
-    session.add_all(
-        CombineSource(job_id=job.id, position=position, source_project_id=r.id, source_slug=r.slug)
-        for position, r in enumerate(sources)
-    )
-    await session.flush()
+        await session.flush()
+        session.add_all(
+            CombineSource(
+                job_id=job.id, position=position, source_project_id=r.id, source_slug=r.slug
+            )
+            for position, r in enumerate(sources)
+        )
+        await session.flush()
 
 
 async def find(session: AsyncSession, wanted: uuid.UUID) -> CombineRunRow | None:

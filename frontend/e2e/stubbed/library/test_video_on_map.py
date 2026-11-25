@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from fixtures import video_pictures
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 from playwright.sync_api import expect
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL
 from stub_video import GPX_ID, GPX_NAME, NOTES, VIDEO_ID, VIDEO_URL, serve_track_page, serve_video
@@ -375,6 +376,17 @@ def test_a_library_without_a_map_still_plays_the_video(stub, page, app_url):
     page.goto(f'{app_url}{VIDEO_URL}')
     expect(page.get_by_text('No map for this library')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     _loaded(page)
+
+
+def test_a_library_of_only_videos_has_its_map_and_the_marker(stub, page, app_url):
+    from stub_places_search import serve_map
+
+    serve_video(stub)
+    serve_map(stub, located=0, available=True)
+    page.goto(f'{app_url}{VIDEO_URL}')
+    expect(page.locator(MARKER)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('No map for this library')).to_have_count(0)
+    shot(page, 'video-only-library-map', widths=(1440, 430), height=1000)
 
 
 # ----------------------------------------------------------------- the track page

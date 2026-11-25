@@ -88,7 +88,12 @@
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <section class="surface overflow-x-auto p-4" aria-label="Sets">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <section
+        class="surface relative min-w-0 overflow-x-auto p-4"
+        tabindex="0"
+        aria-label="Sets"
+      >
         <div class="mb-2 flex items-center gap-3">
           <h2 class="text-title font-semibold">Sets</h2>
           <span class="grow"></span>

@@ -16,7 +16,7 @@ use op_media::dimensions::{Dimensions, read_dimensions};
 use op_media::imohash::hash_file;
 use op_storage::durable::STORAGE_URL_KEY;
 use op_storage::hash::Sha256Stream;
-use op_storage::keys::StorageKey;
+use op_storage::keys::{ContentHash, StorageKey};
 use op_storage::local::{LocalRoots, original_path};
 use serde::{Deserialize, Serialize};
 
@@ -96,7 +96,7 @@ async fn fingerprint_of(
         key: key.to_string(),
         size,
         imohash,
-        sha256,
+        sha256: sha256.to_string(),
         width: size_read.map(|d| d.width),
         height: size_read.map(|d| d.height),
     })
@@ -160,7 +160,7 @@ fn io_error(e: io::Error) -> ItemError {
 }
 
 /// The size from the file's metadata and the SHA-256 streamed in [`READ_BLOCK`] reads.
-fn sha256_of(path: &Path) -> Result<(u64, String), ItemError> {
+pub(crate) fn sha256_of(path: &Path) -> Result<(u64, ContentHash), ItemError> {
     let mut file = File::open(path).map_err(io_error)?;
     let meta = file.metadata().map_err(io_error)?;
     if !meta.is_file() {
@@ -182,5 +182,5 @@ fn sha256_of(path: &Path) -> Result<(u64, String), ItemError> {
             "the file changed size while it was read",
         ));
     }
-    Ok((meta.len(), stream.finish().to_string()))
+    Ok((meta.len(), stream.finish()))
 }

@@ -25,6 +25,12 @@ PATTERNS = load_read_only_post_patterns(SPEC)
 PREVIEW = '/curation/projects/default/export/yolo/preview'
 
 
+def test_a_video_pages_playback_start_is_blocked_like_every_other_write() -> None:
+    path = '/curation/projects/gate-lib/library/videos/01a2/playback'
+    assert not is_allowed_request('POST', path, PATTERNS)
+    assert not is_allowed_request('POST', path, load_read_only_post_patterns())
+
+
 def test_a_flagged_post_passes_and_the_unflagged_post_beside_it_is_blocked() -> None:
     assert is_allowed_request('POST', PREVIEW, PATTERNS)
     assert not is_allowed_request('POST', '/curation/projects/default/export/yolo', PATTERNS)

@@ -85,9 +85,7 @@ def test_the_media_pass_lists_videos_tracks_and_members_but_no_photo(tmp_path: P
     for name in ('a.jpg', 'b.mp4', 'c.GPX', 'd.AAE', 'e.dng', 'f.txt', 'sub/g.MOV'):
         _touch(tmp_path / name)
 
-    entries = list(
-        scan_library_media(tmp_path, watermark=None, should_stop=lambda: False, now=2_000_000.0)
-    )
+    entries = list(scan_library_media(tmp_path, should_stop=lambda: False, now=2_000_000.0))
 
     assert sorted((e.path.name, e.kind) for e in entries) == [
         ('b.mp4', 'video'),
@@ -99,30 +97,20 @@ def test_the_media_pass_lists_videos_tracks_and_members_but_no_photo(tmp_path: P
     assert {e.size for e in entries} == {1}
 
 
-def test_the_media_pass_honours_the_settle_delay_and_the_watermark(tmp_path: Path) -> None:
-    _touch(tmp_path / 'old.mp4', mtime=1_000.0)
+def test_the_media_pass_lists_old_files_and_honours_the_settle_delay(tmp_path: Path) -> None:
+    _touch(tmp_path / 'old.mp4', mtime=1_000.0)  # a copy that kept the camera's time
     _touch(tmp_path / 'fresh.mp4', mtime=1_999_999.0)  # inside the settle delay of now
     _touch(tmp_path / 'new.mp4', mtime=1_500_000.0)
 
-    def names(watermark: float | None) -> list[str]:
-        walk = scan_library_media(
-            tmp_path, watermark=watermark, should_stop=lambda: False, now=2_000_000.0
-        )
-        return sorted(e.path.name for e in walk)
+    walk = scan_library_media(tmp_path, should_stop=lambda: False, now=2_000_000.0)
 
-    assert names(None) == ['new.mp4', 'old.mp4']
-    assert names(1_400_000.0) == ['new.mp4']
+    assert sorted(e.path.name for e in walk) == ['new.mp4', 'old.mp4']
 
 
 def test_a_stop_request_ends_the_media_pass(tmp_path: Path) -> None:
     for i in range(3):
         _touch(tmp_path / f'v{i}.mp4')
-    assert (
-        list(
-            scan_library_media(tmp_path, watermark=None, should_stop=lambda: True, now=2_000_000.0)
-        )
-        == []
-    )
+    assert list(scan_library_media(tmp_path, should_stop=lambda: True, now=2_000_000.0)) == []
 
 
 def test_videos_and_gpx_never_reach_the_photo_queue(tmp_path: Path) -> None:

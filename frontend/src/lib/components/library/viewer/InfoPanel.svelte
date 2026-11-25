@@ -7,6 +7,7 @@
    * empty, and shows nothing, until a filler is added.
    */
   import ClassChip from '$components/library/ClassChip.svelte';
+  import FileFacts from '$components/library/bundles/FileFacts.svelte';
   import RenamePersonDialog from '$components/library/people/RenamePersonDialog.svelte';
   import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -367,6 +368,12 @@
     <p class="text-meta text-fg-2 tabular-nums">
       {photo.width.toLocaleString()} × {photo.height.toLocaleString()} pixels
     </p>
+    <FileFacts
+      format={photo.file_format}
+      sizeBytes={photo.file_size_bytes}
+      href={photo.file_url}
+      name={photo.file_name}
+    />
     {#each SLOTS.files as Filler, i (i)}<Filler {photo} />{/each}
   </section>
 

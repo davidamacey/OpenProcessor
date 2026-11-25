@@ -70,6 +70,61 @@ def test_text_wider_than_its_box_is_reported(page):
     assert any('wider than its box' in f for f in failures_of(page, html))
 
 
+ELLIPSIS_BOX = 'width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'
+
+
+def test_text_cut_with_an_ellipsis_and_a_tooltip_with_the_whole_text_is_not_reported(page):
+    # UX rule 6.2: cut text carries an ellipsis and a tooltip; that is the rule met, not broken.
+    html = (
+        f'<a href="/x" title="A label far longer than its box" style="display:block;{ELLIPSIS_BOX}">'
+        'A label far longer than its box</a>'
+        f'<div title="Another label far longer than its box" style="{ELLIPSIS_BOX}">'
+        '<span>Another label far longer than its box</span></div>'
+    )
+    assert not any('wider than its box' in f or 'clipped' in f for f in failures_of(page, html))
+
+
+def test_text_cut_with_an_ellipsis_and_a_tooltip_about_something_else_is_reported(page):
+    html = f'<div title="Open" style="{ELLIPSIS_BOX}">A label far longer than its box</div>'
+    assert any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_text_cut_hard_without_an_ellipsis_is_reported_even_with_a_tooltip(page):
+    html = (
+        '<div title="A label far longer than its box" '
+        'style="width:60px;overflow:hidden;white-space:nowrap">A label far longer than its box</div>'
+    )
+    assert any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_a_field_whose_value_is_longer_than_its_box_is_not_clipped_text(page):
+    # A field scrolls its value; reading all of it is what focusing the field is for.
+    html = (
+        '<input aria-label="Description" value="A description far longer than its box" '
+        'style="width:60px;height:32px;text-overflow:ellipsis">'
+    )
+    assert not any('clipped' in f for f in failures_of(page, html))
+
+
+def test_a_drawing_surface_that_clips_its_picture_is_not_clipped_text(page):
+    html = (
+        '<div role="application" aria-label="Canvas" tabindex="0" '
+        'style="width:100px;height:60px;overflow:hidden"><div style="width:400px;height:40px">'
+        'picture</div></div>'
+    )
+    assert not any('clipped' in f for f in failures_of(page, html))
+
+
+def test_a_target_the_size_of_a_drawn_box_is_not_reported_but_an_ordinary_one_is(page):
+    drawn = (
+        '<button data-target-size="drawn" aria-label="box" style="width:10px;height:12px"></button>'
+    )
+    assert not any('under 24' in f for f in failures_of(page, drawn))
+    assert any(
+        'under 24' in f for f in failures_of(page, drawn.replace('data-target-size="drawn"', ''))
+    )
+
+
 def test_a_page_wider_than_430_px_is_reported_only_at_430(page):
     wide = '<div style="width:900px;height:20px;background:#ccc">wide</div>'
     assert any('scrolls sideways' in f for f in failures_of(page, wide, 430))
@@ -188,6 +243,42 @@ def press_records(page) -> dict[str, dict]:
     log = collect_controls.PageLog(page)
     records = press_controls.press_all(page, log)
     return {r['name']: r for r in records}
+
+
+def test_a_view_state_whose_time_budget_ran_out_names_the_controls_not_pressed(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(PRESS_PAGE)
+    log = collect_controls.PageLog(page)
+    records = press_controls.press_all(page, log, budget_s=0)
+    assert records
+    assert all(r['skipped'] == press_controls.BUDGET_SKIPPED for r in records)
+    (finding,) = press_controls.budget_failures(records, 0)
+    assert f'{len(records)} of {len(records)} controls were not pressed' in finding
+    # A skipped record is not judged as a press that did nothing.
+    assert all(press_controls.press_failures(r) == [] for r in records)
+
+
+def test_a_slow_view_state_stops_pressing_when_its_budget_is_used_up(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(PRESS_PAGE)
+    log = collect_controls.PageLog(page)
+    ticks = iter([0.0, 0.0, 0.0, 100.0] + [100.0] * 50)
+    records = press_controls.press_all(page, log, budget_s=10, clock=lambda: next(ticks))
+    pressed = [r for r in records if r['skipped'] != press_controls.BUDGET_SKIPPED]
+    assert 1 <= len(pressed) < len(records)
+    assert press_controls.budget_failures(records, 10)
+
+
+def test_a_view_state_inside_its_budget_reports_nothing_about_it(page):
+    records = list(press_records(page).values())
+    assert press_controls.budget_failures(records, press_controls.STATE_BUDGET_S) == []
+
+
+def test_each_finished_view_state_writes_a_progress_line():
+    line = collect_controls.progress_line(
+        {'view': 'train', 'state': 'full', 'width': 430, 'failures': ['a', 'b']}, 12.4
+    )
+    assert line == 'train/full at 430 px: 2 failures, 12 s\n'
 
 
 def test_a_button_that_does_nothing_is_reported(page):
@@ -509,6 +600,73 @@ def test_an_already_chosen_radio_is_skipped_not_reported_as_doing_nothing(page):
     assert press_controls.press_failures(records['Here']) == []
     assert records['There']['skipped'] == ''
     assert records['There']['changed'] is True
+
+
+SECTION_AND_TOOLS_PAGE = """
+<main style="height:1600px">
+  <a href="#later" style="display:inline-block;width:120px;height:32px">To the later part</a>
+  <div role="group" aria-label="Tool">
+    <button aria-pressed="true" style="width:100px;height:32px"
+      onclick="this.setAttribute('aria-pressed','true')">Select</button>
+    <button aria-pressed="false" style="width:100px;height:32px"
+      onclick="document.querySelectorAll('[aria-pressed]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === this)))">Draw</button>
+  </div>
+  <div role="group" aria-label="View">
+    <button aria-pressed="true" style="width:100px;height:32px"
+      onclick="this.dataset.x = '1'">Dead toggle</button>
+  </div>
+  <section aria-label="Profiles" tabindex="0" style="overflow-x:auto;width:300px;height:40px">
+    <table><tr><td>wide wide wide wide wide wide wide wide wide wide wide wide wide</td></tr></table>
+  </section>
+  <div id="later" style="margin-top:900px">The later part</div>
+</main>
+"""
+
+
+def test_a_link_to_a_section_of_the_same_page_is_a_change_and_the_page_is_not_reopened(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    reopened: list[int] = []
+
+    def reopen():
+        reopened.append(1)
+        return page, collect_controls.PageLog(page)
+
+    records = {
+        r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page), reopen)
+    }
+    link = records['To the later part']
+    assert link['skipped'] == ''
+    assert link['fragment_changed'] is True
+    assert press_controls.press_failures(link) == []
+    assert reopened == []
+
+
+def test_the_one_pressed_tool_of_a_group_is_skipped_and_a_lone_dead_toggle_is_not(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'already chosen' in records['Select']['skipped']
+    assert records['Draw']['skipped'] == ''
+    assert records['Draw']['changed'] is True
+    # A toggle on its own that is pressed and does nothing is a product fault the audit must show.
+    assert records['Dead toggle']['skipped'] == ''
+
+
+def test_a_focusable_scroll_region_is_a_tab_stop_not_a_control_to_press(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'scroll region' in records['Profiles']['skipped']
+    assert press_controls.press_failures(records['Profiles']) == []
+
+
+def test_pressing_does_not_wait_for_the_focus_check_of_hidden_controls(page):
+    html = '<button style="width:80px;height:32px;opacity:0">Delete</button>'
+    page.set_content(html)
+    (hidden,) = collect_controls.inspect_page(page, focus_reveal=False)['controls']
+    assert hidden['hover_only'] is True
 
 
 WORDS_PAGE = """

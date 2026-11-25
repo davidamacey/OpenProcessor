@@ -134,6 +134,7 @@ class TestWireSurface:
             loaded = (await http.get('/health')).json()
         assert loaded == {
             'status': 'healthy',
+            'reason': None,
             'model': 'sam3',
             'device': sam3_backend.device_name(),
             'loaded': True,

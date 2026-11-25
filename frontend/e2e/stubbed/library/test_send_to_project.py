@@ -142,6 +142,34 @@ def test_photos_left_out_by_rules_are_counted(stub, page, app_url):
     )
 
 
+def test_trashed_photos_in_the_selection_are_left_out_and_the_served_count_is_shown(
+    stub, page, app_url
+):
+    sends = _open(stub, page, app_url)
+    sends.trashed = 3
+    _select_month(page)
+    first = sends.lib.months[0]
+    dialog = _open_dialog(page)
+    expect(dialog.get_by_test_id('send-left-out-trashed')).to_have_text(
+        '3 photos left out because they are in the trash.', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(dialog.get_by_test_id('send-counts')).to_contain_text(f'{first.count - 3:,} photos')
+    expect(dialog.get_by_test_id('send-left-out')).to_have_count(0)
+    sends.trashed = 1
+    dialog.get_by_test_id('send-items').uncheck()
+    expect(dialog.get_by_test_id('send-left-out-trashed')).to_have_text(
+        '1 photo left out because it is in the trash.', timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_no_trashed_line_when_the_server_left_none_out(stub, page, app_url):
+    _open(stub, page, app_url)
+    _select_month(page)
+    dialog = _open_dialog(page)
+    expect(dialog.get_by_test_id('send-counts')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(dialog.get_by_test_id('send-left-out-trashed')).to_have_count(0)
+
+
 def test_a_refused_dry_run_shows_the_served_reason_and_blocks_sending(stub, page, app_url):
     _open(stub, page, app_url)
     stub.on('POST', r'/library/send_to_project$', (409, {'detail': 'That project is archived.'}))

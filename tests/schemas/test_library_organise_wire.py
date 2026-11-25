@@ -14,7 +14,7 @@ from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
-from src.schemas.curation import library_organise as wire, library_rules
+from src.schemas.curation import library_organise as wire, library_rules, library_trash
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     WIRE_MODELS,
@@ -23,7 +23,6 @@ from src.schemas.curation.library_organise import (
     CaptureWire,
     CountedPage,
     ExcludedBy,
-    KeptForModels,
     LibraryFilter,
     LibraryResponse,
     LibrarySelection,
@@ -31,14 +30,13 @@ from src.schemas.curation.library_organise import (
     PhotoTile,
     TimelineLocateQuery,
     TimelinePhotosQuery,
-    TrashEmptyRequest,
-    TrashEmptyResponse,
     sample,
 )
+from src.schemas.curation.library_trash import KeptForModels, TrashEmptyRequest, TrashEmptyResponse
 
 
-# the organise phase's models, its saved rules included (library_rules)
-ORGANISE = (*WIRE_MODELS, *library_rules.WIRE_MODELS)
+# the organise phase's models, its saved rules (library_rules) and its trash (library_trash) included
+ORGANISE = (*WIRE_MODELS, *library_rules.WIRE_MODELS, *library_trash.WIRE_MODELS)
 MODELS = pytest.mark.parametrize('model', ORGANISE, ids=lambda m: m.__name__)
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'src' / 'schemas' / 'curation'
 FORBIDDEN_WORDS = ('opensearch', 'projection', 'drain', 'search_after', 'estimate', 'size_class')
@@ -88,7 +86,7 @@ def test_no_field_names_the_search_service_a_projection_or_a_drain() -> None:
 
 
 def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
-    pages = [m for m in WIRE_MODELS if issubclass(m, CountedPage)]
+    pages = [m for m in ORGANISE if issubclass(m, CountedPage)]
     assert {m.__name__ for m in pages} >= {'TimelinePhotos', 'TrashPage', 'LibrarySearch', 'Places'}
     for model in pages:
         assert {'next_cursor', 'total', 'total_capped', 'total_unknown'} <= set(model.model_fields)
@@ -195,10 +193,16 @@ def test_the_wire_words_match_the_stored_vocabularies() -> None:
 
 #: The one field the wire names differently: the full serial is never served, only its end.
 CAPTURE_RENAMES = {'camera_serial': 'serial_suffix'}
+CAPTURE_NOT_SERVED = {'exported_edits'}
+"""The input of an import: it becomes claims at ingest and is never a value the file has."""
 
 
 def test_capture_wire_has_every_field_of_capture_metadata() -> None:
-    domain = {CAPTURE_RENAMES.get(n, n) for n in CaptureMetadata.__dataclass_fields__}
+    domain = {
+        CAPTURE_RENAMES.get(n, n)
+        for n in CaptureMetadata.__dataclass_fields__
+        if n not in CAPTURE_NOT_SERVED
+    }
     assert domain == set(CaptureWire.model_fields)
 
 
@@ -226,7 +230,7 @@ def test_kept_for_models_with_nothing_kept_and_with_two_projects() -> None:
 
 def test_the_empty_trash_answers_carry_kept_for_models() -> None:
     assert 'kept_for_models' in TrashEmptyResponse.model_fields
-    assert 'kept_for_models' in wire.TrashEmptyJobResult.model_fields
+    assert 'kept_for_models' in library_trash.TrashEmptyJobResult.model_fields
 
 
 def test_kept_for_models_is_defined_once_in_the_schemas() -> None:
@@ -235,7 +239,7 @@ def test_kept_for_models_is_defined_once_in_the_schemas() -> None:
         for p in SCHEMA_DIR.glob('*.py')
         if re.search(r'^class KeptForModels\b', p.read_text(), re.M)
     ]
-    assert hits == ['library_organise.py']
+    assert hits == ['library_trash.py']
 
 
 # --- the export -------------------------------------------------------------

@@ -9921,6 +9921,7 @@
               "project_deleting",
               "project_failed",
               "project_not_library",
+              "project_is_library",
               "project_busy",
               "slug_taken",
               "slug_retired",
@@ -27434,6 +27435,7 @@
             "favourites": 120,
             "photos_total": 48210,
             "photos_undated": 12,
+            "places_data_set": "geonames-2026-11-24",
             "places_total": 87,
             "tracks_total": 4,
             "videos_total": 310
@@ -27464,6 +27466,18 @@
             "title": "Photos Undated",
             "type": "integer"
           },
+          "places_data_set": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the GeoNames place data loaded on this deployment (`geonames-<date>`); null while none is loaded, so no photo has a place name until `openprocessor places install` has run.",
+            "title": "Places Data Set"
+          },
           "places_total": {
             "title": "Places Total",
             "type": "integer"
@@ -27485,7 +27499,8 @@
           "coverage",
           "favourites",
           "albums",
-          "places_total"
+          "places_total",
+          "places_data_set"
         ],
         "title": "LibrarySummary",
         "type": "object"
@@ -29199,7 +29214,7 @@
         "type": "object"
       },
       "MapMeta": {
-        "description": "What the Map page needs before it draws. `available` is false (and the page is hidden)\nwhen the project's location policy is `drop` or no image has a stored position.",
+        "description": "What the Map page needs before it draws. `available` is false (and the page is hidden)\nwhen the project's location policy is `drop` or no image has a stored position. A library map\nis also available when a video's or a GPX file's GPS track is stored; `n_located` still counts\nimages only and `bounds` covers the tracks too.",
         "properties": {
           "available": {
             "title": "Available",
@@ -35860,13 +35875,17 @@
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
               }
             ],
+            "file_format": "JPEG",
             "file_name": "IMG_0042.JPG",
+            "file_size_bytes": 4200000,
             "file_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/file",
             "files": [
               {
                 "display_name": "IMG_0042.RAF",
+                "format": "RAF",
                 "path": "/curation/files/raw",
-                "role": "raw"
+                "role": "raw",
+                "size_bytes": 25400000
               }
             ],
             "folder": "Trips/2019",
@@ -35959,9 +35978,19 @@
             "title": "Faces",
             "type": "array"
           },
+          "file_format": {
+            "description": "The kind of the original file in words: JPEG, HEIC, CR2.",
+            "title": "File Format",
+            "type": "string"
+          },
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "file_size_bytes": {
+            "description": "The size of the photo's own (original) file in bytes.",
+            "title": "File Size Bytes",
+            "type": "integer"
           },
           "file_url": {
             "title": "File Url",
@@ -36082,6 +36111,8 @@
         "required": [
           "image_id",
           "file_name",
+          "file_size_bytes",
+          "file_format",
           "folder",
           "source_state",
           "width",
@@ -36177,13 +36208,20 @@
         "examples": [
           {
             "display_name": "IMG_0042.RAF",
+            "format": "RAF",
             "path": "/curation/files/raw",
-            "role": "raw"
+            "role": "raw",
+            "size_bytes": 25400000
           }
         ],
         "properties": {
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "format": {
+            "description": "The kind of file in words: JPEG, HEIC, CR2, AAE; empty if none.",
+            "title": "Format",
             "type": "string"
           },
           "path": {
@@ -36201,11 +36239,18 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "size_bytes": {
+            "description": "The size of the file as stored, in bytes.",
+            "title": "Size Bytes",
+            "type": "integer"
           }
         },
         "required": [
           "role",
           "display_name",
+          "size_bytes",
+          "format",
           "path"
         ],
         "title": "PhotoFileWire",
@@ -51514,6 +51559,7 @@
             "dry_run": true,
             "n_items": 180,
             "n_left_out_by_rules": 0,
+            "n_left_out_trashed": 0,
             "n_photos": 120
           }
         ],
@@ -51551,6 +51597,12 @@
             "title": "N Left Out By Rules",
             "type": "integer"
           },
+          "n_left_out_trashed": {
+            "default": 0,
+            "description": "Photos of the selection that are in the trash: never sent.",
+            "title": "N Left Out Trashed",
+            "type": "integer"
+          },
           "n_photos": {
             "title": "N Photos",
             "type": "integer"
@@ -51562,6 +51614,7 @@
           "n_items",
           "classes",
           "n_left_out_by_rules",
+          "n_left_out_trashed",
           "job_id"
         ],
         "title": "SendToProjectResponse",
@@ -56721,6 +56774,7 @@
               "source_not_found",
               "source_busy",
               "source_not_ready",
+              "source_is_library",
               "slug_taken",
               "slug_retired",
               "slug_invalid",
@@ -92100,7 +92154,7 @@
     },
     "/curation/projects/{project}/library/videos/{video_id}/file": {
       "get": {
-        "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. 404 for an id\nthis library does not hold, the typed `source_missing` 404 when the file is gone.",
+        "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. Behind\nCropwright's nginx the answer is empty with an `X-Accel-Redirect` and nginx sends the bytes and the\nranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file\nis gone.",
         "operationId": "get_video_file_route_curation_projects__project__library_videos__video_id__file_get",
         "parameters": [
           {

@@ -106,6 +106,7 @@
         class="pointer-events-auto cursor-pointer {boxClass}"
         style={boxStyle}
         data-testid="overlay-box"
+        data-target-size="drawn"
         data-kind={b.kind}
         data-crop-id={b.crop_id}
         data-tone={b.tone}

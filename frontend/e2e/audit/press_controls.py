@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,11 @@ ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
 READ_WAIT_MS = 1000
 MAX_CONTROLS = 80
+# One view state gets this long. A press costs up to three seconds on a busy host, so an
+# unbounded view (80 controls, a reopen after each page it leaves) once held a 96-state run for
+# the whole 90 minutes it was given and left nothing behind.
+STATE_BUDGET_S = 240.0
+BUDGET_SKIPPED = 'the time budget of this view state ran out'
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 
 WATCH_JS = """
@@ -99,9 +105,19 @@ DESTINATION_JS = """
 """
 
 CHOSEN_ROLES = frozenset({'radio', 'tab', 'menuitemradio'})
-# Pressing the option that is already chosen changes nothing, by design.
+# Pressing the option that is already chosen changes nothing, by design. So does pressing the one
+# pressed button of a group of pressed/unpressed buttons that stand for one choice (an editor's
+# tools): exactly one of them is pressed, and a lone toggle (which turns itself off) is not that.
 CHOSEN_JS = """
-(el) => el.checked === true || ['aria-checked', 'aria-selected'].some((a) => el.getAttribute(a) === 'true')
+(el) => {
+  if (el.checked === true || ['aria-checked', 'aria-selected'].some((a) => el.getAttribute(a) === 'true'))
+    return true;
+  if (el.getAttribute('aria-pressed') !== 'true') return false;
+  const group = el.closest('[role=group], [role=toolbar], [role=radiogroup]');
+  if (!group) return false;
+  const choices = [...group.querySelectorAll('[aria-pressed]')];
+  return choices.length > 1 && choices.filter((c) => c.getAttribute('aria-pressed') === 'true').length === 1;
+}
 """
 
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
@@ -180,6 +196,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'skipped': '',
         'changed': False,
         'address_changed': False,
+        'fragment_changed': False,
         'left_screen': False,
         'destination_loaded': None,
         'dialog_opened': False,
@@ -205,7 +222,10 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     ):
         record['skipped'] = 'leaves the app'
         return record
-    if control['role'] in CHOSEN_ROLES and target.evaluate(CHOSEN_JS):
+    if control.get('scroll_region'):
+        record['skipped'] = 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
+        return record
+    if (control['role'] in CHOSEN_ROLES or control.get('pressed')) and target.evaluate(CHOSEN_JS):
         record['skipped'] = 'already chosen'
         return record
     if target.evaluate(COVERED_JS):
@@ -238,6 +258,9 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     after = page.evaluate(SNAPSHOT_JS)
     page.remove_listener('filechooser', on_chooser)
     record['address_changed'] = not _same_address(before['href'], after['href'])
+    # A link to a section of the same page (`#endpoints`) moves the address only after the `#` and
+    # scrolls: the person sees the section, the address bar shows where they are.
+    record['fragment_changed'] = not record['address_changed'] and before['href'] != after['href']
     record['left_screen'] = _path(before['href']) != _path(after['href'])
     if record['left_screen']:
         record['destination_loaded'] = _destination_loaded(page)
@@ -251,6 +274,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             after['mutations'] > before['mutations'],
             record['requests'],
             record['address_changed'],
+            record['fragment_changed'],
             record['dialog_opened'],
             record['message'],
             record['own_state_changed'],
@@ -343,7 +367,7 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
     drawn again after "Select all", a screen opened afresh), and a tag is only an index into one
     reading of the page, so the page is read again and each control takes the next unclaimed
     element with the same role and name. A control with no twin gets tag -1 (gone)."""
-    fresh = collect_controls.inspect_page(page)['controls']
+    fresh = collect_controls.inspect_page(page, focus_reveal=False)['controls']
     for control in controls:
         key = (control['role'], control['name'])
         twin = next((f for f in fresh if (f['role'], f['name']) == key), None)
@@ -352,32 +376,68 @@ def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
             fresh.remove(twin)
 
 
+def _not_pressed(control: dict[str, Any]) -> dict[str, Any]:
+    """The record of a control the view state's time budget ran out before."""
+    return {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
+        'skipped': BUDGET_SKIPPED,
+        'changed': False,
+        'left_screen': False,
+        'dialog_opened': False,
+        'new_log_failures': [],
+    }
+
+
+def budget_failures(records: list[dict[str, Any]], budget_s: float) -> list[str]:
+    """One finding when the budget cut a view state short: "every press does something" cannot be
+    claimed for controls that were not pressed, and a slow view must be named, not waited out."""
+    left = [r for r in records if r['skipped'] == BUDGET_SKIPPED]
+    if not left:
+        return []
+    first = left[0]
+    message = (
+        f'press budget of {budget_s:.0f} s ran out: {len(left)} of {len(records)} controls were '
+        f'not pressed (first: {first["role"]} {first["element"]} ({first["name"]}))'
+    )
+    return [message]
+
+
 def press_all(
     page: Any,
     log: Any,
     reopen: Callable[[], tuple[Any, Any]] | None = None,
     max_controls: int = MAX_CONTROLS,
+    budget_s: float = STATE_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> list[dict[str, Any]]:
-    """Press each control of `page` once. `reopen` gives back a fresh `(page, log)` of the same
-    state; it is used after a press that left the page or left a dialog open."""
+    """Press each control of `page` once, for at most `budget_s` seconds (the controls left when it
+    runs out are recorded as not pressed, see `budget_failures`). `reopen` gives back a fresh
+    `(page, log)` of the same state; it is used after a press that left the page or left a dialog
+    open."""
+    deadline = clock() + budget_s
     page.evaluate(WATCH_JS)
     start_url = page.url
-    controls = collect_controls.inspect_page(page)['controls'][:max_controls]
+    controls = collect_controls.inspect_page(page, focus_reveal=False)['controls'][:max_controls]
     records = []
     for position, control in enumerate(controls):
+        if clock() >= deadline:
+            records += [_not_pressed(c) for c in controls[position:]]
+            break
         if page.locator(f'[data-audit-id="{control["audit_id"]}"]').count() != 1:
             _retag(page, controls[position:])
+        started = time.monotonic()
         record = _press_one(page, control, log)
         records.append(record)
         left_page = (
             record['address_changed']
             or record['closed_on_escape'] is False
-            or page.url != start_url
+            or not _same_address(page.url, start_url)
         )
         if left_page and reopen is not None:
             page, log = reopen()
             page.evaluate(WATCH_JS)
             _retag(page, controls[position + 1 :])
+        # Where a slow view's time went: the press, plus the page opened again after it.
+        record['elapsed_ms'] = round((time.monotonic() - started) * 1000)
     return records
 
 
@@ -391,7 +451,8 @@ def analyse_presses(session: Any) -> dict[str, Any]:
         'presses': records,
         'failures': [
             f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
-        ],
+        ]
+        + budget_failures(records, STATE_BUDGET_S),
     }
 
 

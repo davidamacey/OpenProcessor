@@ -29,28 +29,29 @@ export type NavGroupId = keyof typeof NAV_GROUP_LABELS;
  * The one navigation table: every page section under `/p/[project]/`, in the order the header
  * shows them, with its human label and its group. The header nav, the mobile drawer, the
  * breadcrumb and the project switcher all read this; nothing else spells a section label.
- * `hidden` sections have a page but no nav entry (reached from another page); an `only` section
- * shows only on a project of that served `kind`.
+ * `hidden` sections have a page but no nav entry (reached from another page). `kinds` names the
+ * project kinds a section is for: the pages of a workspace-only section read photos through
+ * routes the server refuses a library (`409 project_is_library`), so a library neither shows
+ * them nor opens them (see `sectionRedirect`).
  */
+const WORKSPACE: readonly ProjectKind[] = ['workspace'];
+const LIBRARY: readonly ProjectKind[] = ['library'];
+const BOTH: readonly ProjectKind[] = ['workspace', 'library'];
+
 const SECTION_TABLE = [
-  { section: 'library', label: 'Library', group: 'library', only: 'library' },
-  { section: 'dashboard', label: 'Dashboard', group: 'home' },
-  { section: 'ingest', label: 'Ingest', group: 'data' },
-  { section: 'classes', label: 'Classes', group: 'data' },
-  { section: 'images', label: 'Images', group: 'data', hidden: true },
-  {
-    section: 'identity_text',
-    label: 'Text on objects',
-    group: 'data',
-    only: 'workspace',
-  },
-  { section: 'workspace', label: 'Workspace', group: 'work' },
-  { section: 'quality', label: 'Data quality', group: 'quality' },
-  { section: 'export', label: 'Export', group: 'model' },
-  { section: 'train', label: 'Train', group: 'model' },
-  { section: 'bakeoff', label: 'Bake-off', group: 'model' },
-  { section: 'models', label: 'Models', group: 'model' },
-  { section: 'settings', label: 'Settings', group: 'settings' },
+  { section: 'library', label: 'Library', group: 'library', kinds: LIBRARY },
+  { section: 'dashboard', label: 'Dashboard', group: 'home', kinds: WORKSPACE },
+  { section: 'ingest', label: 'Ingest', group: 'data', kinds: BOTH },
+  { section: 'classes', label: 'Classes', group: 'data', kinds: WORKSPACE },
+  { section: 'images', label: 'Images', group: 'data', hidden: true, kinds: WORKSPACE },
+  { section: 'identity_text', label: 'Text on objects', group: 'data', kinds: WORKSPACE },
+  { section: 'workspace', label: 'Workspace', group: 'work', kinds: WORKSPACE },
+  { section: 'quality', label: 'Data quality', group: 'quality', kinds: WORKSPACE },
+  { section: 'export', label: 'Export', group: 'model', kinds: WORKSPACE },
+  { section: 'train', label: 'Train', group: 'model', kinds: WORKSPACE },
+  { section: 'bakeoff', label: 'Bake-off', group: 'model', kinds: WORKSPACE },
+  { section: 'models', label: 'Models', group: 'model', kinds: BOTH },
+  { section: 'settings', label: 'Settings', group: 'settings', kinds: BOTH },
 ] as const;
 
 const PROJECT_SECTIONS = SECTION_TABLE.map((r) => r.section);
@@ -58,9 +59,24 @@ export type ProjectSection = (typeof SECTION_TABLE)[number]['section'];
 
 type SectionRow = (typeof SECTION_TABLE)[number];
 
+/** Whether a project of `kind` has `row`'s pages at all. */
+function forKind(row: SectionRow, kind: ProjectKind): boolean {
+  return row.kinds.includes(kind);
+}
+
 /** Whether `row` has a nav entry on a project of `kind`. */
 function inNav(row: SectionRow, kind: ProjectKind): boolean {
-  return !('hidden' in row) && (!('only' in row) || row.only === kind);
+  return !('hidden' in row) && forKind(row, kind);
+}
+
+/** Every section a project of `kind` has pages for, in table order (nav entry or not). */
+export function sectionsOf(kind: ProjectKind): ProjectSection[] {
+  return SECTION_TABLE.filter((r) => forKind(r, kind)).map((r) => r.section);
+}
+
+/** The section a project of `kind` lands on when none is named: a library opens on its photos. */
+export function defaultSectionFor(kind: ProjectKind): ProjectSection {
+  return kind === 'library' ? 'library' : DEFAULT_SECTION;
 }
 
 /** The header's primary navigation of a workspace project, in order: the sections that have a
@@ -271,4 +287,16 @@ export function legacyRedirectTarget(
 export function sectionOf(pathname: string): ProjectSection | null {
   const parts = pathname.split('/').filter(Boolean);
   return parts[0] === 'p' && parts[2] && isSection(parts[2]) ? parts[2] : null;
+}
+
+/**
+ * Where a library is sent when it opens a section that is not for it (a bookmarked
+ * `/p/<slug>/workspace`): its own home, instead of a page of `409 project_is_library`. `null`
+ * when the section is allowed, and for every other kind (a workspace opening `/library` is told
+ * on that page).
+ */
+export function sectionRedirect(pathname: string, kind: ProjectKind): string | null {
+  const section = sectionOf(pathname);
+  if (kind !== 'library' || !section || sectionsOf(kind).includes(section)) return null;
+  return `/p/${pathname.split('/').filter(Boolean)[1]}/${defaultSectionFor(kind)}`;
 }

@@ -4957,6 +4957,134 @@
       ]
     }
   ],
+  "raw_previews": [
+    {
+      "path": "raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/1/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "0011111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "rust_key": "projects/1/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "path": "raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/1/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "rust_key": "projects/1/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "path": "raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "rust_key": "projects/1/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "sha256": "e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361"
+    },
+    {
+      "path": "raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "project_key": 1,
+      "python_key": "store/projects/1/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "rust_key": "projects/1/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "path": "raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/12/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "0011111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "rust_key": "projects/12/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "path": "raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/12/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "rust_key": "projects/12/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "path": "raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "rust_key": "projects/12/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "sha256": "e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361"
+    },
+    {
+      "path": "raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "project_key": 12,
+      "python_key": "store/projects/12/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "rust_key": "projects/12/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "path": "raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/00/0011111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "0011111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.jpg",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "path": "raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/11/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/ff/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.jpg",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "path": "raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/e3/e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361.jpg",
+      "sha256": "e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361"
+    },
+    {
+      "path": "raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "project_key": 987654321,
+      "python_key": "store/projects/987654321/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "rust_key": "projects/987654321/derived/raw_previews/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ],
   "renditions": [
     {
       "file_name": "grid_360.jpg",

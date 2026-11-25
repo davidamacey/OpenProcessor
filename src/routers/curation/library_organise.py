@@ -19,12 +19,10 @@ from src.schemas.curation.library_organise import (
     AnnotationsRequest,
     LibraryOpResponse,
     PageQuery,
-    TrashEmptyRequest,
-    TrashEmptyResponse,
-    TrashPage,
     TrashQuery,
     TrashRequest,
 )
+from src.schemas.curation.library_trash import TrashEmptyRequest, TrashEmptyResponse, TrashPage
 from src.services.curation.list_cursor import CursorError
 from src.services.library import media_trash, operations, trash
 from src.services.library.annotations import (

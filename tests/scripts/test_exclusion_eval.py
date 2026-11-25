@@ -86,7 +86,7 @@ def test_exit_codes() -> None:
 def test_the_fit_reads_the_fit_half_only_and_prints_the_model(tmp_path: Path, capsys: Any) -> None:
     path = tmp_path / 'set.npz'
     _answer(path, n_identities=80, per_identity=30)
-    faces = people.pool({'a': people.load_set('a', path)})
+    faces = people.pool({'a': people.load_set(path)})
     result, code = ev.fit_thresholds(faces, 0, 'arcface-test')
     assert code == 0, result
     assert result['face_model'] == 'arcface-test'
@@ -101,7 +101,7 @@ def test_the_fit_reads_the_fit_half_only_and_prints_the_model(tmp_path: Path, ca
 def test_the_fit_stops_when_no_cosine_meets_the_bar(tmp_path: Path) -> None:
     path = tmp_path / 'set.npz'
     _answer(path, n_identities=80, per_identity=30, scale=5.0)  # clusters drown in noise
-    faces = people.pool({'a': people.load_set('a', path)})
+    faces = people.pool({'a': people.load_set(path)})
     result, code = ev.fit_thresholds(faces, 0, 'm')
     assert code == ev.EXIT_NO_FIT
     assert 't_exclude' not in result

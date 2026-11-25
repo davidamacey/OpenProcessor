@@ -166,6 +166,8 @@ class IngestSourceFile(Base):
     # Set by a transient failure (the engine or database was busy, the photo is awaiting its repair):
     # the claim skips the row until then and the attempt count did not move.
     retry_at: Mapped[dt.datetime | None]
+    # Transient failures so far; at the cap the row is failed for good (``repo.mark_failed``).
+    transient_attempts: Mapped[int] = mapped_column(Integer, server_default='0')
     enqueued_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 

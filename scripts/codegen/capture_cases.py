@@ -8,6 +8,8 @@ here: the Python functions are the definition and ``native/op_media`` is held to
 
 The tag sets come from two places:
 
+* ``capture_raw_file_tags.py``: the tags ExifTool read from public camera files (RAW, a JPEG with
+  a RAW name, a clock never set, a void or zero position);
 * ``HAND_CASES`` below: missing tags, clocks with and without an offset or sub-seconds, GPS
   references and range limits, orientation 1 to 8 and values around them, focal lengths, texts with
   control characters, very long strings and numbers where text is expected;
@@ -32,6 +34,11 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+
+# a sibling module, imported the same way when this file runs as a script or is imported by the tests
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from capture_raw_file_tags import RAW_FILE_TAGS
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -591,7 +598,32 @@ def _sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
         ('sidecar_software_number', embedded, {'XMP-xmp:CreatorTool': 12}),
         ('sidecar_video_container_base', {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}, {sd: '2024:06:01 09:30:00+02:00'}),
     ]  # fmt: skip
-    return cases
+    return [*cases, *_exported_sidecar_cases(embedded)]
+
+
+def _exported_sidecar_cases(
+    embedded: dict[str, Any],
+) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """An OpenProcessor sidecar (its ``CreatorTool``) is not merged: its values come back apart, in
+    ``exported_edits``, and the file's own values stay."""
+    maker = {'XMP-xmp:CreatorTool': 'OpenProcessor'}
+    origin = {'XMP-xmp:Identifier': 'openprocessor:6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'}
+    ours: dict[str, Any] = {
+        **maker, **origin, 'XMP-exif:DateTimeOriginal': '2020:01:02 03:04:05+02:00',
+        'XMP-exif:GPSLatitude': 48.5, 'XMP-exif:GPSLongitude': -122.25, 'Composite:GPSAltitude': 12.5,
+        'XMP-dc:Title': 'Sunset', 'XMP-dc:Description': 'Line one\nline two',
+        'XMP-dc:Subject': ['Pier', 'Trip'], 'XMP-lr:HierarchicalSubject': ['Places|Coast|Pier'],
+    }  # fmt: skip
+    return [
+        ('sidecar_exported_over_embedded', embedded, ours),
+        ('sidecar_exported_over_nothing', {}, ours),
+        ('sidecar_exported_marker_only_has_no_edits', embedded, {**maker, **origin}),
+        ('sidecar_exported_without_origin', embedded, {**maker, 'XMP-dc:Subject': 'solo'}),
+        ('sidecar_exported_foreign_origin_prefix', embedded, {**maker, 'XMP-xmp:Identifier': ['x', 'urn:y'], 'XMP-dc:Title': 'T'}),
+        ('sidecar_exported_creator_is_case_sensitive', embedded, {'XMP-xmp:CreatorTool': 'openprocessor', 'XMP-dc:Title': 'T'}),
+        ('sidecar_exported_keywords_dedupe_and_sort', {}, {**maker, 'XMP-dc:Subject': ['B', 'pier', 'a'], 'XMP-lr:HierarchicalSubject': ['Z|Pier', 'A|B|c', 'Z|Pier']}),
+        ('sidecar_exported_date_without_offset', embedded, {**maker, 'XMP-exif:DateTimeOriginal': '2020:01:02 03:04:05.5'}),
+    ]  # fmt: skip
 
 
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
@@ -608,6 +640,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_text_cases(),
         *_keyword_cases(),
         *_container_cases(),
+        *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]
     if len(names) != len(set(names)):

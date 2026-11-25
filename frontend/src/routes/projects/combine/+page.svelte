@@ -18,6 +18,7 @@
   import { createCombineWizard } from '$lib/combine/combineWizardController.svelte';
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
+  import { kindOf } from '$lib/projects/projectKind';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -34,8 +35,11 @@
     return () => wizard.destroy();
   });
 
+  // A library is never a combine source (`source_is_library`): its photos leave by send to project.
   const candidates = $derived(
-    projectsStore.list.filter((p) => p.selectable && p.status === 'active'),
+    projectsStore.list.filter(
+      (p) => p.selectable && p.status === 'active' && kindOf(p) !== 'library',
+    ),
   );
   const preview = $derived(wizard.preview);
 

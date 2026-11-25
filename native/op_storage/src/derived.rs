@@ -36,7 +36,7 @@ pub const CACHE_ROOT_KEY: &str = "OP_STORAGE_CACHE_ROOT";
 const OBJECT_SEGMENTS: usize = 5;
 /// Fewest segments of a prefix that may be deleted: project and `derived`.
 const PREFIX_SEGMENTS: usize = 2;
-const KINDS: [&str; 7] = [
+const KINDS: [&str; 8] = [
     "crops",
     "thumbs",
     "exports",
@@ -44,6 +44,7 @@ const KINDS: [&str; 7] = [
     "snapshots",
     "video",
     "sidecars",
+    "raw_previews",
 ];
 
 /// Derived files of one durable store.
@@ -293,6 +294,7 @@ mod tests {
             DerivedKind::Snapshots,
             DerivedKind::Video,
             DerivedKind::Sidecars,
+            DerivedKind::RawPreviews,
         ];
         assert_eq!(every.map(DerivedKind::as_str), KINDS);
         match every[0] {
@@ -302,7 +304,8 @@ mod tests {
             | DerivedKind::Training
             | DerivedKind::Snapshots
             | DerivedKind::Video
-            | DerivedKind::Sidecars => {}
+            | DerivedKind::Sidecars
+            | DerivedKind::RawPreviews => {}
         }
     }
 }

@@ -3,7 +3,7 @@
 The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
 For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
 this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
-`/tracks`, `/videos`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
+`/tracks`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
 lists). Nothing is made up and nothing is written: every call is a GET.
 
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
@@ -143,13 +143,15 @@ def _first_photo(scope: _Scope) -> str | None:
     return _first(scope, sub, 'photos', 'image_id')
 
 
-def _preset_name(scope: _Scope, api: GetJson) -> str | None:
-    for sub in ('/cluster_profiles', '/assist_loop_presets', '/near_dup_profiles'):
+def _preset(scope: _Scope, api: GetJson) -> tuple[str, str] | None:
+    """`(kind segment, name)` of the first research preset the deployment serves: the name is read
+    from the list of the kind it is opened under, since a name of one kind is a 404 under another."""
+    for slug, sub in _PRESET_LISTS:
         name = _first(scope, sub, 'items', 'name')
         if name:
-            return name
+            return slug, name
     items = api(f'{API_PREFIX}/serving_profiles').get('items') or []
-    return str(items[0]['name']) if items else None
+    return ('serving-profiles', str(items[0]['name'])) if items else None
 
 
 # route (below `/p/[project]`) -> (the id readers, in order of the brackets; whether a missing
@@ -181,9 +183,6 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     '/library/tracks/[trackId]': lambda s: _first(
         s, '/library/tracks?limit=1', 'tracks', 'track_id'
     ),
-    '/library/videos/[videoId]': lambda s: _first(
-        s, '/library/videos?limit=1', 'videos', 'video_id'
-    ),
 }
 
 _WORKSPACE_IDS: dict[str, Callable[[_Scope], str | None]] = {
@@ -207,15 +206,30 @@ _OPTIONAL = frozenset(
         '/settings/ingest-profiles/[name]',
     }
 )
-# Reasons for a route no list route can name an id for.
-_NO_LIST_ROUTE = {
+# A video page asks the server to prepare the version the browser can play (a remux or transcode)
+# when it opens, a write the read-only guard refuses; the writes tier opens it instead.
+VIDEO_PAGE_ROUTE = '/p/[project]/library/videos/[videoId]'
+VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
+# Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
+# an id for them, or the screen writes when it opens and a writes-tier test covers it.
+_NOT_OPENED = {
     '/projects/combine/[job_id]': (
         'no list route: a combine job id exists only after a combine has run '
         '(set it by opening /projects/combine/<job_id> by hand)'
     ),
+    VIDEO_PAGE_ROUTE: (
+        'the screen writes when it opens (it starts the playable version): covered by the '
+        f'writes tier, {VIDEO_PAGE_TEST}'
+    ),
 }
-# A preset kind the sweep opens its editor on.
+# The preset kind the sweep opens the list page on, and the project-scoped lists of every kind
+# (route segment, list route) the editor page is opened from.
 _PRESET_KIND = 'cluster-profiles'
+_PRESET_LISTS = (
+    ('cluster-profiles', '/cluster_profiles'),
+    ('assist-loop-presets', '/assist_loop_presets'),
+    ('near-dup-profiles', '/near_dup_profiles'),
+)
 
 
 def resolve_routes(
@@ -241,8 +255,8 @@ def _resolve_one(route: str, api: GetJson, lib: _Scope, ws: _Scope) -> LiveRoute
         return LiveRoute(route, '/', redirects_to='/p/')
     if route == '/[...legacy]':
         return LiveRoute(route, LEGACY_PROBE, redirects_to='/p/')
-    if route == '/projects/combine/[job_id]':
-        return LiveRoute(route, None, False, _NO_LIST_ROUTE[route])
+    if route in _NOT_OPENED:
+        return LiveRoute(route, None, False, _NOT_OPENED[route])
     if not route.startswith('/p/[project]'):
         return LiveRoute(route, route)
     sub = route.removeprefix('/p/[project]')
@@ -263,9 +277,13 @@ def _resolve_with_ids(route: str, sub: str, scope: _Scope, api: GetJson, base: s
         if sub == '/settings/presets/[kind]':
             return LiveRoute(route, f'{base}/settings/presets/{_PRESET_KIND}', project=scope.slug)
         if sub == '/settings/presets/[kind]/[name]':
-            name = _preset_name(scope, api)
-            path = None if name is None else f'{base}/settings/presets/{_PRESET_KIND}/{quote(name)}'
-            return _found(route, path, required, scope, 'no cluster profile is served')
+            preset = _preset(scope, api)
+            path = (
+                None
+                if preset is None
+                else f'{base}/settings/presets/{preset[0]}/{quote(preset[1])}'
+            )
+            return _found(route, path, required, scope, 'no research preset is served')
         if sub == '/settings/models/vlm/[name]':
             rows = api(f'{API_PREFIX}/vlm/endpoints').get('endpoints') or []
             path = f'{base}/settings/models/vlm/{quote(str(rows[0]["name"]))}' if rows else None

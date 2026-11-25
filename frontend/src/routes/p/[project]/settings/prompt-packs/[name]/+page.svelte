@@ -25,7 +25,9 @@
   import { createConfigEditorFlow } from '$lib/config/editorFlow.svelte';
   import { projectHref } from '$lib/projectPaths';
   import type { PackSchemaField } from '$lib/types_packs';
+  import { panelFor } from '$lib/projects/projectPanels';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -161,15 +163,17 @@
         </aside>
       </div>
 
-      {#key packName}
-        <PackTestPanel
-          calls={ed.schema.calls}
-          name={d.name}
-          revision={ed.viewing ? ed.viewing.revision : d.revision}
-          savedOnly={!ed.editable}
-          draft={ed.draftBody}
-        />
-      {/key}
+      {#if panelFor(projectsStore.kind, 'pack-test')}
+        {#key packName}
+          <PackTestPanel
+            calls={ed.schema.calls}
+            name={d.name}
+            revision={ed.viewing ? ed.viewing.revision : d.revision}
+            savedOnly={!ed.editable}
+            draft={ed.draftBody}
+          />
+        {/key}
+      {/if}
     {/if}
   </ConfigGate>
 </div>

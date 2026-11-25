@@ -119,6 +119,8 @@ pub struct ExifToolPool {
     processes: Semaphore,
     /// One permit per read that may be running or waiting.
     admission: Semaphore,
+    /// The ExifTool version the processes answered to `-ver` at start (one binary, one version).
+    version: (u32, u32),
 }
 
 impl ExifToolPool {
@@ -134,7 +136,9 @@ impl ExifToolPool {
         for _ in 0..settings.pool_size {
             started.push(Self::spawn(&settings).await?);
         }
+        let version = started.first().map_or((0, 0), Child::version);
         Ok(Self {
+            version,
             processes: Semaphore::new(settings.pool_size),
             admission: Semaphore::new(settings.pool_size + settings.max_waiting),
             idle: Mutex::new(started),
@@ -148,6 +152,13 @@ impl ExifToolPool {
             .map_err(|_| ExifToolError::Start {
                 binary: settings.binary.display().to_string(),
             })
+    }
+
+    /// The version of the ExifTool the pool runs, `(major, minor)` of `exiftool -ver` (`(0, 0)` for a
+    /// pool of no process). Some tags change meaning between versions (GoPro `GPSSpeed`, 13.04).
+    #[must_use]
+    pub fn version(&self) -> (u32, u32) {
+        self.version
     }
 
     /// How many processes the pool runs: the most reads it serves at once.
@@ -217,6 +228,24 @@ impl ExifToolPool {
     ) -> Result<Tags, ExifToolError> {
         let request = request_lines_binary(path, tags)?;
         self.run(&request, bound, MAX_OUTPUT).await
+    }
+
+    /// Read the one binary `tag` (a picture embedded in a RAW, for example `SubIFD:JpgFromRaw`) of
+    /// the file at `path` as [`ExifToolPool::read_binary`] does, within `bound`, with an answer of up
+    /// to `max_output` bytes (the base64 text of the picture) instead of the 16 MiB of a plain read.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_picture(
+        &self,
+        path: &Path,
+        tag: &str,
+        bound: Duration,
+        max_output: usize,
+    ) -> Result<Tags, ExifToolError> {
+        let request = request_lines_binary(path, &[tag])?;
+        self.run(&request, bound, max_output).await
     }
 
     /// Read the timed metadata of the video at `path` (`-ee3`, the documented way to extract

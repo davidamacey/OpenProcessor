@@ -7,6 +7,7 @@
    */
   import Icon from '$components/ui/Icon.svelte';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
+  import FileFacts from '$components/library/bundles/FileFacts.svelte';
   import { roleLook } from '$components/library/bundles/bundleView';
 
   let { photo }: { photo: PhotoDetail } = $props();
@@ -33,6 +34,12 @@
           <span class="block break-all" data-testid="member-name"
             >{file.display_name}</span
           >
+          <FileFacts
+            format={file.format}
+            sizeBytes={file.size_bytes}
+            href={file.path}
+            name={file.display_name}
+          />
         </span>
       </li>
     {/each}

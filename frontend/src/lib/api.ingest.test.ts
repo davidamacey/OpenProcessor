@@ -148,8 +148,7 @@ describe('ingestUpload', () => {
     vi.stubGlobal('fetch', fetchMock);
     await ingestUpload({ files: [], identifiers: [], source: 'x' });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const headers = init.headers as Record<string, string>;
-    expect(headers['Content-Type']).toBeUndefined();
+    expect(new Headers(init.headers).get('Content-Type')).toBeNull();
   });
 
   it('surfaces a backend 413 detail on an oversized chunk', async () => {

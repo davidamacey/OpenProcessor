@@ -12,14 +12,15 @@ from fastapi import Depends, File, Query, UploadFile
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.core.upload_limits import GPX_MAX_BYTES
+from src.core.upload_limits import GPX_MAX_BYTES, GPX_MAX_MB, UploadTooLargeError
 from src.domain.gps_track import GpxRefusedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.schemas.curation.library_metadata import Track, TrackQuery, Tracks, TracksQuery, Videos
-from src.schemas.curation.library_organise import MediaTrashRequest, MediaTrashResponse, PageQuery
+from src.schemas.curation.library_organise import PageQuery
+from src.schemas.curation.library_trash import MediaTrashRequest, MediaTrashResponse
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.library import media_trash
@@ -86,6 +87,8 @@ async def upload_gpx_route(
             422, 'invalid_request', f'at most {service.GPX_UPLOAD_MAX_FILES} files a request'
         )
     received = [(f.filename or 'upload.gpx', await f.read(GPX_MAX_BYTES + 1)) for f in files]
+    if any(len(data) > GPX_MAX_BYTES for _, data in received):
+        raise UploadTooLargeError(cap_mb=GPX_MAX_MB)
     try:
         return await service.upload_gpx(
             session, current_project_id(), received, await get_location_policy()
