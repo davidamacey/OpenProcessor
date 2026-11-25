@@ -46,6 +46,7 @@ from src.db.queries.library_filter.exclusions import (
     hidden_keys_sql,
     rules_of,
 )
+from src.db.queries.library_filter.meanings import meaning_clause
 from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
@@ -109,6 +110,9 @@ class ListSpec:
     album_key: int | None = None
     """The key of the album an order with a join term (``album_position``) lists: that order needs
     it, any other refuses it."""
+    meaning_key: int | None = None
+    """The key of a meaning: the list keeps only its stored matches, inside the filter and the
+    views."""
 
 
 @dataclass(frozen=True)
@@ -304,6 +308,8 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
     if spec.rule is not None:
         where.append(compile_rule(spec.rule, scope, b))
     where.extend(view_clauses(rules_of(scope), ExclusionSql(scope, b)))
+    if spec.meaning_key is not None:
+        where.append(meaning_clause(spec.meaning_key, b))
     if spec.buckets is not None:
         where.append(buckets_clause(spec.buckets, b))
     if spec.max_key is not None:
@@ -379,6 +385,7 @@ def _listed_vis(spec: ListSpec) -> tuple[int, ...] | None:
     if (
         spec.max_key is not None
         or spec.rule is not None
+        or spec.meaning_key is not None
         or set_fields(spec.filter) - {'visibility'}
     ):
         return None
@@ -387,7 +394,7 @@ def _listed_vis(spec: ListSpec) -> tuple[int, ...] | None:
 
 def summary_vis_of(scope: FilterScope, spec: ListSpec) -> tuple[int, ...] | None:
     """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
-    summary cannot: a filter beyond the visibility list, a key bound, a view (an enabled hide-level
+    summary cannot: a filter beyond the visibility list, a key bound, a meaning, a view (an enabled hide-level
     exclusion rule of ``scope``; :func:`hidden_of` then names what the summary counts too many), or
     ``favourites``."""
     return None if has_view(rules_of(scope)) else _listed_vis(spec)

@@ -22,11 +22,8 @@ from src.db.session import async_session_factory
 from src.domain.calendar_events import change_of
 from src.domain.calendar_remote import RemoteCalendar
 from src.domain.calendar_words import PRIVATE_SUMMARY
-from src.schemas.curation.library_create import (
-    CalendarEvents,
-    CalendarEventsQuery,
-    LibrarySettingsPatch,
-)
+from src.schemas.curation.library_calendar import CalendarEvents, CalendarEventsQuery
+from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library import settings
 from src.services.library.calendar import events
 

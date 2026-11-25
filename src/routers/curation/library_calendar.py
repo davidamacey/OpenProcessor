@@ -24,7 +24,7 @@ from src.core.wire_json import WireRoute
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_calendar import (
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,

@@ -1016,6 +1016,7 @@ export interface MeaningItem {
   group: string;
   count: number;
   count_capped: boolean;
+  threshold: string;
 }
 
 export interface MeaningPage {

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.library_calendar import EntryRow
-from src.schemas.curation.library_create import CalendarEventsQuery
+from src.schemas.curation.library_calendar import CalendarEventsQuery
 from src.services.library.calendar import events
 
 

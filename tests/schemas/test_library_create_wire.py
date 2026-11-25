@@ -11,11 +11,10 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
-from src.schemas.curation import library_create as wire
+from src.schemas.curation import library_calendar as calendar_wire, library_create as wire
+from src.schemas.curation.library_calendar import CaldavRequest, CalendarEventsQuery
 from src.schemas.curation.library_create import (
-    WIRE_MODELS,
-    CaldavRequest,
-    CalendarEventsQuery,
+    WIRE_MODELS as CREATE_MODELS,
     Event,
     EventMeaning,
     LibrarySettings,
@@ -32,6 +31,8 @@ from src.schemas.curation.library_create import (
 from src.schemas.curation.library_organise import CountedPage, LibraryResponse, sample
 
 
+WIRE_MODELS = (*CREATE_MODELS, *calendar_wire.WIRE_MODELS)
+OWN_MODULES = {wire.__name__, calendar_wire.__name__}
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
     # events and settings
@@ -46,6 +47,7 @@ EXPECTED = {
     'LibrarySettingsPatch',
     # calendar and holidays
     'CalendarAccount',
+    'CalendarLabels',
     'CalendarAccounts',
     'GoogleStartRequest',
     'OAuthStart',
@@ -143,13 +145,13 @@ def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
 
 def test_the_models_are_exactly_the_card_set() -> None:
     assert {m.__name__ for m in WIRE_MODELS} == EXPECTED
-    assert all(m.__module__ == wire.__name__ for m in WIRE_MODELS)
+    assert all(m.__module__ in OWN_MODULES for m in WIRE_MODELS)
 
 
 def test_no_name_is_shared_with_another_library_module() -> None:
     others: set[str] = set()
     for name in export.LIBRARY_MODEL_MODULES:
-        if name == wire.__name__:
+        if name in OWN_MODULES:
             continue
         module = __import__(name, fromlist=['WIRE_MODELS'])
         others |= {m.__name__ for m in module.WIRE_MODELS}
@@ -169,8 +171,13 @@ def test_no_answer_carries_a_secret_or_a_token() -> None:
 
 
 def test_the_lists_are_counted_pages() -> None:
-    for name in ('Events', 'Memories', 'CalendarEvents', 'CalendarMatches'):
-        assert issubclass(getattr(wire, name), CountedPage), name
+    for module, name in (
+        (wire, 'Events'),
+        (wire, 'Memories'),
+        (calendar_wire, 'CalendarEvents'),
+        (calendar_wire, 'CalendarMatches'),
+    ):
+        assert issubclass(getattr(module, name), CountedPage), name
 
 
 # --- the things (meanings): the detail answers carry `meanings` --------------------
@@ -353,7 +360,7 @@ def test_the_calendar_account_has_no_secret_field() -> None:
         'last_sync_at',
         'last_error',
         'sources_enabled',
-    } == set(wire.CalendarAccount.model_fields)
+    } == set(calendar_wire.CalendarAccount.model_fields)
 
 
 def test_a_caldav_password_is_not_echoed() -> None:
@@ -371,16 +378,19 @@ def test_the_calendar_window_query_uses_from_and_to() -> None:
 
 
 def test_the_start_answer_names_its_browser_path() -> None:
-    row = _example(wire.OAuthStart)
-    assert wire.OAuthStart.model_validate({**row, 'browser_hint': 'paste'}).browser_hint == 'paste'
+    row = _example(calendar_wire.OAuthStart)
+    assert (
+        calendar_wire.OAuthStart.model_validate({**row, 'browser_hint': 'paste'}).browser_hint
+        == 'paste'
+    )
     with pytest.raises(ValidationError):
-        wire.OAuthStart.model_validate({**row, 'browser_hint': 'popup'})
+        calendar_wire.OAuthStart.model_validate({**row, 'browser_hint': 'popup'})
 
 
 def test_the_holidays_query_takes_a_year() -> None:
-    assert wire.HolidaysQuery.model_validate({'year': 2026}).year == 2026
+    assert calendar_wire.HolidaysQuery.model_validate({'year': 2026}).year == 2026
     with pytest.raises(ValidationError):
-        wire.HolidaysQuery.model_validate({'year': 'next'})
+        calendar_wire.HolidaysQuery.model_validate({'year': 'next'})
 
 
 # --- renders -----------------------------------------------------------------------
@@ -411,7 +421,7 @@ def test_the_library_document_holds_every_create_model() -> None:
 
 
 def test_the_export_lists_the_create_module() -> None:
-    assert 'src.schemas.curation.library_create' in export.LIBRARY_MODEL_MODULES
+    assert set(export.LIBRARY_MODEL_MODULES) >= OWN_MODULES
 
 
 def test_the_typescript_has_every_create_model() -> None:

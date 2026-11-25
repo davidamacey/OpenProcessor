@@ -12,7 +12,7 @@ from _calendar_fakes import NO_SESSION, PROJECT, FakeTx
 from _calendar_sync_fakes import SyncRepo
 
 from src.core.exceptions import RequestRejectedError
-from src.schemas.curation.library_create import CalendarSourcesPatch
+from src.schemas.curation.library_calendar import CalendarSourcesPatch
 from src.services.library.calendar import sources
 
 

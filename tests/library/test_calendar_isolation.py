@@ -23,7 +23,7 @@ from src.db.repos import library_calendar as repo
 from src.db.session import async_session_factory
 from src.domain.calendar_events import change_of
 from src.domain.calendar_remote import RemoteCalendar
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_calendar import (
     CalendarEventsQuery,
     CalendarSourcesPatch,
     CalendarSourceToggle,

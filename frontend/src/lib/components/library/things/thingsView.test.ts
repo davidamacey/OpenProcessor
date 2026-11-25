@@ -10,6 +10,7 @@ const item = (id: string, group: string): MeaningItem => ({
   group,
   count: 1,
   count_capped: false,
+  threshold: 'measured',
 });
 
 describe('thingSections', () => {

@@ -22,7 +22,7 @@ from src.db.repos import library_calendar as repo
 from src.db.session import project_tx
 from src.domain.calendar_events import zone_of
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_calendar import (
     CalendarEventRow,
     CalendarEvents,
     CalendarEventsQuery,

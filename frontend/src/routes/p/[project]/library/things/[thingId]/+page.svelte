@@ -3,7 +3,4 @@
   import ThingPhotos from '$components/library/things/ThingPhotos.svelte';
 </script>
 
-<ThingPhotos
-  thingId={page.params.thingId ?? ''}
-  label={page.url.searchParams.get('label')}
-/>
+<ThingPhotos thingId={page.params.thingId ?? ''} />

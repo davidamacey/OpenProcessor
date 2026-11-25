@@ -1,5 +1,6 @@
-"""Wire models of the gallery's "create" phase: events, library settings, calendar, holidays,
-memories and their slideshow timeline, featured photos, music, renders, and things (meanings).
+"""Wire models of the gallery's "create" phase: events, library settings, memories and their
+slideshow timeline, featured photos, music, renders, and things (meanings). The calendar and the
+holidays are in ``library_calendar``.
 
 Spec: ``30_p2c_create.md`` section 7, with chapter 5's ``INTERFACE.md`` winning where they differ
 (sections 7, 8, 12 and 13): ids are wire ids, never integer keys; a memory carries a ``mood`` and
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, SecretStr, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
@@ -38,8 +39,6 @@ from src.schemas.curation.library_organise import (
 
 EventKind = Literal['event', 'trip']
 CalendarMatchState = Literal['suggested', 'accepted', 'rejected']
-CalendarProvider = Literal['google', 'ics_file', 'ics_url', 'caldav']
-CalendarStatus = Literal['active', 'needs_reauth', 'disabled']
 MemoryKind = Literal[
     'on_this_day',
     'trip',
@@ -72,10 +71,6 @@ MAX_TIMELINE_SHOTS = 500
 EVENT_ID = '7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21'
 MEMORY_ID = '2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32'
 MEANING_ID = '4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43'
-ACCOUNT_ID = '9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54'
-SOURCE_ID = 'a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65'
-MATCH_ID = 'b4d6f8a0-2c3e-4d7f-9a1b-3c5e7f9a1b76'
-CALENDAR_EVENT_ID = 'c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87'
 TRACK_ID = 'd6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98'
 RENDER_ID = 'e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9'
 JOB_ID = 'f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba'
@@ -252,210 +247,6 @@ class LibrarySettingsPatch(LibraryWire):
         return self
 
 
-# --- calendar ---------------------------------------------------------------------------
-
-
-class CalendarAccount(LibraryResponse):
-    """A connected calendar. It never carries a secret, a token or a key."""
-
-    model_config = example(
-        account_id=ACCOUNT_ID,
-        provider='google',
-        display_name='anna@example.org',
-        status='active',
-        last_sync_at='2026-11-24T06:00:00Z',
-        last_error=None,
-        sources_enabled=2,
-    )
-
-    account_id: str
-    provider: CalendarProvider
-    display_name: str
-    status: CalendarStatus
-    last_sync_at: str | None
-    last_error: str | None
-    sources_enabled: int = Field(description='How many of its calendars are switched on.')
-
-
-class CalendarLabels(LibraryResponse):
-    """The words of the calendar codes, keyed by code: an account kind, an account state, a match state."""
-
-    model_config = example(
-        providers={'google': 'Google'}, states={'active': 'On'}, match_states={'suggested': 'New'}
-    )
-
-    providers: dict[str, str]
-    states: dict[str, str]
-    match_states: dict[str, str]
-
-
-class CalendarAccounts(LibraryResponse):
-    model_config = example(
-        accounts=[sample(CalendarAccount)],
-        google_client_configured=True,
-        labels=sample(CalendarLabels),
-    )
-
-    accounts: list[CalendarAccount]
-    google_client_configured: bool = Field(
-        description='False until the owner has set the Google client; the screen then says so.'
-    )
-    labels: CalendarLabels
-
-
-class GoogleStartRequest(LibraryWire):
-    """``POST {L}/calendar/accounts/google/start``."""
-
-    model_config = example(account_id=None)
-
-    account_id: str | None = Field(default=None, description='Set to reconnect that account.')
-
-
-class OAuthStart(LibraryResponse):
-    model_config = example(
-        authorization_url='https://accounts.google.com/o/oauth2/v2/auth?client_id=x',
-        state='b7c1',
-        redirect_uri='http://127.0.0.1:41555',
-        expires_at='2026-11-24T09:10:00Z',
-        browser_hint='loopback',
-    )
-
-    authorization_url: str
-    state: str
-    redirect_uri: str
-    expires_at: str
-    browser_hint: Literal['loopback', 'paste']
-
-
-class GoogleCompleteRequest(LibraryWire):
-    """``POST {L}/calendar/accounts/google/complete``: `400 oauth_state_invalid` or
-    `400 oauth_scope_missing` when refused."""
-
-    model_config = example(redirected_url='http://127.0.0.1:41555/?state=b7c1&code=4%2F0A')
-
-    redirected_url: str = Field(min_length=1, max_length=4_000)
-
-
-class IcsUrlRequest(LibraryWire):
-    """``POST {L}/calendar/accounts/ics`` with a link instead of a file (a file is multipart)."""
-
-    model_config = example(url='https://calendar.example.org/anna.ics')
-
-    url: str = Field(min_length=1, max_length=2_000)
-
-
-class CaldavRequest(LibraryWire):
-    """``POST {L}/calendar/accounts/caldav``. The password is written once and never served."""
-
-    model_config = example(
-        server_url='https://dav.example.org/',
-        username='anna',
-        password='app-password',  # nosec B106  example value, not a credential
-    )
-
-    server_url: str = Field(min_length=1, max_length=2_000)
-    username: str = Field(min_length=1, max_length=200)
-    password: SecretStr = Field(min_length=1, max_length=500)
-
-
-class CalendarDisconnectQuery(LibraryWire):
-    """``DELETE {L}/calendar/accounts/{account_id}``."""
-
-    model_config = example(purge=False, dry_run=False)
-
-    purge: bool = Field(default=False, description='Also delete the stored events and matches.')
-    dry_run: bool = Field(default=False, description='Counts only: delete nothing.')
-
-
-class CalendarDisconnect(LibraryResponse):
-    model_config = example(revoked=True, n_events_deleted=0, n_matches_deleted=0)
-
-    revoked: bool
-    n_events_deleted: int
-    n_matches_deleted: int
-
-
-class CalendarSource(LibraryResponse):
-    model_config = example(
-        source_id=SOURCE_ID,
-        title='Family',
-        enabled=True,
-        time_zone='Europe/Lisbon',
-        last_synced_at='2026-11-24T06:00:00Z',
-    )
-
-    source_id: str
-    title: str
-    enabled: bool
-    time_zone: str
-    last_synced_at: str | None
-
-
-class CalendarSources(LibraryResponse):
-    model_config = example(sources=[sample(CalendarSource)])
-
-    sources: list[CalendarSource]
-
-
-class CalendarSourceToggle(LibraryWire):
-    model_config = example(source_id=SOURCE_ID, enabled=False)
-
-    source_id: str
-    enabled: bool
-
-
-class CalendarSourcesPatch(LibraryWire):
-    """``PATCH {L}/calendar/accounts/{account_id}/sources``."""
-
-    model_config = example(sources=[sample(CalendarSourceToggle)])
-
-    sources: list[CalendarSourceToggle] = Field(min_length=1, max_length=100)
-
-
-class CalendarEventsQuery(PageQuery):
-    """``GET {L}/calendar/events``: the window is `from` and `to`, ISO dates."""
-
-    model_config = ConfigDict(
-        extra='forbid',
-        json_schema_extra={'examples': [{'from': '2026-06-01', 'to': '2026-06-30', 'limit': 100}]},
-    )
-
-    from_: str = Field(alias='from', description='ISO date, inclusive.')
-    to: str = Field(description='ISO date, inclusive.')
-
-
-class CalendarEventRow(LibraryResponse):
-    model_config = example(
-        calendar_event_id=CALENDAR_EVENT_ID,
-        summary='Anna`s birthday',
-        start='2026-06-13',
-        end='2026-06-14',
-        all_day=True,
-        event_type='birthday',
-        source_title='Family',
-    )
-
-    calendar_event_id: str
-    summary: str = Field(description='Masked for a private entry.')
-    start: str = Field(description='A date for an all-day entry, else a local date-time.')
-    end: str | None
-    all_day: bool
-    event_type: str
-    source_title: str
-
-
-class CalendarEvents(CountedPage):
-    model_config = page_example(events=[sample(CalendarEventRow)])
-
-    events: list[CalendarEventRow]
-
-
-class CalendarMatchesQuery(PageQuery):
-    model_config = example(state='suggested', limit=50)
-
-    state: CalendarMatchState = 'suggested'
-
-
 class ReasonItem(LibraryResponse):
     """One served reason (a label and its value) for a match or a pick."""
 
@@ -463,57 +254,6 @@ class ReasonItem(LibraryResponse):
 
     label: str
     value: str
-
-
-class CalendarMatch(LibraryResponse):
-    model_config = example(
-        match_id=MATCH_ID,
-        calendar_event=sample(CalendarEventRow),
-        library_event=sample(EventCard),
-        score=0.87,
-        reasons=[sample(ReasonItem)],
-    )
-
-    match_id: str
-    calendar_event: CalendarEventRow
-    library_event: EventCard
-    score: float
-    reasons: list[ReasonItem]
-
-
-class CalendarMatches(CountedPage):
-    model_config = page_example(matches=[sample(CalendarMatch)])
-
-    matches: list[CalendarMatch]
-
-
-class CalendarMatchResult(LibraryResponse):
-    """The answer of `POST {L}/calendar/matches/{match_id}/accept` and `/reject`."""
-
-    model_config = example(state='accepted')
-
-    state: CalendarMatchState
-
-
-class HolidaysQuery(LibraryWire):
-    model_config = example(year=2026)
-
-    year: int = Field(ge=1900, le=2200)
-
-
-class Holiday(LibraryResponse):
-    model_config = example(date='2026-04-25', name='Freedom Day')
-
-    date: str
-    name: str
-
-
-class Holidays(LibraryResponse):
-    model_config = example(country='PT', subdivision=None, holidays=[sample(Holiday)])
-
-    country: str | None = Field(description='Null while no holiday country is set.')
-    subdivision: str | None
-    holidays: list[Holiday]
 
 
 # --- memories ---------------------------------------------------------------------------
@@ -916,6 +656,7 @@ class MeaningItem(LibraryResponse):
         group='theme',
         count=420,
         count_capped=False,
+        threshold='measured',
     )
 
     meaning_id: str
@@ -925,6 +666,10 @@ class MeaningItem(LibraryResponse):
     group: str
     count: int
     count_capped: bool = Field(description='More than `count`; the count stops at 10,000.')
+    threshold: Literal['measured', 'phrase_floor'] = Field(
+        description="`measured`: the thing's own threshold for the library's image model was used; "
+        "`phrase_floor`: it has none and the encoder's general limit was used."
+    )
 
 
 class MeaningsQuery(PageQuery):
@@ -948,7 +693,7 @@ class MeaningPage(LibraryResponse):
 class MeaningStatus(LibraryResponse):
     model_config = example(
         state='on',
-        reason='Meanings are measured for this library`s encoder.',
+        reason="Things are measured for this library's image model.",
         model='pe_core_l14_336@1',
         n_meanings=96,
         n_not_measured=4,

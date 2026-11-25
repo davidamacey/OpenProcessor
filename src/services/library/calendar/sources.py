@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from src.db.repos import library_calendar as repo
 from src.db.session import project_tx
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_calendar import (
     CalendarSource,
     CalendarSources,
     CalendarSourcesPatch,

@@ -25,6 +25,7 @@ PATHS = {
     'cluster_profile': f'{SCOPED}/cluster_profiles/schema',
     'assist_loop_preset': f'{SCOPED}/assist_loop_presets/schema',
     'near_dup_profile': f'{SCOPED}/near_dup_profiles/schema',
+    'meaning_set': f'{SCOPED}/meaning_sets/schema',
 }
 
 

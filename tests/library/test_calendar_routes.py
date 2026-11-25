@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from src.core.db_session import get_db
 from src.main import app
 from src.routers.curation import library_calendar as routes
-from src.schemas.curation.library_create import CalendarAccount
+from src.schemas.curation.library_calendar import CalendarAccount
 
 
 CANARY = 'CODE-CANARY-4Z'

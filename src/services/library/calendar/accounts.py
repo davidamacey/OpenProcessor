@@ -23,7 +23,7 @@ from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo
 from src.db.repos.library_calendar import Counts
 from src.db.session import project_tx
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_calendar import (
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,

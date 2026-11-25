@@ -8947,7 +8947,8 @@
             "kind": "theme",
             "label": "Beach",
             "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
-            "name": "beach"
+            "name": "beach",
+            "threshold": "measured"
           }
         ],
         "properties": {
@@ -8985,6 +8986,15 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "threshold": {
+            "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
+            "enum": [
+              "measured",
+              "phrase_floor"
+            ],
+            "title": "Threshold",
+            "type": "string"
           }
         },
         "required": [
@@ -8994,7 +9004,8 @@
           "kind",
           "group",
           "count",
-          "count_capped"
+          "count_capped",
+          "threshold"
         ],
         "title": "MeaningItem",
         "type": "object"
@@ -9017,7 +9028,8 @@
                 "kind": "theme",
                 "label": "Beach",
                 "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
-                "name": "beach"
+                "name": "beach",
+                "threshold": "measured"
               }
             ],
             "next_cursor": null
@@ -9099,7 +9111,7 @@
             "model": "pe_core_l14_336@1",
             "n_meanings": 96,
             "n_not_measured": 4,
-            "reason": "Meanings are measured for this library`s encoder.",
+            "reason": "Things are measured for this library's image model.",
             "state": "on"
           }
         ],

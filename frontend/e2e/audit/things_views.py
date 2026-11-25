@@ -108,7 +108,7 @@ def build() -> list[Any]:
         ),
         View(
             'library-thing-photos',
-            f'{url}/things/m-beach?label=Beach',
+            f'{url}/things/m-beach',
             (
                 State('full', things(), '[data-testid=photo-tile]'),
                 State(

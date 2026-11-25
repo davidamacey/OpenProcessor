@@ -8,14 +8,16 @@ import typing
 from _calendar_fakes import NO_SESSION, PROJECT, FakeRepo, FakeTx, secrets_folder
 
 from src.domain import calendar_words
-from src.schemas.curation import library_create as wire
+from src.schemas.curation import library_calendar as wire, library_create
 from src.services.library.calendar import accounts
 
 
 def test_every_code_of_the_wire_has_a_word_and_no_word_lacks_a_code() -> None:
     assert set(calendar_words.PROVIDER_LABELS) == set(typing.get_args(wire.CalendarProvider))
     assert set(calendar_words.STATE_LABELS) == set(typing.get_args(wire.CalendarStatus))
-    assert set(calendar_words.MATCH_STATE_LABELS) == set(typing.get_args(wire.CalendarMatchState))
+    assert set(calendar_words.MATCH_STATE_LABELS) == set(
+        typing.get_args(library_create.CalendarMatchState)
+    )
 
 
 def test_the_accounts_answer_carries_the_tables(tmp_path, monkeypatch) -> None:
