@@ -166,3 +166,46 @@ def test_the_document_is_the_wire_model() -> None:
 def test_a_document_round_trips_through_the_dataclasses() -> None:
     tl = build_timeline(_seeds(6), preset='square_1080p', title='Trip', music=_music(100.0))
     assert mt.Timeline.from_document(tl.as_document()) == tl
+
+
+def _six() -> mt.Timeline:
+    return build_timeline(
+        _seeds(6, chapter_every=3), preset='landscape_1080p', title='Trip', music=_music(100.0)
+    )
+
+
+def test_dropping_a_shot_closes_the_gap_and_keeps_the_rest_as_they_were() -> None:
+    tl = _six()
+    out = mt.drop_shots(tl, [True, True, False, True, True, True])
+    assert [i.image_id for i in out.items] == ['img-0', 'img-1', 'img-3', 'img-4', 'img-5']
+    gap = tl.items[2].duration_s
+    for before, after in zip(tl.items[3:], out.items[2:], strict=True):
+        assert after.start_s == pytest.approx(before.start_s - gap)
+        assert after.duration_s == before.duration_s
+    assert out.items[:2] == tl.items[:2]
+    for a, b in zip(out.items, out.items[1:], strict=False):
+        assert b.start_s == pytest.approx(a.start_s + a.duration_s)
+
+
+def test_a_dropped_chapter_start_hands_its_title_to_the_next_shot_of_the_chapter() -> None:
+    tl = _six()
+    assert tl.items[3].chapter_title == 'Part 1'
+    out = mt.drop_shots(tl, [True, True, True, False, True, True])
+    assert out.items[3].image_id == 'img-4'
+    assert out.items[3].chapter_title == 'Part 1'
+    assert (out.items[3].transition, out.items[3].transition_s) == ('dissolve', mt.DISSOLVE_S)
+
+
+def test_a_dropped_first_shot_leaves_a_dissolve_from_the_title_card() -> None:
+    out = mt.drop_shots(_six(), [False, True, True, True, True, True])
+    assert out.items[0].image_id == 'img-1'
+    assert out.items[0].transition == 'dissolve'
+    assert out.items[0].start_s == pytest.approx(out.title_card.duration_s)  # type: ignore[union-attr]
+    assert out.items[0].chapter_title == 'Part 0'
+
+
+def test_dropping_nothing_changes_nothing_and_a_wrong_length_is_refused() -> None:
+    tl = _six()
+    assert mt.drop_shots(tl, [True] * 6) == tl
+    with pytest.raises(ValueError, match='keep'):
+        mt.drop_shots(tl, [True] * 5)

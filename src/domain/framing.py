@@ -16,6 +16,10 @@ A matched cut is not marked either: two consecutive items of one chapter (the se
 ``chapter_title``) joined by ``cut``, both photos with a face. ``frame_timeline`` frames every such join
 so that the subject's centre and height line up across it (the thresholds of the evaluation, lane L-C5,
 ``scripts/bench/library_eval_framing.py``), and turns a join that cannot be aligned into a dissolve.
+
+A timeline served with shots left out (a photo a rule now covers) is framed again by
+``reframe_after_drop``, for the shots a person has not set only: a motion that differs from what the
+framing gives its shot is the person's and wins.
 """
 
 from __future__ import annotations
@@ -24,7 +28,16 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
-from src.domain.memory_timeline import DISSOLVE_S, FULL_FRAME, Motion, Preset, Rect, Shot, Timeline
+from src.domain.memory_timeline import (
+    DISSOLVE_S,
+    FULL_FRAME,
+    Motion,
+    Preset,
+    Rect,
+    Shot,
+    Timeline,
+    drop_shots,
+)
 
 
 if TYPE_CHECKING:
@@ -49,6 +62,8 @@ HEIGHT_RATIO: Final = (0.85, 1.18)
 """... and the subject's height in the frame changes by a ratio inside this range."""
 OBJECT_SHARE: Final = 0.5
 """An object box counts as one of the largest when its area is at least this share of the largest."""
+SAME_RECT: Final = 1e-6
+"""Two rectangles this close, on every side, are the same (a client may round what it saves)."""
 _EPS: Final = 1e-9
 _PRECISION: Final = 9
 
@@ -280,6 +295,68 @@ def _demote(shot: Shot, previous_s: float) -> Shot:
     return replace(
         shot, transition='dissolve', transition_s=min(DISSOLVE_S, round(previous_s / 2, 6))
     )
+
+
+def _same_motion(a: Motion, b: Motion) -> bool:
+    return all(
+        abs(x - y) <= SAME_RECT
+        for ra, rb in ((a.from_, b.from_), (a.to, b.to))
+        for x, y in zip(ra, rb, strict=True)
+    )
+
+
+def set_by_person(timeline: Timeline, subjects: Mapping[str, PhotoSubject]) -> list[bool]:
+    """Per item: whether its motion is not the one the framing gives it, so a person set it. A
+    timeline the framing made, or one whose motions a person left alone, has no such item."""
+    machine = frame_timeline(timeline, subjects)
+    return [
+        not _same_motion(s.motion, m.motion)
+        for s, m in zip(timeline.items, machine.items, strict=True)
+    ]
+
+
+def _matched(a: Shot, b: Shot, subjects: Mapping[str, PhotoSubject]) -> tuple[Rect, Rect] | None:
+    """The grown faces of two photos that are joined by a matched cut, else ``None``."""
+    sa, sb = subjects.get(a.image_id), subjects.get(b.image_id)
+    if b.chapter_title is not None or b.transition != 'cut' or sa is None or sb is None:
+        return None
+    fa, fb = face_union(sa), face_union(sb)
+    return None if fa is None or fb is None else (fa, fb)
+
+
+def reframe_after_drop(
+    timeline: Timeline, keep: Sequence[bool], subjects: Mapping[str, PhotoSubject]
+) -> Timeline:
+    """``timeline`` without the shots ``keep`` flags false, framed again where the person has not
+    decided.
+
+    A shot whose motion a person set (:func:`set_by_person`) keeps it: a person's motion wins. Every
+    other shot is framed as :func:`frame_timeline` frames the shorter timeline. A join that a drop made
+    (two shots that were not neighbours), or one next to a shot whose motion changed, and that is a
+    matched cut (see the module docstring), must still line up with the motions as they now stand; one
+    that does not becomes a dissolve, as in :func:`frame_timeline`.
+    """
+    preset: Preset = timeline.preset
+    by_person = set_by_person(timeline, subjects)
+    reduced = drop_shots(timeline, keep)
+    at = [i for i, held in enumerate(keep) if held]
+    fresh = frame_timeline(reduced, subjects)
+    items = [
+        shot if by_person[i] else replace(shot, motion=framed.motion)
+        for i, shot, framed in zip(at, reduced.items, fresh.items, strict=True)
+    ]
+    for j in range(1, len(items)):
+        faces = _matched(items[j - 1], items[j], subjects)
+        if faces is None:
+            continue
+        moved = any(not _same_motion(items[k].motion, reduced.items[k].motion) for k in (j - 1, j))
+        if at[j] == at[j - 1] + 1 and not moved:
+            continue
+        a = _frame_point(faces[0], items[j - 1].motion.to, preset)
+        b = _frame_point(faces[1], items[j].motion.from_, preset)
+        if not aligned(a, b):
+            items[j] = _demote(items[j], items[j - 1].duration_s)
+    return replace(reduced, items=tuple(items))
 
 
 def frame_timeline(timeline: Timeline, subjects: Mapping[str, PhotoSubject]) -> Timeline:

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import statistics
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 
@@ -165,6 +165,48 @@ class Timeline:
             if end is None
             else EndCard(lines=tuple(end['lines']), duration_s=end['duration_s']),
         )
+
+
+def drop_shots(timeline: Timeline, keep: Sequence[bool]) -> Timeline:
+    """``timeline`` without the shots whose ``keep`` flag is false (one flag per item).
+
+    What follows a dropped shot moves up by the time it held, so the items still abut (a gap a person
+    left on purpose is kept) and a cut that was on a beat stays on a beat. A dropped chapter start hands
+    its title, and the dissolve that came with it, to the next kept shot when that shot has no title of
+    its own; the first kept shot dissolves from the title card. Motions are not touched: see
+    ``src.domain.framing.reframe_after_drop``.
+
+    Raises:
+        ValueError: ``keep`` does not have one flag per item.
+    """
+    if len(keep) != len(timeline.items):
+        msg = f'keep needs one flag per item: {len(keep)} flags for {len(timeline.items)} items'
+        raise ValueError(msg)
+    kept: list[Shot] = []
+    removed = 0.0
+    owed: tuple[str, float] | None = None
+    for shot, held in zip(timeline.items, keep, strict=True):
+        if not held:
+            removed += shot.duration_s
+            if shot.chapter_title is not None:
+                owed = (shot.chapter_title, shot.transition_s)
+            continue
+        changes: dict[str, Any] = {'start_s': round(shot.start_s - removed, 6)}
+        if owed is not None and shot.chapter_title is None:
+            changes |= {'chapter_title': owed[0], 'transition': 'dissolve', 'transition_s': owed[1]}
+        owed = None
+        if not kept and timeline.title_card is not None and shot.transition == 'cut':
+            changes |= {
+                'transition': 'dissolve',
+                'transition_s': min(DISSOLVE_S, round(timeline.title_card.duration_s / 2, 6)),
+            }
+        placed = replace(shot, **changes)
+        if kept and placed.transition == 'dissolve':
+            placed = replace(
+                placed, transition_s=min(placed.transition_s, round(kept[-1].duration_s / 2, 6))
+            )
+        kept.append(placed)
+    return replace(timeline, items=tuple(kept))
 
 
 def _rect(values: Sequence[float]) -> Rect:

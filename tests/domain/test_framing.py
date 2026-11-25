@@ -7,6 +7,7 @@ The matched-cut and cut-face checks call the formulas of ``scripts/bench/library
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -15,7 +16,15 @@ import pytest
 from scripts.bench import library_eval_framing as ev
 from src.domain import framing
 from src.domain.framing import PhotoSubject, frame_timeline, grow_face, subject_box
-from src.domain.memory_timeline import FULL_FRAME, MusicSeed, ShotSeed, Timeline, build_timeline
+from src.domain.memory_timeline import (
+    FULL_FRAME,
+    Motion,
+    MusicSeed,
+    ShotSeed,
+    Timeline,
+    build_timeline,
+    drop_shots,
+)
 
 
 PRESETS = tuple(framing.PRESET_ASPECT)
@@ -225,6 +234,71 @@ def test_framing_twice_changes_nothing() -> None:
     timeline, subjects = _chapter(rng, 10, 'landscape_1080p')
     once = frame_timeline(timeline, subjects)
     assert frame_timeline(once, subjects) == once
+
+
+def _without(timeline: Timeline, *dropped: int) -> list[bool]:
+    return [i not in dropped for i in range(len(timeline.items))]
+
+
+def test_dropping_shots_of_an_unedited_timeline_frames_the_rest_as_a_fresh_timeline() -> None:
+    rng = random.Random(21)
+    timeline, subjects = _chapter(rng, 12, 'landscape_1080p', sides=(0.10, 0.12), near=True)
+    stored = frame_timeline(timeline, subjects)
+    keep = _without(stored, 3, 7)
+    out = framing.reframe_after_drop(stored, keep, subjects)
+    assert out == frame_timeline(drop_shots(stored, keep), subjects)
+    judged = 0
+    for prev, nxt in pairwise(out.items):
+        if nxt.chapter_title is None and nxt.transition == 'cut':
+            a = ev.subject_in_frame(
+                [list(f) for f in subjects[prev.image_id].faces],
+                list(prev.motion.to),
+                'landscape_1080p',
+            )
+            b = ev.subject_in_frame(
+                [list(f) for f in subjects[nxt.image_id].faces],
+                list(nxt.motion.from_),
+                'landscape_1080p',
+            )
+            assert ev.pair_matches(a, b), (a, b)
+            judged += 1
+    assert judged > 0
+
+
+def test_a_motion_the_person_set_survives_dropping_other_shots() -> None:
+    rng = random.Random(22)
+    timeline, subjects = _chapter(rng, 10, 'landscape_1080p', sides=(0.10, 0.12), near=True)
+    stored = frame_timeline(timeline, subjects)
+    edited = Motion((0.0, 0.0, 0.9, 0.9), (0.05, 0.05, 0.95, 0.95))
+    assert stored.items[5].motion != edited
+    items = list(stored.items)
+    items[5] = replace(items[5], motion=edited)
+    stored = replace(stored, items=tuple(items))
+    out = framing.reframe_after_drop(stored, _without(stored, 2), subjects)
+    assert [i.image_id for i in out.items][4] == 'p5'
+    assert out.items[4].motion == edited
+    fresh = frame_timeline(drop_shots(stored, _without(stored, 2)), subjects)
+    others = [(a, b) for a, b in zip(out.items, fresh.items, strict=True) if a.image_id != 'p5']
+    assert all(a.motion == b.motion for a, b in others if a.transition == b.transition)
+
+
+def test_the_join_a_drop_creates_between_shots_that_cannot_align_becomes_a_dissolve() -> None:
+    big = PhotoSubject(6000, 4000, faces=((0.1, 0.1, 0.9, 0.95),))
+    small = PhotoSubject(6000, 4000, faces=((0.45, 0.4, 0.5, 0.48),))
+    subjects = {'a': big, 'b': small, 'c': small}
+    seeds = [ShotSeed('a', 'c'), ShotSeed('b'), ShotSeed('c')]
+    stored = build_timeline(seeds, preset='landscape_1080p', title=None, music=MusicSeed('t'))
+    mine = Motion((0.0, 0.0, 1.0, 1.0), (0.0, 0.0, 1.0, 1.0))
+    items = list(stored.items)
+    items[0] = replace(items[0], motion=mine)
+    items[1] = replace(items[1], transition='cut')
+    items[2] = replace(items[2], transition='cut')
+    stored = replace(stored, items=tuple(items))
+    out = framing.reframe_after_drop(stored, [True, False, True], subjects)
+    assert [i.image_id for i in out.items] == ['a', 'c']
+    assert out.items[0].motion == mine
+    assert out.items[1].transition == 'dissolve'
+    assert out.items[1].start_s == stored.items[1].start_s
 
 
 def test_the_framing_modules_read_no_picture() -> None:
