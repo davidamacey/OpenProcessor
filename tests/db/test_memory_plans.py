@@ -51,6 +51,10 @@ LARGE = {
     'memory_member_details',
 }
 WHOLE_LIBRARY = {'month counts': {'photo_state'}}
+MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
+"""The statements that read the photos of one entity: its primary key prefix, or one of the two partial
+indexes that lead with ``entity_key`` and carry the statement's ``subject_kind = 'photo'``; each is
+bounded by the entity, and the planner takes whichever its statistics make cheaper."""
 MEMORIES = 2_000
 EVENTS = 300
 PEOPLE = 100
@@ -243,12 +247,12 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             where, params = e.where, e.params
             await step(
                 'eligible counts',
-                'pk_membership_state',
+                MEMBERS_OF_ENTITY,
                 reads.eligible_counts(session, project, events, where, params),
             )
             await step(
                 'eligible members',
-                'pk_membership_state',
+                MEMBERS_OF_ENTITY,
                 reads.eligible_members(session, project, events[:1], where, params, 5_000),
             )
             await step(
@@ -260,7 +264,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step('taken bounds', 'ix_photo_state_taken', reads.taken_bounds(session, project))
             page = await step(
                 'event rows',
-                'ix_event_details_range',
+                'ix_event_details_range|pk_event_details',
                 reads.event_rows(session, project, 'event', None, 500),
             )
             await step(
@@ -278,7 +282,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             )
             await step(
                 'photo weights',
-                'pk_photo_state',
+                'pk_photo_state|ix_photo_state_added',
                 reads.photo_weights(session, project, e.weight_sql, params, photos),
             )
             await step(
@@ -367,7 +371,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             )
             await step(
                 'members among',
-                'pk_membership_state',
+                MEMBERS_OF_ENTITY,
                 views.members_among(session, keys[0], photos),
             )
             await step(
