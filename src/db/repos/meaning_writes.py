@@ -39,7 +39,7 @@ WHERE project_id = :project AND subject_kind = 'photo' AND subject_key = ANY(:ph
   AND entity_key = ANY(:meanings)"""
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('meanings', type_=_KEYS))
 
-# B4 delete: whole primary keys (pk_entity_edges), the analyser included
+# B4 delete: whole primary keys, the analyser included; read by pk_entity_edges or ix_entity_edges_subject
 _DELETE = text(
     """DELETE FROM entity_edges e
 USING unnest(CAST(:entities AS bigint[]), CAST(:photos AS bigint[]), CAST(:analysers AS bigint[]))
