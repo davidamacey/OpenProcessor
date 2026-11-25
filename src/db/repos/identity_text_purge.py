@@ -73,15 +73,19 @@ PHOTO_PAGE: Final = text(
 # The items of the photos (ix_items_photo_key) in the purge's scope: every item when no class is
 # named, else an item whose class name (pk_item_state, project_classes) or detector proposal name
 # (uq_detections_item_analyser) is one of the lower-case ``classes``: the items the region stage
-# reads (``in_parent_classes``), whose boxes are the identity text the profile marks.
+# reads (``in_parent_classes``), whose boxes are the identity text the profile marks. The arrays are
+# cast: an empty list reaches the server with no type, and ``cardinality`` of an untyped parameter is
+# a polymorphic position PostgreSQL cannot resolve.
 SCOPED_ITEMS: Final = text(
-    'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.photo_key = ANY(:photos) '  # nosec B608
-    'AND (cardinality(:classes) = 0 '
+    'SELECT i.item_key FROM items i WHERE i.project_id = :project '  # nosec B608
+    'AND i.photo_key = ANY(CAST(:photos AS bigint[])) '
+    'AND (cardinality(CAST(:classes AS text[])) = 0 '
     'OR EXISTS (SELECT 1 FROM item_state s JOIN project_classes k '
     'ON k.project_id = s.project_id AND k.class_id = s.class_id '
-    'WHERE s.project_id = :project AND s.item_key = i.item_key AND lower(k.name) = ANY(:classes)) '
+    'WHERE s.project_id = :project AND s.item_key = i.item_key '
+    'AND lower(k.name) = ANY(CAST(:classes AS text[]))) '
     'OR EXISTS (SELECT 1 FROM detections d WHERE d.project_id = :project '
-    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(:classes))) '
+    'AND d.item_key = i.item_key AND lower(d.proposal_name) = ANY(CAST(:classes AS text[])))) '
     'ORDER BY i.item_key'
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('classes', type_=ARRAY(Text())))
 
