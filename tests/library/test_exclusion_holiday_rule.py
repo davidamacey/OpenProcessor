@@ -138,10 +138,12 @@ def test_a_library_that_cannot_name_the_holiday_refuses_the_rule(
     assert (raised.value.status_code, raised.value.detail['error']) == (status, code)
 
 
-def test_the_refusal_that_said_it_was_not_available_is_gone() -> None:
-    from src.schemas.curation.config_common import ErrorCode
-
-    assert 'holiday_rule_not_available' not in ErrorCode.__args__  # type: ignore[attr-defined]
+def test_the_refusal_that_said_it_was_not_available_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A holiday is a rule subject the library makes (it used to be refused outright)."""
+    made = _expand(monkeypatch, 'Christmas Day', country='PT')
+    assert set(made) == {'holiday', 'days'}
 
 
 def test_a_holiday_rule_is_served_without_its_days_and_labelled_by_its_name() -> None:
