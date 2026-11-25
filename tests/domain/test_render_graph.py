@@ -158,8 +158,8 @@ def test_the_crop_box_is_the_union_widened_outward_to_four_decimals() -> None:
 
 def test_the_encode_is_libx264_on_the_cpu_and_nvenc_with_a_card() -> None:
     built = g.build_graph(**_timeline())  # type: ignore[arg-type]
-    cpu = g.ffmpeg_command(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
-    gpu = g.ffmpeg_command(built, graph_file='graph.txt', output='out.mp4', encoder='hardware')
+    cpu = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
+    gpu = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='hardware')
     assert 'libx264' in cpu
     assert 'h264_nvenc' not in cpu
     assert 'h264_nvenc' in gpu
@@ -169,3 +169,21 @@ def test_the_encode_is_libx264_on_the_cpu_and_nvenc_with_a_card() -> None:
         assert command[command.index('-t') + 1] == '13.8'
         assert command[-1] == 'out.mp4'
         assert 'libfdk_aac' not in command
+
+
+def test_the_arguments_hold_no_program_and_no_global_flag_the_runner_adds() -> None:
+    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    command = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
+    assert command[0] == '-y'
+    for owned in ('ffmpeg', '-nostdin', '-hide_banner', '-loglevel', '-progress'):
+        assert owned not in command
+
+
+def test_every_input_allows_only_the_file_protocol() -> None:
+    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    command = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
+    assert len(built.inputs) >= 2
+    assert command.count('-protocol_whitelist') == command.count('-i') == len(built.inputs)
+    for words in built.inputs:
+        guarded = ['-protocol_whitelist', 'file', *words]
+        assert any(command[i : i + len(guarded)] == guarded for i in range(len(command)))

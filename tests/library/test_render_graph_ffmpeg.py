@@ -91,7 +91,12 @@ def test_a_four_shot_slideshow_with_cards_and_music_encodes_to_the_timeline_leng
     graph_file = tmp_path / 'graph.txt'
     graph_file.write_text(built.filter_complex, encoding='utf-8')
     out = str(tmp_path / 'out.mp4')
-    command = g.ffmpeg_command(built, graph_file=str(graph_file), output=out, encoder='cpu')
+    command = [
+        'ffmpeg',
+        '-v',
+        'error',
+        *g.ffmpeg_arguments(built, graph_file=str(graph_file), output=out, encoder='cpu'),
+    ]
     if _ffmpeg_major() < 7:  # `-/filter_complex` is FFmpeg 7.0; the graph text is the same
         at = command.index('-/filter_complex')
         command[at : at + 2] = ['-filter_complex', built.filter_complex]

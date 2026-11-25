@@ -227,5 +227,5 @@ _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos 
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.meanings_of_events  # src/db/repos/meaning_reads.py: the meanings of a batch of events (statement R6): first caller lane L-C7b (chapter 5); entry removed by that lane
 _.pick_track  # src/domain/music_pick.py: the default track of a memory: first caller lane L-C4b (the suggested-music route and the render job, same lane); entry removed by that lane
-_.ffmpeg_command  # src/services/library/render/ffmpeg_graph.py: the encode arguments: first caller lane L-C4b (the render job, same lane); entry removed by that lane
+_.ffmpeg_arguments  # src/services/library/render/ffmpeg_graph.py: the encode arguments: first caller lane L-C4b (the render job, same lane); entry removed by that lane
 _.shot_crop_box  # src/services/library/render/ffmpeg_graph.py: the box of a shot's file: first caller lane L-C4b (the shot crops, same lane); entry removed by that lane

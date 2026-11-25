@@ -359,15 +359,20 @@ def build_graph(
     )
 
 
-def ffmpeg_command(
-    graph: BuiltGraph, *, graph_file: str, output: str, encoder: Encoder, ffmpeg: str = 'ffmpeg'
+def ffmpeg_arguments(
+    graph: BuiltGraph, *, graph_file: str, output: str, encoder: Encoder
 ) -> list[str]:
-    """The argument list of the encode. The graph is read from ``graph_file`` (``-/filter_complex``,
-    FFmpeg 7.0 and later: a graph of hundreds of shots is longer than one argument may be);
-    ``-t`` bounds the output to the video's length, so the looped music cannot run on."""
-    command = [ffmpeg, '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-y']
+    """The arguments of the encode, for ``video.ffmpeg.run``, which adds the program and the global
+    flags (``-nostdin``, ``-loglevel``, ``-progress``).
+
+    The graph is read from ``graph_file`` (``-/filter_complex``, FFmpeg 7.0 and later: a graph of
+    hundreds of shots is longer than one argument may be); ``-t`` bounds the output to the video's
+    length, so the looped music cannot run on. Every input allows only the ``file`` protocol
+    (ffmpeg-protocols, "Protocol Options"): a render reads files the engine and this job wrote.
+    """
+    command = ['-y']
     for words in graph.inputs:
-        command += words
+        command += ['-protocol_whitelist', 'file', *words]
     command += ['-/filter_complex', graph_file, '-map', f'[{graph.video_label}]']
     if graph.audio_label is not None:
         command += ['-map', f'[{graph.audio_label}]', '-c:a', 'aac', '-b:a', AUDIO_BITRATE]
