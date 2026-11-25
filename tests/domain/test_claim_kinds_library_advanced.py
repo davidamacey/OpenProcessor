@@ -93,6 +93,13 @@ def test_each_builder_makes_a_human_claim_of_its_kind_that_round_trips(kind: Cla
     assert parse_payload(kind, payload_json(draft.payload)) == draft.payload
 
 
+def test_a_cleared_pick_is_a_stack_pick_claim_with_no_stack_that_round_trips() -> None:
+    draft = built.stack_pick_cleared(7, op_id=OP)
+    assert (draft.kind, draft.subject.photo_key, draft.op_id) == (ClaimKind.STACK_PICK_SET, 7, OP)
+    assert draft.payload == StackPickSet(group_id=None)
+    assert parse_payload(draft.kind, payload_json(draft.payload)) == draft.payload
+
+
 def test_the_subject_of_each_builder_is_the_key_it_was_given() -> None:
     assert BUILDERS[ClaimKind.EXCLUSION_FORCED]().subject.photo_key == 7
     assert BUILDERS[ClaimKind.STACK_PICK_SET]().subject.photo_key == 7

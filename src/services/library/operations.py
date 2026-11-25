@@ -45,10 +45,10 @@ _SORT_ID = 'library_operations'
 
 
 def is_stack_edit(params: Any) -> bool:
-    """A stack edit: undone by the stack's own walk, not by the photo claim walk. A make or a break
-    wrote pair claims and changed the groups of the duplicate run (neither is a photo claim); a pick
-    withdrew the pick before it, which the claim walk does not bring back."""
-    return isinstance(params, dict) and params.get('step') in ('make', 'unstack', 'top')
+    """A stack edit undone by the stack's own walk, not by the photo claim walk: a make or a break
+    wrote pair claims and changed the groups of the duplicate run (neither is a photo claim). A pick
+    (step ``top``) wrote photo claims only and is undone by the claim walk."""
+    return isinstance(params, dict) and params.get('step') in ('make', 'unstack')
 
 
 class OperationNotFoundError(Exception):

@@ -234,9 +234,9 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
                 repo.groups_needing_a_top(session, run, None, 500),
             )
             await step(
-                'live picks of a stack',
-                'ix_claims_photo',
-                repo.live_pick_claims(session, members, rows[0].lineage_id),
+                'picked photos of a stack',
+                'pk_photo_state',
+                repo.picked_photos(session, members, rows[0].lineage_id),
             )
             await step(
                 'groups holding photos',

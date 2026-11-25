@@ -125,6 +125,17 @@ def test_a_stack_pick_names_the_stack_and_the_newest_live_pick_decides() -> None
     assert fold_photo(CAPTURE, h.claims).stack_pick_group is None
 
 
+def test_a_cleared_stack_pick_ends_the_pick_and_its_withdraw_brings_the_pick_back() -> None:
+    h = History()
+    picked = h.add(ClaimKind.STACK_PICK_SET, StackPickSet(group_id=STACK_A))
+    cleared = h.add(ClaimKind.STACK_PICK_SET, StackPickSet(group_id=None))
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group is None
+    h.withdraw(cleared)
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group == STACK_A
+    h.withdraw(picked)
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group is None
+
+
 def test_trash_is_the_time_of_the_trashing_claim_and_untrash_clears_it() -> None:
     h = History()
     trashed = h.add(ClaimKind.TRASHED, Empty())

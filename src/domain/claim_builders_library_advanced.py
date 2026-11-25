@@ -61,6 +61,12 @@ def stack_pick_set(photo_key: int, *, group_id: uuid.UUID, op_id: str | None) ->
     return _photo_draft(ClaimKind.STACK_PICK_SET, photo_key, StackPickSet(group_id=group_id), op_id)
 
 
+def stack_pick_cleared(photo_key: int, *, op_id: str | None) -> ClaimDraft:
+    """A person chose another photo as the top of the stack: this one, picked before, is not any
+    more. Withdrawing the claim (the undo of the pick) makes the earlier pick stand again."""
+    return _photo_draft(ClaimKind.STACK_PICK_SET, photo_key, StackPickSet(group_id=None), op_id)
+
+
 def memory_state_set(entity_key: int, *, state: MemoryState, op_id: str | None) -> ClaimDraft:
     """A person saved or dismissed a memory, or put it back to suggested."""
     return _entity_draft(ClaimKind.MEMORY_STATE_SET, entity_key, MemoryStateSet(state=state), op_id)

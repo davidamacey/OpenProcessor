@@ -156,7 +156,7 @@ lower photo key. Each step is served as a reason (`GET {L}/stacks/{group_id}`: `
 each tier gave, `reasons`). The ranking is stored after each image-level duplicate run (an untouched group
 keeps its stored top) and when the culling profile is saved. `GET {L}/stacks` lists the stacks that hold two
 photos in view, largest first. `POST {L}/stacks/{group_id}/top` is a person's pick (kept by every re-run; the
-earlier pick is withdrawn in the same operation and written again by its undo; 409 `revision_conflict` against the stack's `revision`, an
+earlier pick is ended in the same operation and stands again when the operation is undone; 409 `revision_conflict` against the stack's `revision`, an
 operation of kind `stack_edit`); `POST .../keep_top` moves the other photos to the trash as one operation
 the library's undo takes back (no source file is touched; `dry_run` counts them). `POST {L}/stacks` makes a
 stack by hand from the named photos (the same `same` verdicts the Duplicates page writes) and answers it at

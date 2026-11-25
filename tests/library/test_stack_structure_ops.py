@@ -19,13 +19,13 @@ import pytest
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_stacks as repo
-from src.db.repos.claims import OperationClaim
 from src.db.repos.duplicate_verdicts import VerdictRow
 from src.domain import claim_builders
-from src.domain.claims import ClaimKind, SubjectKind
+from src.domain.claims import ClaimKind
 from src.schemas.curation.library_curate import StackMakeRequest
 from src.services.library import operations, stacks
 from src.services.near_duplicates import status
+from src.services.record.human import RevisionConflictError
 
 
 if TYPE_CHECKING:
@@ -264,85 +264,40 @@ async def test_the_groups_come_back_only_while_the_run_is_the_one_the_edit_was_m
     later.restored.assert_not_awaited()
 
 
-def test_the_library_undo_sends_every_stack_edit_to_the_stack_undo() -> None:
-    assert all(operations.is_stack_edit({'step': s}) for s in ('make', 'unstack', 'top'))
+def test_a_make_and_a_break_have_the_stack_undo_and_a_pick_the_claim_walk() -> None:
+    assert all(operations.is_stack_edit({'step': s}) for s in ('make', 'unstack'))
+    assert not operations.is_stack_edit({'step': 'top'})
     assert not operations.is_stack_edit({'step': 'other'})
     assert not operations.is_stack_edit({})
 
 
-# --- a pick: the undo brings back the pick the operation replaced ------------------------------------
+# --- a pick: the photo picked before is cleared in the same operation -------------------------------
 
 LINEAGE = uuid.UUID(int=5)
 
 
-def _pick_claim(claim_id: int, photo_key: int) -> OperationClaim:
-    return OperationClaim(claim_id, photo_key, None, None, SubjectKind.PHOTO)
-
-
-class _PickUndo:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, live: list[OperationClaim]) -> None:
-        self.applied = AsyncMock()
-        self.saved = AsyncMock()
-        monkeypatch.setattr(stacks, 'project_tx', _transaction)
-        monkeypatch.setattr(
-            stacks.claims_repo, 'live_claims_of_operation', AsyncMock(return_value=live)
-        )
-        monkeypatch.setattr(stacks, 'lock_gallery', AsyncMock())
-        monkeypatch.setattr(stacks, 'apply_gallery', self.applied)
-        monkeypatch.setattr(stacks, 'save_label_operation', self.saved)
-
-
-PICK_PARAMS = {
-    'step': 'top',
-    'n_photos': 1,
-    'lineage': str(LINEAGE),
-    'replaced': [{'photo_key': 5}],
-}
-
-
 @pytest.mark.asyncio
-async def test_undoing_a_pick_withdraws_it_and_writes_the_pick_it_replaced_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    undo = _PickUndo(monkeypatch, [_pick_claim(21, 7)])
-    assert await stacks.undo_edit(AsyncMock(), PROJECT, OP, PICK_PARAMS) == 1
-    call = undo.applied.await_args_list[0].kwargs
-    withdraw, again = call['claims']
-    assert (withdraw.kind, withdraw.withdraws_claim_id, withdraw.op_id) == (
-        ClaimKind.WITHDRAW,
-        21,
-        str(OP),
-    )
-    assert (again.kind, again.subject.photo_key, again.payload.group_id, again.op_id) == (
-        ClaimKind.STACK_PICK_SET,
-        5,
-        LINEAGE,
-        None,
-    )
-    assert call['scope'].photos == (5, 7)
-    assert undo.saved.await_args_list[0].kwargs['status'] == 'undone'
-
-
-@pytest.mark.asyncio
-async def test_a_pick_a_later_pick_already_replaced_leaves_the_one_live_pick_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    undo = _PickUndo(monkeypatch, [])
-    assert await stacks.undo_edit(AsyncMock(), PROJECT, OP, PICK_PARAMS) == 0
-    undo.applied.assert_not_awaited()
-    assert undo.saved.await_args_list[0].kwargs['status'] == 'undone'
-
-
-@pytest.mark.asyncio
-async def test_a_pick_records_the_picks_it_withdraws_on_its_operation(
+async def test_a_pick_clears_the_photos_picked_before_and_withdraws_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(stacks.photo_locks, 'lock_photos', AsyncMock())
-    monkeypatch.setattr(repo, 'live_pick_claims', AsyncMock(return_value=[(31, 5), (32, 6)]))
-    params: dict[str, Any] = {'step': 'top', 'n_photos': 1}
-    build = await stacks._pick_builder([1, 2, 3], LINEAGE, 2, 7, params)(AsyncMock(), str(OP))
+    monkeypatch.setattr(repo, 'picked_photos', AsyncMock(return_value=[2, 5, 6]))
+    build = await stacks._pick_builder([1, 2, 3, 5, 6], LINEAGE, 2, 7)(AsyncMock(), str(OP))
     drafts = build(SimpleNamespace(photos={1: 3, 2: 4}))  # type: ignore[arg-type]
-    assert [d.withdraws_claim_id for d in drafts[:2]] == [31, 32]
-    assert drafts[2].kind == ClaimKind.STACK_PICK_SET
-    assert params['replaced'] == [{'photo_key': 5}, {'photo_key': 6}]
-    assert params['lineage'] == str(LINEAGE)
+    assert [(d.kind, d.subject.photo_key, d.payload.group_id, d.op_id) for d in drafts] == [  # type: ignore[attr-defined]
+        (ClaimKind.STACK_PICK_SET, 5, None, str(OP)),
+        (ClaimKind.STACK_PICK_SET, 6, None, str(OP)),
+        (ClaimKind.STACK_PICK_SET, 2, LINEAGE, str(OP)),
+    ]
+    assert not any(d.kind is ClaimKind.WITHDRAW for d in drafts)
+
+
+@pytest.mark.asyncio
+async def test_a_pick_made_against_a_stale_revision_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stacks.photo_locks, 'lock_photos', AsyncMock())
+    monkeypatch.setattr(repo, 'picked_photos', AsyncMock(return_value=[]))
+    build = await stacks._pick_builder([1, 2], LINEAGE, 2, 99)(AsyncMock(), str(OP))
+    with pytest.raises(RevisionConflictError):
+        build(SimpleNamespace(photos={1: 3, 2: 4}))  # type: ignore[arg-type]

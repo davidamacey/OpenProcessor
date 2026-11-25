@@ -395,9 +395,11 @@ class ExclusionDecision(Payload):
 
 class StackPickSet(Payload):
     """The stack a photo is the chosen top of: the stack's ``lineage_id``, the id the wire serves as
-    ``group_id``."""
+    ``group_id``. ``None`` says the photo is no stack's top any more: a pick of another photo of the
+    stack writes it on the photo it replaces, so the newest live claim of each photo decides and
+    withdrawing the newer claim brings the older one back."""
 
-    group_id: uuid.UUID
+    group_id: uuid.UUID | None
 
 
 class MemoryStateSet(Payload):

@@ -265,15 +265,15 @@ async def test_a_second_pick_withdraws_the_first(world: dict[str, Any]) -> None:
     )  # fmt: skip
     assert marked == [(keys[2],)]
     async with async_session_factory()() as session, project_tx(session, world['project']):
-        live = await repo.live_pick_claims(session, [keys[0], keys[1], keys[2]], lineage)
-    assert [key for _claim, key in live] == [keys[2]]
+        picked = await repo.picked_photos(session, [keys[0], keys[1], keys[2]], lineage)
+    assert picked == [keys[2]]
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_undoing_a_pick_brings_back_the_pick_it_replaced(world: dict[str, Any]) -> None:
-    """Pick A, pick B, undo the second pick: A is the pick again, with one live pick claim. Undoing
-    the first pick then leaves the stack on its automatic top."""
+    """Pick A, pick B, undo the second pick: A is the pick again, and only A. Undoing the first
+    pick then leaves the stack on its automatic top."""
     (lineage, _) = _seed_run(world, [GROUP_A, GROUP_B])
     ids, keys, project = world['ids'], world['keys'], world['project']
     _sharpness(world, {0: 10.0, 1: 90.0, 2: 50.0})
@@ -294,8 +294,8 @@ async def test_undoing_a_pick_brings_back_the_pick_it_replaced(world: dict[str, 
     back = await _open(world, lineage)
     assert (back.top_source, back.top_image_id) == ('human', ids[keys[0]])
     async with async_session_factory()() as session, project_tx(session, project):
-        live = await repo.live_pick_claims(session, [keys[0], keys[1], keys[2]], lineage)
-    assert [key for _claim, key in live] == [keys[0]]
+        picked = await repo.picked_photos(session, [keys[0], keys[1], keys[2]], lineage)
+    assert picked == [keys[0]]
     await operations.undo_operation(project, ops[0])
     auto = await _open(world, lineage)
     assert (auto.top_source, auto.top_image_id) == ('auto', ids[keys[1]])
