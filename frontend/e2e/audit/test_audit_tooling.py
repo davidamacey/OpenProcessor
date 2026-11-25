@@ -97,6 +97,15 @@ def test_text_cut_hard_without_an_ellipsis_is_reported_even_with_a_tooltip(page)
     assert any('wider than its box' in f for f in failures_of(page, html))
 
 
+def test_a_field_whose_value_is_longer_than_its_box_is_not_clipped_text(page):
+    # A field scrolls its value; reading all of it is what focusing the field is for.
+    html = (
+        '<input aria-label="Description" value="A description far longer than its box" '
+        'style="width:60px;height:32px;text-overflow:ellipsis">'
+    )
+    assert not any('clipped' in f for f in failures_of(page, html))
+
+
 def test_a_drawing_surface_that_clips_its_picture_is_not_clipped_text(page):
     html = (
         '<div role="application" aria-label="Canvas" tabindex="0" '
