@@ -109,11 +109,18 @@ def _detection_key(row: Mapping[str, Any]) -> Any:
 
 
 def item_results(
-    item: SourceItem, rename: Rename, op_id: uuid.UUID, *, chosen: Mapping[str, Any] | None
+    item: SourceItem,
+    rename: Rename,
+    op_id: uuid.UUID,
+    *,
+    chosen: Mapping[str, Any] | None,
+    texts: bool,
 ) -> dict[str, list[Row]]:
     """The item's result rows by table, ready for the target (``item_key`` is added by the writer):
     every table but ``item_notes`` (see :func:`notes_of`), the chosen detection left out, and each
-    ``box_texts`` row keyed by ``box_id`` instead of the source's box key."""
+    ``box_texts`` row keyed by ``box_id`` instead of the source's box key. ``texts`` says whether
+    the target may store readings of text on an object (its mode, read once per job); when it may
+    not, no ``box_texts`` row is copied."""
     out: dict[str, list[Row]] = {}
     for table in ITEM_RESULT_MODELS:
         if table == 'item_notes':
@@ -126,19 +133,22 @@ def item_results(
         if rows:
             out[table] = rows
     box_ids = {r['box_key']: r['box_id'] for r in item.results.get('region_boxes', ())}
-    texts = [
+    readings = [
         {**_row(r), 'box_id': box_ids[r['box_key']]}
         for r in item.results.get('box_texts', ())
-        if r['box_key'] in box_ids
+        if texts and r['box_key'] in box_ids
     ]
-    if texts:
-        out['box_texts'] = texts
+    if readings:
+        out['box_texts'] = readings
     return out
 
 
-def found_object(item: SourceItem, rename: Rename, op_id: uuid.UUID) -> FoundObject | None:
+def found_object(
+    item: SourceItem, rename: Rename, op_id: uuid.UUID, *, texts: bool
+) -> FoundObject | None:
     """The item as an object a detector found, for ``attach``; ``None`` for an item with no
-    detection (the page writes such an item itself and gives it its rows by item key)."""
+    detection (the page writes such an item itself and gives it its rows by item key). ``texts`` is
+    as for :func:`item_results`."""
     chosen = chosen_detection(item)
     if chosen is None:
         return None
@@ -148,7 +158,7 @@ def found_object(item: SourceItem, rename: Rename, op_id: uuid.UUID) -> FoundObj
         crop_id=item.keys.crop_id,
         bbox=box,
         detection=_row(chosen),
-        results=item_results(item, rename, op_id, chosen=chosen),
+        results=item_results(item, rename, op_id, chosen=chosen, texts=texts),
     )
 
 

@@ -90,7 +90,7 @@ def test_a_detection_item_is_a_found_object_with_its_machine_rows_renamed() -> N
             'probe_predictions': [{'item_key': 1, 'class_name': 'car', 'class_id_hint': 11}],
         },
     )
-    found = found_object(entry, renamer(PER_SOURCE, IDS), OP)
+    found = found_object(entry, renamer(PER_SOURCE, IDS), OP, texts=True)
     assert found is not None
     assert (found.crop_id, found.bbox) == (crop(1), (0.1, 0.1, 0.5, 0.5))
     assert 'detection_key' not in found.detection
@@ -118,15 +118,30 @@ def test_an_opinion_whose_source_needs_an_operation_names_the_combines() -> None
            'class_id_hint': None, 'outcome': 'matched', 'op_id': uuid.UUID(int=1)}  # fmt: skip
     keep = {**row, 'source': 'vlm', 'op_id': uuid.UUID(int=1)}
     entry = item(1, results={'class_opinions': [row, keep]})
-    rows = item_results(entry, renamer(PER_SOURCE, IDS), OP, chosen=None)['class_opinions']
+    rows = item_results(entry, renamer(PER_SOURCE, IDS), OP, chosen=None, texts=True)[
+        'class_opinions'
+    ]
     assert [r['op_id'] for r in rows] == [OP, None]
+
+
+def test_no_reading_is_copied_when_the_target_may_not_store_text() -> None:
+    boxes = [{'box_key': 70, 'item_key': 1, 'box_id': 'b1', 'analyser_id': 5, 'region_seq': 1,
+              'bbox': [0, 0, 1, 1], 'state': 'proposed', 'import_id': None}]  # fmt: skip
+    texts = [{'box_key': 70, 'reader': 'ocr', 'analyser_id': 5, 'text': 'ZZ99QQ88'}]
+    entry = item(1, results={'region_boxes': boxes, 'box_texts': texts})
+    rename = renamer(PER_SOURCE, IDS)
+    kept = item_results(entry, rename, OP, chosen=None, texts=True)
+    held = item_results(entry, rename, OP, chosen=None, texts=False)
+    assert [r['text'] for r in kept['box_texts']] == ['ZZ99QQ88']
+    assert 'box_texts' not in held
+    assert [r['box_id'] for r in held['region_boxes']] == ['b1']  # the box itself is copied
 
 
 def test_an_item_no_detector_found_is_not_a_found_object_but_keeps_its_rows() -> None:
     drawn = item(1, results={'item_scores': [{'item_key': 1, 'kind': 'uniqueness', 'score': 0.5}]})
     rename = renamer(PER_SOURCE, IDS)
-    assert found_object(drawn, rename, OP) is None
-    assert item_results(drawn, rename, OP, chosen=None) == {
+    assert found_object(drawn, rename, OP, texts=True) is None
+    assert item_results(drawn, rename, OP, chosen=None, texts=True) == {
         'item_scores': [{'kind': 'uniqueness', 'score': 0.5}]
     }
 

@@ -141,7 +141,9 @@ def merge_writes(
                     rename=rename,
                 )
         else:
-            opinions = item_results(item, rename, op_id, chosen=None).get('class_opinions', [])
+            opinions = item_results(item, rename, op_id, chosen=None, texts=False).get(
+                'class_opinions', []
+            )
             if opinions:
                 out.results.append(
                     ResultWrite('class_opinions', [{**r, 'item_key': held.key} for r in opinions])

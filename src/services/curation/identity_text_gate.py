@@ -63,6 +63,17 @@ def _strip(claim: ClaimDraft) -> ClaimDraft:
     return claim
 
 
+async def texts_admitted(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether the project may store readings of text on an object now: its mode is not ``off``,
+    or its active profile does not mark its regions as such text."""
+    # record.context imports apply, which imports this module
+    from src.services.record.context import active_region_profile
+
+    mode = await project_mode(session, project)
+    marked = marks_identity_text(await active_region_profile(session, project))
+    return text_admitted(mode, marked=marked)
+
+
 async def admit(
     session: AsyncSession,
     project: uuid.UUID,
@@ -77,12 +88,7 @@ async def admit(
     """
     if not holds_reading(results, claims):
         return results, claims
-    # record.context imports apply, which imports this module
-    from src.services.record.context import active_region_profile
-
-    mode = await project_mode(session, project)
-    marked = marks_identity_text(await active_region_profile(session, project))
-    if text_admitted(mode, marked=marked):
+    if await texts_admitted(session, project):
         return results, claims
     kept_results = [r for r in results if r.table != BOX_TEXTS]
     return kept_results, [_strip(c) for c in claims]

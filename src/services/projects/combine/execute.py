@@ -28,6 +28,7 @@ from src.db.repos.records import get_label_operation, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
+from src.services.curation.identity_text_gate import texts_admitted
 from src.services.curation.next_steps import recluster_items
 from src.services.projects.combine import holdout, record_copy
 from src.services.projects.combine.mapping import CombineMapping
@@ -225,6 +226,7 @@ async def _run(
         proposed_analyser=await _proposed_analyser(target, job_id),
         dedup_iou=plan.request.dedup_iou,
         holdout=plan.request.holdout,
+        texts_admitted=await _target_admits_texts(target),
     )
     plans = [await plan_space_copy(s, target) for s in sources]
     cancelled, counts = await _copy_all(ctx, plan, page_ctx, plans)
@@ -238,6 +240,13 @@ async def _proposed_analyser(target: ProjectRecord, job_id: uuid.UUID) -> int:
     assert target.id is not None
     async with async_session_factory()() as session, project_tx(session, target.id):
         return await record_copy.proposed_analyser_id(session, job_id)
+
+
+async def _target_admits_texts(target: ProjectRecord) -> bool:
+    """The target's mode of text on an object, read once for the whole job."""
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        return await texts_admitted(session, target.id)
 
 
 async def _settle_quietly(settle: Callable[[bool], Awaitable[None]], ok: bool) -> None:
