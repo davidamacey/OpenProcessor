@@ -219,8 +219,14 @@ def _assign(w: PeopleWorld, photos: list[int]) -> None:
 
 
 def _candidate_faces(w: PeopleWorld) -> list[tuple[int, str]]:
+    """The candidates of this world's library: the database is shared with every other test's library."""
     return [
-        (int(r[0]), str(r[1])) for r in w.sql('SELECT face_key, evidence FROM exclusion_candidates')
+        (int(r[0]), str(r[1]))
+        for r in w.sql(
+            'SELECT face_key, evidence FROM exclusion_candidates WHERE project_id = %s '
+            'ORDER BY face_key',
+            w.project,
+        )
     ]
 
 

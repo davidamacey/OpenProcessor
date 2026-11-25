@@ -179,6 +179,29 @@ def _candidates(w: PeopleWorld, rule_id: str) -> list[tuple[int, str, float]]:
     ]
 
 
+def _candidate_rows(w: PeopleWorld) -> list[tuple[int, float]]:
+    """Every candidate of this world's library: the database holds the libraries of every other test."""
+    return [
+        (int(r[0]), float(r[1]))
+        for r in w.sql(
+            'SELECT candidate_key, score FROM exclusion_candidates WHERE project_id = %s '
+            'ORDER BY candidate_key',
+            w.project,
+        )
+    ]
+
+
+def _audit_states(w: PeopleWorld) -> list[str]:
+    """The sweep state of every audit row of this world's library, oldest first."""
+    return [
+        str(r[0])
+        for r in w.sql(
+            'SELECT sweep_state FROM exclusion_audit WHERE project_id = %s ORDER BY audit_key',
+            w.project,
+        )
+    ]
+
+
 def _swept(w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, rule_id: str) -> dict[str, Any]:
     async def space(_target: Target) -> ResolvedSpace:
         return _resolved(w)
@@ -292,15 +315,12 @@ def test_a_second_sweep_changes_nothing(w: PeopleWorld, monkeypatch: pytest.Monk
     put_faces(w, [(blend(look(0), look(5), pair.t_exclude + 0.1), 2)])
     rule = _make_rule(w, person)
     _swept(w, monkeypatch, rule)
-    first = w.sql('SELECT candidate_key, score FROM exclusion_candidates ORDER BY candidate_key')
+    first = _candidate_rows(w)
+    assert first
     again = _swept(w, monkeypatch, rule)
     assert again['written'] == 0
-    assert (
-        w.sql('SELECT candidate_key, score FROM exclusion_candidates ORDER BY candidate_key')
-        == first
-    )
-    audits = w.sql('SELECT sweep_state FROM exclusion_audit ORDER BY audit_key')
-    assert [a[0] for a in audits] == ['done', 'done']
+    assert _candidate_rows(w) == first
+    assert _audit_states(w) == ['done', 'done']
 
 
 @pytest.mark.db
@@ -317,7 +337,7 @@ def test_an_unfitted_face_model_leaves_a_failed_audit_row_and_no_candidate(
     with pytest.raises(JobFailedError):
         _swept(w, monkeypatch, rule)
     assert _candidates(w, rule) == []
-    assert [a[0] for a in w.sql('SELECT sweep_state FROM exclusion_audit')] == ['failed']
+    assert _audit_states(w) == ['failed']
 
 
 @pytest.mark.db
