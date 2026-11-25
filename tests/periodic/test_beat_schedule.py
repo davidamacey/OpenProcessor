@@ -7,10 +7,11 @@ https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
 from __future__ import annotations
 
 import pytest
+from celery.schedules import crontab
 
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
-from src.tasks.beat_schedule import build_schedule
+from src.tasks.beat_schedule import DAILY_EXPIRES_S, build_schedule
 
 
 EXPECTED = {
@@ -37,8 +38,10 @@ EXPECTED = {
     'library_places',
     'library_events',
     'library_calendar',
+    'library_memories',
     'project_size_reconcile',
 }
+AT_A_TIME_OF_DAY = {'library_memories'}
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +68,8 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
         assert ROUTES[entry['task']] == expected_queue, name
         limits = (3300, 3600) if name in ('db_backup', 'sum_drift_check') else (120, 150)
         assert (task.soft_time_limit, task.time_limit) == limits, name
-        assert entry['options'] == {'expires': entry['schedule']}, name
+        expires = DAILY_EXPIRES_S if name in AT_A_TIME_OF_DAY else entry['schedule']
+        assert entry['options'] == {'expires': expires}, name
 
 
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
@@ -104,3 +108,9 @@ def test_the_database_backup_is_scheduled_only_when_its_interval_is_set(
     assert build_schedule()['db_backup']['schedule'] == 6 * 3600.0
     monkeypatch.delenv('OP_DB_BACKUP_INTERVAL_H')
     assert 'db_backup' not in build_schedule()
+
+
+def test_the_memories_build_runs_every_night_at_three_utc() -> None:
+    entry = build_schedule()['library_memories']
+    assert entry['schedule'] == crontab(hour=3, minute=0)
+    assert entry['task'] == 'op.periodic.library_memories'

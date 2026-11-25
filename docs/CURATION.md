@@ -700,6 +700,37 @@ answers the counts a purge would delete, for the confirmation. `revoked: false` 
 reached: the local secret is gone either way, and you can remove the app in your Google account's
 security page.
 
+## Memories
+
+A library offers memories on its own: the photos of this day in earlier years, a trip, an event, a person through
+the years, and a full calendar month or year in review. Each memory has a title, a cover, chapters, a varied
+selection of the best photos and a mood that picks its music. Titles come from a shipped table of filled
+templates in the library's `language` (`examples/memory_titles/<language>.json`; no model writes one). Nothing
+that is not ready or that you excluded is ever in a memory: a photo that is not processed yet, is in the trash,
+archived or hidden, is a receipt or another utility photo, is below the culling profile's blur limit, is not the
+top of its stack, or is covered by a `block` or `hide` exclusion rule is left out, and the rules are applied
+again at every read, so a rule you add today removes the photo from memories you were already offered.
+
+A build is the job `library_memories_build`. It runs every night at 03:00 UTC for each library whose setting
+`memories_enabled` is on, and `POST {L}/memories/build` (optional `kinds`) starts it by hand (`409
+memories_disabled` while the setting is off, `409 job_busy` while a build runs). The build goes one memory kind
+at a time and writes whole memories, so a job that is stopped or killed starts again where it was. It rebuilds
+the memories it already made (their photos follow the rules and the library as they are now) and makes new
+ones: at most three a day, best score first, one of each kind, none that shares more than half of its photos
+with a saved or recently seen memory. Period memories are the exception: every full month with at least 80
+eligible photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once.
+These numbers are the fields of the config kind `memories_profile` (document `default`).
+
+`GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
+`dismissed`) and `kind`; each card carries the count and the cover of the photos it may show now, and the list
+marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
+chapters with their photos and the reasons each was chosen; `meanings` is empty until the meanings build serves
+them. `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
+operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes photos out (`memory_photos_remove`).
+Both are undoable and both stay when the memory is rebuilt: a rebuild never renames a memory you titled and
+never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
+revision_conflict`.
+
 ## Memory slideshow timeline
 
 A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,

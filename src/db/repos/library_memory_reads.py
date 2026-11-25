@@ -5,15 +5,14 @@ their bound ``params``), so no statement here decides eligibility itself.
 
 Statements and the index each uses (the plan tests are ``tests/db/test_memory_plans.py``):
 
-* ``eligible_keys``: ``photo_state`` primary key (``= ANY(:keys)``).
 * ``eligible_counts`` and ``eligible_members``: ``membership_state`` primary key (leading ``entity_key``),
   then ``photo_state`` primary key.
 * ``photos_in_ranges`` and ``month_counts``: ``ix_photo_state_taken (project_id, taken_local DESC, ...)``.
 * ``taken_bounds``: the same index, read as a min and a max.
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset); ``median_event_size``
   reads every event once.
-* ``photo_facts``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``, ``photo_signals`` and
-  ``ix_faces_photo_key`` with the primary key of ``face_state``.
+* ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``,
+  ``photo_signals`` and ``ix_faces_photo_key`` with the primary key of ``face_state``.
 """
 
 from __future__ import annotations
@@ -22,8 +21,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
-
-from src.db.queries.library_filter.exclusions import subset_sql
 
 
 if TYPE_CHECKING:
@@ -71,17 +68,31 @@ class PersonInPhoto:
     name: str | None
     photo_count: int
     area: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
 
 
-async def eligible_keys(
-    session: AsyncSession, where: Sequence[str], params: Mapping[str, Any], keys: Sequence[int]
-) -> list[int]:
-    """The keys of ``keys`` that pass ``where``, in the given order (one set read)."""
+async def photo_weights(
+    session: AsyncSession,
+    project: uuid.UUID,
+    weight_sql: str,
+    params: Mapping[str, Any],
+    keys: Sequence[int],
+) -> dict[int, float]:
+    """The weight of each photo as a memory's cover or key photo (``weight_sql`` of the eligibility:
+    1, or less when a show-less rule covers the photo), one primary-key read of ``photo_state``."""
     if not keys:
-        return []
-    found = await session.execute(text(subset_sql(where)), {**params, 'keys': sorted(set(keys))})
-    kept = {int(k) for k in found.scalars()}
-    return [k for k in keys if k in kept]
+        return {}
+    sql = (
+        f'SELECT s.photo_key, {weight_sql} AS weight FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        'WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) AND s.project_id = :project'
+    )
+    rows = await session.execute(
+        text(sql), {**params, 'keys': sorted(set(keys)), 'project': project}
+    )
+    return {int(r.photo_key): float(r.weight) for r in rows}
 
 
 async def eligible_counts(
@@ -267,7 +278,8 @@ async def people_of_photos(
         text(
             'SELECT f.photo_key, fs.person_entity_key AS person_key, es.name, '
             'es.member_count AS photo_count, '
-            '(f.bbox[3] - f.bbox[1]) * (f.bbox[4] - f.bbox[2]) AS area FROM faces f '
+            '(f.bbox[3] - f.bbox[1]) * (f.bbox[4] - f.bbox[2]) AS area, '
+            'f.bbox[1] AS x1, f.bbox[2] AS y1, f.bbox[3] AS x2, f.bbox[4] AS y2 FROM faces f '
             'JOIN face_state fs ON fs.face_key = f.face_key AND fs.person_state = ANY(:owning) '
             'JOIN entity_state es ON es.entity_key = fs.person_entity_key '
             'WHERE f.photo_key = ANY(CAST(:keys AS bigint[])) AND f.project_id = :project'

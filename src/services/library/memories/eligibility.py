@@ -21,16 +21,14 @@ from src.db.queries.library_filter import quality, stacks
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.queries.library_filter.visibility import visibility_clause
-from src.db.repos import library_memory_reads as reads
 from src.db.session import project_tx
-from src.domain.library_visibility import created_clauses
+from src.domain.library_visibility import created_clauses, show_less_weight
 from src.services.library import query
 from src.services.library.meanings.status import meanings_on
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +45,9 @@ class Eligibility:
 
     where: tuple[str, ...]
     params: dict[str, Any] = field(default_factory=dict)
+    weight_sql: str = '1.0'
+    """A number expression over ``photo_state s``: a photo a show-less rule covers weighs less as a
+    memory's cover or key photo (it is still eligible)."""
 
 
 async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
@@ -72,12 +73,5 @@ async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
             quality.condition('quality', 'is', 'ok', scope, b),
             stacks.condition('collapse_stacks', 'is', True, scope, b),
         ]
-    return Eligibility(tuple(where), dict(b.params))
-
-
-async def eligible_among(
-    session: AsyncSession, e: Eligibility, photo_keys: Sequence[int]
-) -> list[int]:
-    """The keys of ``photo_keys`` that are eligible, in the given order; the session is inside
-    ``project_tx``."""
-    return await reads.eligible_keys(session, e.where, e.params, photo_keys)
+        weight = show_less_weight(rules_of(scope), ExclusionSql(scope, b))
+    return Eligibility(tuple(where), dict(b.params), weight)

@@ -22,6 +22,7 @@ from src.config.task_routes import (
     library_calendar,
     library_erasure,
     library_events,
+    library_memories,
     library_metadata,
     library_organise,
     library_people,
@@ -75,6 +76,7 @@ _MODULES = (
     library_events,
     library_calendar,
     library_stack_rank,
+    library_memories,
 )
 
 

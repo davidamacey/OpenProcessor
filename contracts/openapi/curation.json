@@ -9725,7 +9725,8 @@
               "place_rules_enabled",
               "location_policy_drop",
               "text_rule_invalid",
-              "stack_too_large"
+              "stack_too_large",
+              "memories_disabled"
             ],
             "title": "Error",
             "type": "string"
@@ -29229,6 +29230,761 @@
         "title": "MediaTrashResponse",
         "type": "object"
       },
+      "Memories": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "memories": [
+              {
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "is_new": true,
+                "kind": "trip",
+                "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+                "mood": "warm",
+                "period_end": "2026-06-14",
+                "period_start": "2026-06-10",
+                "photo_count": 120,
+                "state": "suggested",
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCard"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "memories"
+        ],
+        "title": "Memories",
+        "type": "object"
+      },
+      "MemoriesBuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/build``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "kinds": [
+              "period"
+            ]
+          }
+        ],
+        "properties": {
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "on_this_day",
+                    "trip",
+                    "event",
+                    "person",
+                    "holiday",
+                    "birthday",
+                    "calendar",
+                    "theme",
+                    "prompt",
+                    "period"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All kinds when left out.",
+            "title": "Kinds"
+          }
+        },
+        "title": "MemoriesBuildRequest",
+        "type": "object"
+      },
+      "Memory": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}``.",
+        "examples": [
+          {
+            "chapters": [
+              {
+                "idx": 0,
+                "photos": [
+                  {
+                    "alt": "Photo of 14 June 2019 in Lisbon",
+                    "aspect": 1.5,
+                    "badges": [
+                      "location",
+                      "raw"
+                    ],
+                    "favourite": false,
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "pick": "none",
+                    "reasons": [
+                      {
+                        "label": "Photos inside the entry",
+                        "value": "92%"
+                      }
+                    ],
+                    "role": "cover",
+                    "taken_local": "2019-06-14T18:22:05",
+                    "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                    "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  }
+                ],
+                "title": "Arrival"
+              }
+            ],
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "is_new": true,
+            "kind": "trip",
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31
+              }
+            ],
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "mood": "warm",
+            "period_end": "2026-06-14",
+            "period_start": "2026-06-10",
+            "photo_count": 120,
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "revision": 4,
+            "state": "suggested",
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026",
+            "title_source": "template"
+          }
+        ],
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "is_new": {
+            "description": "Not seen yet: the list route sets it as seen.",
+            "title": "Is New",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meanings": {
+            "description": "What its first 200 photos match, best score first; `[]` while meanings are off.",
+            "items": {
+              "$ref": "#/components/schemas/EventMeaning"
+            },
+            "maxItems": 10,
+            "title": "Meanings",
+            "type": "array"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Picks the default music; null when none applies.",
+            "title": "Mood"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Send as `expected_revision` with a change.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_source": {
+            "enum": [
+              "calendar",
+              "holiday",
+              "birthday",
+              "vlm",
+              "template",
+              "user"
+            ],
+            "title": "Title Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "kind",
+          "title",
+          "subtitle",
+          "cover_url",
+          "period_start",
+          "period_end",
+          "photo_count",
+          "state",
+          "is_new",
+          "mood",
+          "chapters",
+          "title_source",
+          "reasons",
+          "meanings",
+          "revision"
+        ],
+        "title": "Memory",
+        "type": "object"
+      },
+      "MemoryCard": {
+        "additionalProperties": false,
+        "description": "One memory in a list.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "is_new": true,
+            "kind": "trip",
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "mood": "warm",
+            "period_end": "2026-06-14",
+            "period_start": "2026-06-10",
+            "photo_count": 120,
+            "state": "suggested",
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026"
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "is_new": {
+            "description": "Not seen yet: the list route sets it as seen.",
+            "title": "Is New",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Picks the default music; null when none applies.",
+            "title": "Mood"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "kind",
+          "title",
+          "subtitle",
+          "cover_url",
+          "period_start",
+          "period_end",
+          "photo_count",
+          "state",
+          "is_new",
+          "mood"
+        ],
+        "title": "MemoryCard",
+        "type": "object"
+      },
+      "MemoryChapter": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "idx": 0,
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "reasons": [
+                  {
+                    "label": "Photos inside the entry",
+                    "value": "92%"
+                  }
+                ],
+                "role": "cover",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "title": "Arrival"
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "idx": {
+            "title": "Idx",
+            "type": "integer"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "idx",
+          "title",
+          "caption",
+          "photos"
+        ],
+        "title": "MemoryChapter",
+        "type": "object"
+      },
+      "MemoryPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/memories/{memory_id}``: a stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 4,
+            "title": "Summer in Lisbon"
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suggested",
+                  "saved",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "MemoryPatch",
+        "type": "object"
+      },
+      "MemoryPhoto": {
+        "additionalProperties": false,
+        "description": "A photo of a memory, with its place in it.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "role": "cover",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "cover",
+              "key",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "role",
+          "caption",
+          "reasons"
+        ],
+        "title": "MemoryPhoto",
+        "type": "object"
+      },
+      "MemoryPhotosRemoveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/photos/remove``: answers the `Memory`.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "MemoryPhotosRemoveRequest",
+        "type": "object"
+      },
       "MemoryTimeline": {
         "additionalProperties": false,
         "description": "``GET {L}/memories/{memory_id}/timeline`` (and the answer of the `PUT`).",
@@ -38386,6 +39142,32 @@
           "query"
         ],
         "title": "ReadinessLink",
+        "type": "object"
+      },
+      "ReasonItem": {
+        "additionalProperties": false,
+        "description": "One served reason (a label and its value) for a match or a pick.",
+        "examples": [
+          {
+            "label": "Photos inside the entry",
+            "value": "92%"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "ReasonItem",
         "type": "object"
       },
       "RegionBatchWriteResponse": {
@@ -80046,6 +80828,360 @@
         "tags": [
           "Curation",
           "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories": {
+      "get": {
+        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now. A memory in the page is marked seen: `is_new`\nis what it was before this call.",
+        "operationId": "list_memories_curation_projects__project__library_memories_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "suggested",
+                    "saved",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "on_this_day",
+                    "trip",
+                    "event",
+                    "person",
+                    "holiday",
+                    "birthday",
+                    "calendar",
+                    "theme",
+                    "prompt",
+                    "period"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memories"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Memories",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/build": {
+      "post": {
+        "description": "Queue the memories build for `kinds` (all kinds when left out). 409 `memories_disabled` while the\nlibrary setting `memories_enabled` is off; 409 `job_busy` while a build runs.",
+        "operationId": "build_memories_curation_projects__project__library_memories_build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoriesBuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Memories",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}": {
+      "get": {
+        "description": "One memory with its chapters and photos (404 for an unknown one, or one with no photo the\nlibrary's rules let it show).",
+        "operationId": "get_memory_curation_projects__project__library_memories__memory_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memory",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      },
+      "patch": {
+        "description": "Rename or describe a memory, save it or dismiss it (`state`), as one operation `memory_edit` that\nundo takes back. 409 `revision_conflict` when `expected_revision` is behind.",
+        "operationId": "patch_memory_curation_projects__project__library_memories__memory_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Memory",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}/photos/remove": {
+      "post": {
+        "description": "Take photos out of a memory, as one operation `memory_photos_remove` that undo takes back. A\nphoto that is not in the memory is left alone; a rebuild never puts a removed photo back.",
+        "operationId": "remove_memory_photos_curation_projects__project__library_memories__memory_id__photos_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPhotosRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Memory Photos",
+        "tags": [
+          "Curation",
+          "Library memories"
         ]
       }
     },

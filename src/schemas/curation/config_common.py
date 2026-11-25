@@ -220,6 +220,8 @@ ErrorCode = Literal[
     'text_rule_invalid',
     # the library's stacks
     'stack_too_large',
+    # the library's memories
+    'memories_disabled',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

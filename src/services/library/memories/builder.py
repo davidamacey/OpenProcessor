@@ -1,0 +1,429 @@
+"""Building the memories of one kind: which candidates to make, which photos each holds, how it is titled.
+
+A build slice is one memory kind (:data:`~src.services.library.memories.candidates.PRODUCERS`). It reads
+the candidates under the eligibility rules as they stand now, rebuilds every memory it stored before
+(matched by its subject, so a person's edits stay folded over the new base and a killed run resumes), and
+makes new ones: the periods newest first up to the cap of suggested ones, every other kind by score, the
+best offer first, none that overlaps a saved or recently seen memory, within the day's budget of new
+memories. Each memory is read, planned and written on its own, so a run killed between two leaves only
+whole memories.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.db.repos import config as config_repo, library_memory_writes as writes, meaning_reads
+from src.db.repos.analysers import memories_analyser
+from src.db.session import async_session_factory, project_tx
+from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.memory_selection import Selection, select
+from src.domain.memory_titles import (
+    GROUP_SHARE,
+    PERSON_SHARE,
+    choose_variant,
+    load_templates,
+    plural,
+)
+from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.services.library import settings as library_settings
+from src.services.library.memories import periods, shots
+from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.store import MemoryPlan, write_memory
+from src.services.library.memories.title_sources import TitleFacts, title_of
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.library.meanings.document import LoadedSet
+    from src.services.library.memories.candidates import Producer
+    from src.services.library.memories.eligibility import Eligibility
+
+_LOG = logging.getLogger(__name__)
+GENERATOR_VERSION = 'memories/1'
+SHORTLIST_FACTOR = 4
+"""Candidates of one kind that get a full score (pools read) per memory the day's budget allows."""
+PROFILE_KIND = 'memories_profile'
+PROFILE_DOCUMENT = 'default'
+ENTITY_KINDS = ('trip', 'event')
+MEANING_KINDS = ('event_kind', 'theme')
+
+
+@dataclass(frozen=True)
+class KindResult:
+    kind: str
+    candidates: int
+    created: int
+    rebuilt: int
+
+
+class ProfileError(RuntimeError):
+    """The stored ``memories_profile`` no longer fits its model: nothing is built (fail closed)."""
+
+
+async def load_profile(session: AsyncSession, project: uuid.UUID) -> MemoriesProfileBody:
+    """The library's memories profile, the defaults while it never saved one.
+
+    Raises:
+        ProfileError: the stored document does not fit the body model.
+    """
+    doc = await config_repo.get_config(
+        session, project_id=project, kind=PROFILE_KIND, name=PROFILE_DOCUMENT
+    )
+    if doc is None:
+        return MemoriesProfileBody()
+    try:
+        return MemoriesProfileBody.model_validate(doc.body)
+    except ValueError as exc:
+        msg = f'the stored {PROFILE_KIND} {PROFILE_DOCUMENT!r} no longer fits its model'
+        raise ProfileError(msg) from exc
+
+
+def _weights(profile: MemoriesProfileBody) -> scoring.Weights:
+    w = profile.weights
+    return scoring.Weights(
+        w.size, w.people, w.novelty, w.occasion, w.quality, w.anniversary, w.recently_shown
+    )
+
+
+def _cheap_score(
+    c: Candidate,
+    profile: MemoriesProfileBody,
+    history: writes.KindHistory,
+    now: dt.datetime,
+) -> float:
+    """The score from the candidate's own facts alone: it ranks the candidates that get a full score."""
+    return scoring.score(
+        _scoring_facts(c, history, now), _weights(profile), shown_days=profile.surfacing.shown_days
+    )
+
+
+def _scoring_facts(
+    c: Candidate,
+    history: writes.KindHistory,
+    now: dt.datetime,
+    pool: shots.Pool | None = None,
+) -> scoring.Candidate:
+    people: list[scoring.Person] = []
+    top: list[float] = []
+    penalty = 0.0
+    if pool is not None and pool.shots:
+        people = [scoring.Person(p.photo_count, p.name is not None) for p in pool.people.values()]
+        top = [s.quality * s.weight for s in pool.shots]
+        penalty = sum(1 for s in pool.shots if s.weight < 1.0) / len(pool.shots)
+    seen = None if history.last_seen is None else (now - history.last_seen).total_seconds() / 86400
+    return scoring.Candidate(
+        n_eligible=c.n_eligible,
+        people=people,
+        novelty=1.0 if c.away_from_home else 0.0,
+        occasion=c.occasion,
+        top_quality=top,
+        years_ago=c.years_ago,
+        days_since_seen=seen,
+        n_dismissed_of_kind=history.n_dismissed,
+        show_less_penalty=penalty,
+    )
+
+
+async def _meaning_view(
+    session: AsyncSession, loaded: LoadedSet | None, c: Candidate
+) -> tuple[str | None, list[tuple[float, memory_mood.Mood | None]]]:
+    """The event kind (the best ``event_kind`` meaning of an event or trip) and the moods of the
+    meanings it matches, with their scores."""
+    if loaded is None or c.entity_key is None:
+        return None, []
+    rows = await meaning_reads.meanings_of_events(session, [c.entity_key])
+    moods: list[tuple[float, memory_mood.Mood | None]] = []
+    event_kind: str | None = None
+    for row in rows.get(c.entity_key, []):
+        if row.meaning_kind not in MEANING_KINDS:
+            continue
+        entry = loaded.entry(row.name)
+        moods.append((row.score, None if entry is None else entry.mood))
+        if event_kind is None and row.meaning_kind == 'event_kind':
+            event_kind = row.name
+    return event_kind, moods
+
+
+def _title_facts(
+    c: Candidate,
+    pool: shots.Pool,
+    chosen: Selection,
+    event_kind: str | None,
+    templates: Mapping[str, object],
+    language: str,
+) -> TitleFacts:
+    shares = shots.named_shares(pool, {p.shot.photo_key for p in chosen.picks})
+    facts = dict(c.facts)
+    if c.kind == 'period':
+        variant = str(c.facts['unit'])
+    elif c.kind == 'person' and c.facts.get('person'):
+        variant = 'person'
+    else:
+        variant = choose_variant(shares, str(c.facts['place']) if c.facts.get('place') else None)
+    often = [name for name, share in shares.items() if share >= GROUP_SHARE]
+    if often:
+        facts['people'] = often
+    top = [name for name, share in shares.items() if share >= PERSON_SHARE]
+    if top and 'person' not in facts:
+        facts['person'] = top[0]
+    return TitleFacts(facts, variant, event_kind, templates, language)
+
+
+def _chapter_titles(
+    chosen: Selection, title: str, templates: Mapping[str, object]
+) -> tuple[str, ...]:
+    first: dict[int, dt.datetime] = {}
+    for pick in chosen.picks:
+        first.setdefault(pick.chapter, pick.shot.taken)
+    if len(first) <= 1:
+        return tuple(title for _ in first)
+    months = templates['months']
+    names = [f'{months[t.month - 1]} {t.year}' for t in first.values()]  # type: ignore[index]
+    return tuple(
+        t.date().isoformat() if names.count(n) > 1 else n
+        for t, n in zip(first.values(), names, strict=True)
+    )
+
+
+async def _pool(
+    session: AsyncSession,
+    project: uuid.UUID,
+    c: Candidate,
+    e: Eligibility,
+    profile: MemoriesProfileBody,
+    existing: writes.StoredMemory | None,
+) -> shots.Pool:
+    keys = await shots.pool_keys(session, project, c, e)
+    if existing is not None and keys:
+        gone = await shots.removed_by_person(session, existing.entity_key, keys)
+        keys = [k for k in keys if k not in gone]
+    return await shots.shots_of(session, project, keys, e, profile)
+
+
+async def _plan(
+    session: AsyncSession,
+    ctx: BuildContext,
+    c: Candidate,
+    existing: writes.StoredMemory | None,
+    *,
+    history: writes.KindHistory,
+    loaded: LoadedSet | None,
+    templates: Mapping[str, object],
+    language: str,
+    now: dt.datetime,
+) -> MemoryPlan | None:
+    """The memory made from a candidate, or ``None`` when no eligible photo is left for it."""
+    profile = ctx.profile
+    pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
+    if not pool.shots:
+        return None
+    floor = profile.minimums.person_photos
+    important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
+    n = profile.selection
+    chosen = select(
+        pool.shots,
+        total=n.photos,
+        diversity=n.diversity,
+        max_chapters=n.max_chapters,
+        important=important,
+    )
+    event_kind, moods = await _meaning_view(session, loaded, c)
+    facts = _title_facts(c, pool, chosen, event_kind, templates, language)
+    title, source = await title_of(c, facts)
+    days = int(c.facts.get('days', 1))
+    return MemoryPlan(
+        candidate=c,
+        title=title,
+        title_source=source,
+        subtitle=plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None,
+        mood=memory_mood.mood_of(c.kind, meaning_moods=moods),
+        score=scoring.score(
+            _scoring_facts(c, history, now, pool),
+            _weights(profile),
+            shown_days=profile.surfacing.shown_days,
+        ),
+        selection=chosen,
+        chapter_titles=_chapter_titles(chosen, title, templates),
+        reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(chosen.picks)))),
+    )
+
+
+async def _offered_by_score(
+    session: AsyncSession,
+    ctx: BuildContext,
+    fresh: Sequence[Candidate],
+    *,
+    budget: int,
+    history: writes.KindHistory,
+    now: dt.datetime,
+) -> list[Candidate]:
+    """The new candidates to make: the best-scoring ones (a full score for a shortlist ranked by the
+    candidate's own facts), none that overlaps a saved or recently seen memory."""
+    if budget <= 0 or not fresh:
+        return []
+    profile = ctx.profile
+    ranked = sorted(fresh, key=lambda c: (-_cheap_score(c, profile, history, now), c.subject))
+    offers: list[scoring.Offer] = []
+    by_subject = {c.subject: c for c in ranked}
+    for c in ranked[: max(budget, 1) * SHORTLIST_FACTOR]:
+        pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, None)
+        if not pool.shots:
+            continue
+        full = scoring.score(
+            _scoring_facts(c, history, now, pool),
+            _weights(profile),
+            shown_days=profile.surfacing.shown_days,
+        )
+        offers.append(
+            scoring.Offer(c.subject, c.kind, full, frozenset(s.photo_key for s in pool.shots))
+        )
+    kept = await writes.kept_photo_sets(
+        session, ctx.project, now - dt.timedelta(days=profile.surfacing.shown_days)
+    )
+    picked = scoring.pick_offers(
+        offers, kept, limit=budget, max_overlap=profile.surfacing.max_overlap
+    )
+    return [by_subject[o.key] for o in picked]
+
+
+async def _stored(
+    session: AsyncSession, project: uuid.UUID, kind: str
+) -> dict[str, writes.StoredMemory]:
+    found: dict[str, writes.StoredMemory] = {}
+    after = None
+    while True:
+        page = await writes.stored_page(session, project, kind, after, 500)
+        found.update({s.subject: s for s in page if s.subject is not None})
+        if len(page) < 500:
+            return found
+        after = (page[-1].period_start, page[-1].entity_key)
+
+
+def _periods_to_make(
+    fresh: Sequence[Candidate], stored: Mapping[str, writes.StoredMemory], cap: int
+) -> list[Candidate]:
+    found = [
+        periods.Period(str(c.facts['unit']), c.period_start, c.period_end, c.n_eligible)
+        for c in fresh
+    ]
+    waiting = sum(1 for s in stored.values() if s.state == 'suggested')
+    taken = {(s.period_start, s.period_end) for s in stored.values()}
+    chosen = periods.to_offer(found, taken, max_suggested=cap, n_suggested=waiting)
+    wanted = {(p.start, p.end) for p in chosen}
+    return [c for c in fresh if (c.period_start, c.period_end) in wanted]
+
+
+@dataclass(frozen=True)
+class _Targets:
+    ctx: BuildContext
+    history: writes.KindHistory
+    templates: Mapping[str, object]
+    language: str
+    analyser_id: int
+    stored: Mapping[str, writes.StoredMemory]
+    todo: Sequence[Candidate]
+    n_candidates: int
+
+
+async def _targets(
+    project: uuid.UUID,
+    kind: str,
+    producer: Producer,
+    today: dt.date,
+    now: dt.datetime,
+) -> _Targets:
+    """Read what a slice needs and decide which candidates it makes: every stored one (a rebuild) and the
+    new ones the offer rules allow."""
+    async with async_session_factory()() as session:
+        e = await eligibility(session, project)
+    async with async_session_factory()() as session, project_tx(session, project):
+        profile = await load_profile(session, project)
+        values = await library_settings.read_values(session, project)
+        analyser_id = await memories_analyser(
+            session, version=GENERATOR_VERSION, params=profile.model_dump(mode='json')
+        )
+        ctx = BuildContext(project, profile, today, e)
+        candidates = await producer(session, ctx)
+        stored = await _stored(session, project, kind)
+        history = await writes.kind_history(session, project, kind)
+        rebuild = [c for c in candidates if c.subject in stored]
+        fresh = [c for c in candidates if c.subject not in stored]
+        if kind == 'period':
+            new = _periods_to_make(fresh, stored, profile.period_max_suggested)
+        else:
+            day_start = dt.datetime.combine(today, dt.time.min, tzinfo=dt.UTC)
+            spent = await writes.created_since(session, project, day_start)
+            new = await _offered_by_score(
+                session,
+                ctx,
+                fresh,
+                budget=profile.surfacing.max_new_per_day - spent,
+                history=history,
+                now=now,
+            )
+        return _Targets(
+            ctx,
+            history,
+            load_templates(values.language),
+            values.language,
+            analyser_id,
+            stored,
+            [*rebuild, *new],
+            len(candidates),
+        )
+
+
+async def build_kind(
+    project: uuid.UUID,
+    kind: str,
+    producer: Producer,
+    *,
+    loaded: LoadedSet | None,
+    now: dt.datetime,
+    cancelled: Callable[[], bool],
+) -> KindResult:
+    """Build the memories of one kind: rebuild the stored ones, make the new ones the rules offer."""
+    t = await _targets(project, kind, producer, now.date(), now)
+    created = rebuilt = 0
+    for c in t.todo:
+        if cancelled():
+            break
+        existing = t.stored.get(c.subject)
+        async with async_session_factory()() as session, project_tx(session, project):
+            plan = await _plan(
+                session,
+                t.ctx,
+                c,
+                existing,
+                history=t.history,
+                loaded=loaded,
+                templates=t.templates,
+                language=t.language,
+                now=now,
+            )
+        if plan is None:
+            continue
+        await write_memory(
+            project,
+            plan,
+            None if existing is None else existing.entity_key,
+            t.analyser_id,
+            GENERATOR_VERSION,
+        )
+        if existing is None:
+            created += 1
+        else:
+            rebuilt += 1
+    _LOG.info(
+        'memories %s: %d candidates, %d new, %d rebuilt', kind, t.n_candidates, created, rebuilt
+    )
+    return KindResult(kind, t.n_candidates, created, rebuilt)

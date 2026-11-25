@@ -36,6 +36,8 @@ LIBRARY_OPERATION_KINDS = (
     'exclusion_rule_delete',
     'memory_timeline_edit',
     'stack_edit',
+    'memory_edit',
+    'memory_photos_remove',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -119,6 +121,20 @@ def _stack_edit(params: Mapping[str, Any]) -> str:
     return template.format(photos=_photos(params))
 
 
+_MEMORY_STATE_WORDS: dict[str, str] = {
+    'saved': 'Saved a memory',
+    'dismissed': 'Dismissed a memory',
+    'suggested': 'Put a memory back among the suggestions',
+}
+
+
+def _memory_edit(params: Mapping[str, Any]) -> str:
+    """A change of state alone is named by the state; any other change (a title, a subtitle) is an edit."""
+    if set(params) - {'memory', 'state'}:
+        return 'Edited a memory'
+    return _MEMORY_STATE_WORDS.get(str(params.get('state')), 'Edited a memory')
+
+
 def _media(template: str) -> Sentence:
     def sentence(params: Mapping[str, Any]) -> str:
         n = photo_count(params)
@@ -150,6 +166,8 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
     MEMORY_TIMELINE_EDIT: _fixed("Edited a memory's slideshow"),
     'stack_edit': _stack_edit,
+    'memory_edit': _memory_edit,
+    'memory_photos_remove': _fixed('Removed {photos} from a memory'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no
