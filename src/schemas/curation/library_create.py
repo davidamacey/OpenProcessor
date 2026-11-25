@@ -582,6 +582,16 @@ class MusicTrackUpload(LibraryWire):
     attribution: str | None = Field(default=None, max_length=500)
     mood: Mood | None = None
 
+    @model_validator(mode='before')
+    @classmethod
+    def _the_file_part_is_not_a_form_field(cls, data: object) -> object:
+        """FastAPI validates a form model against every part of the request, the file included, so the
+        ``extra='forbid'`` of this model refused every upload (422 ``extra_forbidden`` on ``file``).
+        The file is its own parameter of the route; any other unknown field is still refused."""
+        if isinstance(data, dict) and 'file' in data:
+            return {name: value for name, value in data.items() if name != 'file'}
+        return data
+
 
 class MusicSuggested(LibraryResponse):
     """``GET {L}/memories/{memory_id}/music/suggested``."""

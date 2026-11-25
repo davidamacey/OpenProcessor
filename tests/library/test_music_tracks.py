@@ -9,10 +9,12 @@ import contextlib
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import pytest
 from _route_helpers import api_routes
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.testclient import TestClient
 
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
@@ -364,3 +366,32 @@ def test_the_upload_route_is_guarded_by_free_disk_space_and_takes_a_form() -> No
     route = _route('/music', 'POST')
     assert [d.call for d in route.dependant.dependencies if d.call is DISK_GUARD.dependency]
     assert {p.name for p in route.dependant.body_params} >= {'file', 'fields'}
+
+
+def test_a_multipart_upload_with_a_file_and_the_form_fields_is_accepted_and_an_unknown_field_is_not() -> (
+    None
+):
+    """The route's own signature (a file part and a form model) on a bare app: FastAPI hands the form
+    model every part, so the model itself must let the file part pass."""
+    probe = FastAPI()
+
+    @probe.post('/music')
+    async def upload(
+        file: Annotated[UploadFile, File()], fields: Annotated[MusicTrackUpload, Form()]
+    ) -> dict[str, str | None]:
+        return {'filename': file.filename, 'title': fields.title}
+
+    form = {
+        'title': 'Dawn',
+        'artist': 'A. Artist',
+        'licence': 'cc0',
+        'licence_url': 'https://example.org/cc0',
+    }
+    part = {'file': ('dawn.mp3', b'ID3', 'audio/mpeg')}
+    client = TestClient(probe)
+
+    ok = client.post('/music', files=part, data=form)
+    assert (ok.status_code, ok.json()) == (200, {'filename': 'dawn.mp3', 'title': 'Dawn'})
+    extra = client.post('/music', files=part, data={**form, 'loudness': '11'})
+    assert extra.status_code == 422
+    assert [e['loc'] for e in extra.json()['detail']] == [['body', 'loudness']]
