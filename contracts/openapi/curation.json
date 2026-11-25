@@ -28762,6 +28762,175 @@
         "title": "MediaTrashResponse",
         "type": "object"
       },
+      "MemoryTimeline": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/timeline`` (and the answer of the `PUT`).",
+        "examples": [
+          {
+            "beats": [
+              0.0,
+              0.5,
+              1.0,
+              1.5
+            ],
+            "preview_urls": {
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview"
+            },
+            "revision": 2,
+            "timeline": {
+              "end_card": {
+                "duration_s": 3.0,
+                "lines": [
+                  "Music: Dawn by A. Artist, CC0"
+                ]
+              },
+              "fps": 30,
+              "items": [
+                {
+                  "duration_s": 2.4,
+                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "motion": {
+                    "from": [
+                      0.0,
+                      0.05,
+                      1.0,
+                      0.95
+                    ],
+                    "to": [
+                      0.08,
+                      0.1,
+                      0.92,
+                      0.9
+                    ]
+                  },
+                  "start_s": 3.0,
+                  "transition": "dissolve",
+                  "transition_s": 0.5
+                }
+              ],
+              "music": {
+                "fade_in_s": 1.0,
+                "fade_out_s": 2.5,
+                "gain_db": -3.0,
+                "start_s": 0.0,
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              },
+              "preset": "landscape_1080p",
+              "title_card": {
+                "duration_s": 3.0,
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              },
+              "version": 1
+            }
+          }
+        ],
+        "properties": {
+          "beats": {
+            "description": "Beat times of the chosen track, in seconds.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Beats",
+            "type": "array"
+          },
+          "preview_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A served preview per `image_id`.",
+            "title": "Preview Urls",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/TimelineDocument",
+            "description": "Shots of photos no longer eligible are left out when served."
+          }
+        },
+        "required": [
+          "timeline",
+          "beats",
+          "preview_urls",
+          "revision"
+        ],
+        "title": "MemoryTimeline",
+        "type": "object"
+      },
+      "MemoryTimelineWrite": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/memories/{memory_id}/timeline``: 409 on a stale revision, 422 on a photo that is\nno longer eligible.",
+        "examples": [
+          {
+            "expected_revision": 2,
+            "timeline": {
+              "end_card": {
+                "duration_s": 3.0,
+                "lines": [
+                  "Music: Dawn by A. Artist, CC0"
+                ]
+              },
+              "fps": 30,
+              "items": [
+                {
+                  "duration_s": 2.4,
+                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "motion": {
+                    "from": [
+                      0.0,
+                      0.05,
+                      1.0,
+                      0.95
+                    ],
+                    "to": [
+                      0.08,
+                      0.1,
+                      0.92,
+                      0.9
+                    ]
+                  },
+                  "start_s": 3.0,
+                  "transition": "dissolve",
+                  "transition_s": 0.5
+                }
+              ],
+              "music": {
+                "fade_in_s": 1.0,
+                "fade_out_s": 2.5,
+                "gain_db": -3.0,
+                "start_s": 0.0,
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              },
+              "preset": "landscape_1080p",
+              "title_card": {
+                "duration_s": 3.0,
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              },
+              "version": 1
+            }
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/TimelineDocument"
+          }
+        },
+        "required": [
+          "timeline",
+          "expected_revision"
+        ],
+        "title": "MemoryTimelineWrite",
+        "type": "object"
+      },
       "MetadataOpResponse": {
         "additionalProperties": false,
         "description": "The answer of an edit: what a dry run would change, or the recorded operation.",
@@ -50393,6 +50562,161 @@
         "title": "TimelineBuckets",
         "type": "object"
       },
+      "TimelineDocument": {
+        "additionalProperties": false,
+        "description": "The stored edit: title card, shots, end card, music, preset.",
+        "examples": [
+          {
+            "end_card": {
+              "duration_s": 3.0,
+              "lines": [
+                "Music: Dawn by A. Artist, CC0"
+              ]
+            },
+            "fps": 30,
+            "items": [
+              {
+                "duration_s": 2.4,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion": {
+                  "from": [
+                    0.0,
+                    0.05,
+                    1.0,
+                    0.95
+                  ],
+                  "to": [
+                    0.08,
+                    0.1,
+                    0.92,
+                    0.9
+                  ]
+                },
+                "start_s": 3.0,
+                "transition": "dissolve",
+                "transition_s": 0.5
+              }
+            ],
+            "music": {
+              "fade_in_s": 1.0,
+              "fade_out_s": 2.5,
+              "gain_db": -3.0,
+              "start_s": 0.0,
+              "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+            },
+            "preset": "landscape_1080p",
+            "title_card": {
+              "duration_s": 3.0,
+              "subtitle": "5 days",
+              "title": "Lisbon, June 2026"
+            },
+            "version": 1
+          }
+        ],
+        "properties": {
+          "end_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineEndCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fps": {
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineShot"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineMusic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preset": {
+            "enum": [
+              "landscape_1080p",
+              "portrait_1080p",
+              "square_1080p"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "title_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineTitleCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "preset",
+          "fps",
+          "music",
+          "title_card",
+          "items",
+          "end_card"
+        ],
+        "title": "TimelineDocument",
+        "type": "object"
+      },
+      "TimelineEndCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 3.0,
+            "lines": [
+              "Music: Dawn by A. Artist, CC0"
+            ]
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines",
+          "duration_s"
+        ],
+        "title": "TimelineEndCard",
+        "type": "object"
+      },
       "TimelineLocate": {
         "additionalProperties": false,
         "examples": [
@@ -50417,6 +50741,98 @@
           "index"
         ],
         "title": "TimelineLocate",
+        "type": "object"
+      },
+      "TimelineMotion": {
+        "additionalProperties": false,
+        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised.",
+        "examples": [
+          {
+            "from": [
+              0.0,
+              0.05,
+              1.0,
+              0.95
+            ],
+            "to": [
+              0.08,
+              0.1,
+              0.92,
+              0.9
+            ]
+          }
+        ],
+        "properties": {
+          "from": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "From",
+            "type": "array"
+          },
+          "to": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "To",
+            "type": "array"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "TimelineMotion",
+        "type": "object"
+      },
+      "TimelineMusic": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "fade_in_s": 1.0,
+            "fade_out_s": 2.5,
+            "gain_db": -3.0,
+            "start_s": 0.0,
+            "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+          }
+        ],
+        "properties": {
+          "fade_in_s": {
+            "minimum": 0.0,
+            "title": "Fade In S",
+            "type": "number"
+          },
+          "fade_out_s": {
+            "minimum": 0.0,
+            "title": "Fade Out S",
+            "type": "number"
+          },
+          "gain_db": {
+            "title": "Gain Db",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "start_s",
+          "gain_db",
+          "fade_in_s",
+          "fade_out_s"
+        ],
+        "title": "TimelineMusic",
         "type": "object"
       },
       "TimelinePhotos": {
@@ -50496,6 +50912,137 @@
           "photos"
         ],
         "title": "TimelinePhotos",
+        "type": "object"
+      },
+      "TimelineShot": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 2.4,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion": {
+              "from": [
+                0.0,
+                0.05,
+                1.0,
+                0.95
+              ],
+              "to": [
+                0.08,
+                0.1,
+                0.92,
+                0.9
+              ]
+            },
+            "start_s": 3.0,
+            "transition": "dissolve",
+            "transition_s": 0.5
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "duration_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "motion": {
+            "$ref": "#/components/schemas/TimelineMotion"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "transition": {
+            "enum": [
+              "cut",
+              "dissolve"
+            ],
+            "title": "Transition",
+            "type": "string"
+          },
+          "transition_s": {
+            "minimum": 0.0,
+            "title": "Transition S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "image_id",
+          "start_s",
+          "duration_s",
+          "transition",
+          "transition_s",
+          "motion",
+          "chapter_title",
+          "caption"
+        ],
+        "title": "TimelineShot",
+        "type": "object"
+      },
+      "TimelineTitleCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 3.0,
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026"
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "subtitle",
+          "duration_s"
+        ],
+        "title": "TimelineTitleCard",
         "type": "object"
       },
       "Track": {
@@ -77659,6 +78206,120 @@
         "tags": [
           "Curation",
           "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}/timeline": {
+      "get": {
+        "description": "The slideshow timeline of a memory with the `revision` to edit against: the person's saved\nedit, or (revision 0) one built from the memory's photos. A shot whose photo an exclusion rule\nnow leaves out of created outputs is not served.",
+        "operationId": "get_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryTimeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memory Timeline",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      },
+      "put": {
+        "description": "Save the person's timeline, as one operation `memory_timeline_edit` that undo takes back.\n409 `revision_conflict` when `expected_revision` is not the timeline's revision; 422 when a\nphoto is not in the library or is left out of created outputs by an exclusion rule.",
+        "operationId": "put_memory_timeline_curation_projects__project__library_memories__memory_id__timeline_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryTimelineWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryTimeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Memory Timeline",
+        "tags": [
+          "Curation",
+          "Library memories"
         ]
       }
     },

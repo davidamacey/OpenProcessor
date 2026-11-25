@@ -213,15 +213,8 @@ _.exclusion_forced  # src/domain/claim_builders_library_advanced.py: claim build
 _.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.memory_state_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's saved or dismissed state: first caller lane L-C3a (chapter 5); entry removed by that lane
-_.memory_timeline_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's edited timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.build_timeline  # src/domain/memory_timeline.py: pure builder of a memory's slideshow timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.as_document  # src/domain/memory_timeline.py: the timeline as wire keys: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.from_document  # src/domain/memory_timeline.py: the timeline read back from a stored document: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.frame_timeline  # src/domain/framing.py: crop, pan and zoom and matched cuts of a timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.reframe_after_drop  # src/domain/framing.py: the framing of a timeline served with shots left out, a person's motion kept: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4b (chapter 5, the music lane builds the music seed); entry removed by that lane
 _.fits_preset  # src/domain/framing.py: the blurred-fill test the renderer reads: first caller lane L-C4b (chapter 5); entry removed by that lane
-_.photo_subjects  # src/services/library/memory_subjects.py: the stored boxes of a photo list: first caller lane L-C4a (chapter 5); entry removed by that lane
 _.show_less_weight  # src/domain/library_visibility.py: the weight of a photo a show-less exclusion rule covers, as a memory cover or key photo: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.score_photos  # src/domain/meanings.py: the scoring rule of the meanings build: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.matches  # src/domain/meanings.py: the match rule of one photo: first caller lane L-C7b (chapter 5); entry removed by that lane

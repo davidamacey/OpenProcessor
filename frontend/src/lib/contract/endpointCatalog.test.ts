@@ -622,8 +622,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/memories',
   'GET /library/memories/*',
   'PATCH /library/memories/*',
-  'GET /library/memories/*/timeline',
-  'PUT /library/memories/*/timeline',
   'GET /library/featured',
   'GET /library/music',
   'POST /library/music',

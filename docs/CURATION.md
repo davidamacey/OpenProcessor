@@ -652,6 +652,36 @@ calendars, entries and matches and answers how many it deleted. `dry_run=true` d
 answers the counts a purge would delete, for the confirmation. `revoked: false` means Google could not be
 reached: the local secret is gone either way, and you can remove the app in your Google account's
 security page.
+
+## Memory slideshow timeline
+
+A memory has a timeline a browser can play: a title card, shots (a photo, when it starts, how long it is held,
+a cut or a dissolve, a pan and zoom, an optional chapter title and caption), an end card for a track whose
+licence asks for a credit, and the music. The server builds it with pure code from the memory's photos and
+their stored boxes; no picture is opened.
+
+`GET {L}/memories/{memory_id}/timeline` answers the timeline, its `beats` (empty until a track's beat list
+exists: cuts are then placed by duration), a `preview_urls` entry per shot and its `revision`. A memory
+nobody has edited answers a timeline built on read at `revision` 0. A shot is held for 2, 4 or 8 beats of
+the track, whichever is closest to 2.25 seconds at its tempo (the longer on a tie), so every cut is on a
+beat; with no beats a shot is held 2.4 seconds. Each shot is framed so that no face is cut: a crop of the
+preset's shape that keeps every face with a margin, a slow pan and zoom of at most 12 percent inside it,
+and, when no crop can keep the faces, the whole photo on a blurred fill (`[0, 0, 1, 1]` for `from` and `to`).
+Two neighbouring shots of one chapter that are cut together and both hold a face are framed so the face
+stays in place across the cut; a join that cannot line up is a dissolve.
+
+`PUT {L}/memories/{memory_id}/timeline` saves the person's timeline, as one operation `memory_timeline_edit`
+that the operations list shows and its undo takes back (the previous timeline returns). Send the `revision` you
+read as `expected_revision`: another save in between answers `409 revision_conflict` (with
+`current_revision`), whatever else changed on the memory. A photo that is not in the library, or that an
+exclusion rule of level `block` or `hide` keeps out of created outputs, answers `422`.
+
+The saved timeline is the person's edit and is checked again at every read: a shot whose photo a rule now
+leaves out (or that was erased) is not served, the shots after it move up, and the shots that stay are framed
+again, except those whose pan and zoom the person set, which keep it. The stored edit and its `revision` do
+not change. Both routes answer `404` for a memory the library does not hold and `409 project_not_library`
+for a project that is not a library.
+
 ## Library settings
 
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
