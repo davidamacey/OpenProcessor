@@ -33,6 +33,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/near_dup_profiles',
     '/meaning_sets',
     '/culling_profiles',
+    '/memories_profiles',
     '/embedding',
     '/location_policy',
     '/library/media',

@@ -176,6 +176,7 @@ paths = [
   "/curation/projects/{project}/cluster_profiles/*",
   "/curation/projects/{project}/near_dup_profiles/*",
   "/curation/projects/{project}/culling_profiles/*",
+  "/curation/projects/{project}/memories_profiles/*",
   "/curation/projects/{project}/meaning_sets/*",
   "/curation/serving_profiles/*",
   "/curation/vlm/*",

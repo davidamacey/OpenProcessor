@@ -27,6 +27,7 @@ _COLLECTIONS = {
     'near_dup_profile': f'{SCOPED}/near_dup_profiles',
     'meaning_set': f'{SCOPED}/meaning_sets',
     'culling_profile': f'{SCOPED}/culling_profiles',
+    'memories_profile': f'{SCOPED}/memories_profiles',
 }
 
 
