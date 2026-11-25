@@ -60,6 +60,31 @@ def test_vlm_tier_writes_the_catalog_keys(shimmed: Shimmed) -> None:
     assert 'vlm' in env['COMPOSE_PROFILES'].split(',')
 
 
+def test_render_tier_turns_on_the_render_profile_and_pins_the_render_image(
+    shimmed: Shimmed,
+) -> None:
+    """The slideshow worker is in compose profile `render`; the tier is how an install gets it."""
+    result = configure(shimmed, tiers='render')
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    profiles = env['COMPOSE_PROFILES'].split(',')
+    assert 'render' in profiles
+    assert 'curation' not in profiles, 'render needs the core services only'
+    assert env['OP_LIBRARY_RENDER_IMAGE'].startswith('davidamacey/openprocessor-library-render@')
+
+
+def test_a_core_install_has_no_render_profile(shimmed: Shimmed) -> None:
+    assert configure(shimmed, tiers='core').returncode == 0
+    assert 'render' not in env_file(shimmed)['COMPOSE_PROFILES'].split(',')
+
+
+def test_the_help_and_the_unknown_tier_message_name_the_render_tier(shimmed: Shimmed) -> None:
+    result = dry(shimmed, tiers='nonesuch')
+    assert result.returncode == 2
+    assert 'render' in result.stderr.split('known:')[1]
+    assert 'cropwright,render' in shimmed.run(['--help']).stdout
+
+
 def test_vlm_tier_refused_where_no_tested_entry_fits(shimmed: Shimmed) -> None:
     shimmed.gpus('0, NVIDIA GeForce RTX 4090, 24564, 0, 8.9\n')
     result = dry(shimmed, tiers='vlm')

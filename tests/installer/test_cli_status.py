@@ -58,3 +58,15 @@ def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, i
     assert 'Triton (4600):    not part of this install' in out
     assert 'Grafana (4605):   not part of this install' in out
     assert 'API (4603):       healthy' in out
+    assert re.search(r'library-render:\s+not part of this install', out)
+
+
+def test_the_render_worker_is_listed_when_its_tier_is_installed(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.flag('services', 'postgres\napi\nlibrary-render\n')
+    done = cli(shimmed, inst, 'status')
+    assert done.returncode == 0, done.stderr
+    out = _plain(done.stdout)
+    assert not re.search(r'library-render:\s+not part of this install', out)
+    assert re.search(r'library-render:\s+not created', out)

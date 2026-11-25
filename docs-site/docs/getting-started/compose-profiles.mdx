@@ -22,6 +22,7 @@ Everything else is opt-in.
 | `vlm` | `vlm` (vLLM, OpenAI-compatible) | yes | `docker compose --profile vlm up -d` |
 | `training` | `curation-trainer`, `curation-mlflow` | the trainer | `docker compose --profile training up -d` |
 | `cropwright` | `cropwright` (the web UI; the installer's `cropwright` tier) | no | `docker compose --profile cropwright up -d` |
+| `render` | `library-render` (memory slideshow renders and music beat analysis; the installer's `render` tier) | NVENC on the media card, else CPU | `docker compose --profile render up -d library-render` |
 | `monitoring` | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `dcgm-exporter`, `valkey-exporter`, `flower` | no (DCGM reads all GPUs) | `docker compose --profile monitoring up -d` / `make up-monitoring` |
 | `benchmark` | `triton-sdk` (Triton client SDK image, idles for `perf_analyzer`) | no | `docker compose --profile benchmark up -d triton-sdk` |
 
