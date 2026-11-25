@@ -94,6 +94,8 @@ describe('BoxLayer', () => {
     expect(b.tagName).toBe('BUTTON');
     b.click();
     expect(onselect).toHaveBeenCalledWith('b');
+    // The audit reads this to know the box is as small as the object it marks, on purpose.
+    expect(b.getAttribute('data-target-size')).toBe('drawn');
   });
 
   it('region boxes only for the selected item by default', () => {

@@ -70,6 +70,52 @@ def test_text_wider_than_its_box_is_reported(page):
     assert any('wider than its box' in f for f in failures_of(page, html))
 
 
+ELLIPSIS_BOX = 'width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'
+
+
+def test_text_cut_with_an_ellipsis_and_a_tooltip_with_the_whole_text_is_not_reported(page):
+    # UX rule 6.2: cut text carries an ellipsis and a tooltip; that is the rule met, not broken.
+    html = (
+        f'<a href="/x" title="A label far longer than its box" style="display:block;{ELLIPSIS_BOX}">'
+        'A label far longer than its box</a>'
+        f'<div title="Another label far longer than its box" style="{ELLIPSIS_BOX}">'
+        '<span>Another label far longer than its box</span></div>'
+    )
+    assert not any('wider than its box' in f or 'clipped' in f for f in failures_of(page, html))
+
+
+def test_text_cut_with_an_ellipsis_and_a_tooltip_about_something_else_is_reported(page):
+    html = f'<div title="Open" style="{ELLIPSIS_BOX}">A label far longer than its box</div>'
+    assert any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_text_cut_hard_without_an_ellipsis_is_reported_even_with_a_tooltip(page):
+    html = (
+        '<div title="A label far longer than its box" '
+        'style="width:60px;overflow:hidden;white-space:nowrap">A label far longer than its box</div>'
+    )
+    assert any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_a_drawing_surface_that_clips_its_picture_is_not_clipped_text(page):
+    html = (
+        '<div role="application" aria-label="Canvas" tabindex="0" '
+        'style="width:100px;height:60px;overflow:hidden"><div style="width:400px;height:40px">'
+        'picture</div></div>'
+    )
+    assert not any('clipped' in f for f in failures_of(page, html))
+
+
+def test_a_target_the_size_of_a_drawn_box_is_not_reported_but_an_ordinary_one_is(page):
+    drawn = (
+        '<button data-target-size="drawn" aria-label="box" style="width:10px;height:12px"></button>'
+    )
+    assert not any('under 24' in f for f in failures_of(page, drawn))
+    assert any(
+        'under 24' in f for f in failures_of(page, drawn.replace('data-target-size="drawn"', ''))
+    )
+
+
 def test_a_page_wider_than_430_px_is_reported_only_at_430(page):
     wide = '<div style="width:900px;height:20px;background:#ccc">wide</div>'
     assert any('scrolls sideways' in f for f in failures_of(page, wide, 430))
