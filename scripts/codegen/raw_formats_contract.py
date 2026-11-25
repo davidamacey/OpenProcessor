@@ -6,7 +6,7 @@ decides by ExifTool's ``File:FileType`` (``native/op_media/src/preview.rs``, ``R
 two lists are the same names, the types in upper case: a suffix the front does not know would be
 listed by the library and then refused as "not a RAW", and a type the library does not list would
 never be read. ``native/op_media/tests/raw_formats.rs`` holds the Rust list to this file and
-``tests/test_raw_formats.py`` holds the Python one.
+``tests/domain/test_raw_formats.py`` holds the Python one.
 
 Usage:
 
