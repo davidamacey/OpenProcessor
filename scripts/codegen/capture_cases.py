@@ -35,6 +35,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+
+# a sibling module, imported the same way when this file runs as a script or is imported by the tests
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capture_raw_file_tags import RAW_FILE_TAGS
 
 
