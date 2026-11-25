@@ -45163,6 +45163,7 @@
             "dry_run": true,
             "n_items": 180,
             "n_left_out_by_rules": 0,
+            "n_left_out_trashed": 0,
             "n_photos": 120
           }
         ],
@@ -45200,6 +45201,12 @@
             "title": "N Left Out By Rules",
             "type": "integer"
           },
+          "n_left_out_trashed": {
+            "default": 0,
+            "description": "Photos of the selection that are in the trash: never sent.",
+            "title": "N Left Out Trashed",
+            "type": "integer"
+          },
           "n_photos": {
             "title": "N Photos",
             "type": "integer"
@@ -45211,6 +45218,7 @@
           "n_items",
           "classes",
           "n_left_out_by_rules",
+          "n_left_out_trashed",
           "job_id"
         ],
         "title": "SendToProjectResponse",

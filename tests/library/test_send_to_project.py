@@ -91,6 +91,38 @@ async def test_a_dry_run_counts_the_photos_the_target_lacks_and_the_classes_by_n
 
 
 @pytest.mark.asyncio
+async def test_a_trashed_photo_named_by_id_is_left_out_and_counted_a_hidden_one_is_sent(
+    world: RecordWorld,
+) -> None:
+    await _library(world)
+    await world.project('cars', ['car', 'truck'])
+    library = _id(world, 'lib')
+    ((low, high),) = sql(
+        world.pg,
+        'SELECT min(photo_key), max(photo_key) FROM photo_state WHERE project_id = %s',
+        library,
+    )
+    sql(
+        world.pg,
+        'UPDATE photo_state SET trashed_at = now() WHERE project_id = %s AND photo_key = %s',
+        library,
+        low,
+    )
+    sql(
+        world.pg,
+        'UPDATE photo_state SET hidden = true WHERE project_id = %s AND photo_key = %s',
+        library,
+        high,
+    )
+
+    answer = await send.send_to_project(
+        library, _request(world, ExistingProjectTarget(slug='cars'))
+    )
+
+    assert (answer.n_photos, answer.n_left_out_trashed, answer.n_left_out_by_rules) == (2, 1, 0)
+
+
+@pytest.mark.asyncio
 async def test_a_dry_run_without_items_counts_photos_only(world: RecordWorld) -> None:
     await _library(world)
     await world.project('cars', ['car'])
