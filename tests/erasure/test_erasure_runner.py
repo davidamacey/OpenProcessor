@@ -13,6 +13,7 @@ import datetime as dt
 import sys
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -494,6 +495,70 @@ def test_the_render_sweep_is_enqueued_only_when_its_kind_is_registered(
         assert kwargs['parent_job_id'] == job
     else:
         start.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ('status', 'code'), [(503, 'queue_unavailable'), (409, 'job_busy')], ids=['queue_down', 'busy']
+)
+def test_a_refused_render_sweep_start_does_not_fail_the_erase_and_is_logged(
+    status: int, code: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from src.services.jobs.service import rejection
+
+    start = AsyncMock(side_effect=rejection(status, code, 'refused'))
+    monkeypatch.setattr(runner, 'KINDS', {runner.RENDER_SWEEP: object()})
+    monkeypatch.setattr(runner, 'start_job', start)
+    monkeypatch.setattr(runner, 'async_session_factory', lambda: _Session)
+    job = uuid.uuid4()
+
+    with caplog.at_level('WARNING', logger=runner.logger.name):
+        asyncio.run(runner.sweep_renders(uuid.uuid4(), job))
+
+    start.assert_awaited_once()
+    assert f'render_sweep_deferred_to_tick job_id={job} status={status}' in caplog.text
+
+
+def test_the_tick_starts_the_sweep_a_refused_erase_start_left_to_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The erase's own start (key ``library_erasure:<job>``) failed; the tick starts a job of the same
+    kind under its slot key whenever a render with a file is left, so the sweep still runs."""
+    from src.services.periodic import library_render as tick
+
+    project = SimpleNamespace(
+        id=uuid.uuid4(), slug='memories', record=SimpleNamespace(kind='library')
+    )
+    started: list[tuple[Any, str, str]] = []
+
+    async def start(project_id: Any, kind: str, key: str, **_: Any) -> bool:
+        started.append((project_id, kind, key))
+        return True
+
+    async def files_page(*_a: Any, **_k: Any) -> list[int]:
+        return [1]
+
+    async def for_each(_lock: int, body: Any, *, task: str) -> None:
+        await body(project)
+
+    class _Tx:
+        def __init__(self, *_a: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(tick, 'for_each_project', for_each)
+    monkeypatch.setattr(tick, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(tick, 'project_tx', _Tx)
+    monkeypatch.setattr(tick.renders, 'files_page', files_page)
+    monkeypatch.setattr(tick, 'start_job_or_busy', start)
+
+    asyncio.run(tick.tick(now=6000.0))
+
+    assert started == [(project.id, runner.RENDER_SWEEP, 'library_render_sweep:memories:10')]
 
 
 @pytest.mark.db

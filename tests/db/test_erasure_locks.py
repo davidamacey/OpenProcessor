@@ -24,7 +24,7 @@ from src.services.erasure import files, runner
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 TIMEOUT_S = 120
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'broker')]
 
 
 def _job(pg: Any, project: uuid.UUID) -> uuid.UUID:

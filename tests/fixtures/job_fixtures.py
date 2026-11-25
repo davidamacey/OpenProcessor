@@ -115,7 +115,9 @@ class FakeProducer:
 
 
 @pytest.fixture
-def producer(monkeypatch: pytest.MonkeyPatch, kinds: dict[str, JobKind]) -> FakeProducer:
+def broker(monkeypatch: pytest.MonkeyPatch) -> FakeProducer:
+    """The recording fake producer without the test kinds: for a test that starts a real kind (an
+    erase starts ``library_render_sweep``) and must never reach a broker."""
     fake = FakeProducer()
     monkeypatch.setattr(task_queue, 'producer_app', lambda: fake)
 
@@ -128,6 +130,12 @@ def producer(monkeypatch: pytest.MonkeyPatch, kinds: dict[str, JobKind]) -> Fake
         task_queue, 'clear_queued', lambda job_id: fake.calls.append(('clear', job_id))
     )
     return fake
+
+
+@pytest.fixture
+def producer(broker: FakeProducer, kinds: dict[str, JobKind]) -> FakeProducer:
+    """``broker`` with the test kinds registered."""
+    return broker
 
 
 @pytest.fixture

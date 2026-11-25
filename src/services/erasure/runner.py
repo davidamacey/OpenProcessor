@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import logging
 import socket
 import uuid
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
 from src.config.job_kinds import KINDS
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import erased_originals, erasure as repo, privacy_purges
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
@@ -56,6 +58,8 @@ if TYPE_CHECKING:
 
     from src.db.repos.projects import ProjectRow
     from src.tasks.runtime.context import JobContext
+
+logger = logging.getLogger(__name__)
 
 CHUNK = 1_000
 ACTOR = 'erasure_runner'
@@ -482,18 +486,28 @@ async def erase_identity_text(job_id: uuid.UUID, project_id: uuid.UUID) -> Erasu
 
 async def sweep_renders(project_id: uuid.UUID, job_id: uuid.UUID) -> None:
     """After a photo erase, start chapter 5's sweep of rendered text that may name an erased photo,
-    only when its job kind is registered (chapter 4 has none); once per erase job."""
+    only when its job kind is registered (chapter 4 has none); once per erase job.
+
+    The erased rows are committed by now, so a refused start (a queue that is down answers 503
+    ``queue_unavailable`` and fails the new row; a sweep already live answers 409 ``job_busy``) never
+    fails the erase: the 10-minute ``op.periodic.library_render_sweep`` tick starts the sweep from the
+    render files that are left, under its own slot key."""
     if RENDER_SWEEP not in KINDS:
         return
     async with async_session_factory()() as session:
-        await start_job(
-            session,
-            RENDER_SWEEP,
-            project_id,
-            idempotency_key=f'library_erasure:{job_id}',
-            requested_by=ACTOR,
-            parent_job_id=job_id,
-        )
+        try:
+            await start_job(
+                session,
+                RENDER_SWEEP,
+                project_id,
+                idempotency_key=f'library_erasure:{job_id}',
+                requested_by=ACTOR,
+                parent_job_id=job_id,
+            )
+        except RequestRejectedError as exc:
+            logger.warning(
+                'render_sweep_deferred_to_tick job_id=%s status=%s', job_id, exc.status_code
+            )
 
 
 async def erase_project_files(project_key: int) -> None:
