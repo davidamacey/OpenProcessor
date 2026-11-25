@@ -6,7 +6,7 @@ use frame_engine::photo::cut::{plain_boxes, variant_rect};
 use frame_engine::photo::derived_files::{
     RENDITIONS, box_id, crop_name, rendition_file_name, variant,
 };
-use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
+use op_storage::keys::{ContentHash, DerivedKind, ImageId, ProjectId, StorageKey};
 use serde_json::Value;
 
 const CASES: &str = include_str!(concat!(
@@ -132,6 +132,32 @@ fn the_rendition_table_is_the_pinned_one() {
             case["quality"].as_u64().unwrap()
         );
         assert_eq!(text(case, "file_name"), rendition_file_name(&rendition));
+    }
+}
+
+#[test]
+fn every_raw_preview_key_is_the_one_python_names_without_its_root() {
+    let all = cases();
+    let previews = list(&all, "raw_previews");
+    assert!(previews.len() >= 6, "{} cases", previews.len());
+    for case in previews {
+        let hex = text(case, "sha256");
+        let digest: [u8; 32] = std::array::from_fn(|i| {
+            u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("a hex byte")
+        });
+        let project = ProjectId(case["project_key"].as_i64().expect("a key"));
+        let key = StorageKey::raw_preview(project, &ContentHash(digest));
+        assert_eq!(key.as_str(), text(case, "rust_key"), "{case}");
+        assert_eq!(
+            key.as_str(),
+            format!("projects/{project}/derived/{}", text(case, "path")),
+            "{case}"
+        );
+        assert_eq!(
+            format!("store/{}", key.as_str()),
+            text(case, "python_key"),
+            "{case}"
+        );
     }
 }
 

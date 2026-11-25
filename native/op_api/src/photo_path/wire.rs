@@ -23,6 +23,10 @@ pub enum ErrorKind {
     NotAllowed,
     /// The store holds something else under the key (another size).
     Conflict,
+    /// `raw_preview`: ExifTool does not find a camera RAW in the file's content.
+    NotARaw,
+    /// `raw_preview`: the RAW carries no JPEG picture (or one that is not a JPEG of its stated size).
+    NoEmbeddedJpeg,
     /// Any other failure; the detail is the cause's text, never a credential.
     Failed,
 }
@@ -113,6 +117,8 @@ mod tests {
             (ErrorKind::TooLarge, "too_large"),
             (ErrorKind::NotAllowed, "not_allowed"),
             (ErrorKind::Conflict, "conflict"),
+            (ErrorKind::NotARaw, "not_a_raw"),
+            (ErrorKind::NoEmbeddedJpeg, "no_embedded_jpeg"),
             (ErrorKind::Failed, "failed"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), code);

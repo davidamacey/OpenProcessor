@@ -25,8 +25,13 @@ if TYPE_CHECKING:
 CROPS = 'crops'
 THUMBS = 'thumbs'
 
+#: The JPEG a camera RAW carries, kept once per RAW content (``raw_preview_path``).
+RAW_PREVIEWS = 'raw_previews'
+
 #: A photo's wire id.
 IMAGE_ID = re.compile(r'[0-9a-f]{32}')
+#: A content hash as the store names an original.
+SHA256 = re.compile(r'[0-9a-f]{64}')
 #: The plain source-size crop's variant.
 PLAIN_VARIANT = '0'
 #: ``<box id>_<variant>.jpg``
@@ -60,6 +65,15 @@ def check_image_id(image_id: str) -> str:
     if not isinstance(image_id, str) or not IMAGE_ID.fullmatch(image_id):
         raise ValueError(f'an image id is 32 lowercase hex characters, got {image_id!r}')
     return image_id
+
+
+def raw_preview_path(sha256: str) -> str:
+    """The embedded JPEG of the RAW whose content has ``sha256``, relative to the project's derived
+    folder: ``raw_previews/<sha256[0:2]>/<sha256>.jpg`` (``StorageKey::raw_preview`` in
+    ``native/op_storage/src/keys.rs`` names the same file)."""
+    if not isinstance(sha256, str) or not SHA256.fullmatch(sha256):
+        raise ValueError(f'a SHA-256 is 64 lowercase hex characters, got {sha256!r}')
+    return f'{RAW_PREVIEWS}/{sha256[:2]}/{sha256}.jpg'
 
 
 def derived_dir(project_key: int) -> str:
