@@ -39,7 +39,7 @@ from scripts.validation.ch4_load_library import jobs_of_kind, wait_for_job
 
 
 EXPORT_KIND = 'library_sidecar_export'
-EXPORT_TIMEOUT_S = 1800.0
+SIDECAR_JOB_WAIT_S = 1800.0
 XMP_SUFFIX = '.xmp'
 
 
@@ -69,7 +69,7 @@ def export_sidecars(args: argparse.Namespace) -> int:
     api.post(
         f'{prefix}/library/sidecars/export', {'selection': {'media_ids': sorted(files.values())}}
     )
-    job = wait_for_job(api, prefix, EXPORT_KIND, known, EXPORT_TIMEOUT_S)
+    job = wait_for_job(api, prefix, EXPORT_KIND, known, SIDECAR_JOB_WAIT_S)
     print(json.dumps(job, sort_keys=True))
     if job is None or job['timed_out'] or job['status'] != 'completed':
         raise RoundtripError('the sidecar export did not complete')

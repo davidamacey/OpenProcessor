@@ -57,8 +57,16 @@ def _photo_api() -> FakeApi:
                 'photos': [{'image_id': 'b'}],
                 'next_cursor': None,
             },
-            f'{LIB}/photos/a': {'folder': 'source/source_root/testset/d1', 'file_name': 'x.jpg'},
-            f'{LIB}/photos/b': {'folder': 'source/source_root/other', 'file_name': 'y.jpg'},
+            f'{LIB}/photos/a': {
+                'folder': 'source/source_root/testset/d1',
+                'file_name': 'x.jpg',
+                'keywords': ['beach'],
+            },
+            f'{LIB}/photos/b': {
+                'folder': 'source/source_root/other',
+                'file_name': 'y.jpg',
+                'keywords': [],
+            },
             f'{LIB}/media/a/metadata': meta,
             f'{LIB}/media/b/metadata': meta,
         }
@@ -75,6 +83,7 @@ def test_photo_media_ids_are_found_through_the_timeline_and_matched_by_path() ->
     served = source.photos()
     assert sorted(served) == ['other/y.jpg', 'testset/d1/x.jpg']
     assert served['other/y.jpg']['read'] == {'camera_model': 'X'}
+    assert served['testset/d1/x.jpg']['effective']['keywords'] == ['beach']
 
 
 def test_a_name_that_matches_two_files_or_none_stops_the_run() -> None:
