@@ -29,6 +29,8 @@ pytestmark = pytest.mark.writes
 SAMPLE_IMAGE = Path(__file__).resolve().parents[3] / 'test_images' / 'coco' / '000000001584.jpg'
 POLL_TIMEOUT_S = 90.0
 POLL_STEP_S = 0.5
+# Several drains of 60 s: a busy host can need the delete asked again after a drain that timed out.
+DELETE_TIMEOUT_S = 300.0
 
 
 def _smoke_image_bytes() -> bytes:
@@ -48,6 +50,40 @@ def _poll(what: str, probe: Callable[[], Any]) -> Any:
     pytest.fail(f'timed out after {POLL_TIMEOUT_S:.0f}s waiting for {what}')
 
 
+def _delete_and_wait(api: Any, slug: str) -> None:
+    """Delete the project and wait until it is gone.
+
+    The delete answers 202 and finishes in the background: it waits up to 60 s for the project's
+    jobs (a re-detect, an ingest) to drain and, if they have not, puts the project back as it was.
+    A project that is not `deleting` and not gone has been put back, so the delete is asked again
+    (the server's documented retry) until the whole bound runs out.
+    """
+    url = f'{API_PREFIX}/projects/{slug}'
+    deadline = time.monotonic() + DELETE_TIMEOUT_S
+    seen = 'no answer'
+    while time.monotonic() < deadline:
+        deleted = api.delete(f'{url}?confirm={slug}')
+        if deleted.status == 404:
+            return
+        seen = f'DELETE {deleted.status}: {deleted.text()[:200]}'
+        if deleted.status in (200, 202):
+            while time.monotonic() < deadline:
+                got = api.get(url)
+                if got.status == 404:
+                    return
+                state = got.json().get('status') if got.status == 200 else None
+                seen = f'GET {got.status}, status {state}'
+                if state != 'deleting':
+                    break  # put back by a drain that timed out: ask again
+                time.sleep(POLL_STEP_S)
+        elif deleted.status != 409:
+            pytest.fail(f'deleting project {slug} was refused: {seen}')
+        time.sleep(POLL_STEP_S)
+    pytest.fail(
+        f'timed out after {DELETE_TIMEOUT_S:.0f}s waiting for project {slug} to be gone ({seen})'
+    )
+
+
 @pytest.fixture(scope='module')
 def throwaway_project(api: Any) -> Iterator[dict[str, str]]:
     slug = f'e2e-writes-{uuid.uuid4().hex[:8]}'
@@ -64,12 +100,7 @@ def throwaway_project(api: Any) -> Iterator[dict[str, str]]:
         )
         yield {'slug': slug, 'prefix': project['prefix']}
     finally:
-        deleted = api.delete(f'{API_PREFIX}/projects/{slug}?confirm={slug}')
-        assert deleted.status in (200, 202), deleted.text()
-        _poll(
-            f'project {slug} to be gone',
-            lambda: api.get(f'{API_PREFIX}/projects/{slug}').status == 404,
-        )
+        _delete_and_wait(api, slug)
 
 
 @pytest.fixture(scope='module')
@@ -160,7 +191,7 @@ def _item(api: Any, prefix: str, crop_id: str) -> dict[str, Any]:
 
 
 def _image_items(api: Any, prefix: str, image_id: str) -> list[dict[str, Any]]:
-    page = api.get(f'{prefix}/crops?image_id={image_id}&page_size=200&include_excluded=true').json()
+    page = api.get(f'{prefix}/crops?image_id={image_id}&limit=200&include_excluded=true').json()
     return list(page['crops'])
 
 
@@ -269,21 +300,24 @@ def test_editor_draws_moves_deletes_and_undoes_in_the_browser(
         page.mouse.move(*at(0.12, 0.12), steps=8)
         page.mouse.up()
         page.get_by_role('combobox').fill('e2e_editor')
-        page.get_by_role('option', name='e2e_editor').click()
-        page.get_by_text('Saved', exact=True).wait_for(timeout=POLL_TIMEOUT_S * 1000)
-        drawn = _poll(
-            'the drawn item to be stored',
-            lambda: next(
-                (
-                    row
-                    for row in _image_items(api, prefix, image_id)
-                    if row['crop_id'] != ingested_crop_id
-                    and row['bbox_norm'] == pytest.approx([0.02, 0.02, 0.12, 0.12], abs=0.01)
-                ),
-                None,
+        # The editor's "Saved" is its idle state, so it says nothing about the write; the answer of
+        # the create call (https://playwright.dev/python/docs/api/class-page#page-expect-response)
+        # is the signal, and it carries the stored item.
+        with page.expect_response(
+            lambda r: (
+                r.request.method == 'POST'
+                and r.url.split('?')[0].endswith(f'/images/{image_id}/items')
             ),
-        )
+            timeout=POLL_TIMEOUT_S * 1000,
+        ) as created:
+            page.get_by_role('option', name='e2e_editor').click()
+        assert created.value.status == 201, created.value.text()
+        drawn = created.value.json()['item']
+        assert drawn['crop_id'] != ingested_crop_id
+        assert drawn['bbox_norm'] == pytest.approx([0.02, 0.02, 0.12, 0.12], abs=0.01)
         assert drawn['class_name'] == 'e2e_editor'
+        listed = [row['crop_id'] for row in _image_items(api, prefix, image_id)]
+        assert drawn['crop_id'] in listed, f'the stored item is not in the image list: {listed}'
 
         # Move it: the box is selected after the draw, so a drag from its middle moves it.
         page.mouse.move(*at(0.07, 0.07))
