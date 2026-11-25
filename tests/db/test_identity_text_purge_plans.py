@@ -51,6 +51,42 @@ def _seed_text(conn: Any, project: uuid.UUID, reader: int) -> None:
     )
 
 
+CLASSES = ('car', 'truck', 'bus', 'van', 'person', 'bike', 'sign', 'tree')
+PROPOSALS = 60
+"""Distinct detector proposal names (``car`` and ``truck`` among them): a project's detections span many
+names, so one name is a small share of them and a filter on it must not be what bounds the read."""
+
+
+def _seed_scope(conn: Any, project: uuid.UUID, det: int, *, classed: bool) -> None:
+    """A detection per item whose proposal name is one of :data:`PROPOSALS`; with ``classed`` also a
+    registry of :data:`CLASSES` and every item's ``class_id`` (a quarter of the items hold ``car`` or
+    ``truck``, the marked classes of the plan)."""
+    conn.execute(
+        'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
+        'proposal_name, confidence) '
+        "SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'car', "
+        "(ARRAY['car', 'truck'] || ARRAY(SELECT 'proposal' || g FROM generate_series(1, %s) g))"
+        '[item_key %% %s + 1], 0.9 FROM items WHERE project_id = %s ORDER BY item_key',
+        (det, PROPOSALS - 2, PROPOSALS, project),
+    )
+    if not classed:
+        return
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, %s)',
+        (project, len(CLASSES)),
+    )
+    for class_id, name in enumerate(CLASSES):
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            'VALUES (%s, %s, %s, %s)',
+            (project, class_id, name, name),
+        )
+    conn.execute(
+        'UPDATE item_state SET class_id = item_key %% %s WHERE project_id = %s',
+        (len(CLASSES), project),
+    )
+
+
 @pytest.fixture(scope='module')
 def world(pg: Any):
     """``(connection, project, a sample of items, their photos, a sample of claim ids)``."""
@@ -60,15 +96,20 @@ def world(pg: Any):
         det = analyser(conn, 'region_stage', 'region', '1')
         boxes(conn, project, det)
         claims(conn, project)
+        _seed_scope(conn, project, det, classed=True)
         reader = analyser(conn, 'text_reader', 'reader', '1')
         _seed_text(conn, project, reader)
         other = neighbour(conn)
         boxes(conn, other, det)
+        _seed_scope(conn, other, det, classed=False)
         _seed_text(conn, other, reader)
         analyse(
             conn,
             'photos',
             'items',
+            'item_state',
+            'detections',
+            'project_classes',
             'region_boxes',
             'box_state',
             'box_texts',
@@ -143,16 +184,20 @@ def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
         _no_seq_scan_of_big_tables(plan)
         for table in ('item_state', 'detections', 'project_classes'):
             assert not re.search(rf'Seq Scan on {table}\b', plan), plan
-    # The three tests of a class are ``EXISTS`` branches of one ``OR``, so the planner hashes each as a
-    # sub-plan instead of probing it per item: the class of an item (item_state by project and class,
-    # ``ix_item_state_class_updated``), a detector proposal (``ix_detections_class_name``) and a claim
-    # that named the class (``ix_claims_photo``, by the photo of the item). Every one is an index scan
-    # bounded by the project and the photo keys of the chunk; the items come from ``ix_items_photo_key``.
-    # The names are those the planner picks for this library (few class holders), not a promise of
-    # which key leads; the guard is that none of the three reads its table sequentially.
-    assert 'ix_item_state_class_updated' in plan, plan
-    assert 'ix_detections_class_name' in plan, plan
+    # The world holds a detection and a class for each of 100,000 items, ``car`` and ``truck`` a
+    # quarter of the classes and a thirtieth of the proposal names each. The three tests of a class are
+    # ``EXISTS`` branches of one ``OR``, which the planner may turn into a hashed sub-plan: that reads
+    # every detection or item of the project in those classes once per chunk of photos. The chunk's
+    # items (``ix_items_photo_key``) must instead probe each branch by their own key: the class of an
+    # item by its primary key, its detection by ``uq_detections_item_analyser``, the claims of its
+    # photo by ``ix_claims_photo``. The indexes led by project and class (``ix_item_state_class_updated``,
+    # ``ix_detections_class_name``) would read the project's whole share of the class.
+    assert 'hashed SubPlan' not in plan, plan
+    assert 'pk_item_state' in plan, plan
+    assert 'uq_detections_item_analyser' in plan, plan
     assert 'ix_claims_photo' in plan, plan
+    assert 'ix_item_state_class_updated' not in plan, plan
+    assert 'ix_detections_class_name' not in plan, plan
 
 
 def test_the_items_that_hold_a_reading_are_found_by_the_item_key_indexes(world: Any) -> None:
