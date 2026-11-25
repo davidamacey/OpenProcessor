@@ -412,6 +412,15 @@ a sample of 20 seeds.
 `0010_storage_record.sql`, which R1b commits under `native/op_domain/tests/goldens/` and
 `src/db/migrations/sql/`. **Deletes.** Nothing (the step 1 is frozen, not extended).
 
+**Port note, text on objects.** The purge of text on objects keeps every claim id and sets the `text` of a
+`box_text_set` payload to null (and of a `box_created` payload), so the native fold takes a null text as
+"no reading": the claim keeps its rank, pin, liveness and revision counts, a typed claim (`text_source`
+human, `text_choice` human, lock kept) shows `text` null and no machine reading fills the box. The frozen
+oracle above has no such claim (every `box_text_set` text is a string); the fold port adds a case with a
+null text and compares it with `tests/domain/test_identity_text_claims_fold.py` (the Python property: the
+fold of the emptied claims equals the fold of the originals but for the `text*` fields). No native fold
+crate exists yet, so nothing is tested natively here.
+
 ### R1s. Storage layer
 
 **Goal.** Every uploaded photo is stored once, organised by project and content, never half written,

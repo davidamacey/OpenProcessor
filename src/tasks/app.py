@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from celery.signals import beat_init, worker_init, worker_process_shutdown
+from celery.signals import beat_init, setup_logging, worker_init, worker_process_shutdown
 
 from src.config.queue import TaskQueues
 from src.config.retired_env import reject_retired_env
@@ -58,9 +58,22 @@ TASK_MODULES = (
     'src.tasks.library_meanings',
 )
 
+
+def configure_worker_logging(**_: Any) -> None:
+    """``setup_logging``: a worker logs through the application's own setup, so the redaction of
+    readings and of database detail applies to its lines as it does to the API's. Celery leaves the
+    loggers alone when this signal has a receiver
+    (https://docs.celeryq.dev/en/stable/userguide/signals.html#setup-logging)."""
+    # Imported here: src.core pulls in the inference clients (test_no_cuda_import).
+    from src.core.logging import configure_logging_from_settings
+
+    configure_logging_from_settings()
+
+
 app = build_app(TASK_MODULES)
 install_worker_signals()
 install_log_context()
+setup_logging.connect(configure_worker_logging, dispatch_uid='op.app.setup_logging', weak=False)
 queue_hooks.install()
 queue_liveness.install()
 worker_metrics.install()

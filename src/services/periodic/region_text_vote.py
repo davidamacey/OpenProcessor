@@ -1,24 +1,28 @@
-"""``op.periodic.region_text_vote``: start the vote once a burst of readings has settled.
+"""``op.periodic.region_text_vote``: start the vote once readings newer than the last vote have settled.
 
-The re-read job sets the project's ``region_text_vote_marker`` to ``{"dirty": true}`` when it has
-queued items (:func:`src.services.curation.region_text_vote.mark_votes_stale`), which also moves the
-row's ``updated_at``; a vote started by hand (``POST region_text/vote``) needs no marker. A marker still untouched for :data:`SETTLE_S` means the burst is over, so this tick
-starts ``region_text_vote``. The job is the singleton of its exclusive group per project: a start
-while one is live answers ``job_busy`` and waits for the next tick, and the idempotency key carries
-the marker revision, so a message delivered twice starts one job. A project with no marker, or one
-the last vote cleared, starts nothing; the job clears the marker only when no reading arrived while
-it ran.
+Nothing on the region pass's write path says that readings exist. The tick reads the highest key of
+the stored readings (:func:`src.db.repos.vote_results.readings_mark`) and compares it with the marks
+in the project's ``region_text_vote_marker`` state row (:mod:`src.domain.region_text_watermark`):
+the mark it last *saw* and the one the last vote covered. A newer mark is noted first; one that has
+stayed the same for ``SETTLE_S`` while no item waits for the region stage starts
+``region_text_vote``. The row is written when the mark changes and when a vote ends, never per
+reading. A vote started by hand (``POST region_text/vote``) also advances the covered mark.
+
+The job is the singleton of its exclusive group per project: a start while one is live answers
+``job_busy`` and waits for the next tick, and the idempotency key carries the mark and the hour, so
+a message delivered twice starts one job and a failed vote is tried again in a later hour.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from typing import TYPE_CHECKING
 
 from src.config.advisory_locks import REGION_TEXT_VOTE_SWEEP
-from src.db.repos.records import get_project_state
+from src.db.repos import vote_results
+from src.db.repos.records import get_project_state, modify_project_state
 from src.db.session import async_session_factory, project_tx
-from src.services.curation.region_text_vote import MARKER_KEY
+from src.domain.region_text_watermark import Step, decide, with_mark
+from src.services.curation.region_text_vote import WATERMARK_KEY
 from src.services.periodic.runner import (
     TickProject,
     TickReport,
@@ -27,20 +31,8 @@ from src.services.periodic.runner import (
 )
 
 
-if TYPE_CHECKING:
-    from typing import Any
-
 KIND = 'region_text_vote'
-SETTLE_S = 30
 TASK = 'op.periodic.region_text_vote'
-
-
-def settled(value: Any, updated_at: dt.datetime, *, now: dt.datetime) -> bool:
-    """``True`` when the marker says readings are waiting and none arrived in the last
-    :data:`SETTLE_S` seconds."""
-    if not isinstance(value, dict) or value.get('dirty') is not True:
-        return False
-    return (now - updated_at) >= dt.timedelta(seconds=SETTLE_S)
 
 
 async def tick(*, now: dt.datetime | None = None) -> TickReport:
@@ -48,9 +40,18 @@ async def tick(*, now: dt.datetime | None = None) -> TickReport:
 
     async def one(project: TickProject) -> None:
         async with async_session_factory()() as session, project_tx(session, project.id):
-            marker = await get_project_state(session, project.id, MARKER_KEY)
-        if marker is None or not settled(marker.value, marker.updated_at, now=at):
-            return
-        await start_job_or_busy(project.id, KIND, f'{KIND}:{project.slug}:{marker.revision}')
+            current = await vote_results.readings_mark(session, project.id)
+            state = await get_project_state(session, project.id, WATERMARK_KEY)
+            value = None if state is None else state.value
+            updated_at = None if state is None else state.updated_at
+            pending = await vote_results.region_work_pending(session, project.id)
+            step = decide(value, updated_at, current, pending=pending, now=at)
+            if step is Step.OBSERVE:
+                await modify_project_state(
+                    session, project.id, WATERMARK_KEY, lambda old: with_mark(old, 'seen', current)
+                )
+        if step is Step.START:
+            key = f'{KIND}:{project.slug}:{current[0]}:{current[1]}:{at:%Y%m%d%H}'
+            await start_job_or_busy(project.id, KIND, key)
 
     return await for_each_project(REGION_TEXT_VOTE_SWEEP, one, task=TASK)

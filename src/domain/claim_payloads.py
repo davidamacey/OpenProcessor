@@ -49,7 +49,9 @@ def _checked_box(value: Box4) -> Box4:
 
 
 class Payload(BaseModel):
-    model_config = ConfigDict(extra='forbid', frozen=True)
+    # A payload holds a reading of text on an object: a validation error must not print its input
+    # (https://docs.pydantic.dev/latest/api/config/#pydantic.config.ConfigDict.hide_input_in_errors).
+    model_config = ConfigDict(extra='forbid', frozen=True, hide_input_in_errors=True)
 
 
 class BoxPayload(Payload):
@@ -238,7 +240,9 @@ class BoxStateSet(SeenItemBox):
 
 
 class BoxTextSet(SeenItemBox):
-    text: str  # an explicit empty text is a reading of "no text"
+    # An explicit empty text is a reading of "no text"; ``None`` is a reading a purge emptied: the
+    # claim keeps its place (rank, pin, revisions, lock) and the fold takes no text from it.
+    text: str | None
     region_seq: int = Field(ge=0)
 
 

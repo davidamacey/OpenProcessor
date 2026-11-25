@@ -53,6 +53,7 @@ from scripts.curation.vlm_cli import parse_args
 from scripts.curation.vlm_pending import fetch_pending_ids
 from scripts.curation.worker.crash import crash_on_unhandled_exception
 from src.config.project_context import bind_project
+from src.core.logging import configure_logging_from_settings
 from src.db.engine import run_with_engine
 from src.services.curation.ops_metrics import start_worker_metrics_server
 from src.services.curation.vlm_scope import ScopeCache
@@ -481,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    configure_logging_from_settings()
     args = parse_args(argv)
     if args.project:
         # Fails fast on an unknown/unbindable slug.

@@ -123,6 +123,7 @@ class Job:
             proposed_analyser=analyser,
             dedup_iou=0.9,
             holdout=self.holdout,  # type: ignore[arg-type]
+            texts_admitted=True,
         )
 
     async def _vector_plan(self) -> Any:

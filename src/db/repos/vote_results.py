@@ -12,7 +12,9 @@ Statements and their indexes:
   of ``items``, ``photo_state`` and ``box_texts`` (``box_key``, ``reader``);
 * :func:`vote_members`: ``ix_box_texts_vote (project_id, vote_id) WHERE vote_id IS NOT NULL``;
 * :func:`items_of_boxes` and :func:`delete_votes`: the primary keys of ``region_boxes`` and
-  ``box_texts``.
+  ``box_texts``;
+* :func:`readings_mark`: ``ix_box_texts_readings`` read backward and ``ix_region_text_runs_project``;
+* :func:`region_work_pending`: ``ix_item_region_results_pending``.
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.region_text_watermark import Mark
 
 VOTE_READER = 'vote'
 GROUP_PAGE = 200
@@ -98,6 +102,18 @@ DELETE_VOTES = text(
     'DELETE FROM box_texts WHERE project_id = :project AND reader = :reader '
     'AND box_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=_KEYS))
+
+
+WATERMARK = text(
+    'SELECT coalesce((SELECT max(box_key) FROM box_texts '
+    "WHERE project_id = :project AND reader <> 'vote'), 0) AS box_key, "
+    'coalesce((SELECT floor(extract(epoch FROM max(started_at)) * 1000000)::bigint '
+    "FROM region_text_runs WHERE project_id = :project AND trigger <> 'vote'), 0) AS run_us"
+)
+REGION_WORK_PENDING = text(
+    'SELECT EXISTS (SELECT 1 FROM item_region_results WHERE project_id = :project '
+    "AND status IN ('pending_detection', 'pending_verification'))"
+)
 
 
 @dataclass(frozen=True)
@@ -168,6 +184,19 @@ async def member_readings(
         )
         for r in rows
     ]  # fmt: skip
+
+
+async def readings_mark(session: AsyncSession, project_id: uuid.UUID) -> Mark:
+    """The highest key of the stored readings: ``(box_key, run_us)`` (see
+    :mod:`src.domain.region_text_watermark`), ``(0, 0)`` for a project with none. Two ``max()``
+    probes: ``ix_box_texts_readings`` read backward, and ``ix_region_text_runs_project`` from its top."""
+    row = (await session.execute(WATERMARK, {'project': project_id})).one()
+    return row.box_key, row.run_us
+
+
+async def region_work_pending(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether any item waits for the region stage (``ix_item_region_results_pending``)."""
+    return bool((await session.execute(REGION_WORK_PENDING, {'project': project_id})).scalar_one())
 
 
 async def vote_members(

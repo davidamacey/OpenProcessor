@@ -1,8 +1,9 @@
-"""``op.periodic.region_text_vote`` starts a vote once the readings have settled.
+"""``op.periodic.region_text_vote`` starts a vote once readings newer than the last vote have settled.
 
-The marker (``project_state`` key ``region_text_vote_marker``) is touched whenever readings change;
-one untouched for 30 s means the burst is over. No marker, a cleared one, or a fresh one starts
-nothing; a live job of the same project defers the start to the next tick.
+The sweep compares the highest key of a project's readings with the marks in its
+``region_text_vote_marker`` state row (``seen`` and ``voted``). A reader run stands for a reading
+here: its start is half of the mark. No newer reading, a mark seen a moment ago, or region work still
+pending starts nothing; a live job of the same project defers the start to the next tick.
 https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
 """
 
@@ -26,37 +27,42 @@ if TYPE_CHECKING:
     import uuid
 
 KEY = 'region_text_vote_marker'
-NOW = dt.datetime(2026, 1, 1, 12, 0, 0, tzinfo=dt.UTC)
 
 
-@pytest.mark.parametrize(
-    ('value', 'age_s', 'expected'),
-    [
-        ({'dirty': True}, 120, True),
-        ({'dirty': True}, 30, True),
-        ({'dirty': True}, 5, False),
-        ({'dirty': False}, 600, False),
-        ({}, 600, False),
-        (None, 600, False),
-    ],
-)
-def test_a_marker_is_settled_when_dirty_and_untouched_for_the_settle_time(
-    value: object, age_s: int, expected: bool
-) -> None:
-    touched = NOW - dt.timedelta(seconds=age_s)
-    assert region_text_vote.settled(value, touched, now=NOW) is expected
+def add_reading(pg, project: uuid.UUID) -> int:
+    """A reader run, newer than any mark; returns the run half of the project's mark."""
+    sql(
+        pg,
+        'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, created_by) '
+        "VALUES (%s, 'reread', 'reader', '1', 'test')",
+        project,
+    )
+    ((run_us,),) = sql(
+        pg,
+        'SELECT floor(extract(epoch FROM max(started_at)) * 1000000)::bigint '
+        'FROM region_text_runs WHERE project_id = %s',
+        project,
+    )
+    return int(run_us)
 
 
-def set_marker(pg, project: uuid.UUID, *, age_s: int, dirty: bool = True) -> None:
+def set_state(pg, project: uuid.UUID, doc: dict[str, list[int]], *, age_s: int) -> None:
     sql(
         pg,
         'INSERT INTO project_state (project_id, key, value, revision, updated_at) '
         'VALUES (%s, %s, %s::jsonb, 1, now() - make_interval(secs => %s))',
         project,
         KEY,
-        json.dumps({'dirty': dirty}),
+        json.dumps(doc),
         age_s,
     )
+
+
+def state_of(pg, project: uuid.UUID) -> dict[str, list[int]] | None:
+    rows = sql(
+        pg, 'SELECT value FROM project_state WHERE project_id = %s AND key = %s', project, KEY
+    )
+    return rows[0][0] if rows else None
 
 
 def vote_jobs(pg, project: uuid.UUID) -> list[str]:
@@ -71,15 +77,17 @@ async def start_reread(project: uuid.UUID) -> None:
         await start_job(session, 'region_text_reread', project, requested_by='test')
 
 
-def sweep() -> object:
-    return run_periodic('region_text_vote', region_text_vote.tick())
+def sweep(*, later_s: int = 0) -> object:
+    now = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=later_s)
+    return run_periodic('region_text_vote', region_text_vote.tick(now=now))
 
 
 @pytest.mark.db
 @pytest.mark.usefixtures('pg_env', 'job_env', 'producer', 'wakes')
-def test_a_settled_marker_starts_one_vote(pg) -> None:
+def test_a_settled_mark_starts_one_vote(pg) -> None:
     project = make_project(pg)
-    set_marker(pg, project, age_s=120)
+    run_us = add_reading(pg, project)
+    set_state(pg, project, {'seen': [0, run_us], 'voted': [0, 0]}, age_s=120)
     sweep()
     sweep()  # delivered twice: the idempotency key and the exclusive group keep it to one
     assert vote_jobs(pg, project) == ['region_text_vote']
@@ -87,9 +95,22 @@ def test_a_settled_marker_starts_one_vote(pg) -> None:
 
 @pytest.mark.db
 @pytest.mark.usefixtures('pg_env', 'job_env', 'producer', 'wakes')
-def test_a_marker_touched_within_30_seconds_starts_nothing(pg) -> None:
+def test_new_readings_are_noted_first_and_voted_once_they_have_settled(pg) -> None:
     project = make_project(pg)
-    set_marker(pg, project, age_s=5)
+    run_us = add_reading(pg, project)
+    sweep()
+    assert vote_jobs(pg, project) == []
+    assert state_of(pg, project) == {'seen': [0, run_us]}
+    sweep(later_s=60)
+    assert vote_jobs(pg, project) == ['region_text_vote']
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('pg_env', 'job_env', 'producer', 'wakes')
+def test_a_mark_noted_within_30_seconds_starts_nothing(pg) -> None:
+    project = make_project(pg)
+    run_us = add_reading(pg, project)
+    set_state(pg, project, {'seen': [0, run_us], 'voted': [0, 0]}, age_s=5)
     sweep()
     assert vote_jobs(pg, project) == []
 
@@ -97,18 +118,21 @@ def test_a_marker_touched_within_30_seconds_starts_nothing(pg) -> None:
 @pytest.mark.db
 @pytest.mark.usefixtures('pg_env', 'job_env', 'producer', 'wakes')
 def test_no_new_readings_means_no_job(pg) -> None:
-    never, cleared = make_project(pg), make_project(pg)
-    set_marker(pg, cleared, age_s=600, dirty=False)
+    never, voted = make_project(pg), make_project(pg)
+    run_us = add_reading(pg, voted)
+    set_state(pg, voted, {'seen': [0, run_us], 'voted': [0, run_us]}, age_s=600)
     sweep()
     assert vote_jobs(pg, never) == []
-    assert vote_jobs(pg, cleared) == []
+    assert state_of(pg, never) is None
+    assert vote_jobs(pg, voted) == []
 
 
 @pytest.mark.db
 @pytest.mark.usefixtures('pg_env', 'job_env', 'producer', 'wakes')
 def test_a_live_reread_defers_the_vote_to_a_later_tick(pg) -> None:
     project = make_project(pg)
-    set_marker(pg, project, age_s=120)
+    run_us = add_reading(pg, project)
+    set_state(pg, project, {'seen': [0, run_us], 'voted': [0, 0]}, age_s=120)
     asyncio.run(start_reread(project))
     sweep()  # job_busy is not an error: the next tick tries again
     assert vote_jobs(pg, project) == ['region_text_reread']

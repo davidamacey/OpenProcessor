@@ -102,6 +102,8 @@ class PageContext:
     proposed_analyser: int
     dedup_iou: float
     holdout: HoldoutMode
+    texts_admitted: bool
+    """Whether the target may store readings of text on an object (its mode, read once per job)."""
     containment: float = region_copy.DEFAULT_CONTAINMENT
 
 
@@ -301,7 +303,9 @@ class _Writer:
             self._take(match.photo, match.target_key, union_only=True)
         found: dict[int, list[FoundObject]] = {}
         for copy in self.copies:
-            made = item_copy.found_object(copy.item, self.rename, self.op)
+            made = item_copy.found_object(
+                copy.item, self.rename, self.op, texts=self.ctx.texts_admitted
+            )
             if made is not None:
                 found.setdefault(copy.tkey, []).append(made)
         fresh = [self.tkeys[p.photo_key] for p in self.plan.new]
@@ -385,7 +389,7 @@ class _Writer:
         )
         if item_copy.chosen_detection(item) is None:
             for table, rows in item_copy.item_results(
-                item, self.rename, self.op, chosen=None
+                item, self.rename, self.op, chosen=None, texts=self.ctx.texts_admitted
             ).items():
                 work.results.append(ResultWrite(table, [{**r, 'item_key': key} for r in rows]))
 

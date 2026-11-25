@@ -294,7 +294,6 @@ def _box_json(box: BoxRecord, cluster: uuid.UUID | None) -> dict[str, Any]:
         'state': box.state,
         'score': box.score,
         'detector': box.detector,
-        'text': box.text,
         'rejection_reason': box.rejection_reason,
         'cluster_uid': None if cluster is None else str(cluster),
     }
@@ -307,8 +306,9 @@ def _line(
     item_cluster: uuid.UUID | None = None,
     with_item_cluster: bool = False,
 ) -> str:
-    """One manifest line; ``region`` adds the item's region status and boxes (with their text and
-    the cluster each box holds in the serving partition, ``None`` for a box with none)."""
+    """One manifest line; ``region`` adds the item's region status and boxes (with the cluster each
+    box holds in the serving partition, ``None`` for a box with none). A box carries no reading of
+    text on an object: an export holds none in any mode."""
     placed = clusters or {}
     line: dict[str, Any] = {
         'photo_key': row.photo_key,

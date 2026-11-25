@@ -12,13 +12,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.domain.region_stage import REGION_STAGE_PAUSED_FLAG_NAME
 from src.services.projects.script_binding import only_project
 
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
-
-REGION_STAGE_PAUSED_FLAG_NAME = 'region_stage_paused.flag'
 
 
 def is_project_paused(record: ProjectRecord) -> bool:

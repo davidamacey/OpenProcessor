@@ -185,6 +185,58 @@ person ids and names on the person items.
   `data/`, container or Loki logs written by older versions (a person rename used to log the
   name), and copies a client already downloaded.
 
+## Privacy: text on objects
+
+A reading of text on an object (a registration plate, a serial number) can identify a person. A
+region profile with `identity_text` set marks its regions as such text, and each library then has a
+mode: `off` reads, stores, shows, searches and exports no text, and `raw` stores it as text. A
+library gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`, and a
+library with no mode of its own gets `off`. There is no mode that hides a stored reading behind a
+key: a reading is plain text or it is not stored.
+
+- **Where a reading lives in `raw`.** The readings of the region stage (`box_texts`), the folded text
+  of each box (`box_state`) and its fragment search copy, the claims that hold a typed reading or the
+  text of a box a person drew, and whole-photo text lines and their search document where they lie on
+  such a box. Any caller that can reach the API can read and search them.
+- **Where it never lives.** Logs, job rows, job events, operations, the run records of the region
+  text jobs, exports (no mode puts a reading in an export), a cloned project (a clone copies the
+  settings, mode included, never a reading), a combined project (a combine copies readings only into a
+  project whose mode is not `off`) and a photo sent to another project. For logs and job rows this
+  holds on three paths: every database engine hides statement parameters, so a failed write does not
+  print its values; a failed job keeps the type and SQLSTATE of a database error and nothing else of
+  it; a validation error of a claim payload, a box edit or an item filter carries no input; and the
+  logging setup of the API, of the Celery workers and of the detection and VLM workers masks a reading
+  by name, scrubs the `[parameters: ...]`, `DETAIL:` and `CONTEXT:` fields of a database error (to the
+  next field, so a reading with a line break is masked whole) after a traceback is formatted, and the
+  access log carries a request path without its query string (a search by text puts the reading
+  there). The trainer, evaluator and export images log through their own setup and never read a
+  reading. An export made with a filter on text records that a text filter was used, never its value.
+  VLM requests carry crop pixels, as before.
+- **Going from `raw` to `off` keeps what is stored.** The mode only stops new readings. While it is
+  `off`, a box a worker finds is stored with no text, a typed reading is refused, and a photo's
+  text lines on a box are removed when the box is written.
+- **Remove it.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
+  every place that holds a reading; `--yes` removes them for the objects the active region profile
+  marks as identity text (its `parent_classes`; every item when it names none, an item counting by its
+  current class or proposal or by any class a claim ever gave it): the readings and their search copy,
+  the text of the claims of those photos that hold a typed reading or a drawn box's text (withdrawn
+  claims and the claims of an item that no longer exists too), the crop text lines and the photo lines
+  on a box. A claim keeps its id and everything but its text, so a box keeps
+  its place, state and lock, the item's box does not move and the undo history reads as before. It is a
+  job of the library workers, one project at a time. It counts every place before and after and writes
+  a counts-only row to the `privacy_purges` table, flagged `failed` when it stops early, and it pauses
+  the project's region stage while it runs and resumes it after (a pause you set stays). It refuses
+  unless that library's own mode is `off` and an active region profile marks identity text; a purge of
+  one library needs no change to the others or to the deployment ceiling. No re-read or vote runs while
+  it does. It is a command line action only: the API has no authentication, so it has no purge route.
+- **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
+  or Loki logs written by older versions, exports, training sets and experiment artifacts made before
+  the export manifest dropped its text field (they hold the text per box), the readings a combine
+  copied into another project while that project's mode allowed it (purge that project too), and
+  copies a client already downloaded. A whole-photo text line is stored at ingest, before any box
+  exists, so a plate is word-searchable in `off` until the region stage writes a box over it; the
+  purge removes such a line only where a box of its scope lies on it.
+
 ## External model endpoints and the research judge
 
 When external use is enabled, an external VLM endpoint (a registered

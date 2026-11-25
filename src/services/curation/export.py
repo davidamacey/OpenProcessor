@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
+from src.domain.item_filter import manifest_form
 from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_images import copy_export_images, select_export_images
 from src.services.curation.export_models import (
@@ -387,7 +388,7 @@ class GenericYoloExportService:
             else None,
             'dedup': selection['dedup'],
             'max_images': max_images,
-            'item_filter': item_filter.model_dump(exclude_defaults=True) if item_filter else None,
+            'item_filter': manifest_form(item_filter),
             'excluded_detectors': list(selected.excluded_detectors),
             'sampling_mode': selection['sampling_mode'],
             'image_copy': image_copy_stats,

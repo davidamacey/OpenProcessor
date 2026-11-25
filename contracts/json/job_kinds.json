@@ -428,6 +428,24 @@
       "task_name": "op.record_derived.fold_rebuild"
     },
     {
+      "auto_resume": true,
+      "exclusive_group": "region_text_write",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 22500,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "identity_text_purge",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 21600,
+      "task_name": "op.region_text.purge"
+    },
+    {
       "auto_resume": false,
       "exclusive_group": "item_scores",
       "exclusive_scope": "",

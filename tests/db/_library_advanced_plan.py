@@ -141,7 +141,8 @@ NULLS_NOT_DISTINCT = {'uq_exclusion_candidates_rule_photo_evidence_face'}
 
 # indexes with a WHERE (the query each serves is in schema_0020/indexes.py)
 PARTIAL_INDEXES = {
-    'ix_box_texts_vote', 'ix_membership_state_weight', 'ix_photo_signals_blur',
+    'ix_box_texts_vote', 'ix_box_texts_readings', 'ix_membership_state_weight',
+    'ix_photo_signals_blur',
     'ix_claims_exclusion_rule', 'ix_calendar_events_date', 'ix_calendar_events_recurring',
     'ix_calendar_events_instances', 'uq_calendar_accounts_google_identity',
     'ix_event_details_parent_trip_key',
@@ -168,6 +169,7 @@ CONCURRENT_INDEXES = (
     'ix_membership_state_weight',
     'ix_photo_signals_blur',
     'ix_claims_exclusion_rule',
+    'ix_box_texts_readings',
 )
 
 POLICIES = {(t, f'p_{t}_project') for t in TABLES}

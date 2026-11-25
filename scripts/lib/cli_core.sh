@@ -219,6 +219,54 @@ cmd_places() {
     model_setup_places "${flags[@]}"
 }
 
+# identity-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
+# purge script, which removes every stored reading of text on objects (plates and the like) of that
+# project through the job identity_text_purge (the library workers must be running). The library's own
+# mode decides: the script and the job refuse unless the library's effective mode is off (its policy row
+# is in the database, so every container sees a change at once) and an active region profile marks
+# identity text. No deployment-wide setting is needed: one library can be purged while others stay raw.
+cmd_identity_text() {
+    local usage="usage: openprocessor identity-text purge --project SLUG [--dry-run | --yes]"
+    local sub="${1:-}" project="" flag="" arg
+    if [[ "$sub" != purge ]]; then
+        log_error "$usage"
+        return 2
+    fi
+    shift
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        case "$arg" in
+            --project)
+                project="${2:-}"
+                if [[ -z "$project" ]]; then
+                    log_error "--project needs a project slug; $usage"
+                    return 2
+                fi
+                shift 2
+                ;;
+            --dry-run|--yes)
+                if [[ -n "$flag" && "$flag" != "$arg" ]]; then
+                    log_error "use --dry-run or --yes, not both; $usage"
+                    return 2
+                fi
+                flag="$arg"
+                shift
+                ;;
+            *)
+                log_error "unknown option '${arg}'; $usage"
+                return 2
+                ;;
+        esac
+    done
+    if [[ -z "$project" ]]; then
+        log_error "name the project: $usage"
+        return 2
+    fi
+    local -a flags=(--project "$project")
+    [[ -n "$flag" ]] && flags+=("$flag")
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
+}
+
 cmd_export() {
     local model="${1:-all}"
 
@@ -413,6 +461,13 @@ Place names (the library's places and map):
   places install [--force]
                       Fetch the GeoNames place names (CC BY 4.0) and load them; a loaded data
                       set is left alone unless --force. The installer runs this once.
+
+Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
+  identity-text purge --project SLUG [--dry-run | --yes]
+                      Report (default, or --dry-run) or remove (--yes) every stored reading of
+                      text on objects of one project; --yes needs that library's mode off and
+                      an active region profile that marks identity text (the library workers
+                      must be running; other libraries keep their own mode)
 
 Database (Postgres):
   db backup [--out DIR]

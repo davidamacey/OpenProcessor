@@ -336,6 +336,38 @@ of its own setting and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (defau
 other than `off` or `raw` refuses startup), and a project with no setting of its own gets `off`. A
 profile that does not set `identity_text` is not affected.
 
+`GET /curation/projects/{project}/identity_text/policy` answers the mode, the ceiling, the effective
+mode, the modes this build offers and the revision (0 and mode `off` while the project has no
+setting). `PUT` on the same path sets the mode: the first call sends `expected_revision` 0 and
+creates the setting, later ones send the revision they read and a stale one answers 409
+`revision_conflict`; a mode above the ceiling answers 422 `identity_text_mode_above_ceiling`, and
+any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
+until a purge. While the effective mode is `off`, a reading a worker finds is not stored (not in the
+readings, the box state or the search copy), a typed reading is refused with `400 identity_text_off`,
+and a box a person draws is kept without its text. A photo's text lines that lie at least half
+inside such a box are removed when the box is written, and the photo's search document is rebuilt.
+
+To remove what `raw` stored, set the project to `off` and run
+`./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
+reading), then `--yes`. The purge is the job `identity_text_purge` of the library workers: for the
+objects the active region profile marks as identity text (its `parent_classes`, every item when empty)
+it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each
+claim keeps its id, so the box keeps its place, state and lock and the undo history reads as before),
+the crop text lines and the photo lines on a box, refolds the boxes, and counts every place before and
+after. It refuses unless that project's own mode is `off` and an active region profile marks identity
+text (`identity_text_not_marked`); other projects and the deployment ceiling are not touched. It
+pauses the project's region stage while it runs and resumes it after, and it excludes a re-read and a
+vote; there is no route for it. An object is in the purge's scope by its current class or proposal or
+by any class a claim ever gave it, so a relabel does not hide its reading, and the claims of a photo
+that hold a reading are emptied whether their item still exists or not (an undone drawn box, an item a
+re-detect dropped). The scope is read again in every chunk. See
+[SECURITY.md](../SECURITY.md#privacy-text-on-objects) for what it does not reach.
+
+Going back to `raw` after a purge: a box where a person typed a reading keeps the person's decision.
+The purge removes the text and keeps the fact that a person typed it, so the box shows no text, no
+machine reading fills it and a vote skips it until a person types again. A drawn box whose text the
+purge removed has no typed reading, so a re-read fills it.
+
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
 sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/{project}/identity_text/groups`
@@ -355,7 +387,9 @@ cut where two photos were taken more than `text_vote_window_s` seconds apart); a
 number of photos and how many agree. A reading a person typed decides its group and is never
 out-voted; typed readings that disagree leave the group without a vote.
 `POST /curation/projects/{project}/region_text/vote` starts a vote by hand, and a minute tick starts
-one once the readings of a project have been still for 30 seconds.
+one when a project holds readings newer than its last vote, they have been still for 30 seconds
+and no item waits for the region stage. No write sets a flag: the tick compares the highest key of
+the stored readings with the one the last vote covered.
 `POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
 worker, which reads their boxes again with the reader of the active profile (a filter that names a
 text, and a reader chosen for one pass, are refused with 422). Both answer a job reference and

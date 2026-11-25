@@ -85,7 +85,10 @@ def _owner_connection(settings: DatabaseSettings) -> Connection:
         query={'sslmode': settings.sslmode, 'application_name': 'op-migrate'},
     )
     return create_engine(
-        url, connect_args={'connect_timeout': CONNECT_TIMEOUT_S}, poolclass=pool.NullPool
+        url,
+        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
+        hide_parameters=True,
+        poolclass=pool.NullPool,
     ).connect()
 
 

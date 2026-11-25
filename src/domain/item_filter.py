@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Literal
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -27,6 +27,7 @@ __all__ = [
     'ItemFilter',
     'Origin',
     'ReviewStatus',
+    'manifest_form',
 ]
 
 Origin = Literal['detector', 'sam3', 'human', 'import', 'drawn']
@@ -40,7 +41,8 @@ QUERY_IDS_MAX = 200
 class ItemFilter(BaseModel):
     """Predicates over stored items. Every field unset = no constraint."""
 
-    model_config = ConfigDict(extra='forbid')
+    # ``region_text`` and ``item_text`` are text typed into a search: an error must not print them.
+    model_config = ConfigDict(extra='forbid', hide_input_in_errors=True)
 
     class_names: list[str] = Field(default_factory=list)
     exclude_class_names: list[str] = Field(default_factory=list)
@@ -145,3 +147,20 @@ class ItemFilter(BaseModel):
 
     def is_empty(self) -> bool:
         return self == type(self)()
+
+
+TEXT_FIELDS: Final = ('region_text', 'region_text_match', 'item_text')
+"""The fields of a filter that hold text typed into a search: a reading of text on an object."""
+
+
+def manifest_form(item_filter: ItemFilter | None) -> dict[str, Any] | None:
+    """The filter as an export's ``manifest.json`` records it: every set field, except that the text
+    fields give way to ``text_filter_used: true``. The manifest is copied into training sets and
+    experiment artifacts, so it says that a text filter narrowed the export and never what it was."""
+    if item_filter is None:
+        return None
+    recorded = item_filter.model_dump(exclude_defaults=True)
+    dropped = [recorded.pop(field, None) for field in TEXT_FIELDS]
+    return (
+        {**recorded, 'text_filter_used': True} if any(v is not None for v in dropped) else recorded
+    )

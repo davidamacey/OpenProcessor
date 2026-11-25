@@ -21,12 +21,7 @@ from src.core.logging import get_logger
 from src.db.repos import vote_results
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.items import lock_items
-from src.db.repos.records import (
-    RecordRevisionConflict,
-    get_project_state,
-    modify_project_state,
-    put_project_state,
-)
+from src.db.repos.records import modify_project_state
 from src.db.repos.region_text import finish_run, open_run
 from src.domain.region_text import (
     TypedReadingsDisagreeError,
@@ -37,6 +32,7 @@ from src.domain.region_text import (
     text_tier,
     vote_id_of,
 )
+from src.domain.region_text_watermark import with_mark
 from src.services.curation.identity_text_mode import (
     marks_identity_text,
     project_mode,
@@ -56,11 +52,15 @@ if TYPE_CHECKING:
 
     from src.config.detection_profile import DetectionProfile
     from src.config.identity_text import IdentityTextMode
+    from src.domain.region_text_watermark import Mark
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
 
-MARKER_KEY = 'region_text_vote_marker'
+WATERMARK_KEY = 'region_text_vote_marker'
+"""The ``project_state`` row of the vote sweep. The name is pinned by the table's key check
+(migration ``0020``); the document holds the marks ``seen`` and ``voted``
+(:mod:`src.domain.region_text_watermark`)."""
 VOTE_VERSION = 'vote-1'
 _MACHINE_READERS = ('ocr', 'vlm')
 """A reading's source in the order the vote prefers it: the line reader and OCR give a probability
@@ -108,6 +108,15 @@ def plan_of(profile: DetectionProfile | None, mode: IdentityTextMode) -> VotePla
         profile.text_vote_window_s,
         profile.text_vote_min_frames,
         profile.text_confident_char_min,
+    )
+
+
+async def _plan_now(session: AsyncSession, project: uuid.UUID) -> VotePlan | None:
+    """The pass the project's profile and mode allow right now (:func:`plan_of`), read from the
+    database: the job asks again before every page, so a library set to ``off`` while a vote runs
+    gets no further vote row."""
+    return plan_of(
+        await active_region_profile(session, project), await project_mode(session, project)
     )
 
 
@@ -274,22 +283,13 @@ def _add(a: GroupOutcome, b: GroupOutcome) -> GroupOutcome:
     )
 
 
-async def mark_votes_stale(session: AsyncSession, project: uuid.UUID) -> None:
-    """Say readings changed, so the sweep starts a vote once they have settled."""
-    await modify_project_state(session, project, MARKER_KEY, lambda _old: {'dirty': True})
-
-
-async def _close_marker(ctx: JobContext, project: uuid.UUID, seen_revision: int | None) -> None:
-    """Clear the marker unless readings arrived since the job read it."""
-    if seen_revision is None:
-        return
+async def _record_voted(ctx: JobContext, project: uuid.UUID, mark: Mark) -> None:
+    """Say the vote covered the readings up to ``mark``, the mark read before the first group: a
+    reading that arrived while the job ran is newer than it and starts the next vote."""
     async with ctx.session() as session:
-        try:
-            await put_project_state(
-                session, project, MARKER_KEY, {'dirty': False}, expected_revision=seen_revision
-            )
-        except RecordRevisionConflict:
-            logger.info('region_text_vote_marker_moved')
+        await modify_project_state(
+            session, project, WATERMARK_KEY, lambda old: with_mark(old, 'voted', mark)
+        )
 
 
 async def run_vote_job(ctx: JobContext) -> dict[str, int]:
@@ -309,10 +309,8 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
     )
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
-            marker = await get_project_state(session, project, MARKER_KEY)
-            plan = plan_of(
-                await active_region_profile(session, project), await project_mode(session, project)
-            )
+            covered = await vote_results.readings_mark(session, project)
+            plan = await _plan_now(session, project)
             if plan is not None:
                 analyser_id = await get_or_create_analyser(
                     session,
@@ -332,11 +330,16 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
                     params=plan.params,
                 )
         if plan is None:
-            await _close_marker(ctx, project, None if marker is None else marker.revision)
+            await _record_voted(ctx, project, covered)
             return {**totals, 'skipped': 1}
         after: tuple[int, uuid.UUID] | None = None
+        stopped = False
         while not ctx.cancelled():
             async with ctx.session() as session:
+                # the mode can be set to off while the job runs: no page is voted after that
+                if await _plan_now(session, project) is None:
+                    stopped = True
+                    break
                 groups = await vote_results.group_page(
                     session, project, after=after, min_frames=plan.min_frames
                 )
@@ -355,6 +358,8 @@ async def run_vote_job(ctx: JobContext) -> dict[str, int]:
             await ctx.progress(totals['groups'], None, 'vote', totals)
         async with ctx.session() as session:
             await finish_run(session, project, run_id, totals)
+        if stopped:
+            return {**totals, 'skipped': 1}
         if not ctx.cancelled():
-            await _close_marker(ctx, project, None if marker is None else marker.revision)
+            await _record_voted(ctx, project, covered)
     return totals

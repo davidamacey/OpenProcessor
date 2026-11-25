@@ -27,7 +27,6 @@ from src.services.curation.identity_text_mode import (
 )
 from src.services.curation.item_selection import ItemSelection, selection_where
 from src.services.curation.region_requeue import requeue_cohort
-from src.services.curation.region_text_vote import mark_votes_stale
 from src.services.jobs.bound import bound_job_project
 from src.services.record.context import active_region_profile
 
@@ -78,6 +77,4 @@ async def run_reread_job(ctx: JobContext) -> dict[str, int]:
         counts = {'queued': totals.updated, 'skipped': totals.skipped}
         async with ctx.session() as session:
             await finish_run(session, project, run_id, counts)
-            if totals.updated:
-                await mark_votes_stale(session, project)
     return counts

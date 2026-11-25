@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from src.clients.photo_path import get_photo_path_client
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import erased_originals, erasure as repo, privacy_purges
+from src.db.repos import erased_originals, erasure as repo, erasure_text, privacy_purges
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
 from src.db.repos.items import item_keys_of_photos, lock_items
@@ -247,6 +247,25 @@ async def finish(job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PH
             session, purge_kind, totals, actor=ACTOR, host=socket.gethostname()
         )
         await repo.finish_job(session, job_id)
+
+
+async def fail(job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PHOTO_COUNTS) -> None:
+    """The last transaction of a run that stopped early (an error or a cancel): the counts-only audit
+    row of what it removed so far, flagged ``failed``, then its rows to ``failed``. A purge removes in
+    committed chunks, so the audit must say how far it got."""
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
+        rows = await repo.job_rows(session, job_id)
+        closing = [r for r in rows if r.state == repo.RUNNING]
+        if not closing:
+            return
+        await privacy_purges.record(
+            session,
+            purge_kind,
+            {**sum_rows(closing, names), 'failed': 1},
+            actor=ACTOR,
+            host=socket.gethostname(),
+        )
+        await repo.fail_job(session, job_id)
 
 
 def sum_rows(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> dict[str, int]:
@@ -462,7 +481,9 @@ async def _text_chunk(
     with the deleted rows added under the table's name, and their number."""
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         await repo.set_guard(session, row.id)
-        n = await repo.delete_text_chunk(session, project_id, entry.table, entry.column, CHUNK)
+        n = await erasure_text.delete_text_chunk(
+            session, project_id, entry.table, entry.column, CHUNK
+        )
         if not n:
             return row, 0
         counts = added(row.counts, **{entry.table: n})
