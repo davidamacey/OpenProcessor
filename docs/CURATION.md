@@ -127,7 +127,11 @@ model, or falls just below it while the person is in a photo taken within ten mi
 the person is never proposed. A new photo's faces are checked the same way as it is stored, so its photo is
 covered before it can be listed. A face model with no fitted threshold fails the search with the code
 `exclusion_thresholds_missing` and the coverage shows the search as failed; the photos stay covered by the
-faces already placed. `GET .../library/exclusions/{rule_id}/candidates` lists the photos waiting for a decision,
+faces already placed. With the library setting `body_link` on (off by default), the same search also looks
+for the person without a visible face: inside one event, a person box with no face in it whose crop is as close
+as the fitted cut to a person box that holds a face of the person becomes a candidate with evidence `body`,
+never a decision. A crop model with no fitted cut fails the search with the code `body_cut_missing`; a photo you
+already decided for the rule is not proposed again. `GET .../library/exclusions/{rule_id}/candidates` lists the photos waiting for a decision,
 best match first (a photo once, with its evidence: `face`, `context` or `body`), and `POST
 .../candidates/decide` with `forced` keeps the photos under the rule and confirms their candidate faces as the
 person's, or with `released` frees the photos and rejects the faces for the person. A decision is one

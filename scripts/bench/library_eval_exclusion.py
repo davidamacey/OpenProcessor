@@ -29,7 +29,9 @@ stops the run (exit 3); a missed bar exits 1.
 Lane L-B5's bar (body link, merges only if it passes): false candidates among the photos it adds at
 most 1 in 10 (point and one-sided 95 % bound), on at least 100 added photos. The card names no number
 for the added recall, so it is reported (``recall_no_visible_face``), not judged. The scoring of the
-body link needs the candidates' evidence and is run by the lane's own gate row.
+body link is the scoring command's ``--body-link``: it turns the library setting on, sweeps, reads each
+rule's candidates and judges the photos whose only evidence is ``body``; the added recall is reported.
+The body link needs a fitted cut first (``library_fit_body_cut.py``).
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -57,6 +59,7 @@ from scripts.bench._eval_api import (
     exit_code,
     ingest,
     judge,
+    paged,
     wait_job,
     write_exif_time,
 )
@@ -68,6 +71,9 @@ MIN_FACE_SIDE_PX = 40  # a face this side or larger counts for the recall bar of
 RECALL_CLEAR_FACE = Bar('recall_face_side_40px', 0.99, 0.98, 'lower', 500, 20)
 RECALL_ANY_FACE = Bar('recall_any_visible_face', 0.95, 0.935, 'lower', 1_000)
 FALSE_EXCLUSION = Bar('false_exclusion_other_photos', 0.05, 0.06, 'upper', 2_000)
+# Lane L-B5 (body link, merges only if it passes): of the photos only the body link proposed, at most
+# 1 in 10 is not a photo of the rule's own identity; point and one-sided 95 % bound, at least 100 photos.
+BODY_FALSE_CANDIDATES = Bar('body_link_false_candidates', 0.10, 0.10, 'upper', 100)
 # Excluded-identity photos in created outputs: 0 of every seeded photo; measured by the memories
 # evaluation (lane L-C5), not here.
 
@@ -242,8 +248,15 @@ def person_of(api: Api, image_ids: list[str]) -> str | None:
     return max(votes, key=lambda p: votes[p]) if votes else None
 
 
-def exclude_identities(api: Api, photos: list[dict[str, Any]], timeout: float) -> int:
-    """One ``person`` rule at ``block`` per excluded identity; returns the identities with no person."""
+def exclude_identities(
+    api: Api,
+    photos: list[dict[str, Any]],
+    timeout: float,
+    rule_ids: dict[str, str] | None = None,
+) -> int:
+    """One ``person`` rule at ``block`` per excluded identity; returns the identities with no person.
+    ``rule_ids`` (when given) receives each identity's rule id, and a sweep that does not complete stops
+    the run: the body link's scoring is void when its sweep failed (for example ``body_cut_missing``)."""
     no_person = 0
     for who in sorted({p['identity'] for p in photos if p['excluded']}):
         person = person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
@@ -255,7 +268,13 @@ def exclude_identities(api: Api, photos: list[dict[str, Any]], timeout: float) -
             {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
         )
         if rule.get('sweep_job_id'):
-            wait_job(api, rule['sweep_job_id'], timeout)
+            status = wait_job(api, rule['sweep_job_id'], timeout)
+            if rule_ids is not None and status != 'completed':
+                raise SystemExit(
+                    f'the sweep of a rule ended {status}: no scoring of its candidates'
+                )
+        if rule_ids is not None:
+            rule_ids[who] = rule['rule']['rule_id']
     return no_person
 
 
@@ -264,10 +283,13 @@ def is_excluded(api: Api, image_id: str) -> bool:
 
 
 def score(
-    api: Api, photos: list[dict[str, Any]], sweep_timeout: float
+    api: Api,
+    photos: list[dict[str, Any]],
+    sweep_timeout: float,
+    rule_ids: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Exclude the seeded identities, then read every photo's state; the result document and exit code."""
-    no_person = exclude_identities(api, photos, sweep_timeout)
+    no_person = exclude_identities(api, photos, sweep_timeout, rule_ids)
     state = {p['image_id']: is_excluded(api, p['image_id']) for p in photos}
     mine = [p for p in photos if p['excluded']]
     other = [p for p in photos if not p['excluded']]
@@ -301,6 +323,73 @@ def score(
     return result, exit_code(rows)
 
 
+# ------------------------------------------------------------------ the body link (lane L-B5)
+
+
+class SettingsApi(Api, Protocol):
+    def patch(self, path: str, body: dict[str, Any]) -> Any: ...
+
+
+def set_body_link(api: SettingsApi, on: bool) -> None:
+    """Turn the library setting ``body_link`` on or off (it is read by the next sweep)."""
+    current = api.get('/library/settings')
+    if current['body_link'] != on:
+        api.patch('/library/settings', {'body_link': on, 'expected_revision': current['revision']})
+
+
+def body_added(
+    api: Api, photos: list[dict[str, Any]], rule_ids: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The photos only the body link proposed, per rule: a photo whose every evidence is ``body``.
+
+    Returns the false-candidate row (an added photo that is not a photo of the rule's own identity,
+    whether it is another seeded identity's or one of the library's) and the added recall: the
+    excluded identities' photos with no visible face that the body link alone proposed."""
+    by_id = {p['image_id']: p for p in photos}
+    added = false = 0
+    linked: set[str] = set()
+    rules_with_added = 0
+    for who, rule_id in sorted(rule_ids.items()):
+        mine = 0
+        for tile in paged(api, f'/library/exclusions/{rule_id}/candidates', 'photos'):
+            if {e['kind'] for e in tile['evidence']} != {'body'}:
+                continue
+            added += 1
+            mine += 1
+            owner = by_id.get(tile['image_id'])
+            if owner is None or owner['identity'] != who:
+                false += 1
+            else:
+                linked.add(tile['image_id'])
+        rules_with_added += mine > 0
+    faceless = [p for p in photos if p['excluded'] and p['face_side_px'] is None]
+    gained = sum(p['image_id'] in linked for p in faceless)
+    return (
+        judge(BODY_FALSE_CANDIDATES, false, added, rules_with_added),
+        {
+            **rate(gained, len(faceless)),
+            'note': 'faceless photos of excluded identities the body link proposed',
+        },
+    )
+
+
+def score_body_link(
+    api: SettingsApi, photos: list[dict[str, Any]], sweep_timeout: float
+) -> tuple[dict[str, Any], int]:
+    """The standard bars with the switch on (the body link must not break them), and the body link's own
+    bar. The switch is put back off at the end."""
+    set_body_link(api, True)
+    try:
+        rule_ids: dict[str, str] = {}
+        result, _ = score(api, photos, sweep_timeout, rule_ids)
+        row, recall = body_added(api, photos, rule_ids)
+    finally:
+        set_body_link(api, False)
+    result['bars'].append(row)
+    result['recall_added_by_body_link'] = recall
+    return result, exit_code(result['bars'])
+
+
 # ------------------------------------------------------------------ command line
 
 
@@ -326,6 +415,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--api', default='http://localhost:4603')
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument('--sweep-timeout', type=float, default=1800.0)
+    ap.add_argument(
+        '--body-link',
+        action='store_true',
+        help="score with the library setting body_link on: the body link's own bar (lane L-B5)",
+    )
     return ap
 
 
@@ -354,7 +448,8 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
-    result, code = score(client, manifest['photos'], args.sweep_timeout)
+    run = score_body_link if args.body_link else score
+    result, code = run(client, manifest['photos'], args.sweep_timeout)  # type: ignore[arg-type]
     for row in result['bars']:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '
