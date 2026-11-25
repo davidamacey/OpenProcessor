@@ -1142,6 +1142,44 @@ services:
               capabilities:
                 - gpu
 
+  # The `media_render` queue's consumer (slideshow renders of a memory and the beat analysis of a
+  # music track): the optional openprocessor-library-render image, compose profile `render`. It
+  # takes the media card (MEDIA_GPU_ID): the render job encodes with NVENC when the worker's encoder
+  # self-test passed and with libx264 otherwise, one job at a time (-c 1). The store is read-only:
+  # the engine writes the crops, a render and a track go to the state volume (`projects` root).
+  library-render:
+    <<: *media-worker
+    image: ${OP_LIBRARY_RENDER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-library-render:${OP_IMAGE_TAG:-0.6.0}}
+    profiles:
+      - render
+    command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
+    environment:
+      <<: *media-env
+      # The front's internal listener (never published): the photo calls a crop on a miss makes.
+      OP_PHOTO_PATH_URL: http://api:8001
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_render"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+
   jobs-beat:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging

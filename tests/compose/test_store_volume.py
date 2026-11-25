@@ -29,6 +29,7 @@ PYTHON_SERVICES = (
     'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'library-render',
     'curation-detection-worker',
     'curation-vlm-worker',
     'curation-auto-label-worker',

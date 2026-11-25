@@ -35,6 +35,7 @@ class TaskQueues:
     LIBRARY = 'library'
     MEDIA_REMUX = 'media_remux'
     MEDIA_TRANSCODE = 'media_transcode'
+    MEDIA_RENDER = 'media_render'
 
     ALL: tuple[str, ...] = (
         JOBS,
@@ -51,6 +52,7 @@ class TaskQueues:
         LIBRARY,
         MEDIA_REMUX,
         MEDIA_TRANSCODE,
+        MEDIA_RENDER,
     )
 
 
@@ -71,6 +73,7 @@ QUEUE_PROFILE: dict[str, str] = {
     TaskQueues.LIBRARY: 'core',
     TaskQueues.MEDIA_REMUX: 'core',
     TaskQueues.MEDIA_TRANSCODE: 'core',
+    TaskQueues.MEDIA_RENDER: 'render',
 }
 
 # Queues whose tasks are not ``jobs`` rows (beat ticks): they have a route and no job kind.

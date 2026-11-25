@@ -657,6 +657,24 @@
       "task_name": "op.library_scan.metadata"
     },
     {
+      "auto_resume": false,
+      "exclusive_group": "library_music_analyse",
+      "exclusive_scope": "track_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 1020,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_music_analyse",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "media_render",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 900,
+      "task_name": "op.library_music.analyse"
+    },
+    {
       "auto_resume": true,
       "exclusive_group": "library_people",
       "exclusive_scope": "",
@@ -1290,7 +1308,8 @@
     "cluster",
     "library",
     "media_remux",
-    "media_transcode"
+    "media_transcode",
+    "media_render"
   ],
   "retry_outcomes": [
     "interrupted",
