@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from src.domain import derived_keys as dk
-from src.domain.storage_keys import crop_key, make_key, rust_key
+from src.domain.storage_keys import crop_key, make_key, raw_preview_key, rust_key
 
 
 CASES = json.loads(
@@ -108,6 +108,22 @@ def test_the_rendition_table_is_the_contracts_three_names() -> None:
 def test_values_outside_the_rule_are_refused(bad: object) -> None:
     with pytest.raises(ValueError, match=r'.'):
         bad()  # type: ignore[operator]
+
+
+def test_the_raw_preview_key_is_by_project_and_the_content_of_the_raw() -> None:
+    sha = 'ab' + '0' * 62
+    assert dk.raw_preview_path(sha) == f'raw_previews/ab/{sha}.jpg'
+    assert raw_preview_key(12, sha) == f'store/projects/12/derived/raw_previews/ab/{sha}.jpg'
+    for bad in ('', 'AB' + '0' * 62, 'ab' + '0' * 61, 'ab' + '0' * 63, '../' + '0' * 61):
+        with pytest.raises(ValueError, match=r'SHA-256'):
+            dk.raw_preview_path(bad)
+
+
+def test_the_raw_preview_cases_are_the_python_rule() -> None:
+    assert len(CASES['raw_previews']) >= 6
+    for case in CASES['raw_previews']:
+        assert raw_preview_key(case['project_key'], case['sha256']) == case['python_key']
+        assert rust_key(case['python_key']) == case['rust_key']
 
 
 def test_a_thumbnail_key_is_on_the_store_root() -> None:

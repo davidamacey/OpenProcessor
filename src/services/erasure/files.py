@@ -7,7 +7,9 @@ named (``store/projects/<project key>/originals/<xx>/<sha256>``; whether another
 is decided at the file step, under the lock) and ``upload:<key>`` a dataset-import or combine copy
 under the project's uploads folder (``source/project_state/<slug>/uploads/...``).
 ``face:<image id>/<box id>`` names every cached crop of one erased face of a person (chapter 1
-section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays). A file read
+section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays).
+``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
+(``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder). A file read
 in place from a source folder has no entry: it is never touched.
 """
 
@@ -24,7 +26,8 @@ from src.db.repos import erasure as repo
 from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
-from src.domain.derived_keys import box_id
+from src.domain.derived_keys import SHA256, box_id, raw_preview_path
+from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
 from src.domain.storage_keys import original_sha
 
@@ -41,6 +44,7 @@ SIDECAR = 'sidecar'
 ORIGINAL = 'original'
 UPLOAD = 'upload'
 FACE = 'face'
+RAW_PREVIEW = 'rawpreview'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -73,6 +77,12 @@ def _sidecar(key: str) -> list[str]:
         return []
 
 
+def _raw_preview(key: str, sha256: str | None) -> list[str]:
+    """The picture kept under the content of a camera RAW that is a photo of its own (the front's
+    ``raw_preview``, named by the SHA-256 of the RAW and not by the photo)."""
+    return [f'{RAW_PREVIEW}:{sha256}'] if sha256 and is_raw_candidate(key) else []
+
+
 def chunk_entries(
     image_ids: Iterable[uuid.UUID],
     photo_keys: Iterable[str],
@@ -80,12 +90,17 @@ def chunk_entries(
     *,
     project_key: int,
     project_slug: str,
+    photo_sha256s: Sequence[str | None] = (),
 ) -> list[str]:
-    """The pending entries of a chunk: each photo's derived files, its original or upload copy and
-    its sidecar, and each member file's original or upload copy; each entry once, in a stable order."""
+    """The pending entries of a chunk: each photo's derived files, its original or upload copy, its
+    sidecar and, for a camera RAW, the picture kept under its content (``photo_sha256s`` holds the
+    content hash of each of ``photo_keys``, in the same order), and each member file's original or
+    upload copy; each entry once, in a stable order."""
     entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
+    shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
+        entries += _raw_preview(key, next(shas, None))
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)
     return list(dict.fromkeys(entries))
@@ -114,6 +129,8 @@ class Pending:
     """entry -> key"""
     faces: dict[str, tuple[str, str]] = field(default_factory=dict)
     """entry -> (image id, box id)"""
+    raw_previews: dict[str, str] = field(default_factory=dict)
+    """entry -> path under the derived folder"""
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -125,6 +142,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.derived[entry] = value
         elif kind == SIDECAR:
             pending.sidecars[entry] = value
+        elif kind == RAW_PREVIEW and SHA256.fullmatch(value):
+            pending.raw_previews[entry] = raw_preview_path(value)
         elif kind == UPLOAD:
             pending.uploads[entry] = value
         elif kind == FACE and '/' in value:
@@ -192,6 +211,10 @@ async def remove_pending(
     if pending.sidecars:
         await client.forget_derived(project.lock_key, paths=sorted(set(pending.sidecars.values())))
         row = await _clear(project, row, pending.sidecars, len(pending.sidecars))
+    if pending.raw_previews:
+        paths = sorted(set(pending.raw_previews.values()))
+        await client.forget_derived(project.lock_key, paths=paths)
+        row = await _clear(project, row, pending.raw_previews, len(pending.raw_previews))
     if pending.uploads:
         rooted = store if store is not None else build_rooted_store(storage_root_paths())
         for key in sorted(pending.uploads.values()):

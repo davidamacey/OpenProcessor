@@ -66,6 +66,9 @@ CONNECT_TIMEOUT_SECONDS = 5.0
 #: Hashing or reading 512 photos; a fetch of objects (``land``) gets its own, longer bound.
 READ_TIMEOUT_SECONDS = 120.0
 LAND_READ_TIMEOUT_SECONDS = 600.0
+#: A RAW is hashed and read twice by ExifTool, so ``raw_preview`` takes fewer keys per call than
+#: ``MAX_ITEMS`` and waits as long as a fetch of objects.
+RAW_PREVIEW_BATCH = 64
 #: The `tracks` call reads one video; the front bounds the read by the base plus the per-gigabyte
 #: part times the size (``OP_EXIFTOOL_TRACKS_TIMEOUT_*``, at most four hours), and this client
 #: waits that long plus a margin.
@@ -131,6 +134,16 @@ class Fingerprint(ContentRef):
 @dataclass(frozen=True)
 class KeptFile:
     """One file kept in the durable store; ``key`` is in the Python form ``store/projects/...``."""
+
+    key: str
+    size: int
+    created: bool
+
+
+@dataclass(frozen=True)
+class RawPreview:
+    """The JPEG a camera RAW carries, kept in the store; ``key`` is in the Python form
+    (``store/projects/<key>/derived/raw_previews/...``) and ``created`` says this call made it."""
 
     key: str
     size: int
@@ -536,6 +549,29 @@ class PhotoPathClient:
         entries = await self._results('capture', {}, 'keys', [rust_key(k) for k in keys])
         return [
             _error_of(e, k) or _capture_from_document(e['capture'])
+            for e, k in zip(entries, keys, strict=True)
+        ]
+
+    async def raw_preview(
+        self, project_key: int, keys: Sequence[str]
+    ) -> list[RawPreview | PhotoPathError]:
+        """The embedded JPEG of each camera RAW, made once under the RAW's content (an ExifTool
+        read) and kept in the project's derived folder, in input order.
+
+        A file that ExifTool does not read as a camera RAW is a ``not_a_raw`` error value and a RAW
+        with no JPEG a ``no_embedded_jpeg`` one; the detail names the format and the reason.
+        """
+        entries = await self._results(
+            'raw_preview',
+            {'project_key': project_key},
+            'keys',
+            [rust_key(k) for k in keys],
+            read_timeout=LAND_READ_TIMEOUT_SECONDS,
+            batch_size=RAW_PREVIEW_BATCH,
+        )
+        return [
+            _error_of(e, k)
+            or RawPreview(key=python_key(e['preview_key']), size=e['size'], created=e['created'])
             for e, k in zip(entries, keys, strict=True)
         ]
 

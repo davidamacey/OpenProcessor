@@ -230,6 +230,24 @@ impl ExifToolPool {
         self.run(&request, bound, MAX_OUTPUT).await
     }
 
+    /// Read the one binary `tag` (a picture embedded in a RAW, for example `SubIFD:JpgFromRaw`) of
+    /// the file at `path` as [`ExifToolPool::read_binary`] does, within `bound`, with an answer of up
+    /// to `max_output` bytes (the base64 text of the picture) instead of the 16 MiB of a plain read.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_picture(
+        &self,
+        path: &Path,
+        tag: &str,
+        bound: Duration,
+        max_output: usize,
+    ) -> Result<Tags, ExifToolError> {
+        let request = request_lines_binary(path, &[tag])?;
+        self.run(&request, bound, max_output).await
+    }
+
     /// Read the timed metadata of the video at `path` (`-ee3`, the documented way to extract
     /// embedded documents, <https://exiftool.org/exiftool_pod.html#ee-NUM>): `tags` of every
     /// embedded document, within `bound`, with no `-fast`.

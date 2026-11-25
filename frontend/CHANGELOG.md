@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library, photo viewer: the info panel's File section lists every file of the photo's bundle (the photo's own file, then a RAW, an edited render, a Live Photo clip, a recipe or a sidecar) with its name, served kind and size and a Download link for each (`FileFacts`).
 - Library, video page (tests only): a library of videos with GPS tracks and no located photo shows its route and marker, because the served map answer is now available for it; the stubbed page test covers that case.
 - Library, Trash: the trash has a tab each for photos, videos and GPS tracks, with the served counts; a video or a track is selected and restored like a photo, and Empty trash names all three counts. A video page and a GPS track page have a Move to trash action with a confirm step and an Undo in the toast.
 - Gate tooling (tests only): the audit scripts take `--live` against a running deployment, the live route sweep visits every route with real ids and runs axe at 1440 and 430 px, `--screenshots-dir` collects the video-on-map pictures, and the live tier turns every skip into a red under `OP_E2E_GATE=1`, checks the stack is steady first and keeps a trace of each failing test.

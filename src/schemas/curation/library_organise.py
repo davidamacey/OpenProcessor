@@ -363,10 +363,20 @@ class PhotoSignalWire(LibraryResponse):
 class PhotoFileWire(LibraryResponse):
     """One other file of a photo: motion clip, edited copy, recipe, raw file or sidecar."""
 
-    model_config = example(role='raw', display_name='IMG_0042.RAF', path='/curation/files/raw')
+    model_config = example(
+        role='raw',
+        display_name='IMG_0042.RAF',
+        size_bytes=25_400_000,
+        format='RAF',
+        path='/curation/files/raw',
+    )
 
     role: FileRole
     display_name: str
+    size_bytes: int = Field(description='The size of the file as stored, in bytes.')
+    format: str = Field(
+        description='The kind of file in words: JPEG, HEIC, CR2, AAE; empty if none.'
+    )
     path: str = Field(description='The served path of the file.')
 
 
@@ -394,6 +404,8 @@ class PhotoDetail(LibraryResponse):
     model_config = example(
         image_id=IMAGE_ID,
         file_name='IMG_0042.JPG',
+        file_size_bytes=4_200_000,
+        file_format='JPEG',
         folder='Trips/2019',
         source_state='present',
         width=4000,
@@ -419,6 +431,10 @@ class PhotoDetail(LibraryResponse):
 
     image_id: str
     file_name: str
+    file_size_bytes: int = Field(
+        description="The size of the photo's own (original) file in bytes."
+    )
+    file_format: str = Field(description='The kind of the original file in words: JPEG, HEIC, CR2.')
     folder: str
     source_state: SourceState
     width: int

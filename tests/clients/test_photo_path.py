@@ -20,6 +20,7 @@ from src.clients.photo_path import (
     PhotoPathClient,
     PhotoPathError,
     PhotoPathUnavailableError,
+    RawPreview,
     SidecarItem,
     SidecarWritten,
     UnservablePathError,
@@ -242,6 +243,34 @@ async def test_originals_present_sends_rust_keys_and_maps_each_entry_in_order() 
         True,
         False,
         PhotoPathError(key=foreign, kind='not_allowed', detail='another project'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_picture() -> None:
+    seen: list[Any] = []
+    preview = f'projects/12/derived/raw_previews/ab/{SHA}.jpg'
+    a, b = 'source/source_root/a.cr2', 'source/source_root/b.tif'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        refusal = {'kind': 'no_embedded_jpeg', 'detail': 'this IIQ file carries none'}
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': a, 'preview_key': preview, 'size': 9, 'created': True},
+                    {'key': b, 'error': refusal},
+                ]
+            },
+        )
+
+    got = await _client(handler).raw_preview(12, [a, b])
+
+    assert seen == [('/internal/photo-path/v1/raw_preview', {'project_key': 12, 'keys': [a, b]})]
+    assert got == [
+        RawPreview(key=f'store/{preview}', size=9, created=True),
+        PhotoPathError(key=b, kind='no_embedded_jpeg', detail='this IIQ file carries none'),
     ]
 
 

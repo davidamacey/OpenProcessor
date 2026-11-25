@@ -101,6 +101,9 @@ pub enum DerivedKind {
     Video,
     /// Exported XMP sidecar copies of edited photos' metadata.
     Sidecars,
+    /// The JPEG a camera RAW carries inside it, kept once per RAW content
+    /// ([`StorageKey::raw_preview`]).
+    RawPreviews,
 }
 
 impl DerivedKind {
@@ -115,6 +118,7 @@ impl DerivedKind {
             Self::Snapshots => "snapshots",
             Self::Video => "video",
             Self::Sidecars => "sidecars",
+            Self::RawPreviews => "raw_previews",
         }
     }
 }
@@ -175,6 +179,24 @@ impl StorageKey {
             "projects/{project}/derived/{}/{image}/{name}",
             kind.as_str()
         ))
+    }
+
+    /// The embedded JPEG of a camera RAW:
+    /// `projects/<project>/derived/raw_previews/<sha256[0:2]>/<sha256>.jpg`, keyed by the content
+    /// of the RAW (as an original is), so one RAW has one preview however many times it is read.
+    /// It has no image id: it is made before the photo has a row and erased through its path.
+    #[must_use]
+    pub fn raw_preview(project: ProjectId, raw: &ContentHash) -> Self {
+        Self::from_safe_parts(
+            Root::Projects,
+            [
+                project.to_string(),
+                "derived".to_owned(),
+                DerivedKind::RawPreviews.as_str().to_owned(),
+                raw.prefix(),
+                format!("{raw}.jpg"),
+            ],
+        )
     }
 
     /// The prefix of every original of a project: `projects/<project>/originals`.
@@ -331,6 +353,7 @@ mod tests {
             DerivedKind::Snapshots,
             DerivedKind::Video,
             DerivedKind::Sidecars,
+            DerivedKind::RawPreviews,
         ]
         .map(DerivedKind::as_str)
         .into();
@@ -343,9 +366,22 @@ mod tests {
                 "training",
                 "snapshots",
                 "video",
-                "sidecars"
+                "sidecars",
+                "raw_previews"
             ]
         );
+    }
+
+    #[test]
+    fn the_raw_preview_key_is_by_project_and_the_content_of_the_raw() {
+        let key = StorageKey::raw_preview(ProjectId(7), &hash());
+        let h = hash().to_string();
+        assert_eq!(
+            key.as_str(),
+            format!("projects/7/derived/raw_previews/ab/{h}.jpg")
+        );
+        assert_eq!(key.root(), Root::Projects);
+        assert_eq!(StorageKey::parse(key.as_str()).unwrap(), key);
     }
 
     #[test]

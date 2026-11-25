@@ -61,6 +61,7 @@ LEDGER_OPEN_SQL = text(
 
 BASE_SQL = text(
     'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
+    'p.size_bytes, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
@@ -130,7 +131,7 @@ MERGE_ENDS_SQL = text(
     'JOIN entity_state es ON es.entity_key = ends.entity_key'
 )
 FILES_SQL = text(
-    'SELECT role, storage_key FROM photo_files WHERE photo_key = :key '
+    'SELECT role, storage_key, size_bytes FROM photo_files WHERE photo_key = :key '
     'AND project_id = :project ORDER BY role, storage_key'
 )
 
@@ -288,11 +289,11 @@ async def merged_person_ends(
 
 async def photo_member_files(
     session: AsyncSession, project_id: uuid.UUID, photo_key: int
-) -> list[tuple[str, str]]:
-    """``(role, storage_key)`` of the photo's other files in ``(role, storage_key)`` order
-    (``photo_files`` primary key)."""
+) -> list[tuple[str, str, int]]:
+    """``(role, storage_key, size_bytes)`` of the photo's other files in ``(role, storage_key)``
+    order (``photo_files`` primary key)."""
     rows = await session.execute(FILES_SQL, {'key': photo_key, 'project': project_id})
-    return [(r.role, r.storage_key) for r in rows]
+    return [(r.role, r.storage_key, r.size_bytes) for r in rows]
 
 
 async def role_file_keys(

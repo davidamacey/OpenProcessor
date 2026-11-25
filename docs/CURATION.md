@@ -87,6 +87,26 @@ search, map, table, clusters, review, export, training and the rest) answer a li
 `project_is_library`; a library keeps its settings, jobs, location policy, near-duplicates, ingest,
 class registry and config documents.
 
+## Photos that are several files
+
+A photo can be several files: a RAW beside its JPEG (same folder, same name, capture times within two
+seconds), an edited render (`IMG_E1234` for `IMG_1234`), a Live Photo's clip, an edit recipe or a sidecar.
+They stay one photo in the timeline. The photo's info panel lists every file of it with the name, the kind
+(JPEG, CR2, ...), the size and a Download link for each, as the files are stored: `GET
+.../library/photos/{image_id}` serves `file_size_bytes` and `file_format` for the photo's own file and
+`size_bytes` and `format` for each entry of `files`; `GET .../library/photos/{image_id}/files/{role}` sends
+a member.
+
+A camera RAW with no JPEG of its name beside it is a photo of its own. The library lists the files that
+ExifTool reads as a camera RAW (CR2, NEF, ARW, DNG, RW2 and the other makers' formats, and a `.tif` or
+`.tiff` whose content is a RAW, such as the `.TIF` of a Phase One back) as photos. What the library shows,
+thumbnails, detects and finds on is the full-size JPEG the camera stored inside the RAW, made once per RAW
+and kept in the project's derived files; the RAW stays the original, is the file the photo records, and is
+what Download sends. A TIFF that is no RAW is read as the TIFF it is. A file ExifTool does not read as a
+camera RAW, or a RAW that carries no JPEG, is not made a photo: the run's failures name the file with the
+kind `not_a_raw` or `no_embedded_jpeg` and the reason, and a RAW stays an orphan file of the media pass.
+Erasing the photo erases the picture kept for it.
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking

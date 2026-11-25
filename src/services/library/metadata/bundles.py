@@ -92,6 +92,21 @@ def is_member_still(path: Path) -> bool:
     )
 
 
+def is_member_raw(path: Path) -> bool:
+    """Whether ``path`` is a camera RAW with a still of the same stem in the same directory: the two
+    are one photo and the RAW is its member (a RAW with no such still is a photo of its own, made from
+    the JPEG inside it). A TIFF is never a member: its content says whether it is a RAW. A stat of the
+    sibling candidates: no directory is listed."""
+    if path.suffix.lower() not in RAW_EXTENSIONS:
+        return False
+    return any((path.parent / name).exists() for name in sibling_names(path.stem, STILL_SUFFIXES))
+
+
+def is_member_file(path: Path) -> bool:
+    """Whether ``path`` belongs to another photo of its directory and is never listed as a photo."""
+    return is_member_still(path) or is_member_raw(path)
+
+
 def edited_stem(stem: str) -> str:
     """``IMG_E1234`` for ``IMG_1234``: the stem a render of it has."""
     return re.sub(r'^(IMG_)(\d+)$', r'\1E\2', stem, flags=re.IGNORECASE)
@@ -165,6 +180,8 @@ class Linked:
     linked: dict[str, int] = field(default_factory=dict)
     orphaned: list[str] = field(default_factory=list)
     plain: list[str] = field(default_factory=list)
+    own: list[str] = field(default_factory=list)
+    """RAW files that are photos of their own: members of nothing, orphans of nothing."""
 
 
 async def record_photo_files(
@@ -200,6 +217,11 @@ async def link_members(
     its capture time is within two seconds of the still's; a clip that is not stays a video, a RAW
     that is not is an orphan. Re-running with the same files gives the same rows."""
     result = Linked()
+    own = await photos_by_storage_key(
+        session, project_id, sorted({m.storage_key for m in members if m.role == 'raw'})
+    )
+    members = [m for m in members if m.storage_key not in own]
+    result.own = sorted(own)
     candidates = {m.storage_key: photo_candidates(m.storage_key, m.role) for m in members}
     found = await photos_by_storage_key(
         session, project_id, sorted({key for keys in candidates.values() for key in keys})
@@ -245,7 +267,7 @@ async def link_members(
             result.orphaned.append(member.storage_key)
     await record_photo_files(session, project_id, project_lock_key, files)
     await insert_orphans(session, project_id, orphans)
-    await delete_orphans(session, project_id, list(result.linked))
+    await delete_orphans(session, project_id, [*result.linked, *result.own])
     return result
 
 
@@ -265,7 +287,10 @@ async def recorded_members(
         key: found[c] for key, names in candidates.items() for c in reversed(names) if c in found
     }
     sizes.update(await member_sizes(session, sorted(set(photo_of.values())), list(photo_of)))
-    return {key for _role, key, size in items if sizes.get(key) == size}
+    own = await photos_by_storage_key(
+        session, project_id, sorted({key for role, key, _size in items if role == 'raw'})
+    )
+    return {key for _role, key, size in items if key in own or sizes.get(key) == size}
 
 
 async def adopt_clips(

@@ -261,6 +261,52 @@ async def test_a_raw_with_another_capture_time_is_an_orphan_not_a_member(
 @pytest.mark.db
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine')
+async def test_a_raw_that_is_a_photo_of_its_own_is_neither_a_member_nor_an_orphan(
+    pg: PgDatabase, project: uuid.UUID
+) -> None:
+    raw = f'{DIR}IMG_0007.CR2'
+    still = f'{DIR}IMG_0008.JPG'
+    _photo(pg, project, still, '2023-05-01T10:00:00')
+    other = f'{DIR}IMG_0008.CR2'
+    async with _Ctx(project).session() as session:
+        await link_members(session, project, 7, [MemberFile('raw', raw, 5, '2023-05-01T10:00:00')])
+    assert [r[1] for r in _rows(pg, _ORPHANS, project)] == [raw], 'seen before its photo existed'
+    _photo(pg, project, raw, '2023-05-01T10:00:00')
+
+    async with _Ctx(project).session() as session:
+        done = await link_members(
+            session,
+            project,
+            7,
+            [
+                MemberFile('raw', raw, 5, '2023-05-01T10:00:00'),
+                MemberFile('raw', other, 6, '2023-05-01T10:00:00'),
+            ],
+        )
+
+    assert done.own == [raw]
+    assert done.orphaned == []
+    assert list(done.linked) == [other], 'the RAW beside its still is still that photo’s member'
+    assert _rows(pg, _ORPHANS, project) == [], 'the orphan row of the lone RAW went'
+    assert [r[:2] for r in _rows(pg, _FILES, project)] == [('raw', other)]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_lone_raw_photo_is_a_recorded_file_and_is_not_read_again(
+    pg: PgDatabase, project: uuid.UUID
+) -> None:
+    raw = f'{DIR}IMG_0009.CR2'
+    _photo(pg, project, raw, '2023-05-01T10:00:00')
+    async with _Ctx(project).session() as session:
+        known = await recorded_members(session, project, [('raw', raw, 12345)])
+    assert known == {raw}
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
 async def test_a_clip_with_another_time_is_no_live_photo_and_stays_a_video(
     pg: PgDatabase, project: uuid.UUID
 ) -> None:
