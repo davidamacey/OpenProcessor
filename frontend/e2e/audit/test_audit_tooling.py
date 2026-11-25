@@ -464,6 +464,8 @@ def test_a_link_that_moves_the_address_late_is_followed_and_the_rest_are_still_p
     records = {r['name']: r for r in press_controls.press_all(page, log, reopen)}
     assert records['Go']['left_screen'] is True
     assert records['Go']['destination_loaded'] is True
+    # A slow view is told apart by where its time went: the press or the page opened again.
+    assert 0 < records['Go']['reopen_ms'] <= records['Go']['elapsed_ms']
     assert records['Other']['skipped'] == ''
     assert records['Other']['changed'] is True
 
@@ -478,6 +480,77 @@ def test_a_button_that_opens_the_file_chooser_did_something(page):
     (record,) = [r for r in records if r['name'] == 'Choose files']
     assert record['changed'] is True
     assert press_controls.press_failures(record) == []
+
+
+def test_a_download_link_that_starts_a_download_did_something(page):
+    # The page does not change and the app makes no request: the browser saves a file.
+    pages = {
+        '/a': (
+            f'<main><a href="/report.csv" download="report.csv" {NAV_BUTTON}>Download report</a></main>'
+        ),
+        '/report.csv': 'a,b\n1,2\n',
+    }
+    (record,) = press_site(page, pages)
+    assert record['download'] == 'report.csv'
+    assert record['changed'] is True
+    assert press_controls.press_failures(record) == []
+
+
+def test_a_link_that_downloads_nothing_and_changes_nothing_is_still_reported(page):
+    pages = {'/a': f'<main><a href="#" onclick="return false" {NAV_BUTTON}>Dead</a></main>'}
+    (record,) = press_site(page, pages)
+    assert record['download'] == ''
+    assert any('does nothing visible' in f for f in press_controls.press_failures(record))
+
+
+COUNT_HIT_TESTS_JS = """
+() => {
+  window.__hitTests = 0;
+  const from = document.elementFromPoint.bind(document);
+  document.elementFromPoint = (x, y) => { window.__hitTests += 1; return from(x, y); };
+}
+"""
+STRETCHED = """
+<style>.stretch { position: relative } .stretch::after { content: ''; position: absolute; inset: -8px }</style>
+<main>
+  <button class="stretch" aria-label="Edit" style="width:32px;height:32px"></button>
+  <a class="stretch" href="/x" style="display:inline-block;width:60px;height:24px" role="button"
+     aria-pressed="true">Go</a>
+  <button disabled style="width:32px;height:32px">Off</button>
+</main>
+"""
+
+
+def test_the_lean_inspection_for_pressing_skips_the_pixel_scan_of_stretched_targets(page):
+    # The scan hit-tests every pixel around a control with a ::before or ::after laid over it; for
+    # a page with many such controls, read again after each screen a press leaves, it took seconds.
+    page.set_content(STRETCHED)
+    page.evaluate(COUNT_HIT_TESTS_JS)
+    lean = collect_controls.inspect_page(page, lean=True)
+    assert page.evaluate('window.__hitTests') == 0
+    assert set(lean) == {'controls'}
+    by_name = {c['name']: c for c in lean['controls']}
+    assert set(by_name['Edit']) == {
+        'audit_id',
+        'element',
+        'role',
+        'name',
+        'scroll_region',
+        'pressed',
+        'enabled',
+    }
+    assert by_name['Go']['pressed'] is True
+    assert by_name['Off']['enabled'] is False
+    collect_controls.inspect_page(page, focus_reveal=False)
+    assert page.evaluate('window.__hitTests') > 0
+
+
+def test_the_lean_inspection_tags_the_same_controls_as_the_full_one(page):
+    page.set_content(STRETCHED)
+    full = collect_controls.inspect_page(page, focus_reveal=False)['controls']
+    lean = collect_controls.inspect_page(page, lean=True)['controls']
+    key = ('audit_id', 'element', 'role', 'name', 'enabled', 'pressed', 'scroll_region')
+    assert [{k: c[k] for k in key} for c in lean] == [{k: c[k] for k in key} for c in full]
 
 
 def test_the_audit_context_lets_a_copy_button_reach_the_clipboard(fixture_site):
