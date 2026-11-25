@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -107,12 +109,44 @@ def test_no_row_leaves_a_placeholder_unfilled_when_every_fact_is_given() -> None
         'person': 'X',
         'people': ['X', 'Y'],
         'region': 'R',
+        'event': 'E',
     }
     for kind, by_event in EN['rows'].items():
         for event_kind, variants in by_event.items():
             for variant in variants:
                 title = fill_title(kind, event_kind, variant, every, EN, 'en')
                 assert not re.search(r'[{}]', title), (kind, event_kind, variant)
+
+
+MEANING_SET = Path(__file__).resolve().parents[2] / 'examples' / 'meanings' / 'default.json'
+
+
+def test_every_title_family_of_the_shipped_meaning_set_has_event_rows_in_every_variant() -> None:
+    """An event-kind meaning is titled by an ``event`` row, a theme meaning by a ``theme`` row."""
+    meanings = json.loads(MEANING_SET.read_text(encoding='utf-8'))['meanings']
+    families = {(m['kind'], m['title_family']) for m in meanings if m.get('title_family')}
+    assert {kind for kind, _family in families} == {'event_kind', 'theme'}
+    for kind, family in sorted(families):
+        variants = EN['rows']['theme' if kind == 'theme' else 'event'].get(family)
+        assert variants is not None, f'no {kind} row for the title family {family!r}'
+        assert {'plain', 'place', 'person', 'group'} <= set(variants), family
+
+
+def test_a_named_holiday_and_a_named_birthday_have_rows_that_say_the_name() -> None:
+    held = {**ALWAYS, 'event': 'Christmas Day', 'person': 'Ana', 'place': 'Porto'}
+    assert fill_title('holiday', '@holiday', 'plain', held, EN, 'en') == 'Christmas Day, 2024'
+    assert fill_title('holiday', '@holiday', 'place', held, EN, 'en') == 'Christmas Day in Porto'
+    assert fill_title('birthday', '@birthday', 'plain', held, EN, 'en') == "Ana's birthday"
+    # a holiday with no name given falls to the table's own row, never to an empty title
+    assert fill_title('holiday', '@holiday', 'plain', ALWAYS, EN, 'en') == 'Holiday memories, 2024'
+
+
+def test_a_meaning_name_can_never_be_the_key_of_a_named_source_row() -> None:
+    pattern = re.compile(r'^[a-z][a-z0-9_]{1,39}$')
+    for kind in ('holiday', 'birthday'):
+        named = [k for k in EN['rows'][kind] if k.startswith('@')]
+        assert named
+        assert not any(pattern.match(k) for k in named)
 
 
 def test_a_kind_without_rows_and_another_language_are_refused() -> None:

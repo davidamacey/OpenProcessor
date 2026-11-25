@@ -32,6 +32,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.memories import periods, shots
 from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories.captions import chapter_captions
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import TitleFacts, title_of
@@ -246,6 +247,7 @@ async def _plan(
     facts = title_facts(c, pool, chosen, event_kind, templates, language)
     title, source = await title_of(c, facts)
     days = int(c.facts.get('days', 1))
+    chapters = chapter_titles(chosen, title, templates)
     return MemoryPlan(
         candidate=c,
         title=title,
@@ -260,7 +262,17 @@ async def _plan(
             shown_days=profile.surfacing.shown_days,
         ),
         selection=chosen,
-        chapter_titles=chapter_titles(chosen, title, templates),
+        chapter_titles=chapters,
+        chapter_captions=await chapter_captions(
+            session,
+            ctx.project,
+            chosen,
+            chapters,
+            title,
+            loaded=loaded,
+            templates=templates,
+            language=language,
+        ),
         reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(chosen.picks)))),
     )
 
