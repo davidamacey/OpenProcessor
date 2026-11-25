@@ -24,7 +24,9 @@ What it does, in order:
    anything runs.
 2. Downloads the release bundle and checks every file against `SHA256SUMS`.
 3. Checks Docker, Compose, the GPUs and free disk; asks which tiers you want
-   (or takes `--tiers`), and plans GPU placement.
+   (or takes `--tiers`), and plans GPU placement. On an upgrade the disk check
+   credits what the install already holds (models, data, caches) and asks only
+   for the growth, never less than 20 GB.
 4. Writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image digests
    from `images.lock`, the GPU plan and the API worker count. It never changes
    a value you set yourself.
