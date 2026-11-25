@@ -10,7 +10,7 @@ place, how many people, event words, at most three scene words). No picture, no 
 calendar text, on any path: the sheet is built from the candidate's dates, its place fact and the labels of
 meanings, never from ``calendar_title``. A reply is checked against :data:`TITLE_SCHEMA`; one retry; then the
 table. The prompt and schema are the ones of run R8 (``docs/research/title_model_eval.md``, "The prompt, the
-schema and the decode settings"); ``tests/library/test_memory_titles.py`` pins them to that note. The reply's
+schema and the decode settings"); ``tests/library/test_memory_title_sources.py`` pins them to that note. The reply's
 subtitle is checked and not stored (a memory's subtitle is the generator's own).
 
 No database session is held while the model answers: the sheet is read first and the call comes after.
