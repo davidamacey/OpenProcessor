@@ -41,6 +41,7 @@ RUN mkdir -p /etc/nginx/gateway.d /etc/nginx/auth.d \
 COPY --from=builder --chown=101:0 --chmod=g+w /app/build /usr/share/nginx/html
 COPY --chown=101:0 --chmod=g+w nginx.conf /etc/nginx/conf.d/default.conf
 COPY nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY nginx-accel-file.conf /etc/nginx/snippets/accel-file.conf
 COPY nginx-gateway.conf /etc/nginx/snippets/gateway-subpaths.conf
 COPY --chmod=0755 docker-entrypoint.sh /docker-entrypoint.d/40-runtime-config.sh
 USER 101

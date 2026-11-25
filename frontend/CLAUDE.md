@@ -243,7 +243,9 @@ Popover, Menu); `.btn`, `.chip`, `.input` and `.select` in `app.css` are the con
 kit renders. Page and nav labels come from the one table in `$lib/projectPaths`. A default
 rule that sets a colour (`* { border-color }`) must sit in a CSS layer, or it beats every
 utility. Never fetch full-resolution images in grids; use
-`{prefix}/crops/{id}/thumbnail`. The API serves all images; Cropwright mounts no volumes.
+`{prefix}/crops/{id}/thumbnail`. The API serves all images. The one exception is library video bytes:
+the API answers those with `X-Accel-Redirect` and nginx sends the file from the read-only `/data/store` and
+`/data/source` mounts (`nginx.conf`, `nginx-accel-file.conf`); the frontend code is unaware of it.
 
 ### Security
 
