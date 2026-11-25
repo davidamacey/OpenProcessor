@@ -269,9 +269,10 @@ async def test_a_library_photo_stores_its_signals_and_face_sharpness_in_its_tran
     ]
     assert [f['sharpness'] for f in writes.faces] == [0.0, 0.0]  # the fake engine's empty sums
     names = [name for name, _ in record_rows.calls]
-    assert (
-        names.index('insert_photos') < names.index('upsert_signals') < names.index('record_ledger')
-    )
+    # the pending face rows go in right after the insert (the M7 ruling); the signals row is stored
+    # before the group's own ledger, the last record_ledger call
+    group_ledger_at = len(names) - 1 - names[::-1].index('record_ledger')
+    assert names.index('insert_photos') < names.index('upsert_signals') < group_ledger_at
 
 
 @pytest.mark.asyncio

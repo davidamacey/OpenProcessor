@@ -295,6 +295,25 @@ SHIPPED: tuple[Shipped, ...] = (
         ),
         EngineOutputContract(kind='ctc_argmax', shapes=[[-1], [-1]], dtypes=['int32', 'fp32']),
     ),
+    # The identity text line reader: a fixed grid of character slots, not a CTC sequence (the pad
+    # class marks an empty slot), so its outputs are of their own kind.
+    Shipped(
+        'identity_text_reader',
+        'identity_text',
+        'line_read',
+        'fp32',  # export_identity_text_reader.py sets no FP16 flag on the builder
+        64,
+        EngineInputContract(
+            dtype='uint8',
+            layout='NCHW',
+            size=(64, 128),
+            color='RGB',
+            normalize='in_graph',
+            resize='stretch',
+            interpolation='bilinear',
+        ),
+        EngineOutputContract(kind='slot_argmax', shapes=[[10], [10]], dtypes=['int32', 'fp32']),
+    ),
 )
 
 

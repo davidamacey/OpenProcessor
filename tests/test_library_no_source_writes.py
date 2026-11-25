@@ -48,6 +48,15 @@ def _mode(call: ast.Call, *, first: int) -> str | None:
     return None
 
 
+def _renames_a_path(call: ast.Call) -> bool:
+    """Whether a ``.replace(...)`` call has the shape of ``Path.replace(target)``: one argument, the
+    target. ``str.replace(old, new)``, ``datetime.replace(tzinfo=...)`` and
+    ``dataclasses.replace(obj, field=...)`` never fit it."""
+    if not call.keywords:
+        return len(call.args) == 1
+    return not call.args and [k.arg for k in call.keywords] == ['target']
+
+
 def file_writes(source: str) -> list[tuple[int, str]]:
     """``(line, call)`` of every call in ``source`` that writes, renames or deletes a file."""
     found: list[tuple[int, str]] = []
@@ -61,7 +70,11 @@ def file_writes(source: str) -> list[tuple[int, str]]:
                 found.append((node.lineno, f'os.{func.attr}'))
             elif owner == 'shutil' and func.attr in SHUTIL_WRITES:
                 found.append((node.lineno, f'shutil.{func.attr}'))
-            elif func.attr in PATH_WRITES and owner not in ('os', 'shutil'):
+            elif (
+                func.attr in PATH_WRITES
+                and owner not in ('os', 'shutil')
+                and (func.attr != 'replace' or _renames_a_path(node))
+            ):
                 found.append((node.lineno, f'.{func.attr}'))
             elif func.attr == 'open' and WRITE_MODES & set(_mode(node, first=0) or ''):
                 found.append((node.lineno, '.open(write mode)'))
@@ -99,6 +112,8 @@ def test_no_library_module_writes_renames_or_deletes_a_file(path: Path) -> None:
         ("with path.open('r+') as f:\n    pass\n", '.open(write mode)'),
         ('path.write_bytes(b"x")\n', '.write_bytes'),
         ('path.parent.mkdir(parents=True)\n', '.mkdir'),
+        ('path.replace(target)\n', '.replace'),
+        ('path.replace(target=other)\n', '.replace'),
     ],
 )
 def test_the_scan_catches_each_spelling_of_a_write(source: str, call: str) -> None:
@@ -115,5 +130,13 @@ def test_reading_is_not_a_write() -> None:
     source = (
         "import os\nfrom pathlib import Path\n\nPath(p).read_text()\nos.stat(p)\nopen(p)\nopen(p, 'rb')\n"
         'Path(p).exists()\n'
+    )
+    assert file_writes(source) == []
+
+
+def test_the_replace_of_a_string_a_datetime_and_a_dataclass_is_not_a_rename() -> None:
+    source = (
+        "import dataclasses\n\nstamp.isoformat().replace('+00:00', 'Z')\nmoment.replace(tzinfo=None)\n"
+        'dataclasses.replace(scope, exclusion_rules=())\n'
     )
     assert file_writes(source) == []
