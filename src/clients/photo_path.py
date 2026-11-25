@@ -143,9 +143,11 @@ class KeptFile:
 @dataclass(frozen=True)
 class RawPreview:
     """The JPEG a camera RAW carries, kept in the store; ``key`` is in the Python form
-    (``store/projects/<key>/derived/raw_previews/...``) and ``created`` says this call made it."""
+    (``store/projects/<key>/derived/raw_previews/...``) and ``created`` says this call made it.
+    A file with a RAW name that is a picture of its own (a JPEG, a PNG, ...) has no ``key``: the
+    file itself is what the engine decodes, and ``size`` is the file's."""
 
-    key: str
+    key: str | None
     size: int
     created: bool
 
@@ -293,6 +295,13 @@ def _error_of(entry: Mapping[str, Any], subject: str) -> PhotoPathError | None:
         return None
     return PhotoPathError(
         key=subject, kind=str(error.get('kind', 'failed')), detail=str(error.get('detail', ''))
+    )
+
+
+def _raw_preview_of(entry: Mapping[str, Any]) -> RawPreview:
+    kept = entry['preview_key']
+    return RawPreview(
+        key=None if kept is None else python_key(kept), size=entry['size'], created=entry['created']
     )
 
 
@@ -558,8 +567,9 @@ class PhotoPathClient:
         """The embedded JPEG of each camera RAW, made once under the RAW's content (an ExifTool
         read) and kept in the project's derived folder, in input order.
 
-        A file that ExifTool does not read as a camera RAW is a ``not_a_raw`` error value and a RAW
-        with no JPEG a ``no_embedded_jpeg`` one; the detail names the format and the reason.
+        A file that ExifTool does not read as a camera RAW or a picture is a ``not_a_raw`` error
+        value and a RAW with no JPEG a ``no_embedded_jpeg`` one; the detail names the format and
+        the reason. A picture of its own (a JPEG with a RAW name) is a preview with no ``key``.
         """
         entries = await self._results(
             'raw_preview',
@@ -569,11 +579,7 @@ class PhotoPathClient:
             read_timeout=LAND_READ_TIMEOUT_SECONDS,
             batch_size=RAW_PREVIEW_BATCH,
         )
-        return [
-            _error_of(e, k)
-            or RawPreview(key=python_key(e['preview_key']), size=e['size'], created=e['created'])
-            for e, k in zip(entries, keys, strict=True)
-        ]
+        return [_error_of(e, k) or _raw_preview_of(e) for e, k in zip(entries, keys, strict=True)]
 
     async def tracks(self, key: str, size_bytes: int) -> FileTracks | PhotoPathError:
         """The streams and the embedded GPS track of one video, before the location policy.

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 SOURCE_KEY_ROOT: Final = 'source'
 
 PAGE: Final = 500
+FAILURE_PAGE: Final = 500  # the failures route's own page size
 MAX_PAGES: Final = 10_000
 MAX_TRACK_PAGES: Final = 1000
 TRACK_POINTS_PAGE: Final = 2000  # `TrackQuery.limit` maximum
@@ -107,6 +108,19 @@ def _pages(
         cursor = page.get(cursor_key)
         if not cursor:
             return
+    raise ApiParityError(f'{url} has more than {MAX_PAGES} pages')
+
+
+def read_ingest_failures(api: LiveApi, project: str, run_id: str) -> list[dict[str, Any]]:
+    """Every failure (``path``, ``error``, ``error_kind``) of the ingest run ``run_id``, paged from
+    ``GET /curation/projects/{project}/ingest/bulk/{run_id}/failures``."""
+    url = f'{curation_api_prefix()}/projects/{project}/ingest/bulk/{run_id}/failures'
+    found: list[dict[str, Any]] = []
+    for _ in range(MAX_PAGES):
+        page = api.get(f'{url}?offset={len(found)}&limit={FAILURE_PAGE}')
+        found += page['items']
+        if not page['items'] or len(found) >= page['total']:
+            return found
     raise ApiParityError(f'{url} has more than {MAX_PAGES} pages')
 
 

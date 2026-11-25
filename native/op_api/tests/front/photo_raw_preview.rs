@@ -49,7 +49,7 @@ fn kind(entry: &Value) -> &str {
 }
 
 #[tokio::test]
-async fn a_jpeg_and_a_text_file_are_not_a_raw_and_a_bad_key_and_a_missing_file_say_so() {
+async fn a_jpeg_is_its_own_picture_a_text_file_is_no_raw_and_a_bad_key_and_a_missing_file_say_so() {
     bounded("raw_preview_refusals", async {
         let store = Store::new(&[]);
         let jpeg = fs::read(repo_root().join(SMALL_JPEG)).unwrap();
@@ -65,13 +65,16 @@ async fn a_jpeg_and_a_text_file_are_not_a_raw_and_a_bad_key_and_a_missing_file_s
         for (entry, key) in got.iter().zip(&keys) {
             assert_eq!(entry["key"], key.as_str(), "{entry}");
         }
-        assert_eq!(kind(&got[0]), "not_a_raw", "{}", got[0]);
-        assert!(
-            got[0]["error"]["detail"].as_str().unwrap().contains("JPEG"),
-            "the format ExifTool found is named: {}",
-            got[0]
-        );
+        // A JPEG is a picture of its own, whatever it is named: no preview, the file is decoded.
+        assert_eq!(got[0]["preview_key"], Value::Null, "{}", got[0]);
+        assert_eq!(got[0]["created"], false, "{}", got[0]);
+        assert_eq!(got[0]["size"], jpeg.len(), "{}", got[0]);
         assert_eq!(kind(&got[1]), "not_a_raw", "{}", got[1]);
+        assert!(
+            got[1]["error"]["detail"].as_str().unwrap().contains("TXT"),
+            "the format ExifTool found is named: {}",
+            got[1]
+        );
         assert_eq!(kind(&got[2]), "bad_key");
         assert_eq!(kind(&got[3]), "not_found");
         // A refused file leaves nothing in the store.

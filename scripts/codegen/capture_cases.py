@@ -8,6 +8,8 @@ here: the Python functions are the definition and ``native/op_media`` is held to
 
 The tag sets come from two places:
 
+* ``capture_raw_file_tags.py``: the tags ExifTool read from public camera files (RAW, a JPEG with
+  a RAW name, a clock never set, a void or zero position);
 * ``HAND_CASES`` below: missing tags, clocks with and without an offset or sub-seconds, GPS
   references and range limits, orientation 1 to 8 and values around them, focal lengths, texts with
   control characters, very long strings and numbers where text is expected;
@@ -32,6 +34,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from capture_raw_file_tags import RAW_FILE_TAGS
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -633,6 +637,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_text_cases(),
         *_keyword_cases(),
         *_container_cases(),
+        *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]
     if len(names) != len(set(names)):

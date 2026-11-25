@@ -21,12 +21,21 @@ use crate::exiftool::{ExifToolError, ExifToolPool, Tags};
 /// The tags a preview read asks ExifTool for: the file type and the three places a RAW keeps a JPEG.
 pub const PREVIEW_TAGS: [&str; 4] = ["FileType", "JpgFromRaw", "PreviewImage", "OtherImage"];
 
-/// The `File:FileType` values of a camera RAW (ExifTool's supported-format list).
-const RAW_FILE_TYPES: [&str; 29] = [
+/// The `File:FileType` values of a camera RAW (ExifTool's supported-format list). The Python
+/// candidate suffixes (`src/domain/raw_formats.py`) are these names in lower case; both are held to
+/// `contracts/json/raw_formats.json`.
+pub const RAW_FILE_TYPES: [&str; 29] = [
     "3FR", "ARI", "ARW", "CR2", "CR3", "CRW", "DCR", "DNG", "ERF", "FFF", "GPR", "IIQ", "KDC",
     "MEF", "MOS", "MRW", "NEF", "NRW", "ORF", "ORI", "PEF", "RAF", "RAW", "RW2", "RWL", "SR2",
     "SRF", "SRW", "X3F",
 ];
+
+/// The `File:FileType` values of a picture the engine decodes by its content. A file with a RAW
+/// name that ExifTool reads as one of these is that picture (a Raspberry Pi `.raw` is a JPEG with
+/// the sensor data appended, a phone's `.dng` can be a JPEG): it is decoded as it is and never
+/// refused as "not a RAW". TIFF is not here: a TIFF named like a RAW may hold raw sensor data
+/// the engine would turn into a wrong picture, so only a `.tif` is taken as a TIFF (by Python).
+const PICTURE_FILE_TYPES: [&str; 7] = ["BMP", "GIF", "HEIC", "HEIF", "JPEG", "PNG", "WEBP"];
 
 /// The most a read may print: a preview of up to about 96 MiB, 4/3 as base64.
 const PICTURE_MAX_OUTPUT: usize = 128 * 1024 * 1024;
@@ -42,10 +51,24 @@ pub enum Embedded {
         /// The `File:FileType`, when ExifTool gave one.
         file_type: Option<String>,
     },
+    /// A picture format the engine decodes itself, whatever the file is named.
+    Picture {
+        /// The `File:FileType`.
+        file_type: String,
+    },
     /// A RAW with none of the three tags.
     NoJpeg {
         /// The `File:FileType`.
         file_type: String,
+    },
+    /// A RAW whose largest tag ExifTool lists, but whose extracted bytes are no JPEG of that size.
+    NotAJpeg {
+        /// The `File:FileType`.
+        file_type: String,
+        /// The tag as ExifTool prints it with `-G1`.
+        tag: String,
+        /// The size ExifTool stated for it, in bytes.
+        size: u64,
     },
     /// The largest of the embedded pictures.
     Largest {
@@ -67,6 +90,12 @@ pub enum PreviewRead {
         file_type: String,
         /// The picture.
         bytes: Vec<u8>,
+    },
+    /// The file is a picture of its own (JPEG, PNG, GIF, BMP, WebP, HEIC or HEIF by ExifTool's `File:FileType`): no preview is made, the file
+    /// itself is decoded.
+    Itself {
+        /// The `File:FileType`.
+        file_type: String,
     },
     /// A file that is no RAW or a RAW with no embedded JPEG.
     Refused(Embedded),
@@ -91,6 +120,14 @@ pub fn pick(tags: &Tags) -> Embedded {
     let file_type = keys_of(tags, "FileType")
         .find_map(|(_, v)| v.as_str())
         .map(str::to_owned);
+    if let Some(picture) = file_type
+        .as_ref()
+        .filter(|t| PICTURE_FILE_TYPES.contains(&t.as_str()))
+    {
+        return Embedded::Picture {
+            file_type: picture.clone(),
+        };
+    }
     let Some(file_type) = file_type.filter(|t| RAW_FILE_TYPES.contains(&t.as_str())) else {
         return Embedded::NotRaw {
             file_type: keys_of(tags, "FileType")
@@ -134,20 +171,25 @@ pub async fn read_embedded_jpeg(
     bound: Duration,
 ) -> Result<PreviewRead, ExifToolError> {
     let tags = pool.read(path, &PREVIEW_TAGS).await?;
-    let Embedded::Largest {
-        file_type,
-        tag,
-        size,
-    } = pick(&tags)
-    else {
-        return Ok(PreviewRead::Refused(pick(&tags)));
+    let (file_type, tag, size) = match pick(&tags) {
+        Embedded::Largest {
+            file_type,
+            tag,
+            size,
+        } => (file_type, tag, size),
+        Embedded::Picture { file_type } => return Ok(PreviewRead::Itself { file_type }),
+        refused => return Ok(PreviewRead::Refused(refused)),
     };
     let answer = pool
         .read_picture(path, &tag, bound, PICTURE_MAX_OUTPUT)
         .await?;
     Ok(match jpeg_of(&answer, &tag, size) {
         Some(bytes) => PreviewRead::Jpeg { file_type, bytes },
-        None => PreviewRead::Refused(Embedded::NoJpeg { file_type }),
+        None => PreviewRead::Refused(Embedded::NotAJpeg {
+            file_type,
+            tag,
+            size,
+        }),
     })
 }
 
@@ -221,8 +263,8 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_tiff_or_jpeg_is_no_raw_even_with_a_preview_tag() {
-        for kind in ["TIFF", "JPEG", "PNG"] {
+    fn a_plain_tiff_or_text_is_no_raw_even_with_a_preview_tag() {
+        for kind in ["TIFF", "TXT", "BZ2", "Canon 1D RAW"] {
             let t = tags(json!({
                 "File:FileType": kind,
                 "IFD0:PreviewImage": "(Binary data 9 bytes, use -b option to extract)"
@@ -235,6 +277,30 @@ mod tests {
             );
         }
         assert_eq!(pick(&tags(json!({}))), Embedded::NotRaw { file_type: None });
+    }
+
+    #[test]
+    fn a_file_with_a_raw_name_that_is_a_picture_format_is_that_picture() {
+        // A Raspberry Pi `.raw` and a phone's `.dng` are JPEGs by content (raw.pixls.us).
+        for kind in PICTURE_FILE_TYPES {
+            let t = tags(json!({
+                "File:FileType": kind,
+                "IFD0:PreviewImage": "(Binary data 9 bytes, use -b option to extract)"
+            }));
+            assert_eq!(
+                pick(&t),
+                Embedded::Picture {
+                    file_type: kind.into()
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn no_file_type_is_both_a_raw_and_a_picture() {
+        for kind in PICTURE_FILE_TYPES {
+            assert!(!RAW_FILE_TYPES.contains(&kind), "{kind}");
+        }
     }
 
     #[test]

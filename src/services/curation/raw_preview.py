@@ -13,9 +13,11 @@ file and calls nothing.
 (:func:`~src.services.curation.ingest_gpu_decode.call_engine` and
 :func:`~src.services.engine_inference.run`). A file counts as a RAW candidate by its name
 (:func:`~src.domain.raw_formats.is_raw_candidate`) and the front decides by its content: a candidate
-that ExifTool does not read as a camera RAW, or a RAW with no JPEG, is refused with the reason
-(:class:`RawPreviewError`), never guessed. The one exception is a TIFF (``.tif``, ``.tiff``) that is
-no RAW: the engine decodes a TIFF itself, so it is a photo like any other.
+that ExifTool does not read as a camera RAW or a picture, or a RAW with no JPEG, is refused with the
+reason (:class:`RawPreviewError`), never guessed. Two kinds of candidate are decoded as they are: a
+file the front reads as a picture format the engine decodes (a Raspberry Pi ``.raw`` or a phone's
+``.dng`` that is a JPEG), and a TIFF (``.tif``, ``.tiff``) that is no RAW, which the engine decodes
+itself like any other photo.
 """
 
 from __future__ import annotations
@@ -92,6 +94,8 @@ async def decode_input(photo: bytes | PhotoFile) -> bytes | PhotoFile:
         if answer.kind == NOT_A_RAW and PurePosixPath(photo.key).suffix.lower() in TIFF_SUFFIXES:
             return photo  # a TIFF that is no RAW is a picture the engine decodes itself
         raise _error(photo, answer)
+    if answer.key is None:
+        return photo  # a JPEG, PNG, ... with a RAW name: the engine decodes it by its content
     made = await asyncio.to_thread(_read, answer.key)
     if made is None:
         msg = f'{photo.key}: the front kept no picture at {answer.key}'

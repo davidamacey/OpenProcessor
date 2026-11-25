@@ -18,6 +18,7 @@ from scripts.bench.library_parity_api import (
     NotUnderRootError,
     SourceHosts,
     match_local,
+    read_ingest_failures,
 )
 
 
@@ -118,6 +119,21 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
     served = ApiSource(api, 'lib', ['sub/clip.mp4'], HOSTS, ROOT).videos()  # type: ignore[arg-type]
     assert served['sub/clip.mp4']['read'] == {'taken_utc': '2019-11-18T23:42:08Z'}
     assert [p['t_utc'] for p in served['sub/clip.mp4']['track']] == ['a', 'b']
+
+
+def test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_total() -> None:
+    url = '/curation/projects/lib/ingest/bulk/r1/failures'
+    first = {'path': '/data/source/a.dng', 'error_kind': 'no_embedded_jpeg'}
+    second = {'path': '/data/source/b.raw', 'error_kind': 'not_a_raw'}
+    third = {'path': '/data/source/c.dng', 'error_kind': 'decode_failed'}
+    api = FakeApi(
+        {
+            f'{url}?offset=0&limit=500': {'total': 3, 'items': [first, second]},
+            f'{url}?offset=2&limit=500': {'total': 3, 'items': [third]},
+        }
+    )
+    assert read_ingest_failures(api, 'lib', 'r1') == [first, second, third]  # type: ignore[arg-type]
+    assert len(api.asked) == 2
 
 
 def test_the_served_wire_names_and_a_sub_second_compare_at_the_references_precision() -> None:

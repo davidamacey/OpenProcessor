@@ -326,8 +326,12 @@ def _utc_datetime(
         return None
 
 
-def _local_datetime(value: Any) -> datetime | None:
-    """The wall-clock time as a datetime carrying UTC only as a placeholder (floating time)."""
+def local_datetime(value: Any) -> datetime | None:
+    """The wall-clock time as a datetime carrying UTC only as a placeholder (floating time).
+
+    ``None`` for what the product reads as no time: not a string, not ``YYYY:MM:DD HH:MM:SS``, or a
+    date that does not exist (a camera's unset ``0000:00:00 00:00:00``). The parity harness applies
+    the same rule to the reference."""
     if not isinstance(value, str):
         return None
     m = _EXIF_DATETIME.match(value.strip())
@@ -485,7 +489,7 @@ def _parse_time(tags: dict[str, Any], make: str | None) -> _Time:
     for source, date_key, offset_key, subsec_key in _CLOCKS:
         if date_key not in tags:
             continue
-        moment = _local_datetime(tags[date_key])
+        moment = local_datetime(tags[date_key])
         if moment is None:
             return _Time(malformed=True)
         subsec = _subsecond(tags.get(subsec_key))
@@ -526,7 +530,10 @@ def _direction_ref(value: Any) -> Literal['T', 'M'] | None:
     return 'T' if ref == 'T' else 'M' if ref == 'M' else None
 
 
-def _parse_location(tags: dict[str, Any]) -> CaptureLocation | None:
+def parse_location(tags: dict[str, Any]) -> CaptureLocation | None:
+    """The fix in ``tags``, or ``None`` when the product reads no location: a fix flagged void, a
+    missing or out-of-range coordinate, or exactly (0, 0). The parity harness applies the same rule
+    to the reference."""
     if str(tags.get('GPS:GPSStatus', '')).strip().upper() == 'V':
         return None
     lat = _number(tags.get('Composite:GPSLatitude'))
@@ -688,7 +695,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         return CaptureMetadata(exif_status='malformed' if unreadable else 'absent')
     make = _first_text(wanted, _MAKE_TAGS, _TEXT_MAX)
     when = _parse_time(wanted, make)
-    location = _parse_location(wanted)
+    location = parse_location(wanted)
     return CaptureMetadata(
         exif_status='malformed' if when.malformed or unreadable else 'ok',
         taken_local=when.local,
