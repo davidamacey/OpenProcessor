@@ -6,9 +6,14 @@ These offline tests hold the pure rules (what claims, whose export is ignored, h
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import uuid
+from types import SimpleNamespace
 from typing import Any
+
+import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.domain.claim_builders_sidecar_import import IMPORT_ACTOR, exported_edit_claims
 from src.domain.claim_kinds import ActorKind, ClaimKind
@@ -64,14 +69,154 @@ def test_a_library_ignores_the_sidecar_of_its_own_export() -> None:
     assert sorted(sidecar_import.foreign_edits(me, mine)) == [2, 3]
 
 
-def test_keywords_are_tagged_one_act_per_distinct_set() -> None:
-    edits: dict[int, dict[str, Any]] = {
-        5: {'keywords': ['A/B', 'C']},
-        4: {'keywords': ['A/B', 'C']},
-        6: {'keywords': ['D']},
-        7: {'keywords': []},
-    }
-    assert sidecar_import.keyword_groups(edits) == {('A/B', 'C'): [4, 5], ('D',): [6]}
+PROJECT = uuid.UUID('11111111-2222-4333-8444-555555555555')
+
+
+def test_the_operation_id_is_the_project_the_photo_and_the_payload() -> None:
+    first = sidecar_import.operation_id(PROJECT, 'img-1', EDITS)
+    assert first == sidecar_import.operation_id(PROJECT, 'img-1', dict(reversed(EDITS.items())))
+    assert first != sidecar_import.operation_id(PROJECT, 'img-2', EDITS)
+    assert first != sidecar_import.operation_id(PROJECT, 'img-1', {**EDITS, 'title': 'Other'})
+    assert first != sidecar_import.operation_id(uuid.uuid4(), 'img-1', EDITS)
+    assert sidecar_import.operation_id(PROJECT, 'img-1', EDITS, 'keywords') != first
+
+
+class _Operations:
+    """The operation rows and writes of one fake library, in place of the database."""
+
+    def __init__(self) -> None:
+        self.status: dict[uuid.UUID, str] = {}
+        self.opened: list[uuid.UUID] = []
+        self.claims: list[uuid.UUID] = []
+        self.tags: list[uuid.UUID] = []
+        self.fail_claims = 0
+
+    async def image_ids(self, _project: uuid.UUID, keys: list[int]) -> dict[int, str]:
+        return {key: f'img-{key}' for key in keys}
+
+    async def open_once(
+        self, _project: uuid.UUID, op_id: uuid.UUID, _kind: str, _params: dict[str, Any]
+    ) -> bool:
+        if op_id not in self.status:
+            self.status[op_id] = 'writing'
+            self.opened.append(op_id)
+        return self.status[op_id] == 'written'
+
+    async def write_claims(
+        self, _project: uuid.UUID, op_id: uuid.UUID, _key: int, _edits: Any
+    ) -> None:
+        if self.fail_claims:
+            self.fail_claims -= 1
+            msg = 'the database went away after the commit'
+            raise SQLAlchemyError(msg)
+        self.claims.append(op_id)
+        self.status[op_id] = 'written'
+
+    async def tag(self, _project: uuid.UUID, op_id: uuid.UUID, _key: int, _paths: Any) -> None:
+        self.tags.append(op_id)
+        self.status[op_id] = 'written'
+
+    def patch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sidecar_import, '_image_ids', self.image_ids)
+        monkeypatch.setattr(sidecar_import, '_open_once', self.open_once)
+        monkeypatch.setattr(sidecar_import, '_write_claims', self.write_claims)
+        monkeypatch.setattr(sidecar_import, '_tag', self.tag)
+
+
+def test_importing_the_same_edits_twice_is_one_operation_per_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _Operations()
+    world.patch(monkeypatch)
+    edits = {4: dict(EDITS), 5: {**EDITS, 'title': 'Other'}}
+    first = asyncio.run(sidecar_import.import_exported_edits(PROJECT, edits))
+    second = asyncio.run(sidecar_import.import_exported_edits(PROJECT, edits))
+    assert (first.imported, first.already) == (2, 0)
+    assert (second.imported, second.already) == (0, 2)
+    assert len(world.opened) == 4  # per photo: its claims and its keywords
+    assert len(world.claims) == len(world.tags) == 2
+
+
+def test_a_failed_write_leaves_the_operation_open_and_the_next_call_finishes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _Operations()
+    world.patch(monkeypatch)
+    world.fail_claims = 1
+    with pytest.raises(SQLAlchemyError):
+        asyncio.run(sidecar_import.import_exported_edits(PROJECT, {4: dict(EDITS)}))
+    assert world.claims == []
+    done = asyncio.run(sidecar_import.import_exported_edits(PROJECT, {4: dict(EDITS)}))
+    assert done.imported == 1
+    assert len(world.claims) == 1
+    assert len(world.opened) == 2  # the claims' operation once, not again; the keywords' once
+
+
+def test_the_import_after_a_commit_retries_a_database_failure_and_then_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _Operations()
+    world.patch(monkeypatch)
+    world.fail_claims = 2
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    done = asyncio.run(
+        sidecar_import.import_after_commit(PROJECT, {4: dict(EDITS)}, attempts=3, pause=pause)
+    )
+    assert done.imported == 1
+    assert len(pauses) == 2
+    assert len(world.claims) == 1
+    world.fail_claims = 5
+    with pytest.raises(SQLAlchemyError):
+        asyncio.run(
+            sidecar_import.import_after_commit(PROJECT, {9: dict(EDITS)}, attempts=3, pause=pause)
+        )
+
+
+def test_a_failure_that_is_no_database_error_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+
+    async def broken(_project: uuid.UUID, edits: Any) -> Any:
+        calls.append(len(edits))
+        msg = 'a bug'
+        raise ValueError(msg)
+
+    monkeypatch.setattr(sidecar_import, 'import_exported_edits', broken)
+    with pytest.raises(ValueError, match='a bug'):
+        asyncio.run(sidecar_import.import_after_commit(PROJECT, {1: {}}, attempts=3))
+    assert calls == [1]
+
+
+def test_the_edits_of_a_photo_this_request_read_as_new_are_imported_again_on_a_rerun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After a failed import the group is committed again photo by photo: the photo is held by then,
+    but its capture (read once, when the photo was new) still carries the edits, and the operation id
+    makes the second import a no-op when the first one finished."""
+    from src.services.curation import ingest_index
+
+    monkeypatch.setattr(ingest_index, 'is_library', lambda: True)
+    prepared = [
+        SimpleNamespace(ctx=SimpleNamespace(capture=SimpleNamespace(exported_edits=EDITS))),
+        SimpleNamespace(ctx=SimpleNamespace(capture=SimpleNamespace(exported_edits=None))),
+        SimpleNamespace(ctx=SimpleNamespace(capture=None)),
+    ]
+    group = ingest_index._Group(prepared)  # type: ignore[arg-type]
+    group.photo_keys = {0: 11, 1: 12, 2: 13}
+    assert ingest_index._exported_edits(group) == {11: EDITS}
+    monkeypatch.setattr(ingest_index, 'is_library', lambda: False)
+    assert ingest_index._exported_edits(group) == {}
+
+
+def test_keywords_become_the_paths_of_one_tag_per_photo() -> None:
+    assert sidecar_import.keyword_paths({'keywords': ['A/B', 'C']}) == ('A/B', 'C')
+    assert sidecar_import.keyword_paths({'keywords': []}) == ()
+    assert sidecar_import.keyword_paths({}) == ()
 
 
 def test_the_operation_has_a_kind_and_a_served_sentence() -> None:

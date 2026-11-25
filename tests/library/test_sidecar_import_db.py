@@ -11,8 +11,10 @@ import asyncio
 import datetime as dt
 from typing import Any
 
+import psycopg
 import pytest
 from _metadata_world import Shot, state, world
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.services.library.metadata import sidecar_import, text
 
@@ -65,6 +67,100 @@ def test_a_person_edit_made_later_beats_the_import(pg) -> None:
     w = asyncio.run(scenario())
     assert state(pg, w.keys[0])['title'] == 'Mine'
     assert state(pg, w.keys[0])['caption'] == 'Line one\nline two'
+
+
+def _rows(pg: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def _operations(pg: Any, project: Any) -> list[str]:
+    rows = _rows(
+        pg,
+        "SELECT status FROM label_operations WHERE project_id = %s AND kind = 'sidecar_import'",
+        project,
+    )
+    return [r[0] for r in rows]
+
+
+def _import_claims(pg: Any, key: int) -> int:
+    rows = _rows(
+        pg,
+        "SELECT count(*) FROM claims WHERE photo_key = %s AND actor_kind = 'import'",
+        key,
+    )
+    return int(rows[0][0])
+
+
+def test_importing_the_same_edits_again_is_no_second_operation(pg) -> None:
+    async def scenario() -> Any:
+        w = await world(pg, 'sidecar-import-twice', [Shot()])
+        edits = {w.keys[0]: _edits(FROM_ANOTHER_LIBRARY)}
+        first = await sidecar_import.import_exported_edits(w.project, edits)
+        second = await sidecar_import.import_exported_edits(w.project, edits)
+        return w, first, second
+
+    w, first, second = asyncio.run(scenario())
+    assert (first.imported, second.imported, second.already) == (1, 0, 1)
+    assert _operations(pg, w.project) == ['written']
+    assert _import_claims(pg, w.keys[0]) == 2  # one capture claim and one text claim
+
+
+def test_a_write_that_failed_after_the_commit_is_finished_by_the_retry(
+    pg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sidecar_import.human.write_gallery_act
+    failures = [SQLAlchemyError('the database went away')]
+
+    async def flaky(*args: Any, **kwargs: Any) -> Any:
+        if failures:
+            raise failures.pop()
+        return await real(*args, **kwargs)
+
+    async def no_pause(_seconds: float) -> None:
+        return None
+
+    async def scenario() -> Any:
+        w = await world(pg, 'sidecar-import-retry', [Shot()])
+        edits = {w.keys[0]: _edits(FROM_ANOTHER_LIBRARY)}
+        monkeypatch.setattr(sidecar_import.human, 'write_gallery_act', flaky)
+        done = await sidecar_import.import_after_commit(
+            w.project, edits, attempts=2, pause=no_pause
+        )
+        return w, done
+
+    w, done = asyncio.run(scenario())
+    assert done.imported == 1
+    assert _operations(pg, w.project) == ['written']
+    assert _import_claims(pg, w.keys[0]) == 2
+    assert state(pg, w.keys[0])['title'] == 'Sunset'
+
+
+def test_a_failure_that_outlasts_the_retries_is_raised_and_the_next_call_finishes(
+    pg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise SQLAlchemyError('still down')
+
+    async def no_pause(_seconds: float) -> None:
+        return None
+
+    async def scenario() -> Any:
+        w = await world(pg, 'sidecar-import-down', [Shot()])
+        edits = {w.keys[0]: _edits(FROM_ANOTHER_LIBRARY)}
+        real = sidecar_import.human.write_gallery_act
+        monkeypatch.setattr(sidecar_import.human, 'write_gallery_act', broken)
+        with pytest.raises(SQLAlchemyError):
+            await sidecar_import.import_after_commit(w.project, edits, attempts=2, pause=no_pause)
+        left_open = _operations(pg, w.project)
+        monkeypatch.setattr(sidecar_import.human, 'write_gallery_act', real)
+        await sidecar_import.import_exported_edits(w.project, edits)
+        return w, left_open
+
+    w, left_open = asyncio.run(scenario())
+    assert left_open == ['writing']
+    assert _operations(pg, w.project) == ['written']
+    assert _import_claims(pg, w.keys[0]) == 2
 
 
 def test_a_library_does_not_import_its_own_export(pg) -> None:

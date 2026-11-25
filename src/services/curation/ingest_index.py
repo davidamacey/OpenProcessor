@@ -99,7 +99,7 @@ from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.events.publish import apublish_crops_created
-from src.services.library.metadata.sidecar_import import import_exported_edits
+from src.services.library.metadata.sidecar_import import import_after_commit
 from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content_image_id
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
@@ -746,12 +746,14 @@ def _library_photos(group: _Group) -> list[LibraryPhoto]:
 
 
 def _exported_edits(group: _Group) -> dict[int, dict[str, Any]]:
-    """The edits an OpenProcessor sidecar carried for each photo this group stored as new (a
-    library only; a photo already held is never read for them again)."""
+    """The edits an OpenProcessor sidecar carried for each photo of this group (a library only). Only
+    a photo that was new when the request met it has a capture, and so edits: a photo already held is
+    never read for a sidecar. A rerun of the group after a failed import finds the photo held but its
+    capture still carries the edits, and the import is idempotent (:func:`operation_id`)."""
     found: dict[int, dict[str, Any]] = {}
     if not is_library():
         return found
-    for i in sorted(group.inserted):
+    for i in sorted(group.photo_keys):
         capture = group.prepared[i].ctx.capture
         if capture is not None and capture.exported_edits:
             found[group.photo_keys[i]] = capture.exported_edits
@@ -841,7 +843,7 @@ async def _commit(
     async with async_session_factory()() as session, project_tx(session, project):
         outcomes, exported = await _store_group(session, service, project, prepared, policy)
     if exported:  # after the commit: the import's own transactions never nest in the group's
-        await import_exported_edits(project, exported)
+        await import_after_commit(project, exported)
     return outcomes
 
 
