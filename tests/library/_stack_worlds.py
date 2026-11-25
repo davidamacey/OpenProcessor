@@ -4,18 +4,32 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 from _exclusion_worlds import _analyser, _sql
 from _research_seed import make_profile
 
+from src.config.project_context import bind_project
+from src.services.projects.records import record_from_row
+from src.services.projects.store import get_row
+
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import AsyncIterator, Mapping
 
 GROUP_A, GROUP_B = (0, 1, 2), (3, 4, 5)
 """Positions in ``world['keys']``: A holds Ana's two photos and one more, B three others."""
+
+
+@asynccontextmanager
+async def bound_project(world: dict[str, Any]) -> AsyncIterator[None]:
+    """The world's project bound as a route binds it: the config store reads the bound project, never
+    a ``project`` argument."""
+    ((slug,),) = _sql(world['pg'], 'SELECT slug FROM projects WHERE id = %s', world['project'])
+    with bind_project(record_from_row(await get_row(slug))):
+        yield
 
 
 def seed_run(world: dict[str, Any], groups: list[tuple[int, ...]]) -> list[uuid.UUID]:

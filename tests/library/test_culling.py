@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _exclusion_worlds import _sql, create_person_rule
-from _stack_worlds import GROUP_B, seed_run, set_signals
+from _stack_worlds import GROUP_B, bound_project, seed_run, set_signals
 
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
@@ -32,6 +32,7 @@ from src.schemas.curation.library_curate import (
 from src.schemas.curation.library_organise import LibrarySelection
 from src.services.config_store import research_kinds
 from src.services.curation.list_cursor import CursorError, encode_cursor
+from src.services.jobs import service as job_service
 from src.services.library import (
     annotations as photo_acts,
     culling,
@@ -286,18 +287,31 @@ async def test_a_photo_that_looks_like_a_document_is_suggested_as_a_reject(
 ) -> None:
     from sqlalchemy import text
 
+    from src.db.repos.analysers import get_or_create_analyser
     from src.db.repos.gallery_state import create_machine_entity, store_memberships
 
     keys, project = world['keys'], world['project']
     seed_run(world, [GROUP_B])
     async with async_session_factory()() as session, project_tx(session, project):
-        ref = await create_machine_entity(session, project, 'meaning', 'receipt', {})
+        analyser = await get_or_create_analyser(
+            session, kind='meanings', name='meaning_set', version='1@test@1', params={}
+        )
+        ref = await create_machine_entity(
+            session, project, 'meaning', 'receipt', {'analyser_id': analyser}
+        )
         await session.execute(
             text(
                 'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
                 "document_revision) VALUES (:k, :p, 'utility', 'photo', true, 1)"
             ),
             {'k': ref.entity_key, 'p': project},
+        )
+        await session.execute(
+            text(
+                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+                "analyser_id, weight) VALUES (:k, :p, 'photo', :photo, :a, 0.3)"
+            ),
+            {'k': ref.entity_key, 'p': project, 'photo': keys[7], 'a': analyser},
         )
         await store_memberships(session, project, [(ref.entity_key, keys[7])])
     page = await _list(world)
@@ -356,7 +370,8 @@ async def test_a_hidden_photo_is_never_suggested(world: dict[str, Any]) -> None:
     assert {ids[keys[0]], ids[keys[1]], ids[keys[6]]} <= before
     await create_person_rule(world, 'hide')
     after = {s.image_id for s in (await _list(world)).photos}
-    assert after == {ids[keys[6]]}
+    assert after == before - {ids[keys[0]], ids[keys[1]]}  # the stack's own photos stay listed
+    assert ids[keys[6]] in after
     named = LibrarySelection(image_ids=[ids[keys[0]], ids[keys[6]]])
     done = await culling.apply(project, CullingApplyRequest(selection=named, accept='both'))
     assert done.n_photos == 1
@@ -365,8 +380,9 @@ async def test_a_hidden_photo_is_never_suggested(world: dict[str, Any]) -> None:
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_the_profile_is_saved_by_revision_and_the_stored_tops_follow_the_weights(
-    world: dict[str, Any],
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(job_service.dispatching, 'dispatch', lambda _kind, _job_id: None)
     keys, project = world['keys'], world['project']
     (lineage,) = seed_run(world, [GROUP_B])
     set_signals(world, {3: 5.0, 4: 90.0, 5: 50.0})
@@ -394,7 +410,7 @@ async def test_the_profile_is_saved_by_revision_and_the_stored_tops_follow_the_w
     assert first.revision == 0
     weights = dict.fromkeys(first.weights, 0.0) | {'taken': 1.0}
     body = CullingProfilePut(thresholds=first.thresholds, weights=weights, expected_revision=0)
-    async with async_session_factory()() as session:
+    async with bound_project(world), async_session_factory()() as session:
         saved = await culling.put_profile(session, project, body)
     assert saved.revision == 1
     assert (
@@ -404,7 +420,7 @@ async def test_the_profile_is_saved_by_revision_and_the_stored_tops_follow_the_w
     assert stored_top() == keys[4]
     assert await rank_stacks(scope, project, run, redo=True) == 1
     assert stored_top() == keys[3]  # only the capture time decides now: the earliest
-    async with async_session_factory()() as session:
+    async with bound_project(world), async_session_factory()() as session:
         with pytest.raises(RequestRejectedError) as stale:
             await culling.put_profile(session, project, body)
     assert stale.value.status_code == 409
