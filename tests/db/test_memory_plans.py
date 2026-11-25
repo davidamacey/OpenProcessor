@@ -24,6 +24,7 @@ from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from src.config.project_context import bind_project
 from src.db.repos import (
     library_memory_person_reads as person_reads,
     library_memory_reads as reads,
@@ -32,6 +33,8 @@ from src.db.repos import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
+from src.services.projects.records import record_from_row
+from src.services.projects.store import get_row
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -209,8 +212,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
 
     event.listen(Engine, 'before_cursor_execute', capture)
     try:
-        async with async_session_factory()() as session:
-            e = await eligibility(session, project)
+        ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
+        # eligibility reads the library's meanings document, a config-store read of the bound project
+        with bind_project(record_from_row(await get_row(slug))):
+            async with async_session_factory()() as session:
+                e = await eligibility(session, project)
         photos = list(range(1_000, 1_100))
         first = dt.datetime.combine(dt.date(2020, 3, 1), dt.time.min)
         window = [(first, first + dt.timedelta(days=7))]
