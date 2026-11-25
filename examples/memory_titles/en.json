@@ -1,0 +1,93 @@
+{
+  "language": "en",
+  "months": [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ],
+  "list": {
+    "two": "{a} and {b}",
+    "three": "{a}, {b} and {c}",
+    "more": "{a}, {b} and {n} more"
+  },
+  "plurals": {
+    "year": {"one": "{n} year", "other": "{n} years"},
+    "day": {"one": "{n} day", "other": "{n} days"}
+  },
+  "rows": {
+    "on_this_day": {
+      "-": {"plain": "{n:year} ago this week"}
+    },
+    "trip": {
+      "-": {
+        "plain": "Trip, {month} {year}",
+        "route": "From {place_a} to {place_b}",
+        "region": "{days:day} around {region}",
+        "place": "Trip to {place}, {month} {year}"
+      }
+    },
+    "event": {
+      "-": {
+        "plain": "{month} {year}",
+        "place": "{place}, {month} {year}",
+        "two_places": "{place_a} and {place_b}",
+        "home": "Close to home, {month}"
+      },
+      "hiking": {
+        "plain": "Up the trail",
+        "place": "Trails above {place}"
+      },
+      "beach_day": {
+        "plain": "Salt air",
+        "person": "Salt air with {person}",
+        "group": "{people} by the water"
+      },
+      "winter_sport": {
+        "plain": "Cold air, fresh snow"
+      },
+      "dinner": {
+        "plain": "Around the table",
+        "person": "Around the table with {person}"
+      },
+      "concert": {
+        "plain": "Live sound",
+        "place": "Live sound in {place}"
+      }
+    },
+    "person": {
+      "-": {
+        "plain": "Through the years",
+        "person": "{person}, year by year",
+        "group": "{people}, year by year"
+      }
+    },
+    "holiday": {
+      "-": {"plain": "Holiday memories, {year}"}
+    },
+    "birthday": {
+      "-": {
+        "plain": "Candles and cake",
+        "person": "Candles for {person}"
+      }
+    },
+    "calendar": {
+      "-": {"plain": "{month} {year}"}
+    },
+    "theme": {
+      "-": {"plain": "Favourite moments"},
+      "snow": {
+        "plain": "Snow days",
+        "person": "{person} and the snow, over the years"
+      }
+    },
+    "prompt": {
+      "-": {"plain": "Your memory"}
+    },
+    "period": {
+      "-": {
+        "plain": "{year}, looking back",
+        "month": "{month} {year} in pictures",
+        "year": "{year}, looking back"
+      }
+    }
+  }
+}
