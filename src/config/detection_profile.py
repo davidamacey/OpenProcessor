@@ -33,6 +33,15 @@ from src.config.env import (
 #: model ``text_line_reader_model``.
 TEXT_RECOGNIZERS: tuple[str, ...] = ('ocr', 'line_reader')
 
+#: The ``text_vote_method`` values: ``off`` writes no vote; ``best_frame`` gives every frame of a group
+#: the reading with the highest weakest-character confidence; ``aligned_vote`` is the
+#: confidence-weighted vote over readings aligned to their medoid (``src/domain/region_text.py``).
+TEXT_VOTE_METHODS: tuple[str, ...] = ('off', 'best_frame', 'aligned_vote')
+#: The ``text_vote_basis`` values: which photos count as frames of one object. ``near_dup`` is the
+#: current item-level near-duplicate group; ``capture_window`` is that group cut where two photos
+#: were taken more than ``text_vote_window_s`` apart.
+TEXT_VOTE_BASES: tuple[str, ...] = ('near_dup', 'capture_window')
+
 
 @dataclass(frozen=True)
 class DetectionProfile:
@@ -153,6 +162,14 @@ class DetectionProfile:
     # which a reading is ``confident``; 0.0 means the profile has no confident tier.
     identity_text: bool = False
     text_confident_char_min: float = 0.0
+    # The vote over the frames of one object (``TEXT_VOTE_METHODS``, ``TEXT_VOTE_BASES``). ``off``
+    # keeps every frame's own reading (run R7 did not measure a gain). ``text_vote_window_s`` only
+    # applies to the ``capture_window`` basis; a group needs ``text_vote_min_frames`` photos with a
+    # reading to vote.
+    text_vote_method: str = 'off'
+    text_vote_basis: str = 'capture_window'
+    text_vote_window_s: float = 5.0
+    text_vote_min_frames: int = 2
     segmenter_text_prompt: str = ''
     secondary_shape_groups: frozenset[str] = field(default_factory=frozenset)
     # Region profiles only: the item class names (matched against an item's

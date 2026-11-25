@@ -111,6 +111,10 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'TEXT_CONFUSABLES': '{"O": "0", "I": "1"}',
         'IDENTITY_TEXT': 'true',
         'TEXT_CONFIDENT_CHAR_MIN': '0.95',
+        'TEXT_VOTE_METHOD': 'aligned_vote',
+        'TEXT_VOTE_BASIS': 'near_dup',
+        'TEXT_VOTE_WINDOW_S': '8.5',
+        'TEXT_VOTE_MIN_FRAMES': '3',
         'SEGMENTER_TEXT_PROMPT': 'env prompt',
         'SECONDARY_SHAPE_GROUPS': 'group_a,group_b',
         'PARENT_CLASSES': 'car, Bus',
@@ -188,6 +192,10 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_confusables == {'O': '0', 'I': '1'}
     assert profile.identity_text is True
     assert profile.text_confident_char_min == 0.95
+    assert profile.text_vote_method == 'aligned_vote'
+    assert profile.text_vote_basis == 'near_dup'
+    assert profile.text_vote_window_s == 8.5
+    assert profile.text_vote_min_frames == 3
     assert profile.segmenter_text_prompt == 'env prompt'
     assert profile.secondary_shape_groups == frozenset({'group_a', 'group_b'})
     assert profile.assigns_class is True

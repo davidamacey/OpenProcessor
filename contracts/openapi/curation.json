@@ -40622,6 +40622,26 @@
             "default": false,
             "title": "Text Uppercase",
             "type": "boolean"
+          },
+          "text_vote_basis": {
+            "default": "capture_window",
+            "title": "Text Vote Basis",
+            "type": "string"
+          },
+          "text_vote_method": {
+            "default": "off",
+            "title": "Text Vote Method",
+            "type": "string"
+          },
+          "text_vote_min_frames": {
+            "default": 2,
+            "title": "Text Vote Min Frames",
+            "type": "integer"
+          },
+          "text_vote_window_s": {
+            "default": 5.0,
+            "title": "Text Vote Window S",
+            "type": "number"
           }
         },
         "title": "RegionProfileBody",

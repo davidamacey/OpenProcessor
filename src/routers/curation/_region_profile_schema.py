@@ -108,6 +108,16 @@ _HELP: dict[str, str] = {
         'A reading whose weakest character is at least this likely is marked confident. 0 gives '
         'no confident tier.'
     ),
+    'text_vote_method': (
+        'How the photos of one object agree on one reading: off (each photo keeps its own), '
+        'best_frame, or aligned_vote. A reading a person typed is never out-voted.'
+    ),
+    'text_vote_basis': (
+        'Which photos are frames of one object: near_dup (a near-duplicate group of the library) '
+        'or capture_window (that group, cut where two photos were taken further apart than the window).'
+    ),
+    'text_vote_window_s': 'Seconds between two photos of one object, for the capture_window basis.',
+    'text_vote_min_frames': 'Photos with a reading a group needs before it votes.',
     'region_class_name': 'Registry class the region boxes are exported as.',
 }
 
