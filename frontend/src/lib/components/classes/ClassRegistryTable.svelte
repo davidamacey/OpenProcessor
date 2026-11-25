@@ -111,7 +111,7 @@
               {:else}
                 <button
                   type="button"
-                  class="rounded px-1 py-0.5 text-left hover:bg-surface-2"
+                  class="inline-flex min-h-6 min-w-6 items-center rounded px-1 py-0.5 text-left hover:bg-surface-2"
                   onclick={() => startEdit(cls)}
                   title="Click to rename"
                 >

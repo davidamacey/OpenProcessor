@@ -108,7 +108,10 @@
   data-type={field.type}
 >
   <div class="flex flex-wrap items-baseline gap-2">
-    <label class="text-body font-medium text-fg-1" for={id}>{field.label}</label>
+    <label
+      class="inline-flex min-h-6 items-center text-body font-medium text-fg-1"
+      for={id}>{field.label}</label
+    >
     <code class="text-caption text-fg-3">{field.field}</code>
     {#if field.advanced}
       <span class="rounded border border-line-strong px-1 text-caption text-fg-2"

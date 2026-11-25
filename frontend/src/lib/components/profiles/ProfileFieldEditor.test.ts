@@ -67,6 +67,12 @@ const q = <T extends Element = HTMLElement>(sel: string) => target.querySelector
 describe('ProfileFieldEditor on the v0.4.0 gating rows', () => {
   const gate = (id: string) => gatingSchemaFixture().fields.find((f) => f.field === id)!;
 
+  it('keeps the label that names a checkbox a 24 px pointer target (WCAG 2.2, 2.5.8)', () => {
+    render({ field: gate('gate_hit_rate'), value: false });
+    const named = q<HTMLElement>('label[for]')!;
+    expect(named.classList.contains('min-h-6')).toBe(true);
+  });
+
   it('renders a bool, an int and a float gate row from the served schema alone', () => {
     const onchange = render({ field: gate('gate_hit_rate'), value: false });
     expect(target.textContent).toContain('Gate on hit rate');

@@ -444,6 +444,20 @@ button {
   .link-meta:hover {
     text-decoration: underline;
   }
+  /* A number or word that is a button inside a table cell: a 24px target even for one digit
+     (WCAG 2.2, 2.5.8). */
+  .link-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    color: var(--color-accent-text);
+  }
+  .link-cell:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   /* Chip tones (ui/Chip.svelte `tone`). */
   .chip-accent {
     background-color: var(--color-accent-soft);

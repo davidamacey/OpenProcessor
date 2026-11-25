@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Controls under the 24 px pointer target (WCAG 2.2, 2.5.8) that the live audit measured: the count buttons of the Train cohorts table (a one-digit number was 9 px wide; the new `.link-cell` class gives a table-cell button its 24 px), the rows of the image editor's object list, the class name button of the Classes table, the "classes with no validated crops" toggle of Export, the name label of a profile checkbox (This endpoint is outside this deployment) and the Curation scores checkbox (its cell is now the label).
 - The large face on "Same person?" showed a broken picture: it asked the face thumbnail route for 640 px and the route serves 32 to 512 (422 otherwise). `faceSrc` now keeps the edge inside that range, and a contract test pins the range to the generated spec.
 - Every JSON request from the library screens was sent with a doubled content type (`application/json, application/json`) and refused with a 422; videos that need preparing never played. `apiFetch` now builds a case-insensitive `Headers` object and sets the JSON `Content-Type` and `Accept` only when the caller did not, so no module names the JSON content type any more. The stubbed e2e stub answers 415 and fails the test when a request carries more than one content-type value.
 - The combine wizard no longer offers a library as a source (the server refuses it with `source_is_library`; a library's photos leave by send to project).
