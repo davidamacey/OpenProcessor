@@ -249,7 +249,7 @@ not featured in the last 90 days. `POST {L}/memories/from_prompt`: section 4.1 `
 | Step | Rule | Tool |
 |---|---|---|
 | Beats | beats and downbeats per track, computed once at upload, stored as JSON (`beats_key`) | **Beat This!** (code and weights MIT per its README, verified 2026-11-13; CPU or GPU) <https://github.com/CPJKU/beat_this> |
-| Cut placement | hold = 4 beats under 110 BPM, else 8 (about 2-2.5 s); chapter changes on downbeats; each cut snapped to the nearest beat, then to the frame grid (33 ms at 30 fps) | |
+| Cut placement | hold = 2, 4 or 8 beats, whichever is closest to 2.25 s at the track's tempo, ties to the longer (about 2-3 s); chapter changes on downbeats; each cut snapped to the nearest beat, then to the frame grid (33 ms at 30 fps) | |
 | Transitions | cut on beat; 0.5 s dissolve where onset strength is low (slow sections); no wipes | 01 section 3.7 |
 | Pan and zoom | see section 5.2 (subject-aware framing) | |
 | Colour | per-photo exposure and white-balance normalisation clamped to ±10 % toward the chapter median; an optional look (neutral default, warm, film) as `.cube` LUTs written by this project | |
