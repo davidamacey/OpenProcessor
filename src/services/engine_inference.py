@@ -478,7 +478,8 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
     # area left inside the frame is dropped with its row of every list.
     norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
     inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
-    boxes, norm, landmarks, scores = boxes[inside], norm[inside], landmarks[inside], scores[inside]
+    boxes, norm, landmarks = boxes[inside], norm[inside], landmarks[inside]
+    scores, blur = scores[inside], blur[inside]
     if embedded:
         vectors = vectors[inside]
     result: dict[str, Any] = {
