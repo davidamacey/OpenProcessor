@@ -84801,7 +84801,7 @@
         ]
       },
       "post": {
-        "description": "The named photos are one stack, at once and under a new id; the next duplicate run keeps it.\n409 `no_image_run` before the first duplicate run.",
+        "description": "The named photos are one stack, at once and under a new id; the next duplicate run keeps it.\nOne operation of the library's operations list. 409 `no_image_run` before the first duplicate run.",
         "operationId": "make_stack_curation_projects__project__library_stacks_post",
         "parameters": [
           {
@@ -84855,7 +84855,7 @@
     },
     "/curation/projects/{project}/library/stacks/{group_id}": {
       "delete": {
-        "description": "Break the stack: its photos are never grouped together again by a duplicate run. 422\n`stack_too_large` for a stack of more than 30 photos.",
+        "description": "Break the stack: its photos are never grouped together again by a duplicate run. One operation\n(`op_id` undoes it). 422 `stack_too_large` for a stack of more than 30 photos.",
         "operationId": "unstack_curation_projects__project__library_stacks__group_id__delete",
         "parameters": [
           {

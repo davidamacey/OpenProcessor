@@ -161,7 +161,11 @@ operation of kind `stack_edit`); `POST .../keep_top` moves the other photos to t
 the library's undo takes back (no source file is touched; `dry_run` counts them). `POST {L}/stacks` makes a
 stack by hand from the named photos (the same `same` verdicts the Duplicates page writes) and answers it at
 once, and `DELETE {L}/stacks/{group_id}` breaks one with `different` verdicts; a stack of more than 30
-photos is refused (422 `stack_too_large`). The next duplicate run keeps both decisions. These routes read
+photos is refused (422 `stack_too_large`). Both are operations of kind `stack_edit` (the break answers its
+`op_id`; a make is found in the operations list) that the library's undo takes back: the verdicts are
+withdrawn, the verdicts they replaced are written again with their ids, and the stacks come back with their
+lineage ids and picks while the duplicate run is still the one the edit was made in (after a later run only
+the verdicts are undone and the next run groups without them). The next duplicate run keeps both decisions. These routes read
 through the exclusion view: a hidden photo is in no stack and in no count.
 
 **Assisted culling** suggests picks and rejects and never applies them. `GET {L}/culling/suggestions` lists

@@ -83,7 +83,7 @@ async def keep_stack_top(
 @router.post('/library/stacks', response_model=Stack, tags=[TAG], dependencies=LIBRARY)
 async def make_stack(session: DbSessionDep, body: StackMakeRequest) -> Stack:
     """The named photos are one stack, at once and under a new id; the next duplicate run keeps it.
-    409 `no_image_run` before the first duplicate run."""
+    One operation of the library's operations list. 409 `no_image_run` before the first duplicate run."""
     return await stacks.make_stack(session, current_project_id(), body)
 
 
@@ -91,6 +91,6 @@ async def make_stack(session: DbSessionDep, body: StackMakeRequest) -> Stack:
     '/library/stacks/{group_id}', response_model=LibraryOpResponse, tags=[TAG], dependencies=LIBRARY
 )
 async def unstack(session: DbSessionDep, group_id: str) -> LibraryOpResponse:
-    """Break the stack: its photos are never grouped together again by a duplicate run. 422
-    `stack_too_large` for a stack of more than 30 photos."""
+    """Break the stack: its photos are never grouped together again by a duplicate run. One operation
+    (`op_id` undoes it). 422 `stack_too_large` for a stack of more than 30 photos."""
     return await stacks.unstack(session, current_project_id(), group_id)

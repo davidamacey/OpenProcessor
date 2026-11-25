@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from src.core.exceptions import RequestRejectedError
 from src.db.queries.library_filter.objects import LibraryScope
-from src.db.repos import library_stacks as repo
+from src.db.repos import duplicate_verdicts as verdict_repo, library_stacks as repo
 from src.db.repos.near_dup import GroupToWrite, StoredGroup
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_operations import OPERATION_SENTENCES
@@ -330,6 +330,81 @@ async def test_a_stack_made_by_hand_is_answered_at_once(world: dict[str, Any]) -
     async with async_session_factory()() as session:
         after = await stacks.list_stacks(session, project, StacksQuery())
     assert made.group_id not in {s.group_id for s in after.stacks}
+
+
+async def _sizes(world: dict[str, Any]) -> dict[str, int]:
+    async with async_session_factory()() as session:
+        listed = await stacks.list_stacks(session, world['project'], StacksQuery())
+    return {s.group_id: s.size for s in listed.stacks}
+
+
+async def _live_verdicts(world: dict[str, Any]) -> dict[tuple[str, str], tuple[str, uuid.UUID]]:
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        rows = await verdict_repo.live_verdicts(session, world['project'], 'image')
+    return {(r.first, r.second): (r.decision, r.verdict_id) for r in rows}
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_making_a_stack_and_undoing_it_leaves_the_stacks_and_verdicts_as_they_were(
+    world: dict[str, Any],
+) -> None:
+    """A stack made from one photo of each of two stacks is one stack of six; the operation's undo
+    puts the two stacks back under their lineage ids and writes the ``different`` verdict the make
+    replaced again, with its id."""
+    lineage_a, lineage_b = _seed_run(world, [GROUP_A, GROUP_B])
+    ids, keys, project = world['ids'], world['keys'], world['project']
+    first, second = sorted([ids[keys[1]], ids[keys[3]]])
+    async with async_session_factory()() as session, project_tx(session, project):
+        earlier = await status.write_verdict(
+            session,
+            project,
+            'image',
+            (first, second),
+            'different',
+            {ids[keys[1]]: keys[1], ids[keys[3]]: keys[3]},
+        )
+    before = await _sizes(world)
+    assert before == {str(lineage_a): 3, str(lineage_b): 3}
+    async with async_session_factory()() as session:
+        made = await stacks.make_stack(
+            session, project, StackMakeRequest(image_ids=[first, second])
+        )
+    assert len(made.members) == 6
+    assert await _sizes(world) == {made.group_id: 6}
+    assert (await _live_verdicts(world))[(first, second)][0] == 'same'
+    (op,) = _sql(
+        world['pg'],
+        "SELECT id FROM label_operations WHERE project_id = %s AND kind = 'stack_edit'",
+        project,
+    )
+    assert (await operations.undo_operation(project, str(op[0]))).n_media >= 1
+    assert await _sizes(world) == before
+    assert (await _live_verdicts(world))[(first, second)] == ('different', earlier.verdict_id)
+    again = await operations.undo_operation(project, str(op[0]))
+    assert again.n_media == 0
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_breaking_a_stack_and_undoing_it_brings_the_stack_and_its_pick_back(
+    world: dict[str, Any],
+) -> None:
+    lineage, other = _seed_run(world, [GROUP_A, GROUP_B])
+    ids, keys, project = world['ids'], world['keys'], world['project']
+    first = await _open(world, lineage)
+    await _pick(world, lineage, 2, first.revision)
+    async with async_session_factory()() as session:
+        gone = await stacks.unstack(session, project, str(lineage))
+    assert gone.op_id is not None
+    assert await _sizes(world) == {str(other): 3}
+    assert {d for d, _id in (await _live_verdicts(world)).values()} == {'different'}
+    assert len(await _live_verdicts(world)) == 3
+    await operations.undo_operation(project, gone.op_id)
+    assert await _sizes(world) == {str(lineage): 3, str(other): 3}
+    assert await _live_verdicts(world) == {}
+    back = await _open(world, lineage)
+    assert (back.top_source, back.top_image_id) == ('human', ids[keys[2]])
 
 
 @pytest.mark.db

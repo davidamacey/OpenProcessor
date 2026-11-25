@@ -3152,7 +3152,9 @@ A stack is a dedup group of the current image-level duplicate run; `group_id` is
 through `query.build`, so a photo a hide rule covers is in no stack, no size and no suggestion. `Stack.revision` is the sum of the
 members' state revisions (they only grow), so any claim on any member changes it. `top_source` is `human` when a person picked.
 `POST {L}/stacks/{group_id}/top` writes an operation of kind `stack_edit` (the one live pick is withdrawn and the new one written in the
-same operation). `CullingSuggestions.counts` are those of the page and the list is not counted (`total_unknown`); a suggestion's
+same operation); `POST {L}/stacks` and `DELETE {L}/stacks/{group_id}` write operations of the same kind (steps `make` and
+`unstack`; `DELETE` answers the `op_id`) whose undo withdraws the verdicts, writes the replaced ones again and, while the
+current run is the one the edit was made in, restores the groups. `CullingSuggestions.counts` are those of the page and the list is not counted (`total_unknown`); a suggestion's
 `reasons` are served sentences with the value measured and the limit. `PUT {L}/culling/profile` starts the job `library_stack_rank`,
 which ranks the stored tops of every stack again.
 

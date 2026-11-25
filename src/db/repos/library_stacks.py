@@ -15,12 +15,15 @@ each one reads:
 - ``member_facts``: ``photo_state``, ``photos`` and ``photo_signals`` by primary key, ``faces`` by
   ``ix_faces_photo_key``.
 - ``set_auto_tops``: one ``UPDATE`` per batch by the groups' primary key.
-- ``replace_by_manual_group`` and ``dissolve``: the groups of the named members by
+- ``groups_holding``, ``write_manual_group`` and ``delete_groups``: the groups of the named members by
   ``near_dup_members`` primary key, deleted by ``near_dup_groups`` primary key (their members cascade).
+- ``groups_snapshot`` and ``put_groups_back``: the groups an edit replaced, read by their primary key
+  and ``ix_near_dup_members_group`` and written again with their lineage ids (an undo).
 """
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -31,7 +34,6 @@ from src.db.repos.near_dup import GroupToWrite, new_ids, write_groups
 
 if TYPE_CHECKING:
     import datetime as dt
-    import uuid
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -74,6 +76,54 @@ class MemberFacts:
     """In the default list: not trashed, hidden or archived."""
     pick_group: uuid.UUID | None
     """The stack this photo was picked as the top of (``photo_state.stack_pick_group``)."""
+
+
+@dataclass(frozen=True)
+class GroupSnapshot:
+    """A dedup group as the run held it: what a stack edit records so its undo can put it back."""
+
+    lineage_id: uuid.UUID
+    representative_id: int
+    members: tuple[int, ...]
+    cosines: tuple[float, ...]
+    """``cosine_to_rep`` of each member, in the order of ``members``."""
+    min_edge_cosine: float
+    min_cosine_to_rep: float
+    auto_top_key: int | None
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            'lineage_id': str(self.lineage_id),
+            'representative_id': self.representative_id,
+            'members': list(self.members),
+            'cosines': list(self.cosines),
+            'min_edge_cosine': self.min_edge_cosine,
+            'min_cosine_to_rep': self.min_cosine_to_rep,
+            'auto_top_key': self.auto_top_key,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> GroupSnapshot:
+        return cls(
+            uuid.UUID(raw['lineage_id']),
+            int(raw['representative_id']),
+            tuple(int(m) for m in raw['members']),
+            tuple(float(c) for c in raw['cosines']),
+            float(raw['min_edge_cosine']),
+            float(raw['min_cosine_to_rep']),
+            None if raw['auto_top_key'] is None else int(raw['auto_top_key']),
+        )
+
+    def to_write(self) -> GroupToWrite:
+        return GroupToWrite(
+            lineage_id=self.lineage_id,
+            representative_id=self.representative_id,
+            members=list(self.members),
+            cosine_to_rep=dict(zip(self.members, self.cosines, strict=True)),
+            min_edge_cosine=self.min_edge_cosine,
+            min_cosine_to_rep=self.min_cosine_to_rep,
+            auto_top_key=self.auto_top_key,
+        )
 
 
 def _rows(found: Any) -> list[Any]:
@@ -300,6 +350,52 @@ async def groups_holding(
     return {r[0]: [int(k) for k in r[1]] for r in found}
 
 
+async def groups_snapshot(
+    session: AsyncSession, group_ids: Sequence[uuid.UUID]
+) -> list[GroupSnapshot]:
+    """The groups by primary key with each member's cosine, in two statements."""
+    if not group_ids:
+        return []
+    heads = await session.execute(
+        text(
+            'SELECT id, lineage_id, representative_id, min_edge_cosine, min_cosine_to_rep, '
+            'auto_top_key FROM near_dup_groups WHERE id = ANY(:ids) ORDER BY id'
+        ),
+        {'ids': list(group_ids)},
+    )
+    members = await session.execute(
+        text(
+            'SELECT group_id, member_id, cosine_to_rep FROM near_dup_members '
+            'WHERE group_id = ANY(:ids) ORDER BY group_id, member_id'
+        ),
+        {'ids': list(group_ids)},
+    )
+    held: dict[uuid.UUID, list[tuple[int, float]]] = {}
+    for r in members:
+        held.setdefault(r.group_id, []).append((int(r.member_id), float(r.cosine_to_rep)))
+    return [
+        GroupSnapshot(
+            h.lineage_id,
+            int(h.representative_id),
+            tuple(m for m, _c in held[h.id]),
+            tuple(c for _m, c in held[h.id]),
+            float(h.min_edge_cosine),
+            float(h.min_cosine_to_rep),
+            None if h.auto_top_key is None else int(h.auto_top_key),
+        )
+        for h in heads
+        if h.id in held
+    ]
+
+
+async def put_groups_back(
+    session: AsyncSession, run_id: uuid.UUID, snapshots: Sequence[GroupSnapshot]
+) -> None:
+    """Write the recorded groups into the run again, with their lineage ids."""
+    if snapshots:
+        await write_groups(session, run_id, 'dedup', [s.to_write() for s in snapshots])
+
+
 async def delete_groups(session: AsyncSession, group_ids: Sequence[uuid.UUID]) -> None:
     """Delete groups; their members go with them (cascade)."""
     if group_ids:
@@ -329,6 +425,7 @@ async def write_manual_group(
 
 __all__ = [
     'GroupRow',
+    'GroupSnapshot',
     'MemberFacts',
     'ShownTop',
     'count_stacks',
@@ -337,9 +434,11 @@ __all__ = [
     'group_of_lineage',
     'groups_holding',
     'groups_needing_a_top',
+    'groups_snapshot',
     'live_pick_claims',
     'member_facts',
     'members_revision',
+    'put_groups_back',
     'set_auto_tops',
     'shown_tops',
     'stack_page',

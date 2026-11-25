@@ -12,12 +12,21 @@ run (which applies a person's ``same`` before anything else) keeps its lineage i
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from itertools import combinations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_stacks as repo, meaning_reads, photo_locks, photos
+from src.db.repos import (
+    claims as claims_repo,
+    library_stacks as repo,
+    meaning_reads,
+    photo_locks,
+    photos,
+)
+from src.db.repos.duplicate_verdicts import CLAIM_LEVEL
 from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain import claim_builders, claim_builders_library_advanced as advanced
 from src.domain.library_filter import LibraryFilterSpec
@@ -43,16 +52,24 @@ from src.services.library.stack_ranking import member_of
 from src.services.library.tiles import keyed_tiles_for
 from src.services.near_duplicates import pending
 from src.services.near_duplicates.status import write_verdict
-from src.services.record.human import GallerySubjects, RevisionConflictError, run_gallery_one
+from src.services.record.human import (
+    LIBRARY_WRITER,
+    GallerySubjects,
+    RevisionConflictError,
+    open_operation,
+    run_gallery_one,
+)
 from src.services.rejections import rejection
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.queries.library_filter.objects import LibraryScope
+    from src.db.repos.duplicate_verdicts import VerdictRow
     from src.domain.claims import ClaimDraft
     from src.services.record.human import GalleryBuilder, GalleryBuilderFor, GallerySeen
 
@@ -60,6 +77,8 @@ SORT_ID = 'library_stacks'
 MAX_UNSTACK_MEMBERS = 30
 """A stack is broken by one ``different`` verdict per pair of its members: more than this many members
 would write too many claims for one request."""
+UNDO_PAGE = 1_000
+"""Claims of an edit withdrawn per read: a break writes at most 435 (30 photos), so one page."""
 _NONE = LibraryFilterSpec()
 
 
@@ -298,11 +317,20 @@ async def make_stack(session: AsyncSession, project: uuid.UUID, body: StackMakeR
         members = sorted({*held, *(k for ks in joined.values() for k in ks)})
         if len(members) > DEFAULT_MAX_GROUP_SIZE:
             raise rejection(422, 'invalid_request', 'that stack is larger than a group may be')
+        op_id = await _open_edit(session, project, 'make', len(members))
+        replaced = await repo.groups_snapshot(session, list(joined))
+        prior = []
         for other in named[1:]:
-            await write_verdict(session, project, 'image', (named[0], other), 'same', keys)
+            written = await write_verdict(
+                session, project, 'image', (named[0], other), 'same', keys, op_id=str(op_id)
+            )
+            prior += written.replaced
         await repo.delete_groups(session, list(joined))
         lineage = await repo.write_manual_group(session, run, members)
         await pending.enqueue_keys(session, project, 'image', members, 'vector_changed')
+        await _close_edit(
+            session, project, op_id, 'make', members, run, replaced, prior, lineage=lineage
+        )
         return (await _stack(session, project, scope, lineage))[0]
 
 
@@ -316,7 +344,7 @@ async def unstack(session: AsyncSession, project: uuid.UUID, group_id: str) -> L
         query.build(scope, query.ListSpec(_NONE))
         run = scope.stack_run_id
         group = None if run is None else await repo.group_of_lineage(session, run, lineage)
-        if group is None:
+        if run is None or group is None:
             raise _not_found(group_id)
         members = await repo.group_members(session, group.group_id)
         if len(members) > MAX_UNSTACK_MEMBERS:
@@ -328,9 +356,137 @@ async def unstack(session: AsyncSession, project: uuid.UUID, group_id: str) -> L
         held = await photo_locks.lock_photos(session, members)
         ids = await pin_image_ids(session, held)
         by_id = {ids[k]: k for k in held}
+        op_id = await _open_edit(session, project, 'unstack', len(held))
+        replaced = await repo.groups_snapshot(session, [group.group_id])
+        prior = []
         for a, b in combinations(sorted(ids.values()), 2):
-            await write_verdict(session, project, 'image', (a, b), 'different', by_id)
+            written = await write_verdict(
+                session, project, 'image', (a, b), 'different', by_id, op_id=str(op_id)
+            )
+            prior += written.replaced
         await repo.delete_groups(session, [group.group_id])
+        await _close_edit(session, project, op_id, 'unstack', list(held), run, replaced, prior)
     return LibraryOpResponse(
-        dry_run=False, n_photos=len(held), changes={'unstacked': len(held)}, op_id=None, job_id=None
+        dry_run=False,
+        n_photos=len(held),
+        changes={'unstacked': len(held)},
+        op_id=str(op_id),
+        job_id=None,
     )
+
+
+async def _open_edit(
+    session: AsyncSession, project: uuid.UUID, step: str, n_photos: int
+) -> uuid.UUID:
+    """The operation a make or a break of a stack is, opened before its first claim."""
+    return await open_operation(
+        session,
+        project,
+        kind='stack_edit',
+        created_by=LIBRARY_WRITER,
+        params={'step': step, 'n_photos': n_photos},
+    )
+
+
+async def _close_edit(
+    session: AsyncSession,
+    project: uuid.UUID,
+    op_id: uuid.UUID,
+    step: str,
+    photo_keys: Sequence[int],
+    run: uuid.UUID,
+    replaced: Sequence[repo.GroupSnapshot],
+    prior: Sequence[VerdictRow],
+    *,
+    lineage: uuid.UUID | None = None,
+) -> None:
+    """Write what the undo needs onto the operation: the run the edit was made in, the groups it took
+    out of that run (and the one it put in, ``lineage``) and the verdicts it replaced."""
+    params: dict[str, Any] = {
+        'step': step,
+        'n_photos': len(photo_keys),
+        'photo_keys': sorted(photo_keys),
+        'run_id': str(run),
+        'replaced': [g.to_json() for g in replaced],
+        'prior_verdicts': [
+            {
+                'level': v.level,
+                'first': v.first,
+                'second': v.second,
+                'decision': v.decision,
+                'verdict_id': str(v.verdict_id),
+            }
+            for v in prior
+        ],
+        'finished_at': now_iso(),
+    }
+    if lineage is not None:
+        params['lineage'] = str(lineage)
+    await save_label_operation(session, project, op_id, status='written', params=params)
+
+
+async def _put_back(session: AsyncSession, run: uuid.UUID, params: Mapping[str, Any]) -> None:
+    """The groups of an edit as the run held them: the group it made is removed and the groups it
+    replaced are written again with their lineage ids, those whose photos are in no group now."""
+    if params.get('lineage') is not None:
+        made = await repo.group_of_lineage(session, run, uuid.UUID(params['lineage']))
+        if made is not None:
+            await repo.delete_groups(session, [made.group_id])
+    wanted = [repo.GroupSnapshot.from_json(g) for g in params['replaced']]
+    taken = await repo.groups_holding(session, run, [m for g in wanted for m in g.members])
+    busy = {m for members in taken.values() for m in members}
+    await repo.put_groups_back(session, run, [g for g in wanted if busy.isdisjoint(g.members)])
+
+
+async def undo_edit(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
+) -> int:
+    """Undo a make or a break of a stack, in one transaction: the operation's verdicts are withdrawn,
+    the verdicts it replaced are written again (same ids), and, while the current run is the one the
+    edit was made in, the groups come back as they were. A later run has already grouped from the
+    verdicts, so only the claims are undone then and the next run groups without them. Returns the
+    claims withdrawn."""
+    withdrawn = after = 0
+    keys = [int(k) for k in params.get('photo_keys', [])]
+    async with project_tx(session, project):
+        await photo_locks.lock_photos(session, keys)
+        while True:
+            live = await claims_repo.live_claims_of_operation(
+                session, str(op_id), after_claim_id=after, limit=UNDO_PAGE
+            )
+            if not live:
+                break
+            await claims_repo.append_claims(
+                session,
+                project,
+                [claim_builders.withdraw_claim(c.claim_id, op_id=str(op_id)) for c in live],
+            )
+            withdrawn += len(live)
+            after = live[-1].claim_id
+        revived = [
+            draft
+            for v in params.get('prior_verdicts', [])
+            for draft in claim_builders.duplicate_verdict(
+                v['first'],
+                v['second'],
+                verdict_id=uuid.UUID(v['verdict_id']),
+                level=CLAIM_LEVEL[v['level']],
+                decision=v['decision'],
+            )
+        ]
+        if revived:
+            await claims_repo.append_claims(session, project, revived)
+        scope = await timeline.scope_for(session, project, _NONE)
+        if scope.stack_run_id is not None and str(scope.stack_run_id) == params.get('run_id'):
+            await _put_back(session, scope.stack_run_id, params)
+        if keys:
+            await pending.enqueue_keys(session, project, 'image', keys, 'vector_changed')
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='undone',
+            params=dict(params),
+            undone_at=dt.datetime.now(dt.UTC),
+        )
+    return withdrawn

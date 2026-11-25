@@ -30,7 +30,7 @@ from src.schemas.curation.library_metadata import (
 )
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
-from src.services.library import annotations as photo_acts, exclusions, media_trash
+from src.services.library import annotations as photo_acts, exclusions, media_trash, stacks
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.record.human import undo_gallery_operation
 
@@ -42,6 +42,12 @@ if TYPE_CHECKING:
 
 INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
 _SORT_ID = 'library_operations'
+
+
+def is_stack_structure(params: Any) -> bool:
+    """A stack edit that made or broke a stack: undone by its own walk (the verdicts are pair claims,
+    and the groups of the duplicate run are not claims), not by the photo claim walk."""
+    return isinstance(params, dict) and params.get('step') in ('make', 'unstack')
 
 
 class OperationNotFoundError(Exception):
@@ -128,6 +134,10 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     if row.kind == EXCLUSION_RULE_DELETE:
         async with async_session_factory()() as session:
             n = await exclusions.undo_rule_delete(session, project, key, row.params)
+        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
+    if row.kind == 'stack_edit' and is_stack_structure(row.params):
+        async with async_session_factory()() as session:
+            n = await stacks.undo_edit(session, project, key, row.params)
         return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
     if photo_count(row.params) > INLINE_UNDO_MAX:
         async with async_session_factory()() as session:
