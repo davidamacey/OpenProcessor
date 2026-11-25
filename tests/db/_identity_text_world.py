@@ -109,9 +109,11 @@ def claim(
     return ClaimDraft(ActorKind.HUMAN, 'person', op, kind, subject, payload)
 
 
-async def plant_undone_typing(project: uuid.UUID, photo_key: int, crop: str) -> None:
+async def plant_undone_typing(project: uuid.UUID, photo_key: int, item_key: int, crop: str) -> None:
     """A person types a reading on the drawn box (an operation of its own) and steps back over it:
-    the typed claim and its withdraw both stay in the log, and the withdraw must survive a purge."""
+    the typed claim and its withdraw both stay in the log, and the withdraw must survive a purge.
+    The item is folded afterwards, as every write of a claim is: ``region_revision`` counts the claims
+    of the box layer, so a stale fold would make the purge's refold look like it raised it."""
     typed = BoxTextSet(item_bbox=ITEM_BOX, text=UNDONE, region_seq=1)
     async with async_session_factory()() as session, project_tx(session, project):
         [typed_id] = await append_claims(
@@ -130,6 +132,9 @@ async def plant_undone_typing(project: uuid.UUID, photo_key: int, crop: str) -> 
             ],
         )
         await append_claims(session, project, [withdraw_claim(typed_id, op_id=str(uuid.uuid4()))])
+        await apply(
+            session, project, item_keys=[item_key], context=await fold_context(session, project)
+        )
 
 
 async def plant(
@@ -196,7 +201,7 @@ def planted(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, uuid.UUID]:
         assert row is not None
     asyncio.run(set_mode(project, 'raw'))
     asyncio.run(plant(project, photo_key, item_key, det, reader, crop[0].hex))
-    asyncio.run(plant_undone_typing(project, photo_key, crop[0].hex))
+    asyncio.run(plant_undone_typing(project, photo_key, item_key, crop[0].hex))
     asyncio.run(to_off(project))
     return project, photo_key, row[0]
 

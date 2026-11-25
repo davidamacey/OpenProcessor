@@ -106,6 +106,9 @@ def test_the_item_and_its_boxes_read_as_before_but_for_their_text(planted: Any) 
     before = asyncio.run(snapshot(project))
     asyncio.run(chunk(project, photo_key, row))
     after = asyncio.run(snapshot(project))
+    # region_revision counts the claims of the box layer and their withdraws, and the purge keeps every
+    # claim: it never decreases, and equal is what a refold of the same claims gives.
+    assert after['item'][0]['region_revision'] >= before['item'][0]['region_revision']
     assert after['item'] == before['item']
     assert after['boxes'] == before['boxes']
     moved = next(b for b in after['boxes'] if b['box_id'] == 'b8')
