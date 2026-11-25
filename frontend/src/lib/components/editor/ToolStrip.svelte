@@ -13,6 +13,8 @@
     sticky: boolean;
     labels: boolean;
     zoomPercent: number;
+    /** The picture is shown whole, so Fit and Zoom out have nothing to do. */
+    fitted?: boolean;
     canUndo: boolean;
     canRedo: boolean;
     undoLabel: string | null;
@@ -32,6 +34,7 @@
     sticky,
     labels,
     zoomPercent,
+    fitted = false,
     canUndo,
     canRedo,
     undoLabel,
@@ -49,7 +52,9 @@
   const GROUP =
     'inline-flex flex-row gap-0.5 rounded-control border border-line bg-surface-1 p-0.5 shadow-e1 lg:flex-col';
   const BTN =
-    'flex size-9 items-center justify-center rounded-chip text-control text-fg-2 hover:bg-surface-2 hover:text-fg-1 disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent-line)]';
+    'flex size-9 items-center justify-center rounded-chip text-control text-fg-2 hover:bg-surface-2 hover:text-fg-1 disabled:opacity-40 disabled:hover:bg-transparent aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent-line)]';
+
+  const ALREADY_FITS = 'The picture already fits';
 
   function hint(id: string, text: string): string {
     const key = keymapStore.glyph(id);
@@ -65,16 +70,22 @@
   pressed?: boolean,
   disabled?: boolean,
   title?: string,
+  inert?: boolean,
 )}
+  <!-- aria-disabled for a button that turns itself off when pressed (Fit): a disabled button
+       drops the keyboard's place; the keys of the action still work. -->
   <button
     type="button"
     class={BTN}
     aria-label={text}
     aria-pressed={pressed}
+    aria-disabled={inert ? 'true' : undefined}
     {disabled}
-    title={title ?? hint(id, text)}
+    title={inert ? ALREADY_FITS : (title ?? hint(id, text))}
     data-action={id}
-    {onclick}
+    onclick={() => {
+      if (!inert) onclick();
+    }}
   >
     {#if icon}
       <Icon name={icon} size={18} />
@@ -122,8 +133,26 @@
   </div>
   <div class={GROUP} role="group" aria-label="Zoom">
     {@render button('editor.zoom_in', 'Zoom in', 'zoom-in', onzoomin)}
-    {@render button('editor.zoom_out', 'Zoom out', 'zoom-out', onzoomout)}
-    {@render button('editor.zoom_fit', 'Fit the picture', 'scan', onfit)}
+    {@render button(
+      'editor.zoom_out',
+      'Zoom out',
+      'zoom-out',
+      onzoomout,
+      undefined,
+      undefined,
+      undefined,
+      fitted,
+    )}
+    {@render button(
+      'editor.zoom_fit',
+      'Fit the picture',
+      'scan',
+      onfit,
+      undefined,
+      undefined,
+      undefined,
+      fitted,
+    )}
     {@render button(
       'editor.zoom_actual',
       `Actual size, ${Math.round(zoomPercent)}%`,

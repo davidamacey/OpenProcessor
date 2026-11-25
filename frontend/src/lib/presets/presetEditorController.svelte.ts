@@ -71,6 +71,11 @@ export class PresetEditor extends ConfigEditor<
     this.bodyError = null;
   }
 
+  /** Whether Format would change the text: it parses and is not already the indented form. */
+  get canFormat(): boolean {
+    return this.bodyError === null && this.bodyText !== bodyToText(this.draftBody);
+  }
+
   /** Rewrites the text with two-space indentation (when it parses). */
   format(): void {
     if (this.bodyError === null) this.bodyText = bodyToText(this.draftBody);

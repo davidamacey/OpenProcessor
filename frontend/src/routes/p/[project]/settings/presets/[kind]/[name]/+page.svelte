@@ -99,11 +99,18 @@
             </p>
           {/if}
           <div>
+            <!-- aria-disabled, not disabled: pressing Format turns it off, and a disabled
+                 button drops the keyboard's place on the page. -->
             <button
               type="button"
               class="btn btn-sm"
-              disabled={ed.bodyError !== null}
-              onclick={() => ed.format()}>Format</button
+              aria-disabled={!ed.canFormat}
+              title={ed.bodyError !== null
+                ? 'The text is not valid JSON yet'
+                : ed.canFormat
+                  ? undefined
+                  : 'Already formatted'}
+              onclick={() => ed.canFormat && ed.format()}>Format</button
             >
           </div>
         </section>

@@ -114,6 +114,7 @@
             sticky={c.sticky}
             labels={c.labels}
             zoomPercent={c.zoomPercent}
+            fitted={c.fitted}
             canUndo={c.stack.canUndo}
             canRedo={c.stack.canRedo}
             undoLabel={c.stack.undoLabel}
@@ -148,6 +149,7 @@
             onselect={c.select}
             ongesture={(g) => (c.gesture = g)}
             onzoom={(p) => (c.zoomPercent = p)}
+            onfitted={(f) => (c.fitted = f)}
           />
         </div>
 
