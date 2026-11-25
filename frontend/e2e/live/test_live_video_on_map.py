@@ -67,10 +67,7 @@ def _drag_marker(page: Any) -> float:
 def _check_one(page: Any, live_url: str, slug: str, video_id: str, pictures: Path) -> None:
     page.goto(f'{live_url}{page_path({"slug": slug}, f"/library/videos/{video_id}")}')
     page.locator(video_pictures.MARKER).wait_for(state='visible', timeout=PLAYER_READY_MS)
-    page.wait_for_function(
-        f'() => {{ const v = {video_pictures.PLAYER_JS}; return !!v && v.duration > 0; }}',
-        timeout=PLAYER_READY_MS,
-    )
+    page.wait_for_function(video_pictures.PLAYABLE_JS, timeout=PLAYER_READY_MS)
     video_pictures.check_marker_follows_video(page, pictures, video_id)
     _drag_marker(page)
     video_pictures.take(page, pictures, video_id, 'drag')

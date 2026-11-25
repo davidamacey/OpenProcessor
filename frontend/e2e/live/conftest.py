@@ -324,11 +324,6 @@ class GuardedPage:
         self.write_attempts: list[tuple[str, str]] = []
         self.page_errors: list[str] = []
         self.bad_responses: list[tuple[str, int]] = []
-        self.allowed_posts: list[re.Pattern[str]] = []
-
-    def allow_posts(self, *patterns: re.Pattern[str]) -> None:
-        """Let this test's page send these POSTs (see `fixtures.read_only_posts.PLAYBACK_START`)."""
-        self.allowed_posts += patterns
 
 
 @pytest.fixture
@@ -350,7 +345,7 @@ def guarded_page(live_url: str, page: Any) -> Any:
 
     def _guard_curation(route: Any, request: Any) -> None:
         path = urllib.parse.urlsplit(request.url).path
-        if not is_allowed_request(request.method, path, [*_READ_ONLY_POSTS, *gp.allowed_posts]):
+        if not is_allowed_request(request.method, path, _READ_ONLY_POSTS):
             gp.write_attempts.append((request.method, request.url))
             route.abort('failed')
             return

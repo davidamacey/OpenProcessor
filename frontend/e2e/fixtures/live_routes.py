@@ -3,7 +3,7 @@
 The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
 For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
 this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
-`/tracks`, `/videos`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
+`/tracks`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
 lists). Nothing is made up and nothing is written: every call is a GET.
 
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
@@ -173,9 +173,6 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     '/library/tracks/[trackId]': lambda s: _first(
         s, '/library/tracks?limit=1', 'tracks', 'track_id'
     ),
-    '/library/videos/[videoId]': lambda s: _first(
-        s, '/library/videos?limit=1', 'videos', 'video_id'
-    ),
 }
 
 _WORKSPACE_IDS: dict[str, Callable[[_Scope], str | None]] = {
@@ -199,11 +196,20 @@ _OPTIONAL = frozenset(
         '/settings/ingest-profiles/[name]',
     }
 )
-# Reasons for a route no list route can name an id for.
-_NO_LIST_ROUTE = {
+# A video page asks the server to prepare the version the browser can play (a remux or transcode)
+# when it opens, a write the read-only guard refuses; the writes tier opens it instead.
+VIDEO_PAGE_ROUTE = '/p/[project]/library/videos/[videoId]'
+VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
+# Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
+# an id for them, or the screen writes when it opens and a writes-tier test covers it.
+_NOT_OPENED = {
     '/projects/combine/[job_id]': (
         'no list route: a combine job id exists only after a combine has run '
         '(set it by opening /projects/combine/<job_id> by hand)'
+    ),
+    VIDEO_PAGE_ROUTE: (
+        'the screen writes when it opens (it starts the playable version): covered by the '
+        f'writes tier, {VIDEO_PAGE_TEST}'
     ),
 }
 # The preset kind the sweep opens the list page on, and the project-scoped lists of every kind
@@ -239,8 +245,8 @@ def _resolve_one(route: str, api: GetJson, lib: _Scope, ws: _Scope) -> LiveRoute
         return LiveRoute(route, '/', redirects_to='/p/')
     if route == '/[...legacy]':
         return LiveRoute(route, LEGACY_PROBE, redirects_to='/p/')
-    if route == '/projects/combine/[job_id]':
-        return LiveRoute(route, None, False, _NO_LIST_ROUTE[route])
+    if route in _NOT_OPENED:
+        return LiveRoute(route, None, False, _NOT_OPENED[route])
     if not route.startswith('/p/[project]'):
         return LiveRoute(route, route)
     sub = route.removeprefix('/p/[project]')
