@@ -236,6 +236,42 @@ def press_records(page) -> dict[str, dict]:
     return {r['name']: r for r in records}
 
 
+def test_a_view_state_whose_time_budget_ran_out_names_the_controls_not_pressed(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(PRESS_PAGE)
+    log = collect_controls.PageLog(page)
+    records = press_controls.press_all(page, log, budget_s=0)
+    assert records
+    assert all(r['skipped'] == press_controls.BUDGET_SKIPPED for r in records)
+    (finding,) = press_controls.budget_failures(records, 0)
+    assert f'{len(records)} of {len(records)} controls were not pressed' in finding
+    # A skipped record is not judged as a press that did nothing.
+    assert all(press_controls.press_failures(r) == [] for r in records)
+
+
+def test_a_slow_view_state_stops_pressing_when_its_budget_is_used_up(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(PRESS_PAGE)
+    log = collect_controls.PageLog(page)
+    ticks = iter([0.0, 0.0, 0.0, 100.0] + [100.0] * 50)
+    records = press_controls.press_all(page, log, budget_s=10, clock=lambda: next(ticks))
+    pressed = [r for r in records if r['skipped'] != press_controls.BUDGET_SKIPPED]
+    assert 1 <= len(pressed) < len(records)
+    assert press_controls.budget_failures(records, 10)
+
+
+def test_a_view_state_inside_its_budget_reports_nothing_about_it(page):
+    records = list(press_records(page).values())
+    assert press_controls.budget_failures(records, press_controls.STATE_BUDGET_S) == []
+
+
+def test_each_finished_view_state_writes_a_progress_line():
+    line = collect_controls.progress_line(
+        {'view': 'train', 'state': 'full', 'width': 430, 'failures': ['a', 'b']}, 12.4
+    )
+    assert line == 'train/full at 430 px: 2 failures, 12 s\n'
+
+
 def test_a_button_that_does_nothing_is_reported(page):
     records = press_records(page)
     assert press_controls.press_failures(records['Works']) == []

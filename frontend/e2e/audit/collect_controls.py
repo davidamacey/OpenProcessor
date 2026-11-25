@@ -844,6 +844,7 @@ def _audit_one(
         'failures': [],
     }
     session = Session(browser, app_url, view, state, width, live=live)
+    started = time.monotonic()
     try:
         session.reopen()
         folder = out / view.id
@@ -876,7 +877,17 @@ def _audit_one(
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
         session.close()
+    # One line per state as it ends, so a run that is stopped or slow still shows where it is.
+    sys.stderr.write(progress_line(entry, time.monotonic() - started))
+    sys.stderr.flush()
     return entry
+
+
+def progress_line(entry: dict[str, Any], seconds: float) -> str:
+    return (
+        f'{entry["view"]}/{entry["state"]} at {entry["width"]} px: '
+        f'{len(entry["failures"])} failures, {seconds:.0f} s\n'
+    )
 
 
 def analyse_controls(session: Session) -> dict[str, Any]:
