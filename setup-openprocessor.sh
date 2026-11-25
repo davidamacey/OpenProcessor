@@ -1886,6 +1886,18 @@ state_get() {
     sed -n -E "s/^  \"$1\": \"([^\"]*)\",?\$/\\1/p" "$STATE_FILE" | head -n1
 }
 
+# installed_gb <install dir>: whole GB already held by the install's model, data and cache
+# dirs (and a database volume kept under it). A slow or failed du counts as 0: no credit.
+installed_gb() {
+    local d total_kib=0 kib
+    for d in models pytorch_models data cache db pgdata; do
+        [[ -d "${1}/${d}" ]] || continue
+        kib="$(timeout 60 du -sk "${1}/${d}" 2>/dev/null | cut -f1)" || kib=""
+        [[ "$kib" =~ ^[0-9]+$ ]] && total_kib=$((total_kib + kib))
+    done
+    echo $((total_kib / 1024 / 1024))
+}
+
 state_write() {
     local tmp groups="" g st secs first=1
     if [[ -f "${OP_DIR}/.install/groups.tsv" ]]; then
@@ -2993,7 +3005,16 @@ do_install() {
     _has_tier segmenter && need=$((need + 11))
     _has_tier vlm && need=$((need + 34))
     _has_tier trainer && need=$((need + 29))
-    need=$((need + 20))
+    local estimate headroom=20 present=0
+    need=$((need + headroom))
+    estimate=$need
+    # An upgrade already holds its models, data and caches on this filesystem: only the
+    # growth needs room, never less than the headroom.
+    if [[ "$DIR_STATE" == owned ]]; then
+        present="$(installed_gb "$OP_REAL_DIR")"
+        need=$((estimate - present))
+        (( need < headroom )) && need=$headroom
+    fi
     # The target filesystem, not the dry run's scratch copy: the nearest
     # existing ancestor of the real install dir (it may not exist yet).
     local df_target="$OP_REAL_DIR"
@@ -3002,7 +3023,9 @@ do_install() {
     root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
     if [[ "$free_kib" =~ ^[0-9]+$ ]]; then
         if (( free_kib / 1024 / 1024 < need )) && [[ "$OP_FORCE" != 1 ]]; then
-            die "need ~${need} GB free on ${OP_REAL_DIR}'s filesystem, have $(( free_kib / 1024 / 1024 )) GB (use --force to try anyway)"
+            local how=""
+            [[ "$DIR_STATE" == owned ]] && how=" (estimate ${estimate} GB, already installed ${present} GB)"
+            die "need ~${need} GB free on ${OP_REAL_DIR}'s filesystem${how}, have $(( free_kib / 1024 / 1024 )) GB (use --force to try anyway)"
         fi
     else
         log_warn "could not check free disk space on ${df_target}"
