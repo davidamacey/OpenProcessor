@@ -241,6 +241,24 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Starter music tracks (slideshow soundtracks, fetched on first use)
+
+### Repository Information
+- **Source page:** https://archive.org/details/musopen-chopin (Musopen, uploaded 2015-01-29; pianist Aaron Dunn)
+- **License:** CC0 1.0 Universal (http://creativecommons.org/publicdomain/zero/1.0/), as the item page states; the
+  compositions (Chopin) are public domain. Size and SHA-1 of every file are the ones of https://archive.org/metadata/musopen-chopin
+  on 2026-11-24 and are pinned in `src/services/library/render/starter_tracks.json`.
+- **Tracks and moods:** calm: Nocturne Op. 15 no. 1 in F major, Nocturne Op. 55 no. 1 in F minor; warm: Nocturne Op. 55 no. 2 in
+  E flat major, Nocturne Op. 32 no. 2 in A flat major; upbeat: Grande Valse Brillante Op. 18 in E flat major, Mazurka Op. 24
+  no. 2 in C major. The moods are this project's own judgement, not the source's.
+
+### Usage in This Project
+- Nothing is bundled in an image. The first analysis job of a starter track downloads the file, refuses it when its size or
+  SHA-1 differ from the manifest, and stores it under the library's `music/` folder. CC0 asks for no credit, so the end card
+  of a render names none for these tracks.
+
+---
+
 ## Beat This! (beat and downbeat tracking, render image)
 
 ### Repository Information
