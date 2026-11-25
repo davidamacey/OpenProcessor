@@ -12,8 +12,8 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
-* ``member_page``, ``members_among``, ``eligible_covers``: the primary key of ``membership_state`` (leads with
-  ``entity_key``), the primary keys of ``photo_state`` and ``memory_member_details``.
+* ``member_page``, ``members_among``, ``eligible_covers``: ``membership_state`` by ``entity_key`` (its
+  primary key, or a partial index that leads with it), the primary keys of ``photo_state`` and ``memory_member_details``.
 """
 
 from __future__ import annotations
