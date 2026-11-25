@@ -4,7 +4,11 @@ other write stays blocked. Decided here on a fixture spec and on the committed c
 
 from __future__ import annotations
 
-from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
+from fixtures.read_only_posts import (
+    PLAYBACK_START,
+    is_allowed_request,
+    load_read_only_post_patterns,
+)
 
 
 SPEC = {
@@ -23,6 +27,21 @@ SPEC = {
 }
 PATTERNS = load_read_only_post_patterns(SPEC)
 PREVIEW = '/curation/projects/default/export/yolo/preview'
+
+
+def test_the_playback_start_pattern_names_that_one_post_and_nothing_near_it() -> None:
+    base = '/curation/projects/gate-lib/library/videos/01a2'
+    assert PLAYBACK_START.fullmatch(f'{base}/playback')
+    for other in ('/file', '/playback/extra', '/trash', ''):
+        assert not PLAYBACK_START.fullmatch(f'{base}{other}'), other
+    assert not PLAYBACK_START.fullmatch('/curation/projects/gate-lib/library/photos/trash')
+
+
+def test_a_playback_start_is_blocked_unless_a_test_names_it_as_allowed() -> None:
+    path = '/curation/projects/gate-lib/library/videos/01a2/playback'
+    assert not is_allowed_request('POST', path, PATTERNS)
+    assert is_allowed_request('POST', path, [*PATTERNS, PLAYBACK_START])
+    assert not is_allowed_request('PUT', path, [*PATTERNS, PLAYBACK_START])
 
 
 def test_a_flagged_post_passes_and_the_unflagged_post_beside_it_is_blocked() -> None:

@@ -21,6 +21,13 @@ _SAFE_METHODS = frozenset({'GET', 'HEAD'})
 _TEMPLATE_VARIABLE = re.compile(r'\{[^}/]+\}')
 
 
+# The one write a screen makes on its own when a person opens it: a video page asks the server to
+# prepare the remux or transcode its browser needs (a derived cache file; no library data changes).
+# The headless Chromium of the tests plays neither H.264 nor AAC, so every video asks. It is
+# never allowed by default: a test that opens a video page names it (`GuardedPage.allow_posts`).
+PLAYBACK_START = re.compile(r'/curation/projects/[^/]+/library/videos/[^/]+/playback')
+
+
 def _path_pattern(template: str) -> re.Pattern[str]:
     """``/curation/projects/{project}/x`` as a regex: a variable is one path segment."""
     parts = _TEMPLATE_VARIABLE.split(template)

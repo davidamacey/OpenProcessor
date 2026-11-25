@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from conftest import api_get, is_allowlisted_bad_response, page_path, skip_unless_seeded
 from fixtures import live_axe, live_page, live_routes
+from fixtures.read_only_posts import PLAYBACK_START
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -95,6 +96,8 @@ def _route_slug(path: str) -> str:
     slug = re.sub(r'[^a-zA-Z0-9_]+', '-', path).strip('-').lower()
     return slug or 'root'
 
+
+VIDEO_ROUTE = '/p/[project]/library/videos/[videoId]'
 
 # The queue counter renders in the Review header whatever the queue holds ("—" when empty).
 REVIEW_READY = '[data-testid="queue-counter"]'
@@ -356,6 +359,10 @@ def test_every_app_route_mounts_with_real_ids(
         skip_unless_seeded(f'{pattern}: {route.reason}')
     gp = guarded_page
     page = gp.page
+    if pattern == VIDEO_ROUTE:
+        # Opening a video page asks the server to prepare what this browser cannot play; every
+        # other write stays refused.
+        gp.allow_posts(PLAYBACK_START)
     _wire_response_recorder(gp)
     console, failed = _record_console_and_network(gp)
 
