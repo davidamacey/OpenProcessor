@@ -1415,6 +1415,8 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api:
         condition: service_started
     networks:
