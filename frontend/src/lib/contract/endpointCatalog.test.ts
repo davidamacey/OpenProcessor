@@ -592,6 +592,9 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_viz.ts GET /viz/projection',
   // A spread of the library filter and the page limit (the events list).
   'lib/api_libraryCalendar.ts GET /library/events',
+  // A spread of the library filter and the page limit (the stacks and culling lists).
+  'lib/api_libraryStacks.ts GET /library/stacks',
+  'lib/api_libraryStacks.ts GET /library/culling/suggestions',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -631,15 +634,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/memories/*/music/suggested',
   'POST /library/memories/*/renders',
   'GET /library/renders/*',
-  'GET /library/stacks',
-  'GET /library/stacks/*',
-  'POST /library/stacks/*/top',
-  'POST /library/stacks/*/keep_top',
-  'DELETE /library/stacks/*',
-  'GET /library/culling/profile',
-  'PUT /library/culling/profile',
-  'GET /library/culling/suggestions',
-  'POST /library/culling/apply',
 ]);
 
 function describeCalls(
