@@ -19,6 +19,7 @@ from src.db.repos import (
     embedding_spaces,
     library_memory_person_reads as person_reads,
     library_memory_reads as reads,
+    theme_reads,
     vector_stream,
 )
 from src.domain.embedding_spaces import Target
@@ -27,7 +28,7 @@ from src.domain.fold_gallery_state import EdgeView
 from src.domain.memory_scoring import QualityWeights, photo_quality, prominence, sharpness_quality
 from src.domain.memory_selection import Rect, Shot
 from src.services.library import culling_profile
-from src.services.library.memories.candidates import MAX_POOL, Candidate
+from src.services.library.memories.candidate_types import MAX_POOL, Candidate
 
 
 if TYPE_CHECKING:
@@ -54,6 +55,17 @@ async def pool_keys(
     session: AsyncSession, project: uuid.UUID, c: Candidate, e: Eligibility
 ) -> list[int]:
     """The eligible photos a candidate is made from, oldest first, at most :data:`MAX_POOL`."""
+    if c.scope is not None and c.entity_key is not None:
+        return await theme_reads.scoped_photos(
+            session,
+            project,
+            c.entity_key,
+            person_key=c.scope.person_key,
+            place=c.scope.place,
+            where=e.where,
+            params=e.params,
+            limit=MAX_POOL,
+        )
     if c.entity_key is not None:
         rows = await reads.eligible_members(
             session, project, [c.entity_key], e.where, e.params, MAX_POOL

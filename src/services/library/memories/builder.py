@@ -137,9 +137,15 @@ async def _meaning_view(
     session: AsyncSession, loaded: LoadedSet | None, c: Candidate
 ) -> tuple[str | None, list[tuple[float, memory_mood.Mood | None]]]:
     """The event kind (the best ``event_kind`` meaning of an event or trip) and the moods of the
-    meanings it matches, with their scores."""
+    meanings it matches, with their scores. A theme memory is made from one meaning: its title row and
+    mood are that meaning's own. The row's key is the meaning's ``title_family``, else its name."""
     if loaded is None or c.entity_key is None:
         return None, []
+    if c.kind == 'theme':
+        theme = loaded.entry(str(c.facts.get('meaning', '')))
+        if theme is None:
+            return None, []
+        return theme.title_family or theme.name, [(1.0, theme.mood)]
     rows = await meaning_reads.meanings_of_events(session, [c.entity_key])
     moods: list[tuple[float, memory_mood.Mood | None]] = []
     event_kind: str | None = None
@@ -149,7 +155,7 @@ async def _meaning_view(
         entry = loaded.entry(row.name)
         moods.append((row.score, None if entry is None else entry.mood))
         if event_kind is None and row.meaning_kind == 'event_kind':
-            event_kind = row.name
+            event_kind = (entry.title_family if entry else None) or row.name
     return event_kind, moods
 
 
@@ -245,7 +251,9 @@ async def _plan(
         title=title,
         title_source=source,
         subtitle=plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None,
-        mood=memory_mood.mood_of(c.kind, meaning_moods=moods),
+        mood=memory_mood.mood_of(
+            c.kind, meaning_moods=moods, holiday=str(c.facts.get('holiday') or '') or None
+        ),
         score=scoring.score(
             _scoring_facts(c, history, now, pool),
             _weights(profile),
