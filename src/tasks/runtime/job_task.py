@@ -42,6 +42,7 @@ from src.tasks.runtime import hooks, job_metrics
 from src.tasks.runtime.context import JobContext, JobResult, Paused, Yield
 from src.tasks.runtime.event_wakeup import wake
 from src.tasks.runtime.heartbeat import JobHeartbeat
+from src.tasks.runtime.job_error import failure_message
 from src.tasks.runtime.scoped import head_transaction, job_transaction
 
 
@@ -311,7 +312,7 @@ def _write_terminal(
             return _fail(
                 session, job, ran.error.code, str(ran.error)[:_MESSAGE_CHARS], 'failed'
             ), False
-        message = f'{type(ran.error).__name__}: {ran.error}'[:_MESSAGE_CHARS]
+        message = failure_message(ran.error)[:_MESSAGE_CHARS]
         return _fail(session, job, 'handler_error', message, 'failed'), False
     return _write_returned(session, kind, claim, beat, ran.value)
 

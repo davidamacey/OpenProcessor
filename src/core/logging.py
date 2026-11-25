@@ -17,6 +17,8 @@ from typing import Any
 import structlog
 from asgi_correlation_id import correlation_id
 
+from src.utils.log_redaction import REDACTED, scrub_leaking_lines
+
 
 # Request-scoped correlation ID: the ContextVar of ``asgi-correlation-id``. The
 # ``CorrelationIdMiddleware`` sets it per HTTP request and ``src.tasks.runtime.log_context`` per Celery
@@ -57,7 +59,6 @@ def add_process_id(
     return event_dict
 
 
-REDACTED = '[redacted]'
 REDACTED_KEYS = frozenset(
     {
         'text',
@@ -99,6 +100,40 @@ def redact_identity_text(
     return {k: REDACTED if k in REDACTED_KEYS else _redacted(v, 1) for k, v in event_dict.items()}
 
 
+def redact_error_text(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Scrub every string of the event after the exception is formatted: the message (a stdlib
+    record's ``%s`` arguments are already part of it), the formatted traceback and any field that
+    carries the text of an error. Runs after ``format_exc_info``; a key-based mask cannot see a
+    reading inside a traceback."""
+    return {k: scrub_leaking_lines(v) if isinstance(v, str) else v for k, v in event_dict.items()}
+
+
+class StripQueryString(logging.Filter):
+    """Cut the query string from the request line of uvicorn's access log.
+
+    ``uvicorn.access`` logs ``'%s - "%s %s HTTP/%s" %d'`` with the client address, the method, the
+    path with its query string, the version and the status as arguments (uvicorn ``--access-log``,
+    https://www.uvicorn.org/settings/#logging). A search by text on an object carries the reading in
+    the query (``region_text``, ``same_text_as``), and no key-based mask can see it in the line.
+    A filter on the logger may change the record it passes on (Python logging, ``Filter.filter``).
+    """
+
+    PATH_ARG = 2
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) > self.PATH_ARG:
+            path = args[self.PATH_ARG]
+            if isinstance(path, str) and '?' in path:
+                record.args = (*args[: self.PATH_ARG], path.partition('?')[0], *args[3:])
+        return True
+
+
+ACCESS_LOGGER = 'uvicorn.access'
+
+
 def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     """
     Configure structured logging for the application.
@@ -135,6 +170,7 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
         structlog.processors.TimeStamper(fmt='iso'),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
+        redact_error_text,
     ]
 
     # Configure structlog: shared processors, then the wrap_for_formatter
@@ -166,6 +202,10 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(getattr(logging, log_level.upper()))
+
+    access = logging.getLogger(ACCESS_LOGGER)
+    if not any(isinstance(f, StripQueryString) for f in access.filters):
+        access.addFilter(StripQueryString())
 
 
 def get_logger(name: str) -> Any:
