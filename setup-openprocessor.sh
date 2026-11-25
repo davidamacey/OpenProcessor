@@ -91,7 +91,7 @@ EXIT_VERIFY=7
 EXIT_HEALTH=8
 EXIT_CONSENT=9
 
-TIER_LIST=(core curation segmenter vlm trainer cropwright)
+TIER_LIST=(core curation segmenter vlm trainer cropwright render)
 RETIRED_CONTROL_PLANE_ONLY="--control-plane-only (and OP_CONTROL_PLANE_ONLY) no longer exists in 0.7.0: every service needs its dependencies and the API refuses to start without Triton. Install on a machine with an NVIDIA GPU and the NVIDIA container runtime (there is no CPU inference path); an install made with the flag cannot be upgraded, so reinstall on a GPU host or stay on 0.6.0."
 
 # --- Logging (self-contained: nothing is sourced before the release is verified) ---
@@ -673,6 +673,7 @@ tier_implies() {
     case "$1" in
         curation) echo "core" ;;
         segmenter|vlm|trainer|cropwright) echo "core curation" ;;
+        render) echo "core" ;;
         *) echo "" ;;
     esac
 }
@@ -1091,6 +1092,8 @@ recommend_plan() {
         allowed[trainer]=1
     fi
     allowed[cropwright]=1
+    # The render worker encodes on the media card (MEDIA_GPU_ID, libx264 when NVENC is absent): no VRAM floor.
+    allowed[render]=1
 
     local wants_vlm=0
     if [[ -z "$req_tiers" ]]; then
@@ -2396,7 +2399,7 @@ Usage: setup-openprocessor.sh [options]
   --branch REF            testing install from a branch head (not reproducible)
   --image-tag TAG         run images by tag (OP_IMAGE_REPO prefix) instead of images.lock digests
   --release-dir DIR       install from locally built release assets (still checksum-verified)
-  --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright
+  --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render
   --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0
                           (triton=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|full (Triton instance profile)
@@ -2953,7 +2956,7 @@ do_install() {
     local profiles=() t
     for t in $SELECTED_TIERS; do
         case "$t" in
-            curation|segmenter|vlm|cropwright) profiles+=("$t") ;;
+            curation|segmenter|vlm|cropwright|render) profiles+=("$t") ;;
             trainer) profiles+=(training) ;;
         esac
     done

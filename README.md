@@ -97,9 +97,9 @@ pulls and TensorRT export. Full prerequisites:
 
 ### Tiers
 
-Six tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
-port 4603, PostgreSQL, the task queue), `curation`, `segmenter`, `vlm`, `trainer` and
-`cropwright`. Each adds images and needs VRAM; `core` needs about 50 GB of disk
+Seven tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
+port 4603, PostgreSQL, the task queue), `curation`, `segmenter`, `vlm`, `trainer`,
+`cropwright` and `render` (the slideshow render worker). Each adds images and needs VRAM; `core` needs about 50 GB of disk
 and a 16 GB card (`--profile minimal` for 6-8 GB cards). The size and VRAM
 table per tier is in
 [the installer walkthrough](docs-site/docs/getting-started/installer.mdx), the

@@ -53,6 +53,7 @@ Not sure which tiers to pick? See [Choose your path](./choose-your-path.mdx).
 | `vlm` | local vLLM serving a model from the VLM catalog | + ~19 GB | ~23 GB VRAM for the default; implies `curation` |
 | `trainer` | training service + MLflow | + ~9 GB | at least 16 GB free VRAM while training; implies `curation` |
 | `cropwright` | the Cropwright web UI (a profile of the same compose project) | + ~65 MB | implies `curation` |
+| `render` | the render worker (`library-render`): memory slideshows as MP4 files with music beats | + its own image (CPU PyTorch, FFmpeg) | NVENC on the media card when it can, else libx264 on the CPU; implies `core` |
 
 Monitoring (Prometheus, Grafana, Loki, Alloy) is not a tier: add
 `--with-monitoring`. Its dashboards are default-open, so it is off unless you

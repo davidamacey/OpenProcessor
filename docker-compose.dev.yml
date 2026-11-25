@@ -133,8 +133,8 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
-  # The render worker's image builds from its own Dockerfile (BEAT_THIS_CHECKPOINT_SHA256 must be
-  # set in it); src is mounted for hot reload as in the other workers.
+  # The render worker's image builds from its own Dockerfile (it pins the Beat This! checkpoint hash);
+  # src is mounted for hot reload as in the other workers.
   library-render:
     build:
       context: .

@@ -15,8 +15,9 @@
 # download, fetched from the same origin as the files it covers; it is not
 # an authenticity signature (see the README's paranoid-install section).
 #
-# Refuses an images.lock that is not fully digest-pinned unless
-# ALLOW_UNPINNED_LOCK=1 (used only by the test fixtures).
+# Refuses an images.lock that is not fully digest-pinned, or that lacks a key of
+# scripts/lib/image_keys.sh, unless ALLOW_UNPINNED_LOCK=1 (used only by the test
+# fixtures and the local proof builds, which install by --image-tag).
 # =============================================================================
 set -euo pipefail
 
@@ -35,6 +36,17 @@ if [[ "${ALLOW_UNPINNED_LOCK:-0}" != 1 ]]; then
             exit 1
         fi
     done < "${src}/images.lock"
+    # A lock that misses a key the tree's table names (a release that predates an image, or a partial
+    # `--only` push) would die at install time with "images.lock has no '<key>' entry".
+    [[ -f "${src}/scripts/lib/image_keys.sh" ]] || { echo "no scripts/lib/image_keys.sh in ${src}" >&2; exit 1; }
+    # shellcheck source=../lib/image_keys.sh
+    source "${src}/scripts/lib/image_keys.sh"
+    for key in $(image_keys); do
+        if ! grep -q "^${key}=" "${src}/images.lock"; then
+            echo "images.lock has no '${key}' entry (scripts/lib/image_keys.sh lists it); run make release to rewrite the lock" >&2
+            exit 1
+        fi
+    done
 fi
 
 mkdir -p "$out"

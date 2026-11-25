@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Text-on-an-object evaluation through the running product (chapter 5, lane PT-E).
 
-    python -I scripts/bench/library_eval_identity_text.py --project <slug> --profile <region profile file> \
-        --work <empty dir> --data <set dir> [--api http://127.0.0.1:4603] [--out <file>]
+    python -I scripts/bench/library_eval_identity_text.py [--project <workspace slug>] \
+        --profile <region profile file> --work <empty dir> --data <set dir> \
+        [--ingest-root <--work as the API sees it>] [--data-api-root <--data as the API sees it>] \
+        [--api http://127.0.0.1:4603] [--out <file>]
+
+The project must be a workspace (default ``identity-text-eval``): the text routes refuse a library. When the
+API runs in a container, the import reads the COCO file and the photos by their container paths, so give
+``--ingest-root`` and ``--data-api-root`` (the same shape as the other library evaluation scripts).
 
 Run R7 (``docs/research/identity_text_eval.md``) measured two readers on the public OpenALPR end-to-end set
 (444 photos, one text file each). This script measures the same set again through the product: it sets the
@@ -25,7 +31,7 @@ and the matching are offline code with unit tests (``tests/scripts/test_identity
 
 Exit codes: 0 every reader passes, 1 a reader falls outside R7's interval or a registered status differs,
 2 the registered constants are inconsistent, 3 the policy was refused, 4 boxes do not match the truth,
-5 a job failed or timed out, 6 another route refused.
+5 a job failed or timed out, 6 another route refused, 7 the project is missing or is a library.
 """
 
 from __future__ import annotations
@@ -57,6 +63,8 @@ EXIT_POLICY = 3
 EXIT_MATCH = 4
 EXIT_JOB = 5
 EXIT_ROUTE = 6
+EXIT_PROJECT = 7
+DEFAULT_PROJECT = 'identity-text-eval'
 
 REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
@@ -374,17 +382,44 @@ def save_profile(api: HttpApi, profile: dict[str, Any], recogniser: dict[str, An
     api.post(f'/region_profiles/{name}/activate', {'revision': doc.get('revision')})
 
 
+def require_workspace(api: HttpApi) -> None:
+    """The text routes refuse a library (409 ``project_is_library``), so refuse before any write."""
+    try:
+        row = api.get('')
+    except httpx.HTTPStatusError as exc:
+        if _status(exc) == 404:
+            raise ProjectRefusedError(
+                'the project does not exist: create it as a workspace'
+            ) from exc
+        raise
+    if row.get('kind') != 'workspace':
+        raise ProjectRefusedError(
+            f'the project is a {row.get("kind")}: text on objects is a workspace setting'
+        )
+
+
 def import_rectangles(
-    api: HttpApi, work: Path, data: Path, coco: dict[str, Any], class_name: str
+    api: HttpApi, args: argparse.Namespace, coco: dict[str, Any], class_name: str
 ) -> None:
+    """Write the COCO file under ``--work`` and import it. The API reads the files itself, so it is
+    given the paths as it sees them (``--ingest-root`` for ``--work``, ``--data-api-root`` for ``--data``)
+    when it runs in a container."""
+    work: Path = args.work
     work.mkdir(parents=True, exist_ok=True)
     annotations = work / 'annotations.json'
     annotations.write_text(json.dumps(coco))
+    api_work = Path(args.ingest_root) if args.ingest_root else work
+    api_data = Path(args.data_api_root) if args.data_api_root else args.data
     request = {
         'source': {
-            'path': str(work),
+            'path': str(api_work),
             'format': 'coco',
-            'coco_annotations': [{'path': str(annotations), 'images_dir': str(data / 'endtoend')}],
+            'coco_annotations': [
+                {
+                    'path': str(api_work / 'annotations.json'),
+                    'images_dir': str(api_data / 'endtoend'),
+                }
+            ],
         },
         'mapping': [{'dataset_class': class_name, 'action': 'region'}],
         'options': {'source_tag': 'identity_text_eval'},
@@ -424,6 +459,7 @@ def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
     profile = json.loads(Path(args.profile).read_text())
     class_name = class_name_of(profile)
     truth = load_truth(args.data)
+    require_workspace(api)
     try:
         set_policy_raw(api)
     except httpx.HTTPStatusError as exc:
@@ -436,7 +472,7 @@ def run(args: argparse.Namespace, api: HttpApi) -> dict[str, Any]:
     for reader, recogniser in reader_recognisers(profile).items():
         save_profile(api, profile, recogniser)
         if not imported:
-            import_rectangles(api, args.work, args.data, build_coco(truth, class_name), class_name)
+            import_rectangles(api, args, build_coco(truth, class_name), class_name)
             imported = True
         reread(api)
         crops = list_crops(api)
@@ -456,6 +492,10 @@ class PolicyRefusedError(Exception):
         self.status = status
 
 
+class ProjectRefusedError(Exception):
+    """The project is missing or is a library (exit 7): nothing was written."""
+
+
 class MatchRefusedError(Exception):
     def __init__(self, matched: int, expected: int) -> None:
         super().__init__(f'{matched} of {expected} boxes matched the truth uniquely')
@@ -463,7 +503,11 @@ class MatchRefusedError(Exception):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument('--project', required=True)
+    p.add_argument(
+        '--project',
+        default=DEFAULT_PROJECT,
+        help=f'a workspace project that exists (default {DEFAULT_PROJECT}); a library is refused',
+    )
     p.add_argument(
         '--profile',
         required=True,
@@ -476,6 +520,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--api', default=DEFAULT_API)
     p.add_argument(
         '--data', required=True, type=Path, help='the public set folder that holds endtoend/'
+    )
+    p.add_argument(
+        '--ingest-root',
+        help='the path of --work as the API container sees it (default: --work itself)',
+    )
+    p.add_argument(
+        '--data-api-root',
+        help='the path of --data as the API container sees it (default: --data itself)',
     )
     p.add_argument('--reader-row', default=DEFAULT_ROW, choices=[r for r in R7_ROWS if r != TODAYS])
     p.add_argument(
@@ -493,6 +545,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_UNREGISTERED
     try:
         report = run(args, HttpApi(args.api, args.project))
+    except ProjectRefusedError as exc:
+        print(f'refused: {exc}', file=sys.stderr)
+        return EXIT_PROJECT
     except PolicyRefusedError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_POLICY
