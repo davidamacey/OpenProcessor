@@ -2,8 +2,8 @@
 (UX audit, step A).
 
 For each enabled button, link, tab, switch, checkbox and menu item it records what changed within
-one second: the address, a dialog, a message (status or alert), a request, the control's own state
-or the page itself. It exits non-zero when a control does nothing visible, when a console error or
+one second: the address, a dialog, a message (status or alert), a request, a file download, the
+control's own state or the page itself. It exits non-zero when a control does nothing visible, when a console error or
 a failed request follows a press, or when a dialog does not close on Escape or does not hand
 focus back to the control that opened it. Text fields and selects are not pressed. Links that
 leave the app are not followed. On the stub, pressing is safe because every request is answered by
@@ -205,6 +205,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'message': '',
         'own_state_changed': False,
         'requests': 0,
+        'download': '',
         'blocked_writes': [],
         'new_log_failures': [],
     }
@@ -242,6 +243,14 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         choosers.append(chooser)
 
     page.on('filechooser', on_chooser)
+    # A link with a `download` attribute hands the file to the browser: the page does not change
+    # and the app makes no request, but the person gets a file.
+    downloads: list[Any] = []
+
+    def on_download(download: Any) -> None:
+        downloads.append(download)
+
+    page.on('download', on_download)
     target.click(timeout=CHANGE_WAIT_MS * 3)
     if control['role'] == 'link' and _opens_another_screen(page.url, href):
         # A client-side router moves the address after it has loaded the next screen.
@@ -257,6 +266,8 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         )
     after = page.evaluate(SNAPSHOT_JS)
     page.remove_listener('filechooser', on_chooser)
+    page.remove_listener('download', on_download)
+    record['download'] = _end_downloads(downloads)
     record['address_changed'] = not _same_address(before['href'], after['href'])
     # A link to a section of the same page (`#endpoints`) moves the address only after the `#` and
     # scrolls: the person sees the section, the address bar shows where they are.
@@ -280,12 +291,22 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             record['own_state_changed'],
             record['blocked_writes'],
             choosers,
+            record['download'],
         )
     )
     record['new_log_failures'] = _failures_after(log, log_before, bool(record['blocked_writes']))
     if record['dialog_opened']:
         _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
+
+
+def _end_downloads(downloads: list[Any]) -> str:
+    """The file name the browser offered for the downloads a press started ('' for none). The file
+    itself is not wanted, so each download is cancelled (Playwright's `Download.cancel`)."""
+    for download in downloads:
+        with contextlib.suppress(collect_controls.PlaywrightError):
+            download.cancel()
+    return ', '.join(d.suggested_filename for d in downloads)
 
 
 def _failures_after(log: Any, before: int, write_refused: bool) -> list[str]:

@@ -482,6 +482,27 @@ def test_a_button_that_opens_the_file_chooser_did_something(page):
     assert press_controls.press_failures(record) == []
 
 
+def test_a_download_link_that_starts_a_download_did_something(page):
+    # The page does not change and the app makes no request: the browser saves a file.
+    pages = {
+        '/a': (
+            f'<main><a href="/report.csv" download="report.csv" {NAV_BUTTON}>Download report</a></main>'
+        ),
+        '/report.csv': 'a,b\n1,2\n',
+    }
+    (record,) = press_site(page, pages)
+    assert record['download'] == 'report.csv'
+    assert record['changed'] is True
+    assert press_controls.press_failures(record) == []
+
+
+def test_a_link_that_downloads_nothing_and_changes_nothing_is_still_reported(page):
+    pages = {'/a': f'<main><a href="#" onclick="return false" {NAV_BUTTON}>Dead</a></main>'}
+    (record,) = press_site(page, pages)
+    assert record['download'] == ''
+    assert any('does nothing visible' in f for f in press_controls.press_failures(record))
+
+
 COUNT_HIT_TESTS_JS = """
 () => {
   window.__hitTests = 0;
