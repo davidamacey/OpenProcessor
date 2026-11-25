@@ -145,8 +145,11 @@ async def test_a_file_with_a_raw_name_that_is_a_picture_is_decoded_as_it_is(
 
 
 @pytest.mark.asyncio
-async def test_a_tiff_that_is_no_raw_is_decoded_as_the_photo_it_is(front: FakeFront) -> None:
-    scan = _raw('source/source_root/scans/page.TIF')
+@pytest.mark.parametrize('name', ['page.TIF', 'page.tiff', 'nice__ f3 - 16bit (4:3).sti'])
+async def test_a_tiff_that_is_no_raw_is_decoded_as_the_photo_it_is(
+    front: FakeFront, name: str
+) -> None:
+    scan = _raw(f'source/source_root/scans/{name}')
     front.answers[scan.key] = PhotoPathError(
         scan.key, 'not_a_raw', 'ExifTool reads this file as TIFF, not as a camera RAW'
     )

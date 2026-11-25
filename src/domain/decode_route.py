@@ -36,6 +36,10 @@ PREP_STATUSES: tuple[str, ...] = (
     'decoder',
 )
 
+#: The statuses that say the bytes are no picture any decoder of the engine opens (not its load, not
+#: a size limit).
+UNREADABLE_PICTURE_STATUSES: frozenset[str] = frozenset({'corrupt', 'decoder'})
+
 DECODE_ROUTES: tuple[str, ...] = (
     GPU,
     *(f'cpu_{reason}' for reason in CPU_REASONS),

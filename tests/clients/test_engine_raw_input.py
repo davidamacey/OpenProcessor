@@ -22,6 +22,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     ERROR_KIND_NO_EMBEDDED_JPEG,
     ERROR_KIND_NOT_A_RAW,
+    ERROR_KIND_UNDECODABLE_PICTURE,
 )
 
 
@@ -95,6 +96,82 @@ async def test_a_raw_that_gave_no_picture_fails_the_photo_with_its_kind_and_its_
     assert ingest_gpu_decode.engine_failure_kind(failure) == expected
     assert failure.detail == detail
     assert seen == [], 'the engine is never asked for a photo with no picture'
+
+
+class _Refused:
+    branches: dict[str, Any] = {}
+    outputs: dict[str, Any] = {}
+    decode_route = 'none'
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+
+
+def _engine_refuses(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    async def process(_pool: Any, _photo: Any, *_a: Any, **_k: Any) -> Any:
+        return _Refused(status)
+
+    monkeypatch.setattr(frame_engine, 'process', process)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', ['decoder', 'corrupt'])
+async def test_a_raw_whose_picture_the_engine_cannot_read_is_refused_with_its_own_kind_naming_the_file(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    _engine_refuses(monkeypatch, status)
+    _decode_gives(monkeypatch, PICTURE)
+
+    failure = await ingest_gpu_decode.call_engine(object(), RAW, PLAN, caller='ingest')
+
+    assert isinstance(failure, ingest_gpu_decode.EngineFailure)
+    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_UNDECODABLE_PICTURE
+    assert RAW.key in failure.detail
+    assert 'inside' in failure.detail, 'it says the picture is the one inside the RAW'
+
+
+@pytest.mark.asyncio
+async def test_a_tiff_candidate_the_engine_cannot_read_is_refused_with_the_same_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scan = PhotoFile('source/source_root/scan.tif', ContentRef(20, '3' * 32, 'ef' * 32))
+    _engine_refuses(monkeypatch, 'decoder')
+    _decode_gives(monkeypatch, PICTURE)  # decode_input hands a TIFF candidate back as it is
+
+    failure = await ingest_gpu_decode.call_engine(object(), scan, PLAN, caller='ingest')
+
+    assert isinstance(failure, ingest_gpu_decode.EngineFailure)
+    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_UNDECODABLE_PICTURE
+    assert scan.key in failure.detail
+    assert 'inside' not in failure.detail
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_photo_the_engine_cannot_read_stays_a_decode_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jpeg = PhotoFile('source/source_root/IMG_2.jpg', ContentRef(20, '2' * 32, 'cd' * 32))
+    _engine_refuses(monkeypatch, 'decoder')
+    _decode_gives(monkeypatch, PICTURE)
+
+    failure = await ingest_gpu_decode.call_engine(object(), jpeg, PLAN, caller='ingest')
+
+    assert isinstance(failure, ingest_gpu_decode.EngineFailure)
+    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_DECODE_FAILED
+
+
+@pytest.mark.asyncio
+async def test_a_raw_the_engine_refuses_for_its_size_or_memory_keeps_the_engines_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine_refuses(monkeypatch, 'huge')
+    _decode_gives(monkeypatch, PICTURE)
+
+    failure = await ingest_gpu_decode.call_engine(object(), RAW, PLAN, caller='ingest')
+
+    assert isinstance(failure, ingest_gpu_decode.EngineFailure)
+    assert failure.reason == 'huge'
+    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_DECODE_FAILED
 
 
 @pytest.mark.asyncio

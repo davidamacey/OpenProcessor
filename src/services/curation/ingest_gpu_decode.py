@@ -48,6 +48,7 @@ from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
+from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
@@ -64,10 +65,11 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     ERROR_KIND_NO_EMBEDDED_JPEG,
     ERROR_KIND_NOT_A_RAW,
+    ERROR_KIND_UNDECODABLE_PICTURE,
     DetectorError,
 )
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
-from src.services.curation.raw_preview import RawPreviewError, decode_input
+from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
 from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
 from src.services.models import model_wait
@@ -204,11 +206,22 @@ def _raw_failure(error: RawPreviewError) -> EngineFailure:
     return EngineFailure(ERROR_KIND_DECODE_FAILED, error.detail)
 
 
+def _undecodable(original: PhotoFile, given: bytes | PhotoFile, status: str) -> EngineFailure:
+    """The engine could not read the picture of a RAW candidate: the JPEG inside a camera RAW
+    (``given`` is the bytes :func:`decode_input` took out of it) or the file itself (a TIFF). Named by
+    file, never guessed; the parity harness checks the claim with a second decoder."""
+    what = 'this file' if given is original else 'the JPEG inside this RAW'
+    return EngineFailure(
+        ERROR_KIND_UNDECODABLE_PICTURE,
+        f'{original.key}: the engine could not decode {what} ({status})',
+    )
+
+
 def engine_failure_kind(failure: EngineFailure) -> str:
     """The ingest error kind of an engine failure: transient when a retry later can succeed."""
     if failure.reason in _TRANSIENT_REASONS:
         return ERROR_KIND_ENGINE_UNAVAILABLE
-    if failure.reason in _RAW_REFUSAL_KINDS.values():
+    if failure.reason in {*_RAW_REFUSAL_KINDS.values(), ERROR_KIND_UNDECODABLE_PICTURE}:
         return failure.reason
     if failure.reason == BRANCH_FAILED:
         return ERROR_KIND_DETECTOR_INFER
@@ -354,8 +367,9 @@ async def call_engine(
     key): the answer when the image was decoded and every branch ran, else why not. With
     ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
     named in ``tolerate`` may fail: the caller reads its state from the answer."""
+    original = photo
     try:
-        photo = await decode_input(photo)
+        photo = await decode_input(original)
     except RawPreviewError as exc:
         return _raw_failure(exc)
     try:
@@ -375,6 +389,8 @@ async def call_engine(
             return EngineFailure(BRANCH_FAILED, str(exc))
         return EngineFailure(OVERLOADED if exc.overloaded else CALL_FAILED, str(exc))
     if answer.status != wire.STATUS_OK:
+        if answer.status in UNREADABLE_PICTURE_STATUSES and is_raw_candidate_file(original):
+            return _undecodable(original, photo, answer.status)
         why = _SIZE_REFUSALS.get(answer.status)
         detail = f'the engine could not read the image: {answer.status}'
         return EngineFailure(answer.status, f'{detail} ({why})' if why else detail)
