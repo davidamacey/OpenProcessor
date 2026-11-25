@@ -45,6 +45,16 @@ TIER_LABELS: Final[Mapping[str, str]] = {
     'taken': 'Taken first',
 }
 """The sentence served for a tier a member wins at."""
+TIER_HELP: Final[Mapping[str, str]] = {
+    'utility': 'A photo that is a screenshot or a document ranks below one that is not.',
+    'face_sharpness': 'Higher mean sharpness of the faces; a photo with no face ranks last.',
+    'exposure': 'A smaller share of dark or bright clipped pixels.',
+    'face_size': 'The larger side of its largest face, in pixels.',
+    'sharpness': 'Higher sharpness of the whole picture.',
+    'pixels': 'More pixels (width times height).',
+    'taken': 'An earlier capture time.',
+}
+"""What each tier compares, for the profile's served schema."""
 
 
 @dataclass(frozen=True)
