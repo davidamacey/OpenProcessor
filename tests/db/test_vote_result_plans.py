@@ -11,6 +11,7 @@ vote (``ix_box_texts_vote``), the items of a set of boxes and the delete of stal
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import uuid
 from typing import Any
@@ -21,7 +22,7 @@ from _plan_seed import analyse, boxes, library
 from _research_seed import make_profile, make_project
 from _storage_seed import analyser
 
-from src.db.repos import vote_results as repo
+from src.db.repos import region_text as runs, vote_results as repo
 
 
 pytestmark = pytest.mark.db
@@ -87,8 +88,16 @@ def world(pg: Any):
             'WHERE project_id = %s AND box_key %% 10 = 0',
             (reader, project),
         )
+        conn.execute(
+            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, '
+            "created_by, started_at) SELECT p, 'vote', 'reader', '1', 'job', "
+            "now() - n * interval '1 minute' FROM unnest(%s::uuid[]) AS p "
+            'CROSS JOIN generate_series(1, 20000) AS n',
+            ([project, make_project(conn, f'voteplan-other-{uuid.uuid4().hex[:8]}')],),
+        )
         analyse(
-            conn, 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
+            conn,
+            'region_text_runs', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'region_boxes',
             'box_state', 'box_texts', 'photo_state',
         )  # fmt: skip
         items = [
@@ -154,6 +163,26 @@ def test_the_members_of_a_vote_read_the_vote_index(world: Any) -> None:
     plan = _plan(conn, repo.MEMBERS, {'project': project, 'ids': votes})
     assert 'ix_box_texts_vote' in plan, plan
     _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_runs_list_and_its_count_read_the_project_run_index(world: Any) -> None:
+    conn, project, _items, _votes = world
+    for statement, params in (
+        (runs.RUNS_FIRST, {'project': project, 'limit': 101}),
+        (
+            runs.RUNS_NEXT,
+            {
+                'project': project,
+                'limit': 101,
+                'after_at': dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+                'after_id': uuid.UUID(int=1),
+            },
+        ),
+        (runs.RUNS_COUNT, {'project': project, 'cap': 10_001}),
+    ):
+        plan = _plan(conn, statement, params)
+        assert 'ix_region_text_runs_project' in plan, plan
+        assert 'Seq Scan on region_text_runs' not in plan, plan
 
 
 def test_the_items_of_boxes_and_the_delete_of_stale_votes_read_by_key(world: Any) -> None:
