@@ -141,8 +141,17 @@ def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
         )
         assert 'ix_items_photo_key' in plan, plan
         _no_seq_scan_of_big_tables(plan)
-    assert 'pk_item_state' in plan, plan
-    assert 'uq_detections_item_analyser' in plan, plan
+        for table in ('item_state', 'detections', 'project_classes'):
+            assert not re.search(rf'Seq Scan on {table}\b', plan), plan
+    # The three tests of a class are ``EXISTS`` branches of one ``OR``, so the planner hashes each as a
+    # sub-plan instead of probing it per item: the class of an item (item_state by project and class,
+    # ``ix_item_state_class_updated``), a detector proposal (``ix_detections_class_name``) and a claim
+    # that named the class (``ix_claims_photo``, by the photo of the item). Every one is an index scan
+    # bounded by the project and the photo keys of the chunk; the items come from ``ix_items_photo_key``.
+    # The names are those the planner picks for this library (few class holders), not a promise of
+    # which key leads; the guard is that none of the three reads its table sequentially.
+    assert 'ix_item_state_class_updated' in plan, plan
+    assert 'ix_detections_class_name' in plan, plan
     assert 'ix_claims_photo' in plan, plan
 
 

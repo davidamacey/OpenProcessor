@@ -71,12 +71,13 @@ PHOTO_PAGE: Final = text(
 )
 
 # The items of the photos (ix_items_photo_key) in the purge's scope: every item when no class is
-# named, else an item whose class name (pk_item_state, project_classes) or detector proposal name
-# (uq_detections_item_analyser) is one of the lower-case ``classes``, or that a claim ever named so
-# (ix_claims_photo; a class set and then moved away from, withdrawn ones too): the items the region
-# stage reads (``in_parent_classes``), whose boxes are the identity text the profile marks, and whose
-# readings outlive a relabel. The arrays are cast: an empty list reaches the server with no type, and
-# ``cardinality`` of an untyped parameter is a polymorphic position PostgreSQL cannot resolve.
+# named, else an item whose class name (ix_item_state_class_updated, project_classes) or detector
+# proposal name (ix_detections_class_name) is one of the lower-case ``classes``, or that a claim ever
+# named so (ix_claims_photo; a class set and then moved away from, withdrawn ones too): the items
+# the region stage reads (``in_parent_classes``), whose boxes are the identity text the profile
+# marks, and whose readings outlive a relabel. The arrays are cast: an empty list reaches the server
+# with no type, and ``cardinality`` of an untyped parameter is a polymorphic position PostgreSQL
+# cannot resolve.
 SCOPED_ITEMS: Final = text(
     'SELECT i.item_key FROM items i WHERE i.project_id = :project '  # nosec B608
     'AND i.photo_key = ANY(CAST(:photos AS bigint[])) '
