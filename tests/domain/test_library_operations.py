@@ -14,10 +14,17 @@ from src.domain.library_operations import (
 )
 
 
-def test_the_eighteen_kinds_are_label_operation_kinds() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 18
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 18
+def test_the_twenty_kinds_are_label_operation_kinds() -> None:
+    assert len(LIBRARY_OPERATION_KINDS) == 20
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 20
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
+
+
+def test_a_timeline_edit_is_a_library_operation_with_its_own_sentence() -> None:
+    assert 'memory_timeline_edit' in LIBRARY_OPERATION_KINDS
+    assert OPERATION_SENTENCES['memory_timeline_edit']({'count': 1}) == (
+        "Edited a memory's slideshow"
+    )
 
 
 def test_every_kind_has_a_sentence_and_nothing_else_does() -> None:
