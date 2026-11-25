@@ -98,7 +98,12 @@ _HAVE = text(
     'SELECT storage_key FROM music_tracks WHERE project_id = :project '
     'AND storage_key = ANY(CAST(:keys AS text[]))'
 )
-_COUNT = text('SELECT count(*) FROM music_tracks WHERE project_id = :project')
+# Unique index uq_music_tracks_track_id, read in index order up to the cap: the count never needs
+# more than MAX_TRACKS rows, so it stays bounded however many rows the table holds.
+_COUNT = text(
+    'SELECT count(*) FROM (SELECT 1 FROM music_tracks WHERE project_id = :project '
+    'ORDER BY track_id LIMIT :n) t'
+)
 _INSERT = text(
     'INSERT INTO music_tracks (project_id, track_id, title, artist, mood, licence, licence_url, '
     'attribution, storage_key, duration_s) VALUES (:project, :track_id, :title, :artist, :mood, '
@@ -189,7 +194,7 @@ async def add_missing(
 async def add_if_room(session: AsyncSession, project: uuid.UUID, new: NewTrack) -> bool:
     """Insert ``new`` unless the library already holds :data:`MAX_TRACKS`; whether it was inserted."""
     await _lock(session, project)
-    held = (await session.execute(_COUNT, {'project': project})).scalar_one()
+    held = (await session.execute(_COUNT, {'project': project, 'n': MAX_TRACKS})).scalar_one()
     if held >= MAX_TRACKS:
         return False
     await session.execute(_INSERT, _values(project, new))

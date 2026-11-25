@@ -232,8 +232,10 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'uq_music_tracks_track_id',
         'music_tracks',
-        # music_tracks.add_if_room: the count of the library's tracks (an index-only read of the prefix)
-        'SELECT count(*) FROM music_tracks WHERE project_id = %(p)s',
+        # music_tracks.add_if_room: the count of the library's tracks, capped at MAX_TRACKS rows read
+        # in index order
+        ('SELECT count(*) FROM (SELECT 1 FROM music_tracks WHERE project_id = %(p)s '
+        'ORDER BY track_id LIMIT 500) t'),
     ),
     (
         'pk_music_tracks',
