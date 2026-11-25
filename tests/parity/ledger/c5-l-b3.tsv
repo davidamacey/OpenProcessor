@@ -1,0 +1,1 @@
+tests/domain/test_library_filter_registry.py::test_the_stack_and_quality_fields_are_pending_until_lane_l_b3	gone: the stacks and quality families are served now, so nothing is pending; test_the_stack_and_quality_fields_are_answered_by_their_families replaces it (lane L-B3)

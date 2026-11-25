@@ -155,10 +155,10 @@ class LibraryFilter(LibraryWire):
     )
     collapse_stacks: bool | None = Field(
         default=None,
-        description='True shows only the top of each burst stack and unstacked photos.',
+        description='True shows each stack of near-copies once; left out, the timeline does.',
     )
     quality: Quality | None = Field(
-        default=None, description='`low` keeps only photos below the blur limit; `ok` the others.'
+        default=None, description='`low`: under the culling profile blur limit; `ok`: the others.'
     )
     event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
     trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')
@@ -305,7 +305,7 @@ class PhotoTile(LibraryResponse):
     badges: list[Badge]
     alt: str = Field(description='Served alt text: date and place.')
     stack_size: int | None = Field(
-        default=None, description='Photos in the burst stack the `stack` badge shows; null if none.'
+        default=None, description='Photos in the stack the `stack` badge shows; null if none.'
     )
 
 

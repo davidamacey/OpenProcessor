@@ -31,6 +31,8 @@ from src.db.queries.library_filter import (
     objects,
     people,
     place,
+    quality,
+    stacks,
     text,
     time,
     visibility,
@@ -98,18 +100,19 @@ FAMILIES: dict[str, LibraryFamily] = {
         people.FIELDS, people.clauses, people.condition, people.RULE_FIELDS, people.FACETS
     ),
     'events': LibraryFamily(events.FIELDS, events.clauses, events.condition, events.RULE_FIELDS),
+    'stacks': LibraryFamily(stacks.FIELDS, stacks.clauses, stacks.condition, stacks.RULE_FIELDS),
+    'quality': LibraryFamily(
+        quality.FIELDS, quality.clauses, quality.condition, quality.RULE_FIELDS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
 # through every family (one level: no rule field names a smart album)
 REGISTRY_FIELDS = frozenset({'smart_album'})
 
-# family -> the filter fields it will answer; the lane named beside each fills it.
-# Chapter 5's lane L-B3 moves both slots to ``FAMILIES`` with its module files (a read-only table: a
-# family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {'stacks': ('collapse_stacks',), 'quality': ('quality',)}
-)
+# family -> the filter fields it will answer; the lane named beside each fills it. Every family has
+# landed, so the table is empty (a read-only table: a family never changes at run time).
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)

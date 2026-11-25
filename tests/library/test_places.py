@@ -47,8 +47,8 @@ def test_place_and_text_are_served_families_not_pending() -> None:
     assert 'place' not in PENDING
     assert 'text' not in PENDING
     assert 'people' in FAMILIES
-    # chapter 5's stack and quality terms are pending until their backend lane lands; nothing else is
-    assert set(PENDING) == {'stacks', 'quality'}
+    # chapter 5's stack and quality families have landed: nothing is pending
+    assert set(PENDING) == set()
 
 
 def test_a_place_filter_is_an_exists_on_the_photo_places_row_with_bound_values() -> None:

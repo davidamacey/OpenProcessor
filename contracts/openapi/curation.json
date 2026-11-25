@@ -25179,7 +25179,7 @@
                 "type": "null"
               }
             ],
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
           "event": {
@@ -25361,7 +25361,7 @@
                 "type": "null"
               }
             ],
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
           },
           "smart_album": {
@@ -33988,7 +33988,7 @@
                 "type": "null"
               }
             ],
-            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
             "title": "Stack Size"
           },
           "taken_local": {
@@ -47892,7 +47892,7 @@
                 "type": "null"
               }
             ],
-            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
             "title": "Stack Size"
           },
           "taken_local": {
@@ -52343,7 +52343,7 @@
                 "type": "null"
               }
             ],
-            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
             "title": "Stack Size"
           },
           "taken_local": {
@@ -75274,7 +75274,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -75287,12 +75287,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -75309,7 +75309,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -76371,7 +76371,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -76384,12 +76384,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -76406,7 +76406,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -77175,7 +77175,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -77188,12 +77188,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -77210,7 +77210,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -79190,7 +79190,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -79203,12 +79203,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -79225,7 +79225,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -80194,7 +80194,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -80207,12 +80207,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -80229,7 +80229,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -80848,7 +80848,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -80861,12 +80861,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -80883,7 +80883,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -81441,7 +81441,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -81454,12 +81454,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -81476,7 +81476,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -82577,7 +82577,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -82590,12 +82590,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -82612,7 +82612,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -83088,7 +83088,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -83101,12 +83101,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -83123,7 +83123,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -83589,7 +83589,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -83602,12 +83602,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -83624,7 +83624,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },
@@ -84152,7 +84152,7 @@
             }
           },
           {
-            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "in": "query",
             "name": "collapse_stacks",
             "required": false,
@@ -84165,12 +84165,12 @@
                   "type": "null"
                 }
               ],
-              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "description": "True shows each stack of near-copies once; left out, the timeline does.",
               "title": "Collapse Stacks"
             }
           },
           {
-            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "in": "query",
             "name": "quality",
             "required": false,
@@ -84187,7 +84187,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "description": "`low`: under the culling profile blur limit; `ok`: the others.",
               "title": "Quality"
             }
           },

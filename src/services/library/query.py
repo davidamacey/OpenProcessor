@@ -51,7 +51,7 @@ from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
 from src.db.queries.totals import scalar_in_budget
-from src.db.repos import library_people_reads, settings as settings_repo
+from src.db.repos import library_people_reads, near_dup as near_dup_repo, settings as settings_repo
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.photos import photo_keys_by_image_id
 from src.domain.item_filter import ItemFilter
@@ -76,6 +76,7 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
+from src.services.library import culling_profile, settings as library_settings
 
 
 if TYPE_CHECKING:
@@ -188,16 +189,19 @@ async def library_scope(
     (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name; and the live person of
     each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
     all); and the library's enabled exclusion rules (one read), each person rule's person resolved in
-    that same read of merge chains, each class rule's class with the others. The location policy is
+    that same read of merge chains, each class rule's class with the others; its current image-level
+    near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter).
+    The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
     ``project_tx``."""
     found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
     exclusion_rows = [dict(r) for r in found.mappings()]
+    row = await settings_repo.get_settings(session, project_id)
     policy = None
     if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
-        row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+    hide_low_quality = row is not None and library_settings.values_of(row.library).hide_low_quality
     stored = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
     named_persons = set(persons)
@@ -214,6 +218,7 @@ async def library_scope(
         resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
         families[name] = resolved.class_family
     person_keys = await _person_keys(session, project_id, sorted(named_persons))
+    run = await near_dup_repo.current_run(session, project_id, 'image')
     return LibraryScope(
         location_policy=policy,
         project_id=project_id,
@@ -221,6 +226,9 @@ async def library_scope(
         smart_album_rules=stored,
         person_keys=person_keys,
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
+        stack_run_id=None if run is None else run.id,
+        blur_max=await culling_profile.blur_limit(session, project_id),
+        hide_low_quality=hide_low_quality,
     )
 
 
