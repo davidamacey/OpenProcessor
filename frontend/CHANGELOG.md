@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library memories: the endpoint catalogue test now resolves `GET` and `PUT /library/memories/*/timeline` against the contract (the backend serves the slideshow timeline of a memory). No screen uses them yet.
 - The nginx access log no longer records the Google sign-in code: a request whose query holds a `code` is logged as its path only (`/?code=...&state=...` becomes `/`), and the query of a Referer is never logged. `src/lib/nginxAccessLog.test.ts` runs the two `map` blocks of `nginx.conf` on sample addresses.
 - Library events routes: the endpoint catalogue test now resolves `GET /library/events`, `GET /library/events/*` and `POST /library/events/rebuild` against the contract (the backend serves them).
 - Library filter: the terms `event` and `trip` (lists of event ids) are part of the empty filter the Photos timeline sends, so a list can be narrowed to one event or trip. No screen sets them yet.
