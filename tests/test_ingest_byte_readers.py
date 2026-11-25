@@ -66,6 +66,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/core/upload_limits.py': 'client_bytes',
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
+    'src/routers/curation/library_calendar.py': 'not_a_picture_upload',
     'src/routers/curation/library_tracks.py': 'not_a_picture_upload',
     'src/routers/curation/search_image.py': 'client_bytes',
     'src/routers/detect.py': 'client_bytes',
