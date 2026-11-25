@@ -42,6 +42,7 @@ def route_params(slug: str) -> dict[str, str]:
     return {
         'crop_id': f'{slug}-item-0001',
         'image_id': image_id(slug),
+        'photo_id': image_id(slug),
         'class_id': '2',
         'cluster_id': '1',
         'cluster_uid': cluster_uid(slug),

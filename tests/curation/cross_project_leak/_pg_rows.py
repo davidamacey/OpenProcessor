@@ -110,6 +110,27 @@ _RUN = (
 )
 
 
+def seed_stack(conn: Any, project: uuid.UUID, lineage: uuid.UUID, photos: list[int]) -> uuid.UUID:
+    """A current image run holding one group of ``photos`` (photo keys, the first is the group's
+    representative) under the lineage id the wire calls the group's id; the run's id."""
+    run = _one(conn.execute(_RUN, (project, *_profile(conn, project))))
+    group = _one(
+        conn.execute(
+            'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+            "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, %s, "
+            '%s, 1, 1) RETURNING id',
+            (run, lineage, photos[0], len(photos)),
+        )
+    )
+    for n, photo in enumerate(photos):  # image level: a member is a photo key
+        conn.execute(
+            'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, '
+            "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, 1)",
+            (run, photo, group, n == 0),
+        )
+    return run
+
+
 def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, dict[str, str]]:
     """Per slug: ``job_id``, ``run_id`` and ``group_id`` (the group's lineage, which is what the
     wire calls its id) of rows that belong to that project, and the rows of ``seed_world``."""
@@ -119,23 +140,8 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
             project = record.id
             photos = seed_record(conn, slug, project, root)
             seed_flat_rows(conn, project, slug)
-            profile = _profile(conn, project)
-            run = _one(conn.execute(_RUN, (project, *profile)))
             lineage = uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-near-dup-group')
-            group = _one(
-                conn.execute(
-                    'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-                    "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, %s, "
-                    '2, 1, 1) RETURNING id',
-                    (run, lineage, photos[1]),
-                )
-            )
-            for n, rep in ((1, True), (2, False)):  # image level: a member is a photo key
-                conn.execute(
-                    'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, '
-                    "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, 1)",
-                    (run, photos[n], group, rep),
-                )
+            run = seed_stack(conn, project, lineage, [photos[1], photos[2]])
             out[slug] = {
                 'job_id': str(finished_job(conn, project, 'noop')),
                 'run_id': str(run),

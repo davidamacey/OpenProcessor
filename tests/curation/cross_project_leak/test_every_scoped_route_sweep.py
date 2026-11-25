@@ -544,7 +544,9 @@ def test_every_library_route_stays_inside_the_library(
     foreign = ForeignWitness.open(conninfo, leak_env.pg_app_conninfo, LIBRARY_SLUG)
     leaks: list[str] = []
     writes = 0
-    for method, template in sorted(routes, key=lambda r: (r[0] != 'GET', r[1])):
+    # Reads first; deletes last, so every route that acts on a row (a stack's pick, its keep-top) runs
+    # before the delete that breaks it.
+    for method, template in sorted(routes, key=lambda r: (r[0] != 'GET', r[0] == 'DELETE', r[1])):
         key = (method, template[len(SCOPED) :])
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
         before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)

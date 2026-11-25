@@ -20,12 +20,13 @@ import psycopg
 from integration.ingest_fakes import jpeg_bytes
 
 from curation.cross_project_leak._library_memory_rows import seed_memory_and_event
+from curation.cross_project_leak._library_stack_rows import seed_library_stack
 from curation.cross_project_leak._pg_rows import seed_flat_rows
 from src.domain.wire_ids import to_wire
 
 
 LIBRARY_SLUG = 'shelf'
-LIBRARY_PHOTOS = 3
+LIBRARY_PHOTOS = 6
 EDITED_NAME = 'IMG_E0.jpg'
 
 
@@ -41,14 +42,25 @@ class LibraryWorld:
     keyword_id: str = ''
     memory_id: str = ''
     event_id: str = ''
+    group_id: str = ''
+    stack_revision: int = 0
+    settings_revision: int = 0
 
     def params(self) -> dict[str, str]:
-        """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role).
-        ``member_image_id`` is the second photo: held by the memory and left alone by the routes
-        that trash or take out the first."""
+        """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role), and the
+        values a request names. ``member_image_id`` is the second photo: held by the memory and left
+        alone by the routes that trash or take out the first. The third and fourth photos are the stack's
+        (``stack_pick_image_id`` is the fourth), the last two are the ones a new stack joins."""
         return {
             'image_id': self.image_ids[0],
+            'photo_id': self.image_ids[0],
             'member_image_id': self.image_ids[1],
+            'stack_pick_image_id': self.image_ids[3],
+            'new_stack_image_id': self.image_ids[4],
+            'new_stack_other_image_id': self.image_ids[5],
+            'stack_revision': str(self.stack_revision),
+            'settings_revision': str(self.settings_revision),
+            'group_id': self.group_id,
             'memory_id': self.memory_id,
             'event_id': self.event_id,
             'album_id': self.album_id,
@@ -156,6 +168,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             (project,),
         ).fetchone()  # type: ignore[misc]
         memory_id, event_id = seed_memory_and_event(conn, project)
+        group_id, stack_revision, settings_revision = seed_library_stack(conn, project, keys)
     return {
         'image_ids': tuple(image_ids),
         'album_id': str(album_id),
@@ -164,6 +177,9 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         'keyword_id': str(keyword_id),
         'memory_id': memory_id,
         'event_id': event_id,
+        'group_id': group_id,
+        'stack_revision': stack_revision,
+        'settings_revision': settings_revision,
     }
 
 
