@@ -1,20 +1,16 @@
 """The stored boxes of a list of photos, as the subjects the framing of a slideshow reads.
 
-Three statements for the whole list, never one per photo: the photos' stored size (``pk_photos``), their
-faces (``ix_faces_photo_key``) and their largest boxes (``ix_item_state_photo_rank``; at most
-``BOXES_PER_PHOTO`` per photo, largest first, boxes a person excluded left out). The class name of
-a box is the project's name for its class, else the detector's (class identity is the name, never the
-index): a box named ``person`` is a person box. The photo's size is the oriented frame the boxes are
-fractions of (``photos.width`` and ``photos.height``). No picture is opened.
+The statements are the repository's (:mod:`src.db.repos.memory_subject_reads`); this module turns
+their rows into :class:`~src.domain.framing.PhotoSubject` values. A box named ``person`` is a person
+box (class identity is the name, never the index). No picture is opened.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import text
-
+from src.db.repos.memory_subject_reads import subject_rows
 from src.domain.framing import PhotoSubject
 
 
@@ -27,25 +23,6 @@ if TYPE_CHECKING:
     from src.domain.memory_timeline import Rect
 
 PERSON_CLASS: Final = 'person'
-BOXES_PER_PHOTO: Final = 8
-
-SIZES_SQL = text(
-    'SELECT photo_key, width, height FROM photos '
-    'WHERE photo_key = ANY(:keys) AND project_id = :project'
-)
-FACES_SQL = text(
-    'SELECT photo_key, bbox FROM faces '
-    'WHERE photo_key = ANY(:keys) AND project_id = :project ORDER BY photo_key, face_key'
-)
-BOXES_SQL = text(
-    'SELECT photo_key, bbox, class_name FROM ('
-    'SELECT s.photo_key, s.bbox, COALESCE(pc.name, s.detector_class_name) AS class_name, '
-    'row_number() OVER (PARTITION BY s.photo_key ORDER BY s.area DESC, s.item_key) AS n '
-    'FROM item_state s LEFT JOIN project_classes pc '
-    'ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
-    'WHERE s.photo_key = ANY(:keys) AND s.project_id = :project AND NOT s.excluded) ranked '
-    'WHERE n <= :per_photo ORDER BY photo_key, n'
-)
 
 
 def _rect(box: Sequence[float]) -> Rect:
@@ -83,14 +60,5 @@ async def photo_subjects(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> Mapping[int, PhotoSubject]:
     """The subject of each photo among ``photo_keys`` that exists in the project."""
-    if not photo_keys:
-        return {}
-    params: dict[str, Any] = {'keys': sorted(set(photo_keys)), 'project': project_id}
-    sizes = await session.execute(SIZES_SQL, params)
-    faces = await session.execute(FACES_SQL, params)
-    boxes = await session.execute(BOXES_SQL, {**params, 'per_photo': BOXES_PER_PHOTO})
-    return subjects_from_rows(
-        [(r.photo_key, r.width, r.height) for r in sizes],
-        [(r.photo_key, r.bbox) for r in faces],
-        [(r.photo_key, r.bbox, r.class_name) for r in boxes],
-    )
+    rows = await subject_rows(session, project_id, photo_keys)
+    return subjects_from_rows(rows.sizes, rows.faces, rows.boxes)

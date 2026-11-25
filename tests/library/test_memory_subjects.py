@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from src.db.repos import memory_subject_reads as reads
 from src.domain.framing import PhotoSubject
 from src.services.library import memory_subjects as ms
 
@@ -41,3 +44,9 @@ def test_a_person_box_is_recognised_by_the_class_name_not_an_index() -> None:
     )
     assert subjects[1].persons == ((0, 0, 0.5, 0.5),)
     assert subjects[1].objects == ()
+
+
+def test_the_service_holds_no_sql_the_repository_does() -> None:
+    assert not {n for n in dir(ms) if n.endswith('_SQL')}
+    assert 'text(' not in Path(ms.__file__).read_text()
+    assert {n for n in dir(reads) if n.endswith('_SQL')} == {'SIZES_SQL', 'FACES_SQL', 'BOXES_SQL'}
