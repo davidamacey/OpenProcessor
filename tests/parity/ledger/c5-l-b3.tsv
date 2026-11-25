@@ -1,2 +1,3 @@
 tests/domain/test_library_filter_registry.py::test_the_stack_and_quality_fields_are_pending_until_lane_l_b3	gone: the stacks and quality families are served now, so nothing is pending; test_the_stack_and_quality_fields_are_answered_by_their_families replaces it (lane L-B3)
 tests/domain/test_library_operations.py::test_the_eighteen_kinds_are_label_operation_kinds	python: tests/domain/test_library_operations.py::test_the_twenty_kinds_are_label_operation_kinds
+tests/library/test_stack_structure_ops.py::test_the_library_undo_sends_make_and_unstack_to_the_stack_undo	python: tests/library/test_stack_structure_ops.py::test_the_library_undo_sends_every_stack_edit_to_the_stack_undo

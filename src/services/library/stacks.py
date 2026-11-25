@@ -52,10 +52,12 @@ from src.services.library.stack_ranking import member_of
 from src.services.library.tiles import keyed_tiles_for
 from src.services.near_duplicates import pending
 from src.services.near_duplicates.status import write_verdict
+from src.services.record.apply import apply_gallery, gallery_scope
 from src.services.record.human import (
     LIBRARY_WRITER,
     GallerySubjects,
     RevisionConflictError,
+    lock_gallery,
     open_operation,
     run_gallery_one,
 )
@@ -211,19 +213,29 @@ async def get_stack(session: AsyncSession, project: uuid.UUID, group_id: str) ->
 
 
 def _pick_builder(
-    members: Sequence[int], lineage: uuid.UUID, photo_key: int, expected: int
+    members: Sequence[int],
+    lineage: uuid.UUID,
+    photo_key: int,
+    expected: int,
+    params: dict[str, Any],
 ) -> GalleryBuilderFor:
+    """The claims of a pick. ``params`` is the operation's own dict: the builder runs before the
+    operation is saved, and writes into it the stack and the photos whose picks it withdraws, which
+    its undo writes again."""
+
     async def build_for(session: AsyncSession, op_id: str) -> GalleryBuilder:
         # the photos are locked before the earlier picks are read, so two picks of one stack queue up
         await photo_locks.lock_photos(session, members)
         earlier = await repo.live_pick_claims(session, members, lineage)
+        params['lineage'] = str(lineage)
+        params['replaced'] = [{'photo_key': key} for _claim, key in earlier]
 
         def build(seen: GallerySeen) -> list[ClaimDraft]:
             actual = sum(seen.photos.values())
             if actual != expected:
                 raise RevisionConflictError('stack', members[0], expected, actual)
             return [
-                *(claim_builders.withdraw_claim(c, op_id=op_id) for c in earlier),
+                *(claim_builders.withdraw_claim(claim, op_id=op_id) for claim, _key in earlier),
                 advanced.stack_pick_set(photo_key, group_id=lineage, op_id=op_id),
             ]
 
@@ -255,13 +267,14 @@ async def set_top(
         or body.image_id not in {m.image_id for m in stack.members}
     ):
         raise rejection(422, 'invalid_request', 'that photo is not in this stack')
+    params: dict[str, Any] = {'step': 'top', 'n_photos': 1}
     try:
         done = await run_gallery_one(
             project,
             kind='stack_edit',
-            params={'step': 'top', 'n_photos': 1},
+            params=params,
             subjects=GallerySubjects(photo_keys=tuple(members)),
-            build_for=_pick_builder(members, lineage, chosen, body.expected_revision),
+            build_for=_pick_builder(members, lineage, chosen, body.expected_revision, params),
         )
     except RevisionConflictError as exc:
         raise rejection(
@@ -439,6 +452,54 @@ async def _put_back(session: AsyncSession, run: uuid.UUID, params: Mapping[str, 
 
 
 async def undo_edit(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
+) -> int:
+    """Undo a ``stack_edit`` operation; returns the claims withdrawn. A pick (``top``) is undone by
+    :func:`_undo_pick`, a make or a break by :func:`_undo_structure`."""
+    if params.get('step') == 'top':
+        return await _undo_pick(session, project, op_id, params)
+    return await _undo_structure(session, project, op_id, params)
+
+
+async def _undo_pick(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
+) -> int:
+    """Undo a pick, in one transaction: the pick is withdrawn and the pick the operation withdrew
+    is written again (a new claim with the same payload), so the stack has the pick it had before.
+    A pick a later pick has already replaced has no live claim left: nothing is written then, so
+    the stack never holds two live picks."""
+    async with project_tx(session, project):
+        live = await claims_repo.live_claims_of_operation(session, str(op_id), limit=UNDO_PAGE)
+        if live:
+            lineage = uuid.UUID(params['lineage'])
+            keys = sorted(
+                {c.photo_key for c in live if c.photo_key is not None}
+                | {int(r['photo_key']) for r in params.get('replaced', [])}
+            )
+            await lock_gallery(session, project, GallerySubjects(photo_keys=tuple(keys)))
+            revived = [
+                advanced.stack_pick_set(int(r['photo_key']), group_id=lineage, op_id=None)
+                for r in params.get('replaced', [])
+            ]
+            drafts = [claim_builders.withdraw_claim(c.claim_id, op_id=str(op_id)) for c in live]
+            await apply_gallery(
+                session,
+                project,
+                claims=[*drafts, *revived],
+                scope=gallery_scope(revived, live),
+            )
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='undone',
+            params=dict(params),
+            undone_at=dt.datetime.now(dt.UTC),
+        )
+    return len(live)
+
+
+async def _undo_structure(
     session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
 ) -> int:
     """Undo a make or a break of a stack, in one transaction: the operation's verdicts are withdrawn,

@@ -44,10 +44,11 @@ INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
 _SORT_ID = 'library_operations'
 
 
-def is_stack_structure(params: Any) -> bool:
-    """A stack edit that made or broke a stack: undone by its own walk (the verdicts are pair claims,
-    and the groups of the duplicate run are not claims), not by the photo claim walk."""
-    return isinstance(params, dict) and params.get('step') in ('make', 'unstack')
+def is_stack_edit(params: Any) -> bool:
+    """A stack edit: undone by the stack's own walk, not by the photo claim walk. A make or a break
+    wrote pair claims and changed the groups of the duplicate run (neither is a photo claim); a pick
+    withdrew the pick before it, which the claim walk does not bring back."""
+    return isinstance(params, dict) and params.get('step') in ('make', 'unstack', 'top')
 
 
 class OperationNotFoundError(Exception):
@@ -135,7 +136,7 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         async with async_session_factory()() as session:
             n = await exclusions.undo_rule_delete(session, project, key, row.params)
         return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
-    if row.kind == 'stack_edit' and is_stack_structure(row.params):
+    if row.kind == 'stack_edit' and is_stack_edit(row.params):
         async with async_session_factory()() as session:
             n = await stacks.undo_edit(session, project, key, row.params)
         return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)

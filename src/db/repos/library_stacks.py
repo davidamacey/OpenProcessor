@@ -318,19 +318,19 @@ async def set_auto_tops(session: AsyncSession, tops: Mapping[uuid.UUID, int]) ->
 
 async def live_pick_claims(
     session: AsyncSession, photo_keys: Sequence[int], lineage_id: uuid.UUID
-) -> list[int]:
-    """The claim ids of the live ``stack_pick_set`` claims for this stack on ``photo_keys``
-    (``ix_claims_photo``)."""
+) -> list[tuple[int, int]]:
+    """``(claim id, photo key)`` of the live ``stack_pick_set`` claims for this stack on
+    ``photo_keys`` (``ix_claims_photo``)."""
     found = await session.execute(
         text(
-            "SELECT c.claim_id FROM claims c WHERE c.photo_key = ANY(:keys) AND c.kind = 'stack_pick_set' "
+            "SELECT c.claim_id, c.photo_key FROM claims c WHERE c.photo_key = ANY(:keys) AND c.kind = 'stack_pick_set' "
             "AND c.payload ->> 'group_id' = :lineage "
             'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id) '
             'ORDER BY c.claim_id'
         ),
         {'keys': list(photo_keys), 'lineage': str(lineage_id)},
     )
-    return [int(r[0]) for r in found]
+    return [(int(r[0]), int(r[1])) for r in found]
 
 
 async def groups_holding(
