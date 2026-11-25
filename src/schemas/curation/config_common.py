@@ -227,6 +227,8 @@ ErrorCode = Literal[
     'stack_too_large',
     # the library's memories
     'memories_disabled',
+    # the library's things (meanings)
+    'meanings_off',
     # the library's music and slideshow renders
     'music_too_large',
     'music_library_full',

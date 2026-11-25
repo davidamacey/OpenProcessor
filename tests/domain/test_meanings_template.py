@@ -1,0 +1,137 @@
+"""The shipped set of meanings (``examples/meanings/default.json``).
+
+Source of the numbers: run R8's per-word thresholds, one file per encoder
+(``artifacts_local/research/R8/arm_a_pe_core_l14_336.json`` and ``arm_a_mobileclip2_s2.json``, key
+``thresholds``) and its vocabulary (``scripts/research/title_model/scene_vocabulary.json``, ``words[].phrases``).
+The pairs below are copied from those files; the build never reads them. Run R9 was not run: a meaning
+whose name is not a word of that vocabulary has no number of its own and is judged by the encoder's phrase
+floor. A group-mode meaning's group number is R8's number as well: it was not measured for groups.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from src.domain.search_floor import phrase_floor
+from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS
+from src.services.library.meanings import document, template
+
+
+PE, MOBILE = 'pe_core_l14_336@1', 'mobileclip2_s2@1'
+
+NAMES = {
+    'event_kind': [
+        'hiking', 'beach_day', 'winter_sport', 'dinner', 'concert', 'birthday', 'wedding',
+        'graduation', 'christmas', 'fireworks', 'festival', 'picnic', 'camping', 'cycling',
+        'swimming', 'party', 'sports_match', 'sightseeing',
+    ],
+    'theme': ['snow', 'sunset', 'food', 'mountains', 'forest', 'water'],
+    'utility': ['screenshot', 'receipt', 'document', 'whiteboard', 'slide'],
+    'setting': ['city', 'nature', 'indoor', 'pets'],
+}  # fmt: skip
+
+# name -> (R8 word, R8 phrase, PE number, MobileCLIP number)
+MEASURED = {
+    'snow': ('snow', 'a photo of a snowy landscape', 0.12282095849514008, 0.1585278958082199),
+    'sunset': (
+        'sunset', 'a photo of a sunset over the horizon', 0.17316797375679016, 0.19032210111618042,
+    ),
+    'forest': (
+        'forest', 'a photo of a forest with tall trees', 0.1411353349685669, 0.18608064949512482,
+    ),
+    'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24816271662712097),
+    'hiking': (
+        'hiking', 'a photo of people hiking on a trail', 0.20213092863559723, 0.2415863424539566,
+    ),
+    'camping': ('camping', 'a photo of a camping tent', 0.14475689828395844, 0.23038235306739807),
+    'cycling': ('cycling', 'a photo of people cycling', 0.1698397994041443, 0.2145383656024933),
+    'concert': (
+        'concert', 'a photo of a live concert on a stage', 0.16023114323616028, 0.23585215210914612,
+    ),
+    'wedding': ('wedding', 'a photo of a wedding', 0.20116311311721802, 0.2610306739807129),
+    'birthday': (
+        'birthday', 'a photo of a birthday cake with candles', 0.1954215168952942,
+        0.2689524292945862,
+    ),
+}  # fmt: skip
+
+
+@pytest.fixture(scope='module')
+def body():
+    return template.shipped()
+
+
+def _by_name(body):
+    return {m.name: m for m in body.meanings}
+
+
+def test_the_file_fits_the_body_model_and_holds_the_33_names_of_the_table(body) -> None:
+    held = {(m.kind, m.name) for m in body.meanings}
+    wanted = {(kind, name) for kind, names in NAMES.items() for name in names}
+    assert len(body.meanings) == 33
+    assert held == wanted
+
+
+def test_every_kind_has_a_heading_and_every_meaning_an_english_label(body) -> None:
+    assert set(body.group_labels) == set(NAMES)
+    assert all(m.labels['en'] for m in body.meanings)
+
+
+def test_no_phrase_is_longer_than_the_limit_and_each_meaning_has_two_to_five(body) -> None:
+    for m in body.meanings:
+        assert 2 <= len(m.phrases) <= 5, m.name
+        assert all(len(p) <= MAX_PHRASE_CHARS for p in m.phrases), m.name
+
+
+@pytest.mark.parametrize('name', sorted(MEASURED))
+def test_a_meaning_named_like_an_r8_word_has_r8s_number_for_each_encoder(body, name: str) -> None:
+    _word, phrase, pe, mobile = MEASURED[name]
+    entry = _by_name(body)[name]
+    assert set(entry.thresholds) == {PE, MOBILE}
+    for key, number in ((PE, pe), (MOBILE, mobile)):
+        got = entry.thresholds[key]
+        assert got.photo == number
+        # not measured for groups: the group number of a group-mode meaning is the photo number
+        assert got.group == (number if entry.mode == 'group' else None)
+    assert entry.phrases[0] == phrase
+
+
+def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
+    others = [m for m in body.meanings if m.name not in MEASURED]
+    assert len(others) == 23
+    assert all(m.thresholds == {} for m in others)
+    assert {'city', 'party'} <= {m.name for m in others}
+
+
+def test_only_pets_has_a_guard_and_it_names_the_four_classes(body) -> None:
+    guarded = [m for m in body.meanings if m.require_classes or m.forbid_classes]
+    assert [m.name for m in guarded] == ['pets']
+    assert guarded[0].require_classes == ['cat', 'dog', 'bird', 'horse']
+    assert all(not m.data_guards and m.text_area_min is None for m in body.meanings)
+
+
+def test_event_kinds_judge_groups_and_everything_else_judges_photos(body) -> None:
+    for m in body.meanings:
+        assert (m.mode == 'group') == (m.kind == 'event_kind'), m.name
+        assert (m.min_share == 0.5) == (m.mode == 'group'), m.name
+
+
+def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not_measured(
+    body,
+) -> None:
+    for model in (PE, MOBILE):
+        limits = document.limits_for(body, model)
+        city, snow = limits['city'], limits['snow']
+        assert city is not None
+        assert snow is not None
+        assert city.source == 'phrase_floor'
+        assert city.photo == phrase_floor(model)
+        assert snow.source == 'measured'
+        assert document.n_not_measured(body, model) == 23
+
+
+def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:
+    assert template.scorable_for(PE)
+    assert template.scorable_for(MOBILE)
+    assert not template.scorable_for('unknown_encoder@1')
+    assert not template.scorable_for(None)

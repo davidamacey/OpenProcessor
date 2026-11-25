@@ -32,6 +32,8 @@ LIBRARY_CORE_ENSURE = 36
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33
 LIBRARY_EVENTS = 64
+# pg_try_advisory_xact_lock(63, <project lock_key>): the daily meanings tick of one library project.
+LIBRARY_MEANINGS_BUILD = 63
 # pg_try_advisory_xact_lock(65, <project lock_key>): the ten-minute tick that starts the render sweep of one library project.
 LIBRARY_RENDER_SWEEP = 65
 # pg_try_advisory_xact_lock(62, <project lock_key>): the nightly memories tick of one library project.

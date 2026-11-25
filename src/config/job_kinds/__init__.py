@@ -18,6 +18,7 @@ from src.config.job_kinds import (
     library_calendar,
     library_erasure,
     library_events,
+    library_meanings,
     library_memories,
     library_metadata,
     library_organise,
@@ -74,6 +75,7 @@ _MODULES = (
     library_render,
     library_stack_rank,
     library_memories,
+    library_meanings,
 )
 
 

@@ -39,6 +39,8 @@ LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 LIBRARY_MEMORIES_HOUR_UTC = 3
+LIBRARY_MEANINGS_AT_UTC = (1, 30)
+"""Before the memories build, which reads the stored matches."""
 DAILY_EXPIRES_S = 6 * 60 * 60
 
 
@@ -46,13 +48,13 @@ def _every(task: str, seconds: float) -> dict[str, Any]:
     return {'task': task, 'schedule': float(seconds), 'options': {'expires': seconds}}
 
 
-def _daily_at(task: str, hour: int) -> dict[str, Any]:
-    """A task at ``hour``:00 UTC every day (Celery's ``crontab``, periodic tasks guide). A message that
-    waits longer than :data:`DAILY_EXPIRES_S` for a consumer is dropped, so a night is never replayed
-    in the morning."""
+def _daily_at(task: str, hour: int, minute: int = 0) -> dict[str, Any]:
+    """A task at ``hour``:``minute`` UTC every day (Celery's ``crontab``, periodic tasks guide). A message
+    that waits longer than :data:`DAILY_EXPIRES_S` for a consumer is dropped, so a night is never
+    replayed in the morning."""
     return {
         'task': task,
-        'schedule': crontab(hour=hour, minute=0),
+        'schedule': crontab(hour=hour, minute=minute),
         'options': {'expires': DAILY_EXPIRES_S},
     }
 
@@ -109,6 +111,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_calendar'] = _every('op.periodic.library_calendar', 900)
     schedule['library_render_sweep'] = _every(
         'op.periodic.library_render_sweep', LIBRARY_RENDER_SWEEP_INTERVAL_S
+    )
+    schedule['library_meanings'] = _daily_at(
+        'op.periodic.library_meanings', *LIBRARY_MEANINGS_AT_UTC
     )
     schedule['library_memories'] = _daily_at(
         'op.periodic.library_memories', LIBRARY_MEMORIES_HOUR_UTC

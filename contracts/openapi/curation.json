@@ -10006,6 +10006,7 @@
               "text_rule_invalid",
               "stack_too_large",
               "memories_disabled",
+              "meanings_off",
               "music_too_large",
               "music_library_full",
               "starter_track",
@@ -29233,6 +29234,38 @@
           "last_run_at"
         ],
         "title": "MeaningStatus",
+        "type": "object"
+      },
+      "MeaningsBuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/meanings/build``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "photo_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "photo_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All photos when left out.",
+            "title": "Photo Ids"
+          }
+        },
+        "title": "MeaningsBuildRequest",
         "type": "object"
       },
       "MediaFilter": {
@@ -81459,6 +81492,60 @@
           }
         },
         "summary": "List Meanings",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/build": {
+      "post": {
+        "description": "Queue the build that finds the things in the photos: all photos the last build has not seen\nunder the current set, or the given `photo_ids` (up to 1,000) again. A library with no set gets the\nshipped one. 409 `meanings_off` while the library's image model has nothing to score with,\n409 `job_busy` while a build runs.",
+        "operationId": "build_meanings_curation_projects__project__library_meanings_build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeaningsBuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Meanings",
         "tags": [
           "Curation",
           "Library things"

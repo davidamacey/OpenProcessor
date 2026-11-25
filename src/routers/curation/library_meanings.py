@@ -3,8 +3,9 @@
 ``GET {L}/meanings/status`` says whether things are on and why not, ``GET {L}/meanings`` lists them with
 their counts, ``GET {L}/meanings/{meaning_id}`` is one of them (its label titles its page),
 ``GET {L}/meanings/{meaning_id}/photos`` lists its photos, ``GET {L}/photos/{photo_id}/meanings``
-lists what one photo was recognised as and ``DELETE {L}/meanings/{meaning_id}/photos/{photo_id}`` takes a
-wrong match away as one operation the library's undo takes back. Thin adapters over
+lists what one photo was recognised as, ``POST {L}/meanings/build`` queues the job that finds them and
+``DELETE {L}/meanings/{meaning_id}/photos/{photo_id}`` takes a wrong match away as one operation the
+library's undo takes back. Thin adapters over
 :mod:`src.services.library.meanings`; every route needs a library project (409
 ``project_not_library``).
 """
@@ -20,10 +21,12 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import (
     MeaningItem,
     MeaningPage,
     MeaningPhotosQuery,
+    MeaningsBuildRequest,
     MeaningsQuery,
     MeaningStatus,
     PhotoMeanings,
@@ -31,7 +34,7 @@ from src.schemas.curation.library_create import (
 )
 from src.schemas.curation.library_organise import LibraryOpResponse, TimelinePhotos
 from src.services.curation.list_cursor import CursorError
-from src.services.library.meanings import browse, remove, status
+from src.services.library.meanings import browse, build, remove, status
 from src.services.library.scope import require_library
 
 
@@ -100,6 +103,18 @@ async def get_photo_meanings(
 ) -> PhotoMeanings:
     """What one photo was recognised as, best score first; every kind unless `kind` is given."""
     return await browse.meanings_of_photo(session, current_project_id(), photo_id, q.kind)
+
+
+@router.post('/library/meanings/build', response_model=JobRefWire, tags=[TAG], dependencies=LIBRARY)
+async def build_meanings(session: DbSessionDep, body: MeaningsBuildRequest) -> JobRefWire:
+    """Queue the build that finds the things in the photos: all photos the last build has not seen
+    under the current set, or the given `photo_ids` (up to 1,000) again. A library with no set gets the
+    shipped one. 409 `meanings_off` while the library's image model has nothing to score with,
+    409 `job_busy` while a build runs."""
+    job_id = await build.start_build(session, current_project_id(), body.photo_ids)
+    return JobRefWire(
+        kind=build.JOB_KIND, kind_label=build.JOB_LABEL, id=job_id, label=build.JOB_LABEL
+    )
 
 
 @router.delete(
