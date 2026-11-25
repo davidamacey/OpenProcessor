@@ -586,6 +586,32 @@ describe('createIngestRun — response handling', () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
+  it('stops the run on the proxy JSON 413 (code proxy_body_too_large), never halving the chunk', async () => {
+    const upload = vi.fn(async () => {
+      throw new ApiError(413, 'x', {
+        detail: 'File too large. Maximum: 256MB',
+        max_file_size_mb: 256,
+        code: 'proxy_body_too_large',
+        request_id: 'r1',
+      });
+    });
+    const run = createIngestRun(
+      baseDeps({
+        lookup: vi.fn(async () => ({ known_paths: {} })),
+        upload,
+        concurrency: 1,
+      }),
+    );
+    await run.start([mkFile('a.jpg'), mkFile('b.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: true,
+    });
+    expect(run.state).toBe('error');
+    expect(run.errorReason).toMatch(/OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB/);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it('marks a 422 chunk failed with the served detail', async () => {
     const upload = vi.fn(async () => {
       throw new ApiError(422, 'x', { detail: 'image_paths length mismatch' });

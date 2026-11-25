@@ -28,6 +28,12 @@ export const PATH_LOOKUP_MAX = 10_000;
  */
 const DEFAULT_INGEST_MAX_REQUEST_MB = 256;
 
+/**
+ * The `code` of the 413 body nginx.conf serves when a body is over its cap (`@request_too_large`).
+ * The backend's own 413 carries no code, so a run can tell whose cap refused the request.
+ */
+export const PROXY_BODY_TOO_LARGE_CODE = 'proxy_body_too_large';
+
 /** UX hint threshold only — never blocks a selection. */
 export const LARGE_SELECTION_HINT = 50_000;
 
