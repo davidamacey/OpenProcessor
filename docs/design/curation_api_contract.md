@@ -3044,7 +3044,7 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `POST {L}/memories/build`, `POST {L}/memories/from_prompt` | `MemoriesBuildRequest`, `MemoryFromPromptRequest` | `JobRefWire` |
 | `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
 | `GET {L}/featured` | | `Featured` |
-| `GET`, `POST {L}/music`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields) | `MusicTracks`, `MusicTrack`, `MusicSuggested` |
+| `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |
 | `POST {L}/memories/{memory_id}/renders`, `GET {L}/renders/{render_id}` | `RenderRequest` | `RenderStarted`, `Render` (state `stale`); `410 render_stale` carries `RenderStaleDetail` |
 | `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
 | `GET {L}/photos/{photo_id}/meanings` | `PhotoMeaningsQuery` | `PhotoMeanings` |

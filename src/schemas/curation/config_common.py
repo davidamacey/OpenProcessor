@@ -227,6 +227,14 @@ ErrorCode = Literal[
     'stack_too_large',
     # the library's memories
     'memories_disabled',
+    # the library's music and slideshow renders
+    'music_too_large',
+    'music_library_full',
+    'starter_track',
+    'render_not_ready',
+    'render_stale',
+    'rules_unreadable',
+    'storage_unavailable',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

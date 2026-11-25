@@ -15,8 +15,9 @@ so the gallery's undo brings the previous timeline back. The revision is the tim
 under the memory's row lock, never ``entity_state.revision``; a photo that is not eligible refuses the
 whole write (422).
 
-``beats`` is empty until the music lane fills ``music_tracks.beats_key``; cuts are then placed by
-duration only, as the builder does with no beats.
+``beats`` are the beat times of the timeline's track (the beats file of ``music_tracks.beats_key``, read
+from the store); with no track, a track that is not analysed yet or a file that cannot be read there are
+none, and cuts are placed by duration only, as the builder does with no beats.
 
 The eligibility is read first, outside any transaction of the session (``eligibility`` opens its own),
 and every statement here takes it.
@@ -24,11 +25,12 @@ and every statement here takes it.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
-from src.db.repos import library_memory_reads, memory_timeline_reads as reads
+from src.db.repos import library_memory_reads, memory_timeline_reads as reads, music_tracks
 from src.db.repos.entities import lock_entities
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
@@ -45,6 +47,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memory_subjects import photo_subjects
+from src.services.library.render import music
 from src.services.record import human
 from src.services.rejections import rejection
 
@@ -126,11 +129,11 @@ async def _as_eligible_now(
     return reframe_after_drop(timeline, keep, await _subjects(session, project, keys))
 
 
-def _served(timeline: Timeline, revision: int) -> MemoryTimeline:
+def _served(timeline: Timeline, revision: int, beats: list[float]) -> MemoryTimeline:
     base = project_api_base()
     return MemoryTimeline(
         timeline=TimelineDocument.model_validate(timeline.as_document()),
-        beats=[],
+        beats=beats,
         preview_urls={
             s.image_id: f'{base}/library/photos/{s.image_id}/preview' for s in timeline.items
         },
@@ -149,8 +152,25 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
         memory = await _memory(session, project, memory_id)
         stored = await reads.stored_timeline(session, project, memory.entity_key)
         if stored is None:
-            return _served(await _built_on_read(session, project, e, memory), 0)
-        return _served(await _as_eligible_now(session, project, e, stored), stored.revision)
+            timeline, revision = await _built_on_read(session, project, e, memory), 0
+        else:
+            timeline = await _as_eligible_now(session, project, e, stored)
+            revision = stored.revision
+        beats_key = await _beats_key(session, project, timeline)
+    beats = [] if beats_key is None else await asyncio.to_thread(music.read_beats, beats_key)
+    return _served(timeline, revision, beats)
+
+
+async def _beats_key(session: AsyncSession, project: uuid.UUID, timeline: Timeline) -> str | None:
+    """The store key of the beats file of the timeline's track (``None``: no track, one that is gone or
+    one that is not analysed yet)."""
+    if timeline.music is None:
+        return None
+    try:
+        track = uuid.UUID(timeline.music.track_id)
+    except ValueError:
+        return None
+    return await music_tracks.beats_key_of(session, project, track)
 
 
 async def _require_eligible(

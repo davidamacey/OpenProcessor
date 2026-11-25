@@ -834,6 +834,15 @@ the end card and the caption bands on an empty canvas.
   back to tracks with no mood, and with none at all the video is silent. A track whose licence asks for a
   credit (anything but public domain and CC0) puts its attribution, or `Music: <title> by <artist>, <licence>`,
   on the end card.
+- **The music routes.** `GET {L}/music` lists the library's tracks (at most 500, oldest first, the starter
+  tracks included: their rows are added on first use). `POST {L}/music` (multipart: the audio file `file` of
+  mp3, m4a, aac, wav, flac, ogg or opus, at most 64 MiB, and the fields `title`, `artist`, `licence`,
+  `licence_url`, optional `attribution` and `mood`) adds a track and queues its analysis; `analysed` is false
+  until the beats are found. A `cc_by` track needs its `attribution`. `DELETE {L}/music/{track_id}` removes a
+  track and its files (a render already made keeps its file; a starter track answers `409 starter_track`).
+  `GET {L}/memories/{memory_id}/music/suggested` answers the track a render of the memory uses when none is
+  chosen, picked among the analysed tracks as described above; it is null until the first starter track is
+  analysed. `GET {L}/memories/{memory_id}/timeline` serves the `beats` of the timeline's track.
 - **The render.** Job `library_render` starts from the timeline and preset saved on the render row. It drops
   every shot whose photo a rule now hides, trashes or erases, records the photos that stay as the render's
   members and their count, builds the filter graph and encodes: NVENC when the worker's own self-test proved
