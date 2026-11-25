@@ -7,9 +7,9 @@ the worker); this module adds the typed wire shapes on top.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from src.schemas.curation.config_common import (
     ActiveConfigResponse,
@@ -24,6 +24,7 @@ from src.services.labeling.vlm_endpoints import (
     SOURCE_LABELS,
     STATUS_LABELS,
 )
+from src.utils.issue_ids import stamp_issue_ids
 
 
 EndpointStatusWire = Literal['ready', 'unprobed', 'probe_failed', 'unreachable']
@@ -52,6 +53,11 @@ class VlmProbeResult(BaseModel):
     image_tokens: int | None = None
     max_images_ok: bool | None = None
     issues: list[ValidationIssue] = []
+
+    @model_validator(mode='after')
+    def _stamp_ids(self) -> Self:
+        stamp_issue_ids(self.issues, lambda i: i.field)
+        return self
 
 
 class VlmEndpointSummary(BaseModel):
