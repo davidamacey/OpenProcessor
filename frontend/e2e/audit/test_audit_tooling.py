@@ -602,6 +602,73 @@ def test_an_already_chosen_radio_is_skipped_not_reported_as_doing_nothing(page):
     assert records['There']['changed'] is True
 
 
+SECTION_AND_TOOLS_PAGE = """
+<main style="height:1600px">
+  <a href="#later" style="display:inline-block;width:120px;height:32px">To the later part</a>
+  <div role="group" aria-label="Tool">
+    <button aria-pressed="true" style="width:100px;height:32px"
+      onclick="this.setAttribute('aria-pressed','true')">Select</button>
+    <button aria-pressed="false" style="width:100px;height:32px"
+      onclick="document.querySelectorAll('[aria-pressed]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === this)))">Draw</button>
+  </div>
+  <div role="group" aria-label="View">
+    <button aria-pressed="true" style="width:100px;height:32px"
+      onclick="this.dataset.x = '1'">Dead toggle</button>
+  </div>
+  <section aria-label="Profiles" tabindex="0" style="overflow-x:auto;width:300px;height:40px">
+    <table><tr><td>wide wide wide wide wide wide wide wide wide wide wide wide wide</td></tr></table>
+  </section>
+  <div id="later" style="margin-top:900px">The later part</div>
+</main>
+"""
+
+
+def test_a_link_to_a_section_of_the_same_page_is_a_change_and_the_page_is_not_reopened(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    reopened: list[int] = []
+
+    def reopen():
+        reopened.append(1)
+        return page, collect_controls.PageLog(page)
+
+    records = {
+        r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page), reopen)
+    }
+    link = records['To the later part']
+    assert link['skipped'] == ''
+    assert link['fragment_changed'] is True
+    assert press_controls.press_failures(link) == []
+    assert reopened == []
+
+
+def test_the_one_pressed_tool_of_a_group_is_skipped_and_a_lone_dead_toggle_is_not(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'already chosen' in records['Select']['skipped']
+    assert records['Draw']['skipped'] == ''
+    assert records['Draw']['changed'] is True
+    # A toggle on its own that is pressed and does nothing is a product fault the audit must show.
+    assert records['Dead toggle']['skipped'] == ''
+
+
+def test_a_focusable_scroll_region_is_a_tab_stop_not_a_control_to_press(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(SECTION_AND_TOOLS_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'scroll region' in records['Profiles']['skipped']
+    assert press_controls.press_failures(records['Profiles']) == []
+
+
+def test_pressing_does_not_wait_for_the_focus_check_of_hidden_controls(page):
+    html = '<button style="width:80px;height:32px;opacity:0">Delete</button>'
+    page.set_content(html)
+    (hidden,) = collect_controls.inspect_page(page, focus_reveal=False)['controls']
+    assert hidden['hover_only'] is True
+
+
 WORDS_PAGE = """
 <title>Fixture screen</title>
 <main>
