@@ -15,12 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from src.db.queries.library_filter.visibility import visibility_clause
-
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,15 +41,6 @@ MEMBERS_SQL = text(
     'LEFT JOIN memory_chapters c ON c.entity_key = d.entity_key AND c.idx = d.chapter_idx '
     "WHERE m.entity_key = :entity AND m.project_id = :project AND m.subject_kind = 'photo' "
     'ORDER BY d.chapter_idx NULLS LAST, d.position NULLS LAST, m.subject_key LIMIT :limit'
-)
-
-
-# A photo a person removed from view (the trash, or the library's hidden flag) is in neither list the
-# library filter calls "default" and "archived"; an archived photo is still shown to a created output.
-SHOWN_SQL = text(
-    'SELECT s.photo_key FROM photo_state s WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) '  # nosec B608  constant fragments; values are bound
-    f'AND s.project_id = :project AND (({visibility_clause("default")}) '
-    f'OR ({visibility_clause("archived")}))'
 )
 
 
@@ -107,18 +95,6 @@ async def timeline_revision(session: AsyncSession, project: uuid.UUID, entity_ke
         await session.execute(REVISION_SQL, {'entity': entity_key, 'project': project})
     ).scalar_one_or_none()
     return 0 if found is None else int(found)
-
-
-async def shown_photo_keys(
-    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
-) -> list[int]:
-    """The keys of ``photo_keys`` that are neither trashed nor hidden, in the given order (one
-    primary-key read of ``photo_state``)."""
-    if not photo_keys:
-        return []
-    found = await session.execute(SHOWN_SQL, {'keys': sorted(set(photo_keys)), 'project': project})
-    shown = {int(k) for k in found.scalars()}
-    return [k for k in photo_keys if k in shown]
 
 
 async def member_rows(

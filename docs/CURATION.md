@@ -807,12 +807,12 @@ stays in place across the cut; a join that cannot line up is a dissolve.
 `PUT {L}/memories/{memory_id}/timeline` saves the person's timeline, as one operation `memory_timeline_edit`
 that the operations list shows and its undo takes back (the previous timeline returns). Send the `revision` you
 read as `expected_revision`: another save in between answers `409 revision_conflict` (with
-`current_revision`), whatever else changed on the memory. A photo that is not in the library, that is in the
-trash or hidden (an archived photo is allowed), or that an exclusion rule of level `block` or `hide`
-keeps out of created outputs, answers `422`.
+`current_revision`), whatever else changed on the memory. A photo that is not in the library or that a memory
+may not hold (the rules of the memories section: a `block` or `hide` exclusion rule, a receipt or other utility
+photo, the trash, hidden, archived, not processed, too blurry, or under the top of a stack) answers `422`.
 
-The saved timeline is the person's edit and is checked again at every read: a shot whose photo a rule now
-leaves out, that was trashed or hidden, or that was erased is not served, the shots after it move up, and the shots that stay are framed
+The saved timeline is the person's edit and is checked again at every read, by those same rules: a shot whose
+photo a rule now leaves out, that became a utility photo, was trashed, hidden or archived, or was erased is not served, the shots after it move up, and the shots that stay are framed
 again, except those whose pan and zoom the person set, which keep it. The stored edit and its `revision` do
 not change. Both routes answer `404` for a memory the library does not hold and `409 project_not_library`
 for a project that is not a library.

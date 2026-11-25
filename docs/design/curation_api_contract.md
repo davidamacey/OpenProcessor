@@ -3066,8 +3066,9 @@ rebuild finds the stored memory by (`on_this_day:<date>`, `trip:<entity key>`, `
 `period:<month|year>:<first day>`).
 
 `GET {L}/memories/{memory_id}/timeline` and `PUT {L}/memories/{memory_id}/timeline` are served (`src/routers/curation/library_create.py`).
-`GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo is no longer eligible under
-the exclusion rules or is in the trash or hidden; `404 not_found`. `PUT` is the operation `memory_timeline_edit` (one `memory_timeline_set` claim, undone by the
+`GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo a memory may not hold now (the
+one eligibility of the memories engine: an exclusion rule, a utility photo, the trash, hidden, archived, not processed, too blurry, under
+the top of a stack); `404 not_found`. `PUT` is the operation `memory_timeline_edit` (one `memory_timeline_set` claim, undone by the
 library's undo); `409 revision_conflict` carries `current_revision` of the timeline itself, `422 validation_failed` names the photos
 that are unknown or ineligible. The matched cuts and the blurred fill are encoded in the document as described in `docs/CURATION.md`
 (no extra field).

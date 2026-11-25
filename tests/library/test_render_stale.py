@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.db.repos import renders
+from src.services.library.memories.eligibility import Eligibility
 from src.services.library.render import stale, sweep
 
 
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
 PROJECT = uuid.uuid4()
+ELIGIBILITY = Eligibility(('s.stands_for_the_rules',))
+"""The memories engine's eligibility as the callers read it; the world's fake judges the keys."""
 
 
 def _file(key: int, n_photos: int = 3) -> renders.RenderFile:
@@ -55,8 +58,9 @@ class World:
         return {k: self.members[k] for k in keys if k in self.members}
 
     async def eligible_photo_keys(
-        self, _session: Any, _project: uuid.UUID, keys: Iterable[int]
+        self, _session: Any, _project: uuid.UUID, e: Eligibility, keys: Iterable[int]
     ) -> set[int]:
+        assert e is ELIGIBILITY
         self.eligible_reads.append(list(keys))
         return set(keys) & self.eligible
 
@@ -98,7 +102,7 @@ def test_a_page_is_judged_with_two_reads_not_one_per_render(world: World) -> Non
     world.files = [_file(1), _file(2), _file(3)]
     world.members = {1: [10, 11, 12], 2: [10, 11, 12], 3: [10, 11]}
     world.eligible = {10, 11, 12}
-    found = asyncio.run(stale.stale_render_keys(None, PROJECT, world.files))  # type: ignore[arg-type]
+    found = asyncio.run(stale.stale_render_keys(None, PROJECT, ELIGIBILITY, world.files))  # type: ignore[arg-type]
     assert found == {3}
     assert world.member_reads == [[1, 2, 3]]
     assert world.eligible_reads == [[10, 11, 12]]
@@ -108,7 +112,7 @@ def test_a_rule_added_after_a_render_is_found_through_the_members(world: World) 
     world.files = [_file(1), _file(2)]
     world.members = {1: [10, 11, 12], 2: [20, 21, 22]}
     world.eligible = {10, 11, 12, 20, 22}  # the new rule keeps photo 21 out
-    found = asyncio.run(stale.stale_render_keys(None, PROJECT, world.files))  # type: ignore[arg-type]
+    found = asyncio.run(stale.stale_render_keys(None, PROJECT, ELIGIBILITY, world.files))  # type: ignore[arg-type]
     assert found == {2}
 
 
@@ -145,8 +149,18 @@ def _ctx(state: World, resume_from: dict[str, Any] | None = None) -> SimpleNames
 
 @pytest.fixture
 def swept(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    @asynccontextmanager
+    async def plain_session() -> Any:
+        yield None
+
+    async def eligibility(_session: Any, project: uuid.UUID) -> Eligibility:
+        assert project == PROJECT
+        return ELIGIBILITY
+
     monkeypatch.setattr(sweep, 'build_rooted_store', lambda _paths: FakeStore(world))
     monkeypatch.setattr(sweep, 'storage_root_paths', lambda: None)
+    monkeypatch.setattr(sweep, 'async_session_factory', lambda: plain_session)
+    monkeypatch.setattr(sweep, 'eligibility', eligibility)
     return world
 
 

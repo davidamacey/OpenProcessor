@@ -71,6 +71,23 @@ def make_memory(w: PeopleWorld, photos: list[int], *, name: str = 'Summer in Jun
             "position, role, reasons) VALUES (%s, %s, %s, %s, %s, 'member', '[]')",
             entity, w.project, photo, 0 if position < FIRST_CHAPTER else 1, position,
         )  # fmt: skip
+    # A memory may hold a photo that is dated and whose faces are detected and grouped.
+    w.sql(
+        "UPDATE photo_state SET taken_local = TIMESTAMP '2019-06-01 12:00' + photo_key * "
+        "INTERVAL '1 minute' WHERE photo_key = ANY(%s)",
+        photos,
+    )
+    for kind in ('face_detector', 'face_grouping'):
+        w.sql(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "SELECT photo_key, project_id, %s, %s, 'done' FROM photos WHERE photo_key = ANY(%s) "
+            "ON CONFLICT DO NOTHING",
+            kind, analyser, photos,
+        )  # fmt: skip
+        w.sql(
+            "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = ANY(%s) AND kind = %s",
+            photos, kind,
+        )  # fmt: skip
     return str(memory_id)
 
 

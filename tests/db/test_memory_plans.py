@@ -276,6 +276,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 reads.photo_weights(session, project, e.weight_sql, params, photos),
             )
             await step(
+                'eligible among',
+                'pk_photo_state',
+                reads.eligible_among(session, project, photos, where, params),
+            )
+            await step(
                 'people of photos',
                 'ix_faces_photo_key',
                 reads.people_of_photos(session, project, photos),

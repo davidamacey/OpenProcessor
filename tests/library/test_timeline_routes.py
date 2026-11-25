@@ -138,9 +138,7 @@ def test_a_shot_excluded_after_the_save_is_not_served_and_the_edit_stays_stored(
     )
 
 
-def test_a_trashed_or_hidden_member_is_not_served_and_an_archived_one_is(
-    w: PeopleWorld, memory: str
-) -> None:
+def test_a_trashed_hidden_or_archived_member_is_not_served(w: PeopleWorld, memory: str) -> None:
     built = _get(w, memory)
     saved = _put(w, memory, _document(built), 0)
     stored = _stored(w, memory)
@@ -148,29 +146,35 @@ def test_a_trashed_or_hidden_member_is_not_served_and_an_archived_one_is(
     w.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', w.photo(3))
     w.sql('UPDATE photo_state SET archived = true WHERE photo_key = %s', w.photo(4))
     served = _get(w, memory)
-    assert [i.image_id for i in served.timeline.items] == [
-        wire_id(w, w.photo(1)),
-        wire_id(w, w.photo(4)),
-    ]
+    assert [i.image_id for i in served.timeline.items] == [wire_id(w, w.photo(1))]
     assert served.revision == saved.revision == 1
     assert _stored(w, memory) == stored
 
 
-def test_a_timeline_built_on_read_leaves_out_a_trashed_or_hidden_member(
+def test_a_timeline_built_on_read_leaves_out_a_trashed_hidden_or_archived_member(
     w: PeopleWorld, memory: str
 ) -> None:
     w.sql('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', w.photo(1))
     w.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', w.photo(4))
+    w.sql('UPDATE photo_state SET archived = true WHERE photo_key = %s', w.photo(3))
     served = _get(w, memory)
     assert served.revision == 0
-    assert [i.image_id for i in served.timeline.items] == [
-        wire_id(w, w.photo(2)),
-        wire_id(w, w.photo(3)),
-    ]
+    assert [i.image_id for i in served.timeline.items] == [wire_id(w, w.photo(2))]
 
 
-@pytest.mark.parametrize('column', ['trashed_at = now()', 'hidden = true'])
-def test_a_put_naming_a_trashed_or_hidden_photo_is_refused_with_422(
+def test_a_photo_not_processed_yet_is_not_served(w: PeopleWorld, memory: str) -> None:
+    w.sql(
+        "UPDATE analysis_ledger SET state = 'pending' WHERE photo_key = %s "
+        "AND kind = 'face_detector'",
+        w.photo(2),
+    )
+    served = _get(w, memory)
+    assert wire_id(w, w.photo(2)) not in [i.image_id for i in served.timeline.items]
+    assert len(served.timeline.items) == len(PHOTOS) - 1
+
+
+@pytest.mark.parametrize('column', ['trashed_at = now()', 'hidden = true', 'archived = true'])
+def test_a_put_naming_a_trashed_hidden_or_archived_photo_is_refused_with_422(
     w: PeopleWorld, memory: str, column: str
 ) -> None:
     built = _get(w, memory)
