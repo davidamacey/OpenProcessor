@@ -101,8 +101,15 @@ def _connect_args(settings: DatabaseSettings, *, job_limits: bool) -> dict[str, 
     return args
 
 
+HIDE_PARAMETERS = True
+"""Every engine hides statement parameters: ``create_engine(hide_parameters=True)`` keeps them out of
+INFO logging and out of the text of a ``StatementError`` (SQLAlchemy 2.1 ``create_engine``), so a bound
+value (a reading of text on an object) never lands in a log line or a job's error message."""
+
+
 def _pool_options(size: int, *, timeout: int | None = POOL_TIMEOUT_S) -> dict[str, Any]:
     return {
+        'hide_parameters': HIDE_PARAMETERS,
         'pool_size': size,
         'max_overflow': 0,
         'pool_timeout': timeout,
@@ -191,6 +198,7 @@ def new_task_async_engine(application_name: str | None = None) -> AsyncEngine:
     return create_async_engine(
         database_url(settings, application_name=application_name or f'op-job-{os.getpid()}'),
         connect_args=_connect_args(settings, job_limits=True),
+        hide_parameters=HIDE_PARAMETERS,
         poolclass=pool.NullPool,
         pool_pre_ping=True,
     )
@@ -295,6 +303,7 @@ def one_off_connection(
             settings, role, direct=direct, application_name=application_name or f'op-{os.getpid()}'
         ),
         connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
+        hide_parameters=HIDE_PARAMETERS,
         poolclass=pool.NullPool,
     )
     try:
