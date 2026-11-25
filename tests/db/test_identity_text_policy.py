@@ -90,6 +90,27 @@ def test_a_stale_write_to_a_project_with_no_row_is_a_conflict_at_revision_zero(
     assert raised.value.current_revision == 0
 
 
+def test_a_clone_copies_the_mode_and_leaves_the_source_alone(
+    pg_env: Any, project: uuid.UUID
+) -> None:
+    from src.services.curation.identity_text_policy import clone_policy
+
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        target = new_project(conn)
+
+    async def clone() -> bool:
+        async with async_session_factory()() as session:
+            return await clone_policy(session, project, target)
+
+    assert asyncio.run(clone()) is False  # nothing to copy yet
+    assert asyncio.run(_read(target)) is None
+    asyncio.run(_put(project, 'raw', 0, 60))
+    assert asyncio.run(clone()) is True
+    copied = asyncio.run(_read(target))
+    assert (copied.mode, copied.raw_retention_days) == ('raw', 60)
+    assert asyncio.run(_read(project)).revision == 1
+
+
 def _plan(pg: Any, statement: Any) -> str:
     sql = str(
         statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})

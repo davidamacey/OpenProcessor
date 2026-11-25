@@ -28,13 +28,13 @@ async def _tx(_session: object, _project: uuid.UUID) -> Any:
 
 @pytest.fixture(autouse=True)
 def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'row': None, 'puts': []}
+    state: dict[str, Any] = {'row': None, 'rows': {}, 'puts': []}
 
-    async def read(_session: object, _project: uuid.UUID) -> PolicyRow | None:
-        return state['row']
+    async def read(_session: object, project: uuid.UUID) -> PolicyRow | None:
+        return state['rows'].get(project, state['row'])
 
-    async def put(_session: object, _project: uuid.UUID, **kwargs: Any) -> PolicyRow:
-        state['puts'].append(kwargs)
+    async def put(_session: object, project: uuid.UUID, **kwargs: Any) -> PolicyRow:
+        state['puts'].append({'project': project, **kwargs})
         if state.get('conflict') is not None:
             raise PolicyRevisionConflictError(state['conflict'])
         return PolicyRow(
@@ -120,6 +120,38 @@ async def test_a_stale_revision_is_a_409_naming_the_current_one(
         await service.change_policy(None, PROJECT, update('raw', revision=2))  # type: ignore[arg-type]
     assert (raised.value.status, raised.value.code) == (409, 'revision_conflict')
     assert '7' in str(raised.value)
+
+
+SOURCE, TARGET = uuid.UUID(int=10), uuid.UUID(int=11)
+
+
+@pytest.mark.asyncio
+async def test_a_clone_copies_the_mode_and_the_retention_to_a_target_with_no_row(
+    stand_ins: dict[str, Any],
+) -> None:
+    stand_ins['rows'][SOURCE] = PolicyRow('raw', 90, 5)
+    assert await service.clone_policy(None, SOURCE, TARGET) is True  # type: ignore[arg-type]
+    (put,) = stand_ins['puts']
+    assert (put['project'], put['mode'], put['raw_retention_days']) == (TARGET, 'raw', 90)
+    assert put['expected_revision'] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_clone_over_a_target_row_carries_the_targets_revision(
+    stand_ins: dict[str, Any],
+) -> None:
+    stand_ins['rows'][SOURCE] = PolicyRow('off', None, 2)
+    stand_ins['rows'][TARGET] = PolicyRow('raw', 30, 6)
+    await service.clone_policy(None, SOURCE, TARGET)  # type: ignore[arg-type]
+    assert stand_ins['puts'][0]['expected_revision'] == 6
+
+
+@pytest.mark.asyncio
+async def test_a_source_with_no_row_leaves_the_target_without_one(
+    stand_ins: dict[str, Any],
+) -> None:
+    assert await service.clone_policy(None, SOURCE, TARGET) is False  # type: ignore[arg-type]
+    assert stand_ins['puts'] == []
 
 
 @pytest.mark.parametrize('mode', ['keyed', 'RAW', '', 'hash'])

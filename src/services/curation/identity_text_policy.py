@@ -61,6 +61,27 @@ async def get_policy(session: AsyncSession, project_id: uuid.UUID) -> IdentityTe
         return _wire(await read_policy(session, project_id))
 
 
+async def clone_policy(session: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> bool:
+    """Copy the source's mode and retention to the target (sink S12 of text on an object: the mode
+    is copied, no reading is). A source with no row leaves the target with none, which reads as
+    ``off``. Returns whether a row was written."""
+    async with project_tx(session, source_id):
+        source = await read_policy(session, source_id)
+    if source is None:
+        return False
+    async with project_tx(session, target_id):
+        current = await read_policy(session, target_id)
+        await put_policy(
+            session,
+            target_id,
+            mode=source.mode,
+            raw_retention_days=source.raw_retention_days,
+            expected_revision=0 if current is None else current.revision,
+            by=DEFAULT_ACTOR,
+        )
+    return True
+
+
 async def change_policy(
     session: AsyncSession, project_id: uuid.UUID, body: IdentityTextPolicyUpdate
 ) -> IdentityTextPolicy:
