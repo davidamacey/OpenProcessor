@@ -46,7 +46,7 @@ JOB_ID = '0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b'
 
 
 class IdentityTextPolicy(LibraryResponse):
-    """``GET`` and ``PUT {P}/identity_text/policy``: the library's privacy mode for text on an object."""
+    """``GET`` and ``PUT {P}/identity_text/policy``: the project's privacy mode for text on an object."""
 
     model_config = examples(
         {
