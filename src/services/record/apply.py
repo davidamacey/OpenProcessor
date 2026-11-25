@@ -39,6 +39,7 @@ from src.db.repos.results import RANK_CHANGING_TABLES, ResultWrite, upsert_resul
 from src.db.repos.state import load_ranks, store_states
 from src.domain.claim_kinds import MEMBER_KINDS, RANK_CHANGING_KINDS, SubjectKind
 from src.domain.fold import fold_item, rank_items
+from src.services.curation.identity_text_gate import admit as admit_text
 
 
 if TYPE_CHECKING:
@@ -99,6 +100,7 @@ async def apply(
     context: FoldContext,
     photo_scope: bool = False,
 ) -> ApplyOutcome:
+    results, claims = await admit_text(session, project, results, claims)
     requested = sorted(set(item_keys))
     ranked_together = photo_scope or changes_rank(claims, results)
     if not ranked_together:

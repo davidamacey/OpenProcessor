@@ -1,0 +1,125 @@
+"""The write gate of text on an object (sink S1 to S3), offline.
+
+``admit`` is called once per batch by ``apply``. While the library's effective mode is ``off`` and the
+active profile marks its regions as text on an object, the readings of the batch are held back; in
+``raw`` and for a profile that does not mark text, the batch passes unchanged. The mode and the profile
+are read once and only when the batch holds a reading. Synthetic marks only.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+
+from src.db.repos.results import ResultWrite
+from src.domain.claim_builders import ItemView
+from src.domain.claim_builders_region import _box_draft
+from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import BoxCreated, BoxStateSet, BoxTextSet
+from src.services.curation import identity_text_gate as gate
+from src.services.curation.identity_text_mode import IdentityTextOffError
+
+
+CANARY = 'ZZ99QQ88CANARY'
+PROJECT = uuid.UUID(int=1)
+VIEW = ItemView(crop_id='c' * 32, photo_key=1, frame=1, bbox=(0.0, 0.0, 1.0, 1.0))
+BOX = (0.2, 0.2, 0.4, 0.4)
+TEXT_ROWS = ResultWrite('box_texts', [{'item_key': 1, 'box_id': 'b1', 'text': CANARY}])
+OTHER_ROWS = ResultWrite('region_boxes', [{'item_key': 1, 'box_id': 'b1'}])
+
+
+def typed() -> Any:
+    payload = BoxTextSet(item_bbox=VIEW.bbox, text=CANARY, region_seq=1)
+    return _box_draft(VIEW, 'b1', BOX, ClaimKind.BOX_TEXT_SET, payload, None)
+
+
+def drawn(text: str | None) -> Any:
+    payload = BoxCreated(item_bbox=VIEW.bbox, bbox=BOX, state='accepted', text=text, region_seq=1)
+    return _box_draft(VIEW, 'b1', BOX, ClaimKind.BOX_CREATED, payload, None)
+
+
+def moved_state() -> Any:
+    payload = BoxStateSet(
+        item_bbox=VIEW.bbox, state='accepted', rejection_reason=None, region_seq=1
+    )
+    return _box_draft(VIEW, 'b1', BOX, ClaimKind.BOX_STATE_SET, payload, None)
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {'mode': 'off', 'marked': True, 'mode_reads': 0}
+
+    async def mode(_session: object, _project: uuid.UUID) -> str:
+        state['mode_reads'] += 1
+        return state['mode']
+
+    class Profile:
+        identity_text = True
+
+    async def profile(_session: object, _project: uuid.UUID) -> Any:
+        return Profile() if state['marked'] else None
+
+    monkeypatch.setattr(gate, 'project_mode', mode)
+    monkeypatch.setattr('src.services.record.context.active_region_profile', profile)
+    monkeypatch.setattr(gate, 'marks_identity_text', lambda p: p is not None and p.identity_text)
+    return state
+
+
+async def admit(results: list[ResultWrite], claims: list[Any]) -> tuple[Any, Any]:
+    return await gate.admit(None, PROJECT, results, claims)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_in_off_the_readings_of_a_worker_are_not_passed_to_the_repository(
+    world: dict[str, Any],
+) -> None:
+    results, claims = await admit([OTHER_ROWS, TEXT_ROWS], [moved_state()])
+    assert [r.table for r in results] == ['region_boxes']
+    assert len(claims) == 1
+
+
+@pytest.mark.asyncio
+async def test_in_raw_the_readings_pass_unchanged(world: dict[str, Any]) -> None:
+    world['mode'] = 'raw'
+    results, claims = await admit([TEXT_ROWS], [typed(), drawn(CANARY)])
+    assert [r.table for r in results] == ['box_texts']
+    assert [c.kind for c in claims] == [ClaimKind.BOX_TEXT_SET, ClaimKind.BOX_CREATED]
+    assert claims[1].payload.text == CANARY
+
+
+@pytest.mark.asyncio
+async def test_a_typed_reading_is_refused_in_off(world: dict[str, Any]) -> None:
+    with pytest.raises(IdentityTextOffError):
+        await admit([], [typed()])
+
+
+@pytest.mark.asyncio
+async def test_a_drawn_box_keeps_its_box_and_loses_its_text_in_off(world: dict[str, Any]) -> None:
+    _results, claims = await admit([], [drawn(CANARY)])
+    (claim,) = claims
+    assert claim.kind is ClaimKind.BOX_CREATED
+    assert claim.payload.text is None
+    assert claim.payload.bbox == BOX
+
+
+@pytest.mark.asyncio
+async def test_a_profile_that_does_not_mark_text_is_not_gated(world: dict[str, Any]) -> None:
+    world['marked'] = False
+    results, claims = await admit([TEXT_ROWS], [typed()])
+    assert [r.table for r in results] == ['box_texts']
+    assert len(claims) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_batch_with_no_reading_reads_nothing(world: dict[str, Any]) -> None:
+    results, claims = await admit([OTHER_ROWS], [moved_state(), drawn(None)])
+    assert (len(results), len(claims)) == (1, 2)
+    assert world['mode_reads'] == 0
+
+
+@pytest.mark.asyncio
+async def test_the_mode_is_read_once_per_batch(world: dict[str, Any]) -> None:
+    await admit([TEXT_ROWS, TEXT_ROWS], [drawn(CANARY), drawn(CANARY)])
+    assert world['mode_reads'] == 1

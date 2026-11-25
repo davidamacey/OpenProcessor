@@ -312,7 +312,9 @@ setting). `PUT` on the same path sets the mode: the first call sends `expected_r
 creates the setting, later ones send the revision they read and a stale one answers 409
 `revision_conflict`; a mode above the ceiling answers 422 `identity_text_mode_above_ceiling`, and
 any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
-until a purge.
+until a purge. While the effective mode is `off`, a reading a worker finds is not stored (not in the
+readings, the box state or the search copy), a typed reading is refused with `400 identity_text_off`,
+and a box a person draws is kept without its text.
 
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
