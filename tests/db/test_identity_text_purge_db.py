@@ -170,10 +170,13 @@ async def plant_vanished_item(project: uuid.UUID, photo_key: int) -> str:
 
 
 async def claims_of(project: uuid.UUID, photo_key: int) -> list[tuple[str, str | None]]:
+    """The photo's claims and the withdraws of them: a withdraw names no photo of its own (its subject
+    is the claim it withdraws, see ``withdraw_claim``), so it is found through ``withdraws_claim_id``."""
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await session.execute(
             text(
                 "SELECT kind, payload ->> 'text' FROM claims WHERE photo_key = :photo "
+                'OR withdraws_claim_id IN (SELECT claim_id FROM claims WHERE photo_key = :photo) '
                 'ORDER BY claim_id'
             ),
             {'photo': photo_key},
