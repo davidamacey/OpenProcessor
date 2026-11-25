@@ -27,7 +27,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.research.identity_text import score, setp_inputs, vote
+from scripts.research.identity_text import score, setp_inputs
+from src.domain.region_text import VoteReading, best_single_frame, confidence_weighted_vote
 
 
 TARGET_PRECISION = 0.99
@@ -200,9 +201,9 @@ def run_openalpr(run_dir: Path) -> None:
     print(json.dumps({k: v for k, v in agg.items() if k != 'readers'}, indent=1))
 
 
-def _readings(rows: list[dict[str, Any]]) -> list[vote.Reading]:
+def _readings(rows: list[dict[str, Any]]) -> list[VoteReading]:
     return [
-        vote.Reading(
+        VoteReading(
             r['text'],
             r['conf_min'],
             r['conf_mean'],
@@ -227,8 +228,8 @@ def _vote_block(
         if not rd:
             continue
         names.append(f'g{len(names)}')
-        vote_ok.append(float(vote.confidence_weighted_vote(rd).text == text))
-        best_ok.append(float(vote.best_single_frame(rd).text == text))
+        vote_ok.append(float(confidence_weighted_vote(rd).text == text))
+        best_ok.append(float(best_single_frame(rd).text == text))
         mean_ok.append(sum(r.text == text for r in rd) / len(rd))
     if not names:
         return {'groups': 0, 'k': k, 'bar_met': False}

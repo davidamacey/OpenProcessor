@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from src.config.box_limit import MAX_BOXES_PER_ITEM
-from src.config.detection_profile import TEXT_RECOGNIZERS
+from src.config.detection_profile import TEXT_RECOGNIZERS, TEXT_VOTE_BASES, TEXT_VOTE_METHODS
 from src.config.env import env_str
 from src.domain.region_text import confusables_issue
 from src.domain.text_consensus import TEXT_READER_MODES
@@ -41,6 +41,8 @@ PROFILE_FIELD_RANGES: dict[str, tuple[float, float]] = {
     'gate_hit_miss_threshold': (1, 1000),
     'gate_hit_sample_floor': (0.0, 1.0),
     'text_confident_char_min': (0.0, 1.0),
+    'text_vote_window_s': (0.0, 3600.0),
+    'text_vote_min_frames': (2, 64),
 }
 _MULTIPLE_OF_32_FIELDS = ('input_size',)
 
@@ -63,6 +65,10 @@ _DEFAULT_TEXT_FIELDS = (
     'text_reject_sequences',
     'text_confusables',
     'text_confident_char_min',
+    'text_vote_method',
+    'text_vote_basis',
+    'text_vote_window_s',
+    'text_vote_min_frames',
 )
 
 
@@ -216,6 +222,27 @@ def _check_recogniser(profile: DetectionProfile) -> list[ValidationIssue]:
     return []
 
 
+def _check_vote(profile: DetectionProfile) -> list[ValidationIssue]:
+    """``text_vote_method`` and ``text_vote_basis`` are known values."""
+    issues: list[ValidationIssue] = []
+    for field, allowed in (
+        ('text_vote_method', TEXT_VOTE_METHODS),
+        ('text_vote_basis', TEXT_VOTE_BASES),
+    ):
+        value = getattr(profile, field)
+        if value not in allowed:
+            issues.append(
+                _issue(
+                    'profile_field_range',
+                    'error',
+                    f'{value!r} is not one of {sorted(allowed)}',
+                    field=field,
+                    detail={'allowed': sorted(allowed), 'value': value},
+                )
+            )
+    return issues
+
+
 def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if profile.text_reader not in TEXT_READER_MODES:
@@ -229,6 +256,7 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
         )
         return issues
     issues += _check_recogniser(profile)
+    issues += _check_vote(profile)
     for field in ('text_charset', 'text_format', 'text_pattern'):
         value = getattr(profile, field)
         if not value:

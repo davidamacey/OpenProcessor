@@ -27,6 +27,7 @@ from src.services.periodic import (
     near_dup_ticks,
     open_vocab_sweep,
     project_size_reconcile,
+    region_text_vote,
     reload_promoted,
     resource_reachability,
     serving_inventory,
@@ -205,3 +206,9 @@ def library_exclusion_tick() -> None:
 def project_size_reconcile_tick() -> None:
     """Start the recount of the kept data sizes of every project."""
     run_periodic('project_size_reconcile', project_size_reconcile.tick())
+
+
+@app.task(name='op.periodic.region_text_vote', **_TICK)
+def region_text_vote_tick() -> None:
+    """Start the vote over the frames of one object in each project whose readings have settled."""
+    run_periodic('region_text_vote', region_text_vote.tick())

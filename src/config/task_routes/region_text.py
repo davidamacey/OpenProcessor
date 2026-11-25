@@ -1,6 +1,11 @@
-"""Task routes of the `region_text` research family; filled by the lane that owns it."""
+"""Task routes of text on an object: the re-read and the vote."""
 
 from __future__ import annotations
 
+from src.config.queue import TaskQueues
 
-ROUTES: dict[str, str] = {}
+
+ROUTES: dict[str, str] = {
+    'op.region_text.reread': TaskQueues.LIBRARY,
+    'op.region_text.vote': TaskQueues.LIBRARY,
+}

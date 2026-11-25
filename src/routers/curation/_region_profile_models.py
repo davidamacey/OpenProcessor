@@ -90,6 +90,10 @@ class RegionProfileBody(BaseModel):
     text_confusables: dict[str, str] = Field(default_factory=dict)
     identity_text: bool = False
     text_confident_char_min: float = 0.0
+    text_vote_method: str = 'off'
+    text_vote_basis: str = 'capture_window'
+    text_vote_window_s: float = 5.0
+    text_vote_min_frames: int = 2
     segmenter_text_prompt: str = ''
     secondary_shape_groups: list[str] = Field(default_factory=list)
     parent_classes: list[str] = Field(default_factory=list)

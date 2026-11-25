@@ -92,6 +92,7 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'library-worker',
         'media-remux-worker',
         'media-transcode-worker',
+        'library-render',
         'flower',
     }
 )

@@ -118,6 +118,7 @@ paths = [
   "/curation/projects/{project}/regions/*",
   "/curation/projects/{project}/region_stage/*",
   "/curation/projects/{project}/identity_text/*",
+  "/curation/projects/{project}/region_text/*",
   "/curation/projects/{project}/ingest/region_drain",
 ]
 

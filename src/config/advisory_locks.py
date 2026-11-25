@@ -47,3 +47,6 @@ LIBRARY_EXCLUSION_RULES = 60
 # pg_try_advisory_xact_lock(66, <project lock_key>): the nightly check of one library's person rules (the
 # card's 60 was taken by the rule lock above).
 LIBRARY_EXCLUSION_NIGHTLY = 66
+# pg_try_advisory_xact_lock(67, <project lock_key>): the minute tick that starts the vote over the
+# frames of one object once a project's readings have settled.
+REGION_TEXT_VOTE_SWEEP = 67

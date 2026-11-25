@@ -38,6 +38,7 @@ LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
+REGION_TEXT_VOTE_INTERVAL_S = 60
 LIBRARY_MEMORIES_HOUR_UTC = 3
 LIBRARY_MEANINGS_AT_UTC = (1, 30)
 """Before the memories build, which reads the stored matches."""
@@ -124,6 +125,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
+    )
+    schedule['region_text_vote'] = _every(
+        'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
     )
     return schedule
 

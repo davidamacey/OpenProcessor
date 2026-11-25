@@ -43,6 +43,7 @@ EXPECTED = {
     'library_render_sweep',
     'library_exclusion',
     'project_size_reconcile',
+    'region_text_vote',
 }
 AT_A_TIME_OF_DAY = {'library_memories', 'library_meanings', 'library_exclusion'}
 

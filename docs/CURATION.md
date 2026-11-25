@@ -315,6 +315,23 @@ box carries no `text*` field, and the crops list answers `400 identity_text_off`
 `same_text_as`. `GET /curation/projects/{project}/identity_text/words` serves the labels, help lines
 and empty-screen sentences the screens show for the modes, match kinds and tiers.
 
+Photos of one object taken in a burst can agree on one reading. The profile's `text_vote_method`
+(`off`, `best_frame`, `aligned_vote`) says how; the default is `off`, because the run that measured
+text on objects did not measure a gain from the vote (`docs/research/identity_text_eval.md`), and
+every photo then keeps its own reading. `text_vote_basis` says which photos are frames of one object:
+`near_dup` (a group of the current near-duplicate run of the items) or `capture_window` (that group
+cut where two photos were taken more than `text_vote_window_s` seconds apart); a group needs
+`text_vote_min_frames` photos with a reading. A vote stores one reading per member box, with the
+number of photos and how many agree. A reading a person typed decides its group and is never
+out-voted; typed readings that disagree leave the group without a vote.
+`POST /curation/projects/{project}/region_text/vote` starts a vote by hand, and a minute tick starts
+one once the readings of a project have been still for 30 seconds.
+`POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
+worker, which reads their boxes again with the reader of the active profile (a filter that names a
+text, and a reader chosen for one pass, are refused with 422). Both answer a job reference and
+refuse with 409 `job_busy` while one of the two runs. `GET /curation/projects/{project}/region_text/runs`
+lists the runs with their counts, newest first; a run holds codes and counts, never a reading.
+
 ## Prompt packs
 
 The VLM prompts and vocabulary the labeler uses.

@@ -11,3 +11,4 @@ tests/db/test_memory_plans.py
 tests/db/test_memory_subjects_plans.py
 tests/db/test_memory_timeline_plans.py
 tests/db/test_stack_plans.py
+tests/db/test_vote_result_plans.py

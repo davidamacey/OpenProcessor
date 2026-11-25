@@ -59,6 +59,7 @@ prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
 # Text search
 transformers==5.22.2  # CLIP tokenizer for text-to-image search
+rapidfuzz==3.14.6  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
 
 # MobileCLIP dependencies
 timm==1.0.31  # pytorch-image-models - required for MobileCLIP architecture
