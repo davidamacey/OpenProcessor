@@ -95,6 +95,12 @@ INDEXES: tuple[str, ...] = (
     ),
     # L-C4b: the renders of a memory, newest first
     'CREATE INDEX ix_renders_memory ON renders (memory_entity_key, render_key DESC)',
+    # L-C4b: the render sweep's keyset walk over the done renders that still have a file:
+    # WHERE project_id = :p AND status = 'done' AND file_deleted_at IS NULL AND render_key > :after ORDER BY render_key
+    (
+        'CREATE INDEX ix_renders_file ON renders (project_id, render_key) '
+        "WHERE status = 'done' AND file_deleted_at IS NULL"
+    ),
     # L-C7a, L-C3a, L-C3b: the foreign key and the erasure of a meaning
     'CREATE INDEX ix_event_meanings_meaning ON event_meanings (meaning_entity_key)',
     # foreign keys that no key leads with (15a section 1, "Indexes")

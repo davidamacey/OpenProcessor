@@ -176,6 +176,13 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'SELECT render_key FROM renders WHERE memory_entity_key = %(memory)s ORDER BY render_key DESC',
     ),
     (
+        'ix_renders_file',
+        'renders',
+        # the render sweep's keyset walk (src/db/repos/renders.py): done renders that still have a file
+        ("SELECT render_key FROM renders WHERE project_id = %(p)s AND status = 'done' "
+        'AND file_deleted_at IS NULL AND render_key > %(after)s ORDER BY render_key LIMIT 100'),
+    ),
+    (
         'pk_event_meanings',
         'event_meanings',
         'SELECT meaning_entity_key, score FROM event_meanings WHERE entity_key = ANY(%(keys)s)',
@@ -264,8 +271,10 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             'FROM generate_series(1, %(n)s) g'
         ),
         (
-            'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status) '
-            "SELECT %(p)s, %(base)s + (g / 5), '{}', 'landscape_1080p', 5, 'done' FROM generate_series(1, %(n)s) g"
+            # three renders in four had their file swept
+            'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status, file_deleted_at) '
+            "SELECT %(p)s, %(base)s + (g / 5), '{}', 'landscape_1080p', 5, 'done', "
+            'CASE WHEN mod(g, 4) <> 0 THEN now() END FROM generate_series(1, %(n)s) g'
         ),
         (
             'INSERT INTO render_members SELECT %(base)s / 1000 + 1 + (g / 10), %(base)s + g, %(p)s '
@@ -348,7 +357,7 @@ def planner(pg):
         yield (
             conn,
             {
-                'p': project, 'rule': 3, 'photo': 22, 'keys': KEY_LIST, 'render': 2, 'memory': 5, 'source': source,
+                'p': project, 'rule': 3, 'photo': 22, 'keys': KEY_LIST, 'render': 2, 'after': 10, 'memory': 5, 'source': source,
                 'account': account, 'vote': vote, 'rule_id': 'rule-3',
             },
         )  # fmt: skip

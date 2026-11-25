@@ -490,12 +490,18 @@ class MusicTrack(Base):
 
 class Render(Base):
     """A rendered slideshow of a memory. ``ix_renders_memory`` serves the renders of a memory (newest
-    first)."""
+    first); ``ix_renders_file`` serves the sweep's walk over the done renders that still have a file."""
 
     __tablename__ = 'renders'
     __table_args__ = (
         UniqueConstraint('project_id', 'render_id', name='uq_renders_render_id'),
         Index('ix_renders_memory', 'memory_entity_key', text('render_key DESC')),
+        Index(
+            'ix_renders_file',
+            'project_id',
+            'render_key',
+            postgresql_where=text("status = 'done' AND file_deleted_at IS NULL"),
+        ),
         fk_index('renders', 'music_track_key', partial=True),
         fk_index('renders', 'job_id', partial=True),
         check('preset', in_list('preset', RENDER_PRESETS)),
