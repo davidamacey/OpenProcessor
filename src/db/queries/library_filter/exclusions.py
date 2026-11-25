@@ -269,7 +269,12 @@ def _place(subject: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
 
 
 def _annual(subject: Mapping[str, Any], b: Binder) -> str:
-    days = subject_days(subject)
+    return annual_condition(subject_days(subject), b)
+
+
+def annual_condition(days: Sequence[int], b: Binder) -> str:
+    """The photos taken on any of ``days`` (``month * 100 + day``) of any year: the one test of a yearly rule,
+    shared by the exclusion rules and the ``holiday`` field of a smart album."""
     month_day = "date_part('month', s.taken_local)::integer * 100 + date_part('day', s.taken_local)::integer"
     return f'(s.taken_local IS NOT NULL AND ({month_day}) = ANY({b.bind(days, cast="integer[]")}))'
 

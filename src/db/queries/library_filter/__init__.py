@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.library_filter import (
+    calendar,
     capture,
     collections,
     events,
@@ -98,6 +99,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         people.FIELDS, people.clauses, people.condition, people.RULE_FIELDS, people.FACETS
     ),
     'events': LibraryFamily(events.FIELDS, events.clauses, events.condition, events.RULE_FIELDS),
+    'calendar': LibraryFamily(
+        calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled

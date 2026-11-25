@@ -618,16 +618,17 @@ async def mark_needs_reauth(
     )
 
 
-async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
-    """The tick's list: active Google and calendar-link accounts that hold a secret and have a calendar
-    switched on (a file account is a snapshot: nothing to poll)."""
+def syncable_statement(project: uuid.UUID) -> Select[Any]:
+    """The one statement :func:`syncable_account_ids` sends (the plan test reads its plan): the project's
+    accounts by the project prefix of ``uq_calendar_accounts_account_id``, each with its calendars by
+    ``uq_calendar_sources_account_external``."""
     on = (
         select(1)
         .where(CalendarSource.account_key == CalendarAccount.account_key, CalendarSource.enabled)
         .correlate(CalendarAccount)
         .exists()
     )
-    rows = await session.execute(
+    return (
         select(CalendarAccount.account_id)
         .where(
             CalendarAccount.project_id == project,
@@ -638,7 +639,12 @@ async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> lis
         )
         .order_by(CalendarAccount.account_key)
     )
-    return [r[0] for r in rows]
+
+
+async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
+    """The tick's list: active Google and calendar-link accounts that hold a secret and have a calendar
+    switched on (a file account is a snapshot: nothing to poll)."""
+    return [r[0] for r in await session.execute(syncable_statement(project))]
 
 
 # --- the window read of GET calendar/events ------------------------------------------------------

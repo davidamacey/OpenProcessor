@@ -213,16 +213,10 @@ async def event_spans(
     return {r.entity_key: (r.start_local, r.end_local, r.place_label) for r in rows}
 
 
-async def shares(
-    session: AsyncSession,
-    pairs: Sequence[tuple[int, int, dt.datetime, dt.datetime]],
-    where: Sequence[str],
-    params: Mapping[str, Any],
-) -> list[Share]:
-    """For each ``(key, entity_key, lo, hi)`` the visible photos of the event and how many were taken in
-    ``[lo, hi)``: members by the primary key of ``membership_state``, photos by ``photo_state``'s."""
-    if not pairs:
-        return []
+def shares_statement(where: Sequence[str]) -> Any:
+    """The statement :func:`shares` sends over the library filter's conjuncts ``where`` (the plan test reads
+    its plan): the members of an event by the primary key of ``membership_state``, their photos by
+    ``photo_state``'s."""
     sql = (
         'SELECT p.k AS key, p.ev AS entity_key, '  # nosec B608  constant fragments; values are bound
         'count(*) FILTER (WHERE s.taken_local >= p.lo AND s.taken_local < p.hi) AS inside, '
@@ -232,13 +226,26 @@ async def shares(
         "AND m.subject_kind = 'photo' JOIN photo_state s ON s.photo_key = m.subject_key "
         f'WHERE {" AND ".join(where)} GROUP BY p.k, p.ev'
     )
+    return text(sql).bindparams(
+        bindparam('ks', type_=_KEYS),
+        bindparam('evs', type_=_KEYS),
+        bindparam('los', type_=_TIMES),
+        bindparam('his', type_=_TIMES),
+    )
+
+
+async def shares(
+    session: AsyncSession,
+    pairs: Sequence[tuple[int, int, dt.datetime, dt.datetime]],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> list[Share]:
+    """For each ``(key, entity_key, lo, hi)`` the visible photos of the event and how many were taken in
+    ``[lo, hi)``."""
+    if not pairs:
+        return []
     rows = await session.execute(
-        text(sql).bindparams(
-            bindparam('ks', type_=_KEYS),
-            bindparam('evs', type_=_KEYS),
-            bindparam('los', type_=_TIMES),
-            bindparam('his', type_=_TIMES),
-        ),
+        shares_statement(where),
         {
             **params,
             'ks': [p[0] for p in pairs],

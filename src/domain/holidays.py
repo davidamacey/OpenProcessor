@@ -59,6 +59,37 @@ def holidays_in(
     return [HolidayDay(day, name) for day in sorted(found) for name in found.get_list(day)]
 
 
+DAYS_SEPARATOR = '|'
+
+
+def holiday_token(name: str, days: list[int]) -> str:
+    """The value a smart-album ``holiday`` condition stores for one holiday: its name and, after the separator,
+    the ``month * 100 + day`` values it was worked out to when the rule was saved (``Good Friday|403,418``)."""
+    return f'{name}{DAYS_SEPARATOR}{",".join(str(d) for d in days)}'
+
+
+def parse_holiday_token(token: str) -> tuple[str, list[int]]:
+    """The name and the days of a stored holiday value.
+
+    Raises:
+        ValueError: the value has no days (a rule that was not worked out for a country) or a day that is
+            not a ``month * 100 + day``.
+    """
+    name, separator, tail = token.rpartition(DAYS_SEPARATOR)
+    if not separator or not name or not tail:
+        msg = f'holiday {token!r} was not worked out for the library country: save the rule again'
+        raise ValueError(msg)
+    try:
+        days = sorted({int(d) for d in tail.split(',')})
+    except ValueError as exc:
+        msg = f'holiday {name!r} holds days that are not numbers'
+        raise ValueError(msg) from exc
+    if not days or any(not (1 <= d // 100 <= 12 and 1 <= d % 100 <= 31) for d in days):
+        msg = f'holiday {name!r} holds a day that is not a month and a day'
+        raise ValueError(msg)
+    return name, days
+
+
 def days_of(
     country: str, subdivision: str | None, name: str, first_year: int, last_year: int
 ) -> tuple[str, list[int]] | None:

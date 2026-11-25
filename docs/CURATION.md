@@ -693,6 +693,15 @@ how many entries hold it; a null `person_id` clears it. Any other entry is refus
 person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
 into. The link is the person's decision: a later calendar sync never changes it.
 
+**Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
+lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
+is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),
+so the rule keeps the photos taken on those days of any year; a name the place has no holiday of, or a library with no
+holiday country, refuses the save, and changing the country later does not change a saved rule (save it again).
+`calendar_event` takes `in` (calendar entry ids) or `summary_contains` (phrases found in the title of an entry): it
+keeps the photos of the events a person accepted an entry for (`POST .../calendar/matches/{match_id}/accept`), read
+from the stored matches by key; the title of a private or confidential entry is never searched.
+
 **Holidays.** `GET {L}/holidays?year=` lists the public holidays of a year for the library settings
 `holiday_country` and `holiday_subdivision` (country codes of ISO 3166-1, region codes of ISO 3166-2), in
 date order, with English names. Moved days ("observed" holidays) are left out: a holiday is on its own date.
