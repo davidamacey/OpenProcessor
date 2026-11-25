@@ -46,7 +46,7 @@ def test_a_photo_is_eligible_when_the_rules_allow_it_and_it_is_not_removed(
     monkeypatch.setattr(timelines.query, 'library_scope', scope)
     monkeypatch.setattr(timelines, 'created_photo_keys', by_rules)
     monkeypatch.setattr(timelines.reads, 'shown_photo_keys', shown)
-    kept = asyncio.run(timelines._eligible(None, PROJECT, [1, 2, 3, 4]))  # type: ignore[arg-type]
+    kept = asyncio.run(timelines.eligible_photo_keys(None, PROJECT, [1, 2, 3, 4]))  # type: ignore[arg-type]
     assert kept == {1, 4}
     assert seen['rules'] == [1, 2, 3, 4]
     assert seen['shown'] == [1, 3, 4]
