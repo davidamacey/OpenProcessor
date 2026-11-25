@@ -306,6 +306,14 @@ of its own setting and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (defau
 other than `off` or `raw` refuses startup), and a project with no setting of its own gets `off`. A
 profile that does not set `identity_text` is not affected.
 
+`GET /curation/projects/{project}/identity_text/policy` answers the mode, the ceiling, the effective
+mode, the modes this build offers and the revision (0 and mode `off` while the project has no
+setting). `PUT` on the same path sets the mode: the first call sends `expected_revision` 0 and
+creates the setting, later ones send the revision they read and a stale one answers 409
+`revision_conflict`; a mode above the ceiling answers 422 `identity_text_mode_above_ceiling`, and
+any other mode value is a 422 of the request model. Going from `raw` to `off` keeps what is stored
+until a purge.
+
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
 sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/{project}/identity_text/groups`

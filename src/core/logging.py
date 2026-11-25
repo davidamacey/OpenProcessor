@@ -57,6 +57,48 @@ def add_process_id(
     return event_dict
 
 
+REDACTED = '[redacted]'
+REDACTED_KEYS = frozenset(
+    {
+        'text',
+        'text_raw',
+        'text_frame',
+        'text_fold',
+        'text_vlm',
+        'text_ocr',
+        'region_text',
+        'same_text_as',
+        'reading',
+        'readings',
+        'vlm_reply',
+        'model_reply',
+    }
+)
+"""Keys that hold a reading of text on an object, or a model's reply that may hold one: the stored
+fields of a reading, the crops list's text filters and the replies a reader or a VLM gave."""
+_REDACT_DEPTH = 8
+
+
+def _redacted(value: Any, depth: int) -> Any:
+    if depth > _REDACT_DEPTH:
+        return REDACTED
+    if isinstance(value, dict):
+        return {
+            k: REDACTED if k in REDACTED_KEYS else _redacted(v, depth + 1) for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_redacted(v, depth + 1) for v in value]
+    return value
+
+
+def redact_identity_text(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Mask the value of every key that holds a reading, at any depth of the event, so a reading
+    never reaches a log line (sink S7 of text on an object). Counts, codes and ids pass."""
+    return {k: REDACTED if k in REDACTED_KEYS else _redacted(v, 1) for k, v in event_dict.items()}
+
+
 def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     """
     Configure structured logging for the application.
@@ -87,6 +129,7 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
         structlog.contextvars.merge_contextvars,
         add_request_id,
         add_process_id,
+        redact_identity_text,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt='iso'),
