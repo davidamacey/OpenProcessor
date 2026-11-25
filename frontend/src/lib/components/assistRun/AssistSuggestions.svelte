@@ -51,7 +51,7 @@
         data-testid="assist-chip"
         data-confidence={a.confidence}
       >
-        <span class="text-info-text/70">{a.key}:</span>
+        <span class="text-info-text">{a.key}:</span>
         <span>{a.value}</span>
         <span class="text-caption text-fg-3">{a.confidence}</span>
       </span>

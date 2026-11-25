@@ -257,7 +257,7 @@
               </ul>
             {/if}
             {#if gate.override}
-              <p class="mt-1 text-danger-text/80">{gate.override}</p>
+              <p class="mt-1 text-danger-text">{gate.override}</p>
             {/if}
           </div>
           {#if gate.force_allowed}

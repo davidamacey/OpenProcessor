@@ -467,7 +467,7 @@
       </span>
     {:else}
       <span
-        class="min-w-0 grow truncate text-meta text-warn-text/90"
+        class="min-w-0 grow truncate text-meta text-warn-text"
         data-testid="class-name"
       >
         Unlabeled
@@ -515,7 +515,7 @@
       >
         VLM: {crop.vlm_suggested_class_name ?? '—'}
         {#if crop.vlm_confidence}
-          <span class="ml-1 text-warn-text/70">{crop.vlm_confidence}</span>
+          <span class="ml-1 text-warn-text">{crop.vlm_confidence}</span>
         {/if}
       </span>
       <button

@@ -257,10 +257,13 @@ describe('ProfileFieldEditor', () => {
     expect(onchange).toHaveBeenLastCalledWith('{oops');
   });
 
-  it('applies_when off in the saved revision: dimmed with a note, still editable', () => {
+  it('applies_when off in the saved revision: marked with a note, never dimmed (contrast), still editable', () => {
     render({ field: field('segmenter_text_prompt'), value: 'tag', applies: false });
     const row = q('[data-testid="profile-field"]')!;
-    expect(row.classList.contains('opacity-60')).toBe(true);
+    expect(row.getAttribute('data-applies')).toBe('false');
+    expect(row.className).toContain('border-l-warn-line');
+    expect(row.className).not.toMatch(/opacity-/);
+    expect(q('[data-testid="field-not-applied"]')!.className).not.toMatch(/\/\d+/);
     expect(q('[data-testid="field-not-applied"]')!.textContent).toContain(
       'segmenter is off',
     );

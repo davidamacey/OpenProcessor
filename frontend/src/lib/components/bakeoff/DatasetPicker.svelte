@@ -63,7 +63,7 @@
           · {formatCount(d.n_background_images)} background{/if}
       </span>
       {#if d.unlabeled_items_on_exported_images}
-        <span class="block text-caption text-warn-text/80">
+        <span class="block text-caption text-warn-text">
           {formatCount(d.unlabeled_items_on_exported_images)} unlabeled items on these images
           (a model detecting them is charged false positives)
         </span>
