@@ -19,8 +19,12 @@ import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
+from sqlalchemy.dialects import postgresql
 
-from src.db.repos import calendar_matches as repo
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter import calendar
+from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import calendar_matches as repo, library_calendar
 
 
 pytestmark = pytest.mark.db
@@ -66,6 +70,31 @@ CASES: tuple[tuple[str, str, str], ...] = (
         ),
     ),
     ('ix_calendar_matches_event_entity_key', 'calendar_matches', _sql(repo._REFS)),
+    (
+        # the count of an event's photos in an entry's window, over the library filter's conjuncts
+        'pk_membership_state|membership_state_pkey',
+        'membership_state',
+        _sql(repo.shares_statement(['s.project_id = CAST(:p AS uuid)', 's.trashed_at IS NULL'])),
+    ),
+    (
+        'pk_photo_state|photo_state_pkey',
+        'photo_state',
+        _sql(repo.shares_statement(['s.project_id = CAST(:p AS uuid)', 's.trashed_at IS NULL'])),
+    ),
+    (
+        # the smart-album rule field calendar_event: the photos of the events of accepted matches
+        'pk_membership_state|membership_state_pkey',
+        'membership_state',
+        _join(
+            'SELECT 1 FROM membership_state m WHERE m.project_id = %(p)s',
+            "AND m.subject_kind = 'photo' AND m.subject_key = %(photo)s AND m.entity_key = ANY(%(events)s)",
+        ),
+    ),
+    (
+        'uq_calendar_accounts_account_id',
+        'calendar_accounts',
+        '__tick__',
+    ),
     (
         'uq_calendar_matches_match_id',
         'calendar_matches',
@@ -126,6 +155,21 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "'default', now() FROM generate_series(1, %(n)s) g"
         ),
         (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, provider_subject, status) '
+            "SELECT %(p)s, 'google', 'g-' || g, 'sub-' || g || '-' || %(base)s, 'active' "
+            'FROM generate_series(1, 5000) g'
+        ),
+        (
+            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+            "SELECT %(base)s + g, %(p)s, TIMESTAMP '2019-01-01' + g * interval '1 hour', 1, now() "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, weight) '
+            "SELECT %(base)s + 1 + mod(g, %(n)s), %(p)s, 'photo', %(base)s + g, 'machine', 0.5 "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
             'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, reasons, state) '
             "SELECT %(p)s, e.calendar_event_key, %(base)s + 1 + mod(e.calendar_event_key, %(n)s), 0.8, '[]', "
             "CASE WHEN mod(e.calendar_event_key, 10) = 0 THEN 'suggested' ELSE 'accepted' END "
@@ -159,6 +203,14 @@ def planner(pg):
         start = dt.datetime.fromisoformat('2022-06-13T10:00:00')
         entries = list(range(low + 5000, low + 5000 + ASK))
         events = list(range(5000, 5000 + ASK))
+        base_photo = 0
+        entry_ids = [
+            r[0]
+            for r in conn.execute(
+                'SELECT calendar_event_id FROM calendar_events WHERE calendar_event_key = ANY(%s)',
+                (entries,),
+            ).fetchall()
+        ]
         yield (
             conn,
             {
@@ -173,6 +225,10 @@ def planner(pg):
                 'span': repo.MAX_EVENT_DAYS,
                 'slack': repo.SLACK_HOURS,
                 'after': uuid.UUID(int=(1 << 127)),
+                'ks': entries,
+                'evs': events,
+                'photo': base_photo + 5000,
+                'entry_ids': entry_ids,
             },
         )  # fmt: skip
 
@@ -188,7 +244,29 @@ def test_each_calendar_matching_statement_uses_its_index_and_never_scans_its_tab
     planner, index: str, table: str, statement: str
 ) -> None:
     conn, params = planner
-    found = _explain(conn, statement, params)
-    assert index in found or (index == 'pk_event_details' and 'event_details_pkey' in found), found
+    if statement == '__tick__':
+        compiled = library_calendar.syncable_statement(params['p']).compile(
+            dialect=postgresql.dialect()
+        )
+        found = _explain(conn, str(compiled), compiled.params)
+    else:
+        found = _explain(conn, statement, params)
+    assert any(name in found for name in index.split('|')) or (
+        index == 'pk_event_details' and 'event_details_pkey' in found
+    ), found
     assert f'Seq Scan on {table}' not in found, found
     assert f'Parallel Seq Scan on {table}' not in found, found
+
+
+def test_the_calendar_event_rule_reads_the_accepted_matches_by_the_entry_id(planner) -> None:
+    """The keys subquery of the ``calendar_event`` rule field, built by the family itself: the entries by
+    ``uq_calendar_events_event_id`` and their matches by ``uq_calendar_matches_pair``, no scan of either."""
+    conn, params = planner
+    binder = Binder()
+    keys = calendar._accepted_events(
+        'in', [str(i) for i in params['entry_ids']], LibraryScope(project_id=params['p']), binder
+    )
+    found = _explain(conn, f'SELECT {_sql(keys)}', {**binder.params})
+    assert 'uq_calendar_events_event_id' in found, found
+    assert 'Seq Scan on calendar_events' not in found, found
+    assert 'Seq Scan on calendar_matches' not in found, found
