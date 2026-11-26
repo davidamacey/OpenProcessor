@@ -4,6 +4,10 @@
 //! it into the landing folder while the SHA-256 is computed, and answers the landing key with both
 //! hashes. The settings and their meaning are the `OP_S3_*` ones the Python fetch read before.
 //!
+//! An object of the store's own bucket is a direct upload waiting under `incoming/`: it is fetched
+//! through [`op_storage::incoming::fetch`] without the allow list, and any other key of that bucket
+//! is refused.
+//!
 //! Two bounds hold the load: at most `OP_S3_FETCH_WORKERS` objects are in work at once in the
 //! whole process, and the megabytes of the objects being downloaded never pass
 //! `OP_S3_INFLIGHT_MB` (an object waits for its share before its first byte, and keeps it until
@@ -22,6 +26,9 @@ use futures_util::StreamExt;
 use futures_util::stream::FuturesOrdered;
 use op_config::Env;
 use op_media::imohash::hash_file;
+use op_storage::durable::Durable;
+use op_storage::error::StorageError;
+use op_storage::incoming;
 use op_storage::keys::ProjectId;
 use op_storage::landing::{LandedPart, Landing};
 use op_storage::source_objects::{Allowlist, ObjectBody, SourceConfig, SourceError, SourceObjects};
@@ -32,7 +39,8 @@ use uuid::Uuid;
 
 use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
-use crate::photo_path::items::MAX_ITEMS;
+use crate::photo_path::fingerprint::sha256_of;
+use crate::photo_path::items::{MAX_ITEMS, on_blocking};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::settings::{SettingsError, positive};
 use crate::state::AppState;
@@ -57,6 +65,8 @@ const DEFAULT_INFLIGHT_MB: u64 = 256;
 const DEFAULT_FETCH_WORKERS: u64 = 8;
 const MIB: u64 = 1024 * 1024;
 const CALL: &str = "land";
+/// Where a direct upload waits in the store's own bucket.
+const INCOMING_PREFIX: &str = "incoming/";
 /// The path of the call on the internal listener.
 pub const PATH: &str = "/internal/photo-path/v1/land";
 
@@ -231,6 +241,8 @@ struct Landed {
 /// What every item of one call shares.
 struct LandCall<'a> {
     land: &'a LandState,
+    /// The durable store: its own bucket's `incoming/` prefix is read without the allow list.
+    durable: &'a Durable,
     landing: Landing,
     project: ProjectId,
     upload: Uuid,
@@ -246,6 +258,7 @@ async fn land(
     }
     let call = LandCall {
         land: &state.land,
+        durable: &state.durable,
         landing: Landing::new(&state.roots),
         project: ProjectId(request.project_key),
         upload: Uuid::new_v4(),
@@ -319,6 +332,9 @@ async fn land_one(
 ) -> Result<Landed, ItemError> {
     let sources = &call.land.sources;
     let (bucket, key) = (object.bucket.as_str(), object.key.as_str());
+    if call.durable.bucket() == Some(bucket) {
+        return land_own_bucket(call, index, object).await;
+    }
     let version = object.version_id.as_deref().filter(|v| !v.is_empty());
     sources.check(bucket, key).map_err(item_error)?;
     let _worker = call.land.workers.acquire().await.map_err(|_| stopping())?;
@@ -354,6 +370,91 @@ async fn land_one(
         imohash,
         sha256,
     })
+}
+
+/// The store's own bucket holds the photos of a direct upload under `incoming/`; nothing else of it
+/// is read by this call. No allow list applies (the bucket is the deployment's, not the person's),
+/// and the size limit and the in-flight bound are the ones of any other object.
+async fn land_own_bucket(
+    call: &LandCall<'_>,
+    index: u32,
+    object: &ObjectRef,
+) -> Result<Landed, ItemError> {
+    let key = object.key.as_str();
+    if !key.starts_with(INCOMING_PREFIX) {
+        return Err(ItemError::new(
+            ErrorKind::NotAllowed,
+            format!("the store's own bucket is read only under {INCOMING_PREFIX}"),
+        ));
+    }
+    let _worker = call.land.workers.acquire().await.map_err(|_| stopping())?;
+    // Without a declared size the whole limit is held: the fetch's own `head` is the only
+    // other source and it is not shared with this bound.
+    let declared = object.size.unwrap_or_else(|| call.land.max_object_bytes());
+    call.land.refuse_large(declared)?;
+    let _held = call.land.hold_inflight(declared).await?;
+    let fetched = incoming::fetch(
+        call.durable,
+        key,
+        call.land.max_object_bytes(),
+        &call.landing,
+    )
+    .await
+    .map_err(|e| incoming_error(&e))?;
+    let path = fetched.path().to_path_buf();
+    let hashed = on_blocking({
+        let path = path.clone();
+        move || sha256_of(&path)
+    })
+    .await
+    .and_then(|hashed| hashed);
+    let (size, sha256) = match hashed {
+        Ok(hashed) => hashed,
+        Err(e) => {
+            if let Err(remove) = fetched.remove().await {
+                tracing::warn!(error = %remove, "a fetched incoming file could not be removed");
+            }
+            return Err(e);
+        }
+    };
+    let part = LandedPart {
+        upload_id: call.upload,
+        index,
+        path: path.clone(),
+        size,
+        sha256,
+    };
+    let named = name_and_hash(call, part).await;
+    if let Some(folder) = path.parent() {
+        // `fetch` made a folder of its own for the file; it is empty now.
+        let _ = tokio::fs::remove_dir(folder).await;
+    }
+    let (landing_key, imohash, sha256, size) = named?;
+    Ok(Landed {
+        bucket: object.bucket.clone(),
+        key: object.key.clone(),
+        etag: object.etag.trim_matches('"').to_owned(),
+        version_id: object.version_id.clone().filter(|v| !v.is_empty()),
+        landing_key,
+        extension: extension_of(key),
+        size,
+        imohash,
+        sha256,
+    })
+}
+
+/// The item error of a failed `incoming::fetch`. A refusal for size is `too_large`, as for any
+/// other object; every other refusal (a key of another form) is `not_allowed`.
+fn incoming_error(error: &StorageError) -> ItemError {
+    let kind = match error {
+        StorageError::NotFound { .. } => ErrorKind::NotFound,
+        StorageError::Refused { reason, .. } if reason.starts_with("larger than") => {
+            ErrorKind::TooLarge
+        }
+        StorageError::Refused { .. } => ErrorKind::NotAllowed,
+        _ => ErrorKind::Failed,
+    };
+    ItemError::new(kind, error.to_string())
 }
 
 /// Stream the body into one part file, hashing as it goes; a failure or an object bigger than the
@@ -553,6 +654,26 @@ mod tests {
         assert!(poll_immediate(&mut next).await.is_none());
         drop(big);
         assert!(poll_immediate(&mut next).await.is_some());
+    }
+
+    #[test]
+    fn a_failed_incoming_fetch_has_the_kind_of_its_cause() {
+        let refused = |reason| StorageError::Refused {
+            key: "k".into(),
+            reason,
+        };
+        // The size reason is the one `incoming::fetch` gives; the kind is told by its wording.
+        let size_reason = "larger than the size allowed for an upload";
+        let kind = |e: StorageError| incoming_error(&e).kind;
+        assert_eq!(kind(refused(size_reason)), ErrorKind::TooLarge);
+        assert_eq!(
+            kind(refused("not a direct upload's key")),
+            ErrorKind::NotAllowed
+        );
+        assert_eq!(
+            kind(StorageError::NotFound { key: "k".into() }),
+            ErrorKind::NotFound
+        );
     }
 
     #[test]

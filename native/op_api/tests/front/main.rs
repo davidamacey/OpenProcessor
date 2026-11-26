@@ -25,6 +25,8 @@ mod items;
 #[cfg(test)]
 mod land;
 #[cfg(test)]
+mod land_incoming;
+#[cfg(test)]
 mod land_store;
 #[cfg(test)]
 mod lifecycle;
@@ -50,6 +52,8 @@ mod photo_tracks;
 mod serving;
 #[cfg(test)]
 mod shape;
+#[cfg(test)]
+mod sidecar_bucket;
 #[cfg(test)]
 mod streaming;
 #[cfg(test)]
