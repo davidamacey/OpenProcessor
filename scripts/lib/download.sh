@@ -24,6 +24,10 @@ _DOWNLOAD_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${PROJECT_DIR:-$(dirname "$(dirname "$(dirname "${BASH_SOURCE[0]}")")")}"
 PYTORCH_MODELS_DIR="${PROJECT_DIR}/pytorch_models"
 
+# The commit of timm/MobileCLIP2-S2-OpenCLIP the weights are fetched at (read from the hub on
+# 26 Nov 2026), never `main`: the hub's branch moves, a commit does not.
+MOBILECLIP2_S2_REVISION="ac6b37c8fc40b62b623d09ed228a6f0c9bc29fe6"
+
 # Model sources (all public, no auth required)
 # Use -gA to ensure global scope when sourced from within a function
 declare -gA MODEL_SOURCES=(
@@ -43,7 +47,7 @@ declare -gA MODEL_SOURCES=(
     # is the older MobileCLIP v1 checkpoint and is incompatible with the
     # 'mobileclip2_s2' open_clip model config export_mobileclip_image_encoder.py
     # / export_mobileclip_text_encoder.py load.
-    ["mobileclip_s2.pt"]="https://huggingface.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/main/open_clip_pytorch_model.bin"
+    ["mobileclip_s2.pt"]="https://huggingface.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/${MOBILECLIP2_S2_REVISION}/open_clip_pytorch_model.bin"
 )
 
 # Model checksums for validation (sha256)

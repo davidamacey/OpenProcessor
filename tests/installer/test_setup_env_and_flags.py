@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -52,6 +53,7 @@ def test_vlm_tier_writes_the_catalog_keys(shimmed: Shimmed) -> None:
         if ln and not ln.startswith('#')
     )
     assert env['VLM_SERVED_MODEL_NAME'] == 'local-vlm'
+    assert re.fullmatch(r'[0-9a-f]{40}', env['VLM_REVISION'])
     assert env['OP_VLM_MODEL'] == 'local-vlm'
     assert env['OP_VLM_URL'] == 'http://vlm:8000/v1'
     assert env['VLM_IMAGE'] == lock['vlm_gemma4']

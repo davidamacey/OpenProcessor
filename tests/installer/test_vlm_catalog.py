@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 
 LIB = 'scripts/lib/vlm_catalog.sh'
 
@@ -83,6 +85,14 @@ def test_vlm_gpu_memory_utilization_gemma_on_48gb(bash) -> None:
 def test_vlm_catalog_field_hf_repo(bash) -> None:
     result = _run(bash, 'vlm_catalog_field gemma-4-e4b hf_repo')
     assert result.stdout.strip() == 'google/gemma-4-E4B-it'
+
+
+def test_vlm_catalog_field_revision_is_a_40_hex_commit_for_every_row(bash) -> None:
+    ids = _run(bash, 'vlm_catalog_ids').stdout.split()
+    assert ids
+    for catalog_id in ids:
+        rev = _run(bash, f'vlm_catalog_field {catalog_id} revision').stdout.strip()
+        assert re.fullmatch(r'[0-9a-f]{40}', rev), (catalog_id, rev)
 
 
 def test_vlm_catalog_field_unknown_id_fails(bash) -> None:

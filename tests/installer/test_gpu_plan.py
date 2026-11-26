@@ -494,8 +494,8 @@ def test_an_unsupported_crop_size_refuses_the_plan() -> None:
     assert 'PE_CROP_SIZE must be 224 or 336' in kv['refuse']
 
 
-def off_line(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> str:
-    """The `  OFF  ...` line print_gpu_plan prints for the plan these cards and tiers give."""
+def printed_plan(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> str:
+    """Everything print_gpu_plan prints for the plan these cards and tiers give."""
     lines = '\n'.join(f'{i} {t} {u}' for i, t, u in gpus)
     quoted = ' '.join(f"'{o}'" for o in opts)
     done = subprocess.run(
@@ -516,8 +516,14 @@ def off_line(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> s
         timeout=30,
     )
     assert done.returncode == 0, done.stderr
-    found = [ln for ln in done.stdout.splitlines() if ln.startswith('  OFF  ')]
-    assert len(found) == 1, done.stdout
+    return done.stdout
+
+
+def off_line(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> str:
+    """The `  OFF  ...` line print_gpu_plan prints for the plan these cards and tiers give."""
+    printed = printed_plan(gpus, tiers, *opts)
+    found = [ln for ln in printed.splitlines() if ln.startswith('  OFF  ')]
+    assert len(found) == 1, printed
     return found[0]
 
 
@@ -536,6 +542,110 @@ def test_the_off_line_names_every_tier_a_library_only_install_leaves_out() -> No
         assert item in line
     assert 'segmenter (tier off)' in line
     assert 'ocr' not in line
+
+
+@pytest.mark.parametrize(
+    ('tiers', 'gpus'),
+    [
+        ('core cropwright', [(0, gb(12), 0)]),
+        ('core cropwright render', [(0, gb(24), 0)]),
+        ('core cropwright render', [(0, 49140, 0)]),
+    ],
+)
+def test_the_off_line_names_what_core_cropwright_leaves_out(
+    tiers: str, gpus: list[tuple[int, int, int]]
+) -> None:
+    line = off_line(gpus, tiers, 'force=1')
+    for item in (
+        'curation (tier off)',
+        'segmenter (tier off)',
+        'vlm (tier off)',
+        'trainer (tier off)',
+    ):
+        assert item in line
+
+
+PROJECT_SERVICE_KEYS = (
+    'SEGMENTER_GPU_ID',
+    'SEGMENTER_INSTANCES',
+    'VLM_GPU_ID',
+    'VLM_CATALOG_ID',
+    'vlm_available_gb',
+    'OP_TRAIN_GPU_ORDER',
+)
+
+
+@pytest.mark.parametrize('card_gb', [12, 24, 48])
+def test_the_printed_plan_for_core_cropwright_render_has_no_project_service_line(
+    card_gb: int,
+) -> None:
+    printed = printed_plan([(0, gb(card_gb), 0)], 'core cropwright render', 'force=1')
+    for key in PROJECT_SERVICE_KEYS:
+        assert key not in printed, (key, printed)
+    assert 'TRITON_GPU_ID' in printed
+    assert 'GPU_PROFILE' in printed
+
+
+def test_the_printed_plan_names_a_project_service_only_when_its_tier_is_on() -> None:
+    cards = [(0, 49140, 0), (1, 49140, 0)]
+    everything = printed_plan(cards, 'core curation segmenter vlm trainer cropwright')
+    for key in PROJECT_SERVICE_KEYS:
+        assert key in everything, key
+    only_vlm = printed_plan(cards, 'core curation vlm')
+    assert 'VLM_GPU_ID' in only_vlm
+    assert 'SEGMENTER_GPU_ID' not in only_vlm
+    assert 'OP_TRAIN_GPU_ORDER' not in only_vlm
+
+
+def _mem_lines(printed: str) -> dict[str, str]:
+    rows = [ln[len('  MEM  ') :] for ln in printed.splitlines() if ln.startswith('  MEM  ')]
+    return {r.split(':', 1)[0]: r.split(':', 1)[1].strip() for r in rows}
+
+
+def _table(call: str) -> str:
+    """What the installer's own table function answers (no second copy of the numbers here)."""
+    done = subprocess.run(
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {call}'],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return done.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ('card_gb', 'profile'), [(12, 'small'), (24, 'standard'), (48, 'standard')]
+)
+def test_the_planned_memory_lines_equal_the_tables(card_gb: int, profile: str) -> None:
+    mem = _mem_lines(printed_plan([(0, gb(card_gb), 0)], 'core cropwright render', 'force=1'))
+    triton_gb = _table(f'_triton_need_gb {profile}')
+    pe_gb = _table('pe_need_gb 224')
+    region, pool, _budget, lanes, _workers = _table(
+        f'_frame_engine_sizes_for_profile {profile}'
+    ).split()
+    assert mem['Triton models'] == f'{triton_gb} GB on GPU 0 (profile {profile})'
+    assert mem['PE encoders'] == f'{pe_gb} GB on each Triton card'
+    assert mem['Frame engine'] == (
+        f'region {region} MiB, pool {pool} MiB, {lanes} decode lane(s) on GPU 0'
+    )
+    assert set(mem) == {'Triton models', 'PE encoders', 'Frame engine'}
+
+
+def test_the_minimal_profile_has_no_pe_encoder_memory_line() -> None:
+    mem = _mem_lines(printed_plan([(0, gb(10), 0)], 'core cropwright'))
+    assert 'PE encoders' not in mem
+    assert mem['Triton models'].startswith('8 GB on GPU 0')
+
+
+def test_the_vlm_memory_line_appears_with_its_tier_from_the_catalog() -> None:
+    cards = [(0, 49140, 0), (1, 49140, 0)]
+    printed = printed_plan(cards, 'core curation vlm')
+    vram = _table(f'source "{LIB}"; vlm_catalog_field gemma-4-e4b vram_gb')
+    gpu = re.search(r'^  VLM_GPU_ID\s+(\d+)$', printed, re.MULTILINE)
+    assert gpu, printed
+    assert _mem_lines(printed)['VLM'] == f'about {vram} GB on GPU {gpu.group(1)} (gemma-4-e4b)'
+    assert 'VLM' not in _mem_lines(printed_plan(cards, 'core cropwright'))
 
 
 def test_the_off_line_says_nothing_only_with_every_tier_on() -> None:

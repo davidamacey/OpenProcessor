@@ -65,3 +65,49 @@ def test_gpu_plan_budgets_the_336_crop_encoder_at_its_own_figure(
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert done.returncode == 0, done.stderr
     assert 'PE encoders (frame + crop, about 2560 MiB per card)' in done.stdout
+
+
+PROJECT_KEYS = ('SEGMENTER_GPU_ID', 'VLM_GPU_ID', 'OP_TRAIN_GPU_ORDER')
+
+
+def test_gpu_plan_of_a_library_only_install_places_no_project_service(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.gpus(TWO_A6000)
+    set_env(inst, COMPOSE_PROFILES='cropwright,render', VLM_CATALOG_ID='qwen3-vl-4b')
+    done = cli(shimmed, inst, 'gpu', 'plan')
+    assert done.returncode == 0, done.stderr
+    for key in PROJECT_KEYS:
+        assert f'{key}=' not in done.stdout, key
+    assert 'VLM (' not in done.stdout
+    assert 'TRITON_GPU_ID=' in done.stdout
+    assert 'Triton models (profile' in done.stdout
+
+
+def test_gpu_plan_names_a_project_service_when_its_profile_is_on(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.gpus(TWO_A6000)
+    set_env(
+        inst,
+        COMPOSE_PROFILES='curation,segmenter,vlm,training,cropwright',
+        VLM_CATALOG_ID='qwen3-vl-4b',
+        VLM_GPU_ID='0',
+        OP_TRAIN_GPU_ORDER='2',
+    )
+    done = cli(shimmed, inst, 'gpu', 'plan')
+    assert done.returncode == 0, done.stderr
+    for key in PROJECT_KEYS:
+        assert f'{key}=' in done.stdout, key
+    assert 'VLM (qwen3-vl-4b): about ' in done.stdout
+    assert ' GB on GPU 0' in done.stdout
+
+
+def test_gpu_plan_states_the_triton_models_planned_on_the_primary_card(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.gpus(TWO_A6000)
+    set_env(inst, TRITON_GPU_ID='2', GPU_PROFILE='full')
+    done = cli(shimmed, inst, 'gpu', 'plan')
+    assert done.returncode == 0, done.stderr
+    assert 'Triton models (profile full): about 17408 MiB on GPU 2' in done.stdout

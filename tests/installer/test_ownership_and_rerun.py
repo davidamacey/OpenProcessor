@@ -548,7 +548,9 @@ def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: 
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'segmenter=0' in again.stdout
-    assert re.search(r'SEGMENTER_GPU_ID\s+0\b', again.stdout), again.stdout[-2500:]
+    # The tier is off, so the printed plan has no segmenter line (it names it as off); the placement is kept in .env.
+    assert not re.search(r'SEGMENTER_GPU_ID\s', again.stdout), again.stdout[-2500:]
+    assert 'segmenter (tier off)' in again.stdout
     assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
 
 

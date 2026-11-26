@@ -75,7 +75,10 @@ _gpu_plan_placement() {
         && _compose_service_running "${project:-openprocessor}" triton-server; then
         running=1
     fi
-    case "$(_env_value GPU_PROFILE)" in
+    local profile
+    profile="$(_env_value GPU_PROFILE)"
+    profile="${profile:-standard}"
+    case "$profile" in
         minimal) primary_mib=8192 ;;
         small) primary_mib=10240 ;;
         full) primary_mib=17408 ;;
@@ -93,6 +96,7 @@ _gpu_plan_placement() {
         esac
     done <<< "$out"
     echo "  every other Triton model runs on the primary card (the lowest id in TRITON_GPU_ID)"
+    echo "  Triton models (profile ${profile}): about ${primary_mib} MiB on GPU $(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
     _gpu_plan_decode "$ids" "$table" "$running" "$primary_mib"
     return "$rc"
 }
@@ -123,16 +127,35 @@ _gpu_plan_decode() {
     done <<< "$table"
 }
 
+# The local VLM's planned card memory (the catalog's vram_gb budget), only with the vlm profile on.
+_gpu_plan_vlm_line() {
+    local id vram
+    [[ "$1" == *,vlm,* ]] || return 0
+    id="$(_env_value VLM_CATALOG_ID)"
+    [[ -n "$id" ]] || return 0
+    vram="$(vlm_catalog_field "$id" vram_gb)" || return 0
+    echo "  VLM (${id}): about ${vram} GB on GPU $(_env_value VLM_GPU_ID)"
+}
+
 cmd_gpu() {
     local sub="${1:-plan}"
     case "$sub" in
         plan)
             log_step "GPU plan (from .env)"
-            for key in TRITON_GPU_ID FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID GPU_PROFILE; do
+            # A project service is placed only when its compose profile is on (COMPOSE_PROFILES).
+            local profiles
+            profiles=",$(_env_value COMPOSE_PROFILES),"
+            for key in TRITON_GPU_ID FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER EVALUATOR_GPU_ID MEDIA_GPU_ID GPU_PROFILE; do
                 local value
+                case "$key" in
+                    SEGMENTER_GPU_ID) [[ "$profiles" == *,segmenter,* ]] || continue ;;
+                    VLM_GPU_ID) [[ "$profiles" == *,vlm,* ]] || continue ;;
+                    OP_TRAIN_GPU_ORDER) [[ "$profiles" == *,training,* ]] || continue ;;
+                esac
                 value="$(_env_value "$key")"
                 echo "  ${key}=${value:-<unset>}"
             done
+            _gpu_plan_vlm_line "$profiles"
             _gpu_plan_placement
             ;;
         *)

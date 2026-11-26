@@ -396,12 +396,12 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
-      - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
       # -- the worker resolves item paths against the same root the API used
@@ -470,6 +470,8 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      # 1 (installer --offline-models): no model call reaches the hub; the cache above is all it reads.
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       # Project delete soft-deletes the project's MLflow experiment over
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
@@ -1383,9 +1385,9 @@ services:
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
     volumes:
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
-      - ./cache/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -1436,8 +1438,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ./pytorch_models:/app/pytorch_models
-      - ./cache/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -1964,7 +1966,7 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${SEGMENTER_PORT:-4611}:8000"  # Segmentation HTTP API
     volumes:
-      - ./cache/huggingface:/home/appuser/.cache/huggingface  # ST-2: nvme-backed HF cache (appuser, matches api)
+      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # ST-2: nvme-backed HF cache (appuser, matches api)
     environment:
       # SEGMENTER_LISTEN_PORT is the container's own uvicorn bind port and
       # is intentionally NOT the same name as SEGMENTER_PORT (the host-side
@@ -1977,6 +1979,7 @@ services:
       # Gated weights: the service boots and logs a warning without a
       # token, then fails the download. Set HF_TOKEN in .env.
       - HF_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - SEGMENTER_DEVICE=${SEGMENTER_DEVICE:-cuda:0}
       - SEGMENTER_INSTANCES=${SEGMENTER_INSTANCES:-2}
       - SEGMENTER_SHARED_WEIGHTS=${SEGMENTER_SHARED_WEIGHTS:-1}
@@ -2187,10 +2190,15 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${VLM_PORT:-4612}:8000"
     volumes:
-      - ./cache/vllm:/root/.cache/huggingface
+      - ${OP_MODEL_CACHE_DIR:-./cache}/vllm:/root/.cache/huggingface
     environment:
       - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - VLM_MODEL=${VLM_MODEL:-google/gemma-4-E4B-it}
+      # The model is always served at a pinned commit (examples/vlm/catalog.tsv `revision`; the
+      # installer and `openprocessor vlm use` write it with VLM_MODEL). The default is the default
+      # model's row (tests/compose/test_vlm_service_command.py keeps them equal).
+      - VLM_REVISION=${VLM_REVISION:-4ecc2ba63bcac23ba4a767fc87025b1450f84c9c}
       - VLM_SERVED_MODEL_NAME=${VLM_SERVED_MODEL_NAME:-gemma-4-e4b}
       - VLM_DTYPE=${VLM_DTYPE:-bfloat16}
       - VLM_MAX_MODEL_LEN=${VLM_MAX_MODEL_LEN:-16384}
@@ -2216,6 +2224,7 @@ services:
       - >-
         exec python3 -m vllm.entrypoints.openai.api_server
         --model="$${VLM_MODEL}"
+        --revision="$${VLM_REVISION}"
         --served-model-name="$${VLM_SERVED_MODEL_NAME}"
         --dtype="$${VLM_DTYPE}"
         --max-model-len="$${VLM_MAX_MODEL_LEN}"

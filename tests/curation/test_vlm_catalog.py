@@ -4,6 +4,7 @@ the same rows and that the catalog contains what the docs promise."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -68,6 +69,7 @@ def test_bash_and_python_see_the_same_ids_in_the_same_order() -> None:
         ('reasoning_parser', 'reasoning_parser'),
         ('chat_template', 'chat_template'),
         ('extra_args', 'extra_args'),
+        ('revision', 'revision'),
     ],
 )
 def test_every_field_bash_reads_matches_what_python_reads(field: str, attr: str) -> None:
@@ -104,6 +106,23 @@ def test_only_permissive_ungated_models_are_listed_and_tested_rows_are_measured(
     assert default.reasoning_parser == 'gemma4'
     assert default.chat_template.endswith('tool_chat_template_gemma4.jinja')
     assert default.text_reading_verified is True
+
+
+def test_every_row_pins_a_40_hex_commit_never_a_branch() -> None:
+    for entry in load_catalog():
+        assert re.fullmatch(r'[0-9a-f]{40}', entry.revision), (entry.id, entry.revision)
+
+
+@pytest.mark.parametrize('bad', ['', 'main', 'abc123', 'A' * 40, '0' * 39])
+def test_a_blank_short_or_branch_revision_is_refused(tmp_path: Path, bad: str) -> None:
+    lines = [ln for ln in DEFAULT_CATALOG_PATH.read_text().splitlines() if not ln.startswith('#')]
+    header = lines[0].split('\t')
+    row = lines[1].split('\t')
+    row[header.index('revision')] = bad
+    broken = tmp_path / 'catalog.tsv'
+    broken.write_text('\n'.join([lines[0], '\t'.join(row)]) + '\n')
+    with pytest.raises(ValueError, match='revision'):
+        load_catalog(broken)
 
 
 def test_a_catalog_missing_a_column_is_refused(tmp_path: Path) -> None:
