@@ -22,6 +22,7 @@ from fixtures.contract import job
 
 # The shared library stub sits beside this file; the audit loads this module as `library.calendar_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from encoder_stub import serve_encoder
 from fixtures.wire import library_model
 from stub_data import LIBRARY_PREFIX, serve_library
 from stub_places_search import suggestions
@@ -199,6 +200,7 @@ def serve_calendar(
     _serve_matches(stub, data)
     _serve_events(stub, data)
     _serve_settings(stub, data)
+    serve_encoder(stub)
     return data
 
 
