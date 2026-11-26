@@ -1,11 +1,15 @@
 """The shipped set of meanings (``examples/meanings/default.json``).
 
-Source of the numbers: run R8's per-word thresholds, one file per encoder
+Source of the numbers of the event kinds and of mountains: run R8's per-word thresholds, one file per encoder
 (``artifacts_local/research/R8/arm_a_pe_core_l14_336.json`` and ``arm_a_mobileclip2_s2.json``, key
 ``thresholds``) and its vocabulary (``scripts/research/title_model/scene_vocabulary.json``, ``words[].phrases``).
 The pairs below are copied from those files; the build never reads them. Run R9 was not run: a meaning
 whose name is not a word of that vocabulary has no number of its own and is judged by the encoder's phrase
 floor. A group-mode meaning's group number is R8's number as well: it was not measured for groups.
+
+The PE numbers of snow, sunset, forest, water and pets are not R8's: they were measured on the meaning's
+whole phrase set as the product applies it (``scripts/bench/library_eval_meaning_threshold.py``, reports in
+``artifacts_local/research/meanings_2026-11-26/``); their MobileCLIP numbers (snow, sunset, forest) are R8's.
 """
 
 from __future__ import annotations
@@ -32,13 +36,9 @@ NAMES = {
 
 # name -> (R8 word, R8 phrase, PE number, MobileCLIP number)
 MEASURED = {
-    'snow': ('snow', 'a photo of a snowy landscape', 0.12282095849514008, 0.1585278958082199),
-    'sunset': (
-        'sunset', 'a photo of a sunset over the horizon', 0.17316797375679016, 0.19032210111618042,
-    ),
-    'forest': (
-        'forest', 'a photo of a forest with tall trees', 0.1411353349685669, 0.18608064949512482,
-    ),
+    'snow': ('snow', 'a photo of a snowy landscape', 0.14, 0.1585278958082199),
+    'sunset': ('sunset', 'a photo of a sunset over the horizon', 0.20, 0.19032210111618042),
+    'forest': ('forest', 'a photo of a forest with tall trees', 0.20, 0.18608064949512482),
     'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24816271662712097),
     'hiking': (
         'hiking', 'a photo of people hiking on a trail', 0.20213092863559723, 0.2415863424539566,
@@ -54,6 +54,16 @@ MEASURED = {
         0.2689524292945862,
     ),
 }  # fmt: skip
+
+
+# measured on the whole phrase set, PE only (MobileCLIP uses the phrase floor)
+PE_ONLY_MEASURED = {'water': 0.20, 'pets': 0.185}
+
+SNOW_PHRASES = [
+    'a photo of a snowy landscape',
+    'snow covering trees and the ground in winter',
+    'people skiing or snowboarding on a snowy slope',
+]
 
 
 @pytest.fixture(scope='module')
@@ -96,6 +106,18 @@ def test_a_meaning_named_like_an_r8_word_has_r8s_number_for_each_encoder(body, n
     assert entry.phrases[0] == phrase
 
 
+def test_snow_has_no_phrase_that_scores_streets_and_roads(body) -> None:
+    assert _by_name(body)['snow'].phrases == SNOW_PHRASES
+
+
+@pytest.mark.parametrize('name', sorted(PE_ONLY_MEASURED))
+def test_water_and_pets_carry_a_pe_number_measured_on_their_phrase_set(body, name: str) -> None:
+    entry = _by_name(body)[name]
+    assert set(entry.thresholds) == {PE}
+    assert entry.thresholds[PE].photo == PE_ONLY_MEASURED[name]
+    assert entry.thresholds[PE].group is None
+
+
 UTILITY_PE_THRESHOLD = (
     0.1665  # utility-eval/1 on COCO val2017 + utility photos, held-out half, precision >= 0.90
 )
@@ -112,8 +134,12 @@ def test_the_utility_meanings_carry_the_measured_pe_threshold_and_no_mobileclip_
 
 
 def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
-    others = [m for m in body.meanings if m.name not in MEASURED and m.kind != 'utility']
-    assert len(others) == 18
+    others = [
+        m
+        for m in body.meanings
+        if m.name not in MEASURED and m.name not in PE_ONLY_MEASURED and m.kind != 'utility'
+    ]
+    assert len(others) == 16
     assert all(m.thresholds == {} for m in others)
     assert {'city', 'party'} <= {m.name for m in others}
 
@@ -142,7 +168,7 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
         assert city.source == 'phrase_floor'
         assert city.photo == phrase_floor(model)
         assert snow.source == 'measured'
-        assert document.n_not_measured(body, model) == (18 if model == PE else 23)
+        assert document.n_not_measured(body, model) == (16 if model == PE else 23)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:

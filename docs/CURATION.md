@@ -1145,9 +1145,14 @@ build has not looked at yet, is kept out of created outputs (memories, featured 
 
 A library with no document starts from the shipped set, `examples/meanings/default.json`: 33 things
 (18 events and activities, 6 themes, 5 documents and screenshots, 4 settings) with phrases of our own.
-Where a thing is named like a word of the title research (snow, sunset, forest, mountains, hiking,
-camping, cycling, concert, wedding, birthday) it carries that research's measured threshold for each
-image model that has one. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
+Where a thing is named like a word of the title research (mountains, hiking, camping, cycling,
+concert, wedding, birthday) it carries that research's measured threshold for each image model that
+has one. Snow, sunset, forest, water and pets carry a PE threshold measured on the thing's whole
+phrase set as the product applies it (`scripts/bench/library_eval_meaning_threshold.py`, public COCO
+caption truth, held-out half; snow 0.14, pets 0.185). Sunset, forest and water are set to 0.20: the
+public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
+did not accept the caption truth, so they match few photos until a larger labelled set measures
+them. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
 not measured. Only `pets` has a guard (a detected cat, dog, bird or horse). The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
 with it; after that the library edits its own copy.
