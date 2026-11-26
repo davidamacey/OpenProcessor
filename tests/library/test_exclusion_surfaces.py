@@ -158,7 +158,7 @@ async def test_a_hidden_photo_has_no_place_in_a_list(world: dict[str, Any]) -> N
     await create_person_rule(world, 'hide')
     async with async_session_factory()() as session:
         around = await timeline.neighbours(session, world['project'], hidden, NeighboursQuery())
-    assert (around.position, around.previous_image_id, around.next_image_id) == (None, None, None)
+    assert (around.position, around.before, around.after) == (None, [], [])
     assert around.total == PHOTOS - 2
     async with async_session_factory()() as session:
         with pytest.raises(timeline.PhotoNotInLibraryError):

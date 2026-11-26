@@ -4,6 +4,7 @@ tests stub the reads and check what is made of them; the database tests are in `
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -11,9 +12,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from src.db.queries.library_filter import ORDERS
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_organise import NeighboursQuery
+from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
 from src.services.library import neighbours, search, timeline
 
 
@@ -46,6 +48,14 @@ def test_the_neighbour_query_takes_the_order_and_the_search_terms() -> None:
     assert (q.context, q.q, q.order, q.example_image_id) == ('search', 'beach', 'added', None)
     with pytest.raises(ValueError, match='order'):
         NeighboursQuery(order='alphabetical')
+
+
+def test_the_reach_is_one_by_default_and_bounded() -> None:
+    assert NeighboursQuery().reach == 1
+    assert NeighboursQuery(reach=MAX_REACH).reach == MAX_REACH
+    for bad in (0, -1, MAX_REACH + 1):
+        with pytest.raises(ValueError, match='reach'):
+            NeighboursQuery(reach=bad)
 
 
 def _ranked(monkeypatch: pytest.MonkeyPatch, keys: list[int], *, bounded: bool = False) -> None:
@@ -88,9 +98,26 @@ async def test_a_search_steps_through_its_ranked_list(
     got = await search.search_neighbours(
         SESSION, PROJECT, WIRE[own], NeighboursQuery(context='search', q='beach'), ENCODER
     )
-    assert got.previous_image_id == (None if previous is None else WIRE[previous])
-    assert got.next_image_id == (None if following is None else WIRE[following])
+    assert got.before == ([] if previous is None else [WIRE[previous]])
+    assert got.after == ([] if following is None else [WIRE[following]])
     assert (got.position, got.total, got.total_capped) == (position, 3, False)
+
+
+@pytest.mark.asyncio
+async def test_a_search_serves_the_window_from_one_ranking(monkeypatch: pytest.MonkeyPatch) -> None:
+    ranked_calls: list[int] = []
+    _ranked(monkeypatch, [10, 20, 30, 40])
+    inner = search._ranked_in
+
+    async def counted(*a: Any, **k: Any) -> Any:
+        ranked_calls.append(1)
+        return await inner(*a, **k)
+
+    monkeypatch.setattr(search, '_ranked_in', counted)
+    q = NeighboursQuery(context='search', q='beach', reach=3)
+    got = await search.search_neighbours(SESSION, PROJECT, WIRE[30], q, ENCODER)
+    assert (got.before, got.after, got.position) == ([WIRE[20], WIRE[10]], [WIRE[40]], 2)
+    assert len(ranked_calls) == 1
 
 
 @pytest.mark.asyncio
@@ -101,12 +128,7 @@ async def test_a_photo_the_search_leaves_out_has_no_neighbours(
     got = await search.search_neighbours(
         SESSION, PROJECT, WIRE[40], NeighboursQuery(context='search', q='beach'), ENCODER
     )
-    assert (got.previous_image_id, got.next_image_id, got.position, got.total) == (
-        None,
-        None,
-        None,
-        2,
-    )
+    assert (got.before, got.after, got.position, got.total) == ([], [], None, 2)
 
 
 @pytest.mark.asyncio
@@ -161,13 +183,21 @@ async def test_a_track_steps_through_the_photos_taken_along_it(
 ) -> None:
     seen = _track(monkeypatch, [10, 20, 30])
     track = uuid.uuid4()
-    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[20], to_wire(track))
-    assert (got.previous_image_id, got.next_image_id, got.position) == (WIRE[10], WIRE[30], 1)
+    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[20], to_wire(track), 1)
+    assert (got.before, got.after, got.position) == ([WIRE[10]], [WIRE[30]], 1)
     assert (got.total, got.total_capped) == (3, False)
     assert seen['track'] == track
     assert seen['along']['box'] == (1.0, 2.0, 3.0, 4.0)  # the box and span of the track's own page
-    ends = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(track))
-    assert (ends.previous_image_id, ends.position) == (None, 0)
+    ends = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(track), 1)
+    assert (ends.before, ends.position) == ([], 0)
+
+
+@pytest.mark.asyncio
+async def test_a_track_serves_the_whole_reach_in_one_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _track(monkeypatch, [10, 20, 30, 40])
+    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[30], to_wire(uuid.uuid4()), 5)
+    assert (got.before, got.after) == ([WIRE[20], WIRE[10]], [WIRE[40]])
+    assert len(seen) == 2  # the track and its photos, each read once
 
 
 @pytest.mark.asyncio
@@ -175,20 +205,15 @@ async def test_a_photo_taken_elsewhere_has_no_place_on_the_track(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _track(monkeypatch, [10, 20])
-    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[40], to_wire(uuid.uuid4()))
-    assert (got.previous_image_id, got.next_image_id, got.position, got.total) == (
-        None,
-        None,
-        None,
-        2,
-    )
+    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[40], to_wire(uuid.uuid4()), 3)
+    assert (got.before, got.after, got.position, got.total) == ([], [], None, 2)
 
 
 @pytest.mark.asyncio
 async def test_a_full_track_list_says_there_may_be_more(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(neighbours, 'PHOTOS_ALONG_MAX', 2)
     _track(monkeypatch, [10, 20])
-    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(uuid.uuid4()))
+    got = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(uuid.uuid4()), 1)
     assert (got.total, got.total_capped) == (2, True)
 
 
@@ -198,11 +223,11 @@ async def test_a_track_the_library_does_not_hold_is_refused(
 ) -> None:
     _track(monkeypatch, [], found=False)
     with pytest.raises(ValueError, match='not in this library'):
-        await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(uuid.uuid4()))
+        await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(uuid.uuid4()), 1)
     with pytest.raises(ValueError, match='is not a track id'):
-        await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], 'nope')
+        await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], 'nope', 1)
     with pytest.raises(timeline.PhotoNotInLibraryError):
-        await neighbours.track_neighbours(SESSION, PROJECT, 'nope', to_wire(uuid.uuid4()))
+        await neighbours.track_neighbours(SESSION, PROJECT, 'nope', to_wire(uuid.uuid4()), 1)
 
 
 @pytest.mark.asyncio
@@ -214,8 +239,8 @@ async def test_the_context_names_the_reader(monkeypatch: pytest.MonkeyPatch) -> 
         calls.append('search')
         return answer
 
-    async def by_track(_s: Any, _p: Any, _i: str, track_id: str) -> Any:
-        calls.append(f'track:{track_id}')
+    async def by_track(_s: Any, _p: Any, _i: str, track_id: str, reach: int) -> Any:
+        calls.append(f'track:{track_id}:{reach}')
         return answer
 
     async def by_filter(*_a: Any) -> Any:
@@ -227,9 +252,9 @@ async def test_the_context_names_the_reader(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(neighbours.timeline, 'neighbours', by_filter)
     for context in ('search', 'track:abc', 'timeline', 'smart_album:x'):
         await neighbours.neighbours(
-            SESSION, PROJECT, 'i', NeighboursQuery(context=context), ENCODER
+            SESSION, PROJECT, 'i', NeighboursQuery(context=context, reach=7), ENCODER
         )
-    assert calls == ['search', 'track:abc', 'timeline', 'timeline']
+    assert calls == ['search', 'track:abc:7', 'timeline', 'timeline']
 
 
 def test_a_context_no_reader_knows_is_refused() -> None:
@@ -237,3 +262,58 @@ def test_a_context_no_reader_knows_is_refused() -> None:
     for context in ('search:token', 'album:7', 'track'):
         with pytest.raises(ValueError, match='is not one of'):
             timeline.context_spec(context, f)
+
+
+class _Rows:
+    def __init__(self, keys: list[int]) -> None:
+        self._keys = keys
+
+    def all(self) -> list[tuple[int, ...]]:
+        return [(k,) for k in self._keys]
+
+
+class _RecordingSession:
+    """Answers each read of the rows before a photo from ``segments`` in turn, and records it."""
+
+    def __init__(self, segments: list[list[int]]) -> None:
+        self._segments = segments
+        self.sql: list[str] = []
+        self.params: list[dict[str, Any]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> _Rows:
+        self.sql.append(str(statement))
+        self.params.append(params)
+        return _Rows(self._segments[len(self.sql) - 1][: params['reach']])
+
+
+def _built() -> Any:
+    sort = ORDERS['taken'].sort
+    return SimpleNamespace(
+        where=('s.project_id = :p',), params={'p': 1}, sort=sort, segments=('v', 'n')
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_photos_before_a_dated_one_are_one_statement_with_the_reach_as_limit() -> None:
+    session = _RecordingSession([[5, 4, 3]])
+    got = await timeline._before(session, _built(), [dt.datetime(2020, 1, 1, tzinfo=dt.UTC), 99], 3)  # type: ignore[arg-type]
+    assert got == [5, 4, 3]
+    assert len(session.sql) == 1
+    assert session.params[0]['reach'] == 3
+    assert 'LIMIT :reach' in session.sql[0]
+
+
+@pytest.mark.asyncio
+async def test_the_photos_before_an_undated_one_continue_into_the_dated_segment() -> None:
+    session = _RecordingSession([[9, 8], [7, 6, 5]])
+    got = await timeline._before(session, _built(), [None, 99], 4)  # type: ignore[arg-type]
+    assert got == [9, 8, 7, 6]
+    assert [p['reach'] for p in session.params] == [4, 2]  # the second read takes only what is left
+
+
+@pytest.mark.asyncio
+async def test_a_full_undated_read_stops_before_the_dated_segment() -> None:
+    session = _RecordingSession([[9, 8, 7]])
+    got = await timeline._before(session, _built(), [None, 99], 3)  # type: ignore[arg-type]
+    assert got == [9, 8, 7]
+    assert len(session.sql) == 1

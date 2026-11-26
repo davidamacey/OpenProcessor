@@ -105,7 +105,7 @@ describe('the order and the words of a list ride in the address', () => {
   it('keeps the words of a search beside its filter, so the viewer walks the ranked results', () => {
     const search = {
       context: 'search',
-      q: 'red car',
+      q: 'red umbrella',
       filter: { ...NO_FILTER, place: ['country:PT'] },
     };
     const href = photoHref('p1', search, 'holiday');
@@ -123,18 +123,22 @@ describe('the order and the words of a list ride in the address', () => {
 
 describe('neighboursQuery', () => {
   it('is the filter with the context, as the route reads it', () => {
-    expect(neighboursQuery({ context: 'timeline', filter: NO_FILTER })).toEqual({
+    expect(neighboursQuery({ context: 'timeline', filter: NO_FILTER }, 3)).toEqual({
       ...NO_FILTER,
       context: 'timeline',
       order: 'taken',
       q: null,
       example_image_id: null,
+      reach: 3,
     });
   });
 
   it('asks for the order and the words of the list', () => {
     expect(
-      neighboursQuery({ context: 'search', filter: NO_FILTER, order: 'added', q: 'dog' }),
+      neighboursQuery(
+        { context: 'search', filter: NO_FILTER, order: 'added', q: 'dog' },
+        1,
+      ),
     ).toMatchObject({ context: 'search', order: 'added', q: 'dog' });
   });
 });

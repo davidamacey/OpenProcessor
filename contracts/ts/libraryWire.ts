@@ -1281,6 +1281,7 @@ export interface NeighboursQuery {
   trip: string[] | null;
   context: string;
   order: string;
+  reach: number;
 }
 
 export interface NewProject {
@@ -1494,8 +1495,8 @@ export interface PhotoMeaningsQuery {
 }
 
 export interface PhotoNeighbours {
-  previous_image_id: string | null;
-  next_image_id: string | null;
+  before: string[];
+  after: string[];
   position: number | null;
   total: number;
   total_capped: boolean;

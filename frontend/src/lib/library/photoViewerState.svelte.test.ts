@@ -6,29 +6,36 @@ vi.mock('$lib/api_libraryMetadata', () => ({
   photoThumbnailUrl: (id: string) => `/t/${id}`,
 }));
 import { getPhotoDetail, getPhotoNeighbours } from '$lib/api_libraryMetadata';
+import { MAX_NEIGHBOUR_REACH } from '$lib/library/neighbourWindow';
 import { PhotoViewerState, STRIP_REACH } from '$lib/library/photoViewerState.svelte';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
 const CTX = { context: 'timeline', filter: NO_FILTER };
 
-/** A context of photos p0..p9 in the served order: the neighbours route answers from it. */
+/** What the neighbours route answers for `id` in the served list `list`: `reach` each side. */
+function answer(list: string[], id: string, reach: number) {
+  const i = list.indexOf(id);
+  return {
+    before: list.slice(Math.max(0, i - reach), i).reverse(),
+    after: list.slice(i + 1, i + 1 + reach),
+    position: i,
+    total: list.length,
+    total_capped: false,
+    total_unknown: false,
+  } as never;
+}
+
+/** A context of photos in the served order: the neighbours route answers from it. */
 function serveContext(ids: string[]): void {
   vi.mocked(getPhotoDetail).mockImplementation(
     async (id: string) => ({ image_id: id, preview_url: `/p/${id}` }) as never,
   );
-  vi.mocked(getPhotoNeighbours).mockImplementation(async (id: string) => {
-    const i = ids.indexOf(id);
-    return {
-      previous_image_id: ids[i - 1] ?? null,
-      next_image_id: ids[i + 1] ?? null,
-      position: i,
-      total: ids.length,
-      total_capped: false,
-      total_unknown: false,
-    };
-  });
+  vi.mocked(getPhotoNeighbours).mockImplementation(async (id, query) =>
+    answer(ids, id, query.reach),
+  );
 }
 const IDS = Array.from({ length: 10 }, (_, i) => `p${i}`);
+const reads = () => vi.mocked(getPhotoNeighbours).mock.calls;
 
 afterEach(() => vi.resetAllMocks());
 
@@ -45,49 +52,94 @@ describe('PhotoViewerState', () => {
     expect(s.total).toBe(10);
   });
 
-  it('builds a filmstrip around the photo from the served neighbours, a bounded reach each way', async () => {
+  it('builds a filmstrip around the photo from one read, a bounded reach each way', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await s.show('p5', CTX);
-    await vi.waitFor(() =>
-      expect(s.strip.map((t) => t.id)).toEqual(
-        IDS.slice(5 - STRIP_REACH, 5 + STRIP_REACH + 1),
-      ),
+    expect(s.strip.map((t) => t.id)).toEqual(
+      IDS.slice(5 - STRIP_REACH, 5 + STRIP_REACH + 1),
     );
+    expect(reads()).toHaveLength(1);
   });
 
-  it('widens the strip when its measured width fits more, reading only the photos it lacks', async () => {
+  it('opens a photo with one neighbours read for a 13-tile strip', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    serveContext(ids);
+    const s = new PhotoViewerState();
+    s.setReach(6);
+    await s.show('p15', CTX);
+    expect(s.strip.map((t) => t.id)).toEqual(ids.slice(9, 22));
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0]?.[1]).toMatchObject({ reach: 6 });
+  });
+
+  it('widens the strip with one read when its measured width fits more', async () => {
     const ids = Array.from({ length: 30 }, (_, i) => `p${i}`);
     serveContext(ids);
     const s = new PhotoViewerState();
     await s.show('p15', CTX);
-    await vi.waitFor(() => expect(s.strip.length).toBe(2 * STRIP_REACH + 1));
+    expect(s.strip.length).toBe(2 * STRIP_REACH + 1);
     vi.mocked(getPhotoNeighbours).mockClear();
     s.setReach(6);
     await vi.waitFor(() => expect(s.strip.map((t) => t.id)).toEqual(ids.slice(9, 22)));
-    const read = vi.mocked(getPhotoNeighbours).mock.calls.map((c) => c[0]);
-    expect(read.sort()).toEqual(['p10', 'p11', 'p19', 'p20', 'p21', 'p9']);
+    expect(reads().map((c) => [c[0], c[1].reach])).toEqual([['p15', 6]]);
   });
 
-  it('stepping on reads only the new edge of the strip', async () => {
+  it('narrowing the strip reads nothing', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    s.setReach(4);
+    await s.show('p5', CTX);
+    vi.mocked(getPhotoNeighbours).mockClear();
+    s.setReach(2);
+    expect(s.strip.map((t) => t.id)).toEqual(['p3', 'p4', 'p5', 'p6', 'p7']);
+    expect(reads()).toHaveLength(0);
+  });
+
+  it('a width measured while the photo is still being read widens the strip once that read is in', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    serveContext(ids);
+    const s = new PhotoViewerState();
+    const opening = s.show('p15', CTX);
+    s.setReach(6);
+    await opening;
+    expect(s.strip.map((t) => t.id)).toEqual(ids.slice(9, 22));
+    expect(reads().map((c) => c[1].reach)).toEqual([STRIP_REACH, 6]);
+  });
+
+  it('never asks for more than the route allows, and says so by the reach it holds', async () => {
+    const ids = Array.from({ length: 80 }, (_, i) => `p${i}`);
+    serveContext(ids);
+    const s = new PhotoViewerState();
+    s.setReach(40);
+    expect(s.reach).toBe(MAX_NEIGHBOUR_REACH);
+    await s.show('p40', CTX);
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0]?.[1].reach).toBe(MAX_NEIGHBOUR_REACH);
+    expect(s.strip).toHaveLength(2 * MAX_NEIGHBOUR_REACH + 1);
+  });
+
+  it('stepping on is answered from the window at once and reads one window for the new edge', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await s.show('p5', CTX);
-    await vi.waitFor(() => expect(s.strip.length).toBe(2 * STRIP_REACH + 1));
     vi.mocked(getPhotoNeighbours).mockClear();
-    await s.show('p6', CTX);
-    await vi.waitFor(() => expect(s.strip.at(-1)?.id).toBe(`p${6 + STRIP_REACH}`));
-    expect(vi.mocked(getPhotoNeighbours).mock.calls.map((c) => c[0])).toEqual([
-      `p${6 + STRIP_REACH}`,
-    ]);
+    const stepping = s.show('p6', CTX);
+    // before any read comes back the arrows and the strip already belong to p6
+    expect(s.previousId).toBe('p5');
+    expect(s.nextId).toBe('p7');
+    expect(s.position).toBe(6);
+    expect(s.strip.map((t) => t.id)).toEqual(['p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
+    await stepping;
+    expect(s.strip.at(-1)?.id).toBe(`p${6 + STRIP_REACH}`);
+    expect(reads().map((c) => [c[0], c[1].reach])).toEqual([['p6', STRIP_REACH]]);
   });
 
   it('steps from the photo being opened, never from the last one, while its neighbours are read', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await s.show('p5', CTX);
-    await vi.waitFor(() => expect(s.strip.length).toBe(2 * STRIP_REACH + 1));
-    // p9 is not read ahead: opening it must not leave p5's neighbours in charge.
+    // p9 is outside the window read: opening it must not leave p5's neighbours in charge.
     let release: (n: never) => void = () => {};
     vi.mocked(getPhotoNeighbours).mockImplementation(
       () => new Promise((r) => (release = r as never)),
@@ -96,12 +148,7 @@ describe('PhotoViewerState', () => {
     await vi.waitFor(() => expect(s.detail?.image_id).toBe('p9'));
     expect(s.nextId).toBeNull();
     expect(s.previousId).toBeNull();
-    release({
-      previous_image_id: 'p8',
-      next_image_id: null,
-      position: 9,
-      total: 10,
-    } as never);
+    release(answer(IDS, 'p9', 1));
     await opening;
     expect(s.previousId).toBe('p8');
   });
@@ -113,6 +160,7 @@ describe('PhotoViewerState', () => {
     void s.show('p2', CTX);
     await first;
     expect(vi.mocked(getPhotoDetail)).toHaveBeenCalledTimes(1);
+    expect(reads()).toHaveLength(1);
   });
 
   it('has no previous at the start of the context and says so', async () => {
@@ -142,6 +190,26 @@ describe('PhotoViewerState', () => {
     expect(s.nextId).toBeNull();
     expect(s.contextFailed).toBe(true);
   });
+
+  it('keeps stepping inside the window it holds when the read for the new edge fails', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p5', CTX);
+    vi.mocked(getPhotoNeighbours).mockRejectedValue(new Error('no'));
+    await s.show('p6', CTX);
+    expect(s.contextFailed).toBe(false);
+    expect(s.previousId).toBe('p5');
+    expect(s.nextId).toBe('p7');
+  });
+
+  it('reads the window again after an edit: what it held may no longer be the list', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p5', CTX);
+    vi.mocked(getPhotoNeighbours).mockClear();
+    await s.refresh();
+    expect(reads().map((c) => c[0])).toEqual(['p5']);
+  });
 });
 
 const ids = (s: PhotoViewerState) => s.strip.map((t) => t.id);
@@ -150,10 +218,10 @@ const windowAround = (order: string[], id: string) => {
   const i = order.indexOf(id);
   return order.slice(Math.max(0, i - STRIP_REACH), i + STRIP_REACH + 1);
 };
-/** Opens `id` and waits until its strip is complete. */
+/** Opens `id` and checks its strip is complete. */
 async function settle(s: PhotoViewerState, id: string, order = IDS, ctx = CTX) {
   await s.show(id, ctx);
-  await vi.waitFor(() => expect(ids(s)).toEqual(windowAround(order, id)));
+  expect(ids(s)).toEqual(windowAround(order, id));
 }
 
 describe('PhotoViewerState: the filmstrip follows the photo that was clicked', () => {
@@ -180,7 +248,7 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     const opening = s.show('p8', CTX);
     expect(s.activeId).toBe('p8');
     expect(ids(s)).toContain('p8');
-    // p8's neighbours were read ahead, so the strip does not wait for its detail
+    // p8 is inside the window read, so the strip does not wait for its detail or its own read
     expect(ids(s).slice(0, 4)).toEqual(['p5', 'p6', 'p7', 'p8']);
     await opening;
   });
@@ -207,38 +275,32 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     expect(s.activeId).toBe('p8');
     expect(ids(s)).toContain('p8');
     serveContext(IDS);
-    release({
-      previous_image_id: 'p7',
-      next_image_id: 'p9',
-      position: 8,
-      total: 10,
-    } as never);
+    release(answer(IDS, 'p8', STRIP_REACH));
     await opening;
-    await vi.waitFor(() => expect(ids(s)).toEqual(windowAround(IDS, 'p8')));
+    expect(ids(s)).toEqual(windowAround(IDS, 'p8'));
   });
 
-  it('a click while the strip is still reading ahead wins, and the late reads change nothing', async () => {
+  it('a click while the strip is still reading wins, and the late reads change nothing', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
     await settle(s, 'p5');
-    const held: (() => void)[] = [];
+    const held = new Map<string, () => void>();
     const real = vi.mocked(getPhotoNeighbours).getMockImplementation()!;
-    // hold the read of p9, which both p8's and p7's strips need
-    vi.mocked(getPhotoNeighbours).mockImplementation((id, q, signal) =>
-      id === 'p9'
-        ? new Promise((r) => held.push(() => r(real(id, q, signal) as never)))
-        : real(id, q, signal),
+    // hold the read of every photo the clicks open
+    vi.mocked(getPhotoNeighbours).mockImplementation(
+      (id, q, signal) =>
+        new Promise((r) => held.set(id, () => r(real(id, q, signal) as never))),
     );
     const first = s.show('p8', CTX);
-    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await vi.waitFor(() => expect(held.has('p8')).toBe(true));
     const second = s.show('p7', CTX);
-    await vi.waitFor(() => expect(held).toHaveLength(2));
+    await vi.waitFor(() => expect(held.has('p7')).toBe(true));
     // the answers arrive newest first, then the one the click left behind
-    held[1]!();
+    held.get('p7')!();
     await second;
-    held[0]!();
+    held.get('p8')!();
     await first;
-    await vi.waitFor(() => expect(ids(s)).toEqual(windowAround(IDS, 'p7')));
+    expect(ids(s)).toEqual(windowAround(IDS, 'p7'));
     expect(s.detail?.image_id).toBe('p7');
     expect(s.activeId).toBe('p7');
     expect(s.nextId).toBe('p8');
@@ -265,22 +327,11 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
   it('neighbours read in another context never fill this one (a filter changed under a read)', async () => {
     serveContext(IDS);
     const FAVOURITES = ['p1', 'p3', 'p5', 'p7'];
-    const answer = (list: string[], id: string) => {
-      const i = list.indexOf(id);
-      return {
-        previous_image_id: list[i - 1] ?? null,
-        next_image_id: list[i + 1] ?? null,
-        position: i,
-        total: list.length,
-        total_capped: false,
-        total_unknown: false,
-      } as never;
-    };
     let late: () => void = () => {};
     vi.mocked(getPhotoNeighbours).mockImplementation((id, query) =>
       query.favourite
-        ? new Promise((r) => (late = () => r(answer(FAVOURITES, id))))
-        : Promise.resolve(answer(IDS, id)),
+        ? new Promise((r) => (late = () => r(answer(FAVOURITES, id, query.reach))))
+        : Promise.resolve(answer(IDS, id, query.reach)),
     );
     const s = new PhotoViewerState();
     const favourites = { context: 'timeline', filter: { ...NO_FILTER, favourite: true } };
@@ -300,18 +351,19 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     const filter = { ...NO_FILTER, favourite: true, keyword: ['trip'] };
     const ctx = { context: 'smart_album:a1', filter, order: 'added' as const };
     await settle(s, 'p5', IDS, ctx);
-    for (const call of vi.mocked(getPhotoNeighbours).mock.calls) {
+    for (const call of reads()) {
       expect(call[1]).toEqual({
         ...filter,
         context: 'smart_album:a1',
         order: 'added',
         q: null,
         example_image_id: null,
+        reach: STRIP_REACH,
       });
     }
     vi.mocked(getPhotoNeighbours).mockClear();
     await s.show('p5', { ...ctx, filter: { ...filter, favourite: false } });
-    expect(vi.mocked(getPhotoNeighbours).mock.calls[0]?.[0]).toBe('p5');
+    expect(reads()[0]?.[0]).toBe('p5');
   });
 
   it('follows the served order, not the order of the ids (a sort is active)', async () => {

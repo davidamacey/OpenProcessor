@@ -3,9 +3,10 @@ neighbours in the list it was opened from.
 
 Every read goes through :func:`src.services.library.query.build`. A page holds at most ``MAX_PAGE``
 tiles and its total is counted once, on the first page, then carried in the cursor. The neighbours of
-a photo are read one row each way on the order's index: the next with the keyset of
-:mod:`src.db.queries.keyset`, the previous one segment at a time with ``before_segments`` (never an
-``ORDER BY`` over a NULL expression), in the order of the list (a key of ``ORDERS``). A context a
+a photo are read ``reach`` rows each way, in one statement per direction and segment, on the order's
+index: the next ones with the keyset of :mod:`src.db.queries.keyset`, the previous ones one segment
+at a time with ``before_segments`` (never an ``ORDER BY`` over a NULL expression), in the order of
+the list (a key of ``ORDERS``). A context a
 filter describes is a line of :data:`NEIGHBOUR_CONTEXTS`; the search and a track are read by
 :mod:`src.services.library.neighbours`.
 
@@ -267,17 +268,23 @@ async def locate(
     return TimelineLocate(bucket=key, index=int(index))
 
 
-async def _previous(
-    session: AsyncSession, built: query.BuiltList, values: Sequence[Any]
-) -> int | None:
+async def _before(
+    session: AsyncSession, built: query.BuiltList, values: Sequence[Any], reach: int
+) -> list[int]:
+    """Up to ``reach`` photo keys before the row holding ``values``, nearest first: each segment is
+    read backwards with ``LIMIT`` on the order's index, the dated one after the undated."""
+    keys: list[int] = []
     for seg, keyset in before_segments(built.sort, values):
         if seg not in built.segments:
             continue
-        sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
-        found = (await session.execute(text(sql), {**built.params, **keyset.params})).first()
-        if found is not None:
-            return int(found[0])
-    return None
+        sql = row_sql(
+            [*built.where, keyset.sql], built.sort, seg, reverse=True, limit_param='reach'
+        )
+        params = {**built.params, **keyset.params, 'reach': reach - len(keys)}
+        keys.extend(int(r[0]) for r in (await session.execute(text(sql), params)).all())
+        if len(keys) >= reach:
+            break
+    return keys
 
 
 async def _position(
@@ -297,10 +304,10 @@ async def _position(
 async def neighbours(
     session: AsyncSession, project_id: uuid.UUID, image_id: str, q: NeighboursQuery
 ) -> PhotoNeighbours:
-    """The previous and next photo of ``image_id`` in its context, its position (counted before it
-    to ``TOTAL_CAP`` inside the budget; null when the count ran over) and the context's total by the
-    totals rule. A photo of the library that the context leaves out has no position and no
-    neighbours.
+    """The ``q.reach`` photos before and after ``image_id`` in its context (nearest first), its
+    position (counted before it to ``TOTAL_CAP`` inside the budget; null when the count ran over) and
+    the context's total by the totals rule. A photo of the library that the context leaves out has
+    no position and no neighbours.
 
     Raises:
         PhotoNotInLibraryError: the photo is not in the library (404).
@@ -317,20 +324,18 @@ async def neighbours(
         total = await query.count(session, scope, spec)
         own = await _own_row(session, built, own_key)
         if own is None:
-            return PhotoNeighbours(
-                previous_image_id=None, next_image_id=None, position=None, **total.as_wire()
-            )
+            return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
         values = _values(len(built.sort.keys), own)
         nullable = built.sort.nullable_index
         seg: Segment = 'n' if nullable is not None and values[nullable] is None else 'v'
-        after = await query.walk_rows(session, built, (seg, values), 1)
-        next_key = int(after[0]['photo_key']) if after else None
-        previous_key = await _previous(session, built, values)
+        rows = await query.walk_rows(session, built, (seg, values), q.reach)
+        after_keys = [int(r['photo_key']) for r in rows]
+        before_keys = await _before(session, built, values, q.reach)
         position = await _position(session, built, values)
-        ids = await pin_image_ids(session, [k for k in (previous_key, next_key) if k is not None])
+        ids = await pin_image_ids(session, [*before_keys, *after_keys])
     return PhotoNeighbours(
-        previous_image_id=None if previous_key is None else ids[previous_key],
-        next_image_id=None if next_key is None else ids[next_key],
+        before=[ids[k] for k in before_keys],
+        after=[ids[k] for k in after_keys],
         position=position,
         **total.as_wire(),
     )

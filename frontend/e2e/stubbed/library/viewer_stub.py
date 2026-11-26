@@ -54,6 +54,8 @@ def picture(image_id: str, width: int = 1500, height: int = 1000) -> bytes:
     ).encode()
 
 
+MAX_REACH = 25  # the neighbours route's `reach` maximum
+
 _ID = re.compile(r'^p(\d{4})(\d{2})-(\d{5})$')
 
 
@@ -288,42 +290,45 @@ class Viewer:
         for image_id in ids:
             self.edits[image_id] = before[image_id]
 
-    def neighbours_in(self, image_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
-        """The neighbours in the list the query names: a served list when the test gave one, else
-        the timeline."""
+    def neighbours_in(
+        self, image_id: str, query: dict[str, list[str]]
+    ) -> tuple[int, dict[str, Any]]:
+        """The status and answer of the neighbours route: `reach` photos each side, nearest first,
+        in the list the query names (a served list when the test gave one, else the timeline).
+        A `reach` the route would refuse is a 422."""
         self.neighbour_queries.append(query)
+        reach = int(query.get('reach', ['1'])[0])
+        if not 1 <= reach <= MAX_REACH:
+            return 422, {'detail': f'reach must be 1 to {MAX_REACH}'}
         ids = self.lists.get(list_key(query))
         if ids is None:
-            return self.neighbours(image_id)
+            return 200, self.neighbours(image_id, reach)
         at = ids.index(image_id) if image_id in ids else None
-        return {
-            'previous_image_id': ids[at - 1] if at else None,
-            'next_image_id': ids[at + 1] if at is not None and at + 1 < len(ids) else None,
-            'position': at,
-            'total': len(ids),
-            'total_capped': False,
-            'total_unknown': False,
-        }
+        before, after = (
+            ([], [])
+            if at is None
+            else (ids[max(0, at - reach) : at][::-1], ids[at + 1 : at + 1 + reach])
+        )
+        return 200, _answer(before, after, at, len(ids))
 
-    def neighbours(self, image_id: str) -> dict[str, Any]:
+    def neighbours(self, image_id: str, reach: int = 1) -> dict[str, Any]:
         if not in_timeline(image_id):
-            return {
-                'previous_image_id': None,
-                'next_image_id': None,
-                'position': None,
-                'total': 1,
-                'total_capped': False,
-                'total_unknown': False,
-            }
+            return _answer([], [], None, 1)
         at = position_of(self.lib, image_id)
-        return {
-            'previous_image_id': photo_at(self.lib, at - 1) if at > 0 else None,
-            'next_image_id': photo_at(self.lib, at + 1),
-            'position': at,
-            'total': self.lib.total,
-            'total_capped': False,
-            'total_unknown': False,
-        }
+        before = [photo_at(self.lib, at - d) for d in range(1, min(reach, at) + 1)]
+        after = [p for d in range(1, reach + 1) if (p := photo_at(self.lib, at + d))]
+        return _answer(before, after, at, self.lib.total)
+
+
+def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> dict[str, Any]:
+    return {
+        'before': before,
+        'after': after,
+        'position': at,
+        'total': total,
+        'total_capped': False,
+        'total_unknown': False,
+    }
 
 
 def list_key(query: dict[str, list[str]]) -> str:

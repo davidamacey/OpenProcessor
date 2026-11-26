@@ -34,6 +34,7 @@ from src.domain.country_names import COUNTRY_NAMES
 from src.domain.embedding_spaces import Target
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import Total
+from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
@@ -309,10 +310,10 @@ async def search_neighbours(
     q: NeighboursQuery,
     encoder: TextEncoder,
 ) -> PhotoNeighbours:
-    """The photos before and after ``image_id`` in the ranked list :func:`search_library` serves for
-    the same words, example photo and filter, its 0-based place in that list and its total. The list
-    is ranked again here (the words are encoded again, the fusion is the same), so what the viewer
-    steps through is what the results grid showed. A photo the search leaves out has no position and
+    """The ``q.reach`` photos before and after ``image_id`` in the ranked list :func:`search_library`
+    serves for the same words, example photo and filter, its 0-based place in that list and its
+    total. The list is ranked once here (the words are encoded again, the fusion is the same) and the
+    window is cut from it, so what the viewer steps through is what the results grid showed. A photo the search leaves out has no position and
     no neighbours.
 
     Raises:
@@ -332,16 +333,13 @@ async def search_neighbours(
         ranked = Ranked([], {}, bounded=False) if found is None else found[0]
         total = _total(ranked)
         if own not in ranked.keys:
-            return PhotoNeighbours(
-                previous_image_id=None, next_image_id=None, position=None, **total.as_wire()
-            )
+            return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
         at = ranked.keys.index(own)
-        previous_key = ranked.keys[at - 1] if at > 0 else None
-        next_key = ranked.keys[at + 1] if at + 1 < len(ranked.keys) else None
-        ids = await pin_image_ids(session, [k for k in (previous_key, next_key) if k is not None])
+        before_keys, after_keys = around(ranked.keys, at, q.reach)
+        ids = await pin_image_ids(session, [*before_keys, *after_keys])
     return PhotoNeighbours(
-        previous_image_id=None if previous_key is None else ids[previous_key],
-        next_image_id=None if next_key is None else ids[next_key],
+        before=[ids[k] for k in before_keys],
+        after=[ids[k] for k in after_keys],
         position=at,
         **total.as_wire(),
     )

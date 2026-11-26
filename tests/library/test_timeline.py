@@ -191,9 +191,27 @@ async def test_neighbours_cross_from_the_dated_to_the_undated_photos(world: dict
             n = await timeline.neighbours(
                 session, world['project'], world['ids'][order[i]], NeighboursQuery()
             )
-        assert n.previous_image_id == (world['ids'][order[i - 1]] if i > 0 else None)
-        assert n.next_image_id == (world['ids'][order[i + 1]] if i + 1 < len(order) else None)
+        assert n.before == ([world['ids'][order[i - 1]]] if i > 0 else [])
+        assert n.after == ([world['ids'][order[i + 1]]] if i + 1 < len(order) else [])
         assert (n.position, n.total, n.total_capped) == (i, len(order), False)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_reach_reads_the_window_across_the_dated_and_undated_photos(
+    world: dict[str, Any],
+) -> None:
+    order = world['order']
+    reach = 4
+    first_undated = next(i for i, k in enumerate(order) if world['taken'][k] is None)
+    for i in (0, 2, first_undated - 1, first_undated, first_undated + 1, len(order) - 1):
+        async with async_session_factory()() as session:
+            n = await timeline.neighbours(
+                session, world['project'], world['ids'][order[i]], NeighboursQuery(reach=reach)
+            )
+        assert n.before == [world['ids'][k] for k in order[max(0, i - reach) : i][::-1]]
+        assert n.after == [world['ids'][k] for k in order[i + 1 : i + 1 + reach]]
+        assert n.position == i
 
 
 @pytest.mark.db
@@ -210,10 +228,8 @@ async def test_neighbours_in_the_added_order_walk_the_keys_newest_first(
                 world['ids'][newest_first[i]],
                 NeighboursQuery(order='added'),
             )
-        assert n.previous_image_id == (world['ids'][newest_first[i - 1]] if i > 0 else None)
-        assert n.next_image_id == (
-            world['ids'][newest_first[i + 1]] if i + 1 < len(newest_first) else None
-        )
+        assert n.before == ([world['ids'][newest_first[i - 1]]] if i > 0 else [])
+        assert n.after == ([world['ids'][newest_first[i + 1]]] if i + 1 < len(newest_first) else [])
         assert (n.position, n.total) == (i, len(newest_first))
 
 
@@ -228,7 +244,7 @@ async def test_a_photo_the_context_leaves_out_has_no_neighbours(world: dict[str,
             world['ids'][dated],
             NeighboursQuery(visibility='favourites'),
         )
-    assert (n.previous_image_id, n.next_image_id, n.position, n.total) == (None, None, None, 0)
+    assert (n.before, n.after, n.position, n.total) == ([], [], None, 0)
     async with async_session_factory()() as session:
         with pytest.raises(timeline.PhotoNotInLibraryError):
             await timeline.neighbours(session, world['project'], 'f' * 32, NeighboursQuery())

@@ -11527,6 +11527,14 @@
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
           },
+          "reach": {
+            "default": 1,
+            "description": "How many photos to return on each side of the photo (1: the previous and next).",
+            "maximum": 25,
+            "minimum": 1,
+            "title": "Reach",
+            "type": "integer"
+          },
           "smart_album": {
             "anyOf": [
               {
@@ -13404,25 +13412,32 @@
         "additionalProperties": false,
         "examples": [
           {
-            "next_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "after": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ],
+            "before": [],
             "position": 0,
-            "previous_image_id": null,
             "total": 412,
             "total_capped": false,
             "total_unknown": false
           }
         ],
         "properties": {
-          "next_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Image Id"
+          "after": {
+            "description": "Up to `reach` photo ids after the photo in the list, nearest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "description": "Up to `reach` photo ids before the photo in the list, nearest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
           },
           "position": {
             "anyOf": [
@@ -13435,17 +13450,6 @@
             ],
             "description": "Null when the photo is not in this context.",
             "title": "Position"
-          },
-          "previous_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Image Id"
           },
           "total": {
             "title": "Total",
@@ -13463,8 +13467,8 @@
           }
         },
         "required": [
-          "previous_image_id",
-          "next_image_id",
+          "before",
+          "after",
           "position",
           "total",
           "total_capped",

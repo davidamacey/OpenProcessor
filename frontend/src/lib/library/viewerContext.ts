@@ -124,12 +124,14 @@ export function photoHref(imageId: string, ctx: ViewerContext, slug?: string): s
   return q ? `${base}?${q}` : base;
 }
 
-export function neighboursQuery(ctx: ViewerContext): NeighboursQuery {
+/** The neighbours read for `ctx`: `reach` photos each side of the open one. */
+export function neighboursQuery(ctx: ViewerContext, reach: number): NeighboursQuery {
   return {
     ...ctx.filter,
     context: ctx.context,
     order: ctx.order ?? TAKEN,
     q: ctx.q ?? null,
     example_image_id: null,
+    reach,
   };
 }

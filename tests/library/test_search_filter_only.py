@@ -107,9 +107,7 @@ async def test_a_filter_alone_steps_through_the_timeline_list(
 
     async def timeline_neighbours(_s: Any, _p: Any, image_id: str, q: Any) -> PhotoNeighbours:
         seen['q'] = q
-        return PhotoNeighbours(
-            previous_image_id=None, next_image_id=image_id, position=0, total=3, total_capped=False
-        )
+        return PhotoNeighbours(before=[], after=[image_id], position=0, total=3, total_capped=False)
 
     monkeypatch.setattr(search.timeline, 'neighbours', timeline_neighbours)
     q = NeighboursQuery(context='search', place=PLACE, order='added')
@@ -132,9 +130,4 @@ async def test_no_filter_and_no_words_has_no_neighbours(monkeypatch: pytest.Monk
     got = await search.search_neighbours(
         SESSION, PROJECT, 'abc', NeighboursQuery(context='search'), ENCODER
     )
-    assert (got.previous_image_id, got.next_image_id, got.position, got.total) == (
-        None,
-        None,
-        None,
-        0,
-    )
+    assert (got.before, got.after, got.position, got.total) == ([], [], None, 0)
