@@ -17,12 +17,19 @@ UP = {
     'region_profile': None,
     'version': '0.7.0',
     'triton': {'reachable': True},
-    'vlm': {'reachable': False, 'detail': 'no VLM endpoint is configured'},
+    'vlm': {'reachable': False, 'configured': False, 'detail': 'no VLM endpoint is configured'},
 }
 
 
 def _service(key, label, detail='ok', ok=True):
-    return {'key': key, 'label': label, 'ok': ok, 'detail': detail}
+    return {
+        'key': key,
+        'label': label,
+        'ok': ok,
+        'level': 'ok' if ok else 'error',
+        'level_label': 'OK' if ok else 'Problem',
+        'detail': detail,
+    }
 
 
 SERVICES = {
@@ -52,7 +59,7 @@ def test_a_healthy_api_shows_no_indicator_and_the_status_is_in_settings(stub, pa
         expect(row).to_contain_text(service['label'], timeout=ACTION_TIMEOUT_MS)
         expect(row).to_contain_text(service['detail'])
         expect(row).to_contain_text('OK')
-    expect(page.locator('[data-service="vlm"]')).to_contain_text('no VLM endpoint is configured')
+    expect(page.locator('[data-service="vlm"]')).to_contain_text('Not set up')
     expect(page.get_by_test_id('health-notice')).to_have_count(0)
     expect(page.locator('header')).not_to_contain_text('API OK')
 

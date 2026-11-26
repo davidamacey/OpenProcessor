@@ -24,6 +24,7 @@
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
+  import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -145,6 +146,13 @@
       onselect: () => onact('trash'),
     },
   ]);
+
+  // Empty slots at an end of the list keep the open photo in the middle of the strip.
+  const pad = $derived.by(() => {
+    const here = viewer.strip.findIndex((t) => t.id === viewer.activeId);
+    if (here < 0) return { start: 0, end: 0 };
+    return stripPadding(here, viewer.strip.length - 1 - here, viewer.reach);
+  });
 
   // A strip tile is named by its place in the context: "Open photo 5 of 1,204".
   function stripLabel(i: number): string {
@@ -412,6 +420,9 @@
             focusedId={viewer.activeId || null}
             navLabel="Photos around this one"
             onSelect={onstep}
+            onfit={(count) => viewer.setReach(reachForCount(count))}
+            padStart={pad.start}
+            padEnd={pad.end}
           />
         </div>
       {/if}

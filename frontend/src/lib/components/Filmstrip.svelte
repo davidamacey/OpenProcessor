@@ -7,6 +7,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import ScrollStrip from '$components/ScrollStrip.svelte';
+  import { tilesThatFit } from '$lib/library/filmstripWindow';
 
   interface FilmstripTile {
     id: string;
@@ -25,6 +26,11 @@
     total?: number | null;
     navLabel?: string;
     onSelect?: (id: string) => void;
+    /** Reports how many tiles the strip's width fits whenever it changes. */
+    onfit?: (count: number) => void;
+    /** Empty slots before and after the tiles, so a focused tile near an end of the list stays centred. */
+    padStart?: number;
+    padEnd?: number;
   }
 
   let {
@@ -34,9 +40,23 @@
     total = null,
     navLabel = 'Filmstrip',
     onSelect,
+    onfit,
+    padStart = 0,
+    padEnd = 0,
   }: Props = $props();
 
   let failed = $state<Record<string, boolean>>({});
+  let box = $state<HTMLDivElement | null>(null);
+
+  // Report what the measured width fits; absent in a test DOM without ResizeObserver.
+  $effect(() => {
+    if (!box || !onfit || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) onfit(tilesThatFit(entry.contentRect.width));
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  });
 
   const position = $derived(
     index !== null && total !== null ? `${index + 1} of ${total}` : null,
@@ -65,36 +85,58 @@
       {position}
     </span>
   {/if}
-  <ScrollStrip {navLabel} activeKey={focusedId} class="gap-2" testId="filmstrip">
-    {#each tiles as tile (tile.id)}
-      {@const current = tile.id === focusedId}
-      {#if tile.href}
-        <a
-          href={resolve(tile.href)}
-          class="{TILE} {tone(current)}"
-          aria-current={current ? 'true' : undefined}
-          data-active={current ? 'true' : undefined}
-          aria-label={tile.label}
-          title={tile.label}
-          data-testid="filmstrip-item"
-          data-image-id={tile.id}
-        >
-          {@render thumb(tile)}
-        </a>
-      {:else}
-        <button
-          type="button"
-          class="{TILE} {tone(current)}"
-          aria-current={current ? 'true' : undefined}
-          data-active={current ? 'true' : undefined}
-          aria-label={tile.label}
-          title={tile.label}
-          data-testid="filmstrip-item"
-          onclick={() => onSelect?.(tile.id)}
-        >
-          {@render thumb(tile)}
-        </button>
-      {/if}
-    {/each}
-  </ScrollStrip>
+  <div class="flex min-w-0 grow" bind:this={box}>
+    <ScrollStrip
+      {navLabel}
+      activeKey={focusedId}
+      navClass="grow"
+      class="gap-2"
+      testId="filmstrip"
+    >
+      {#each { length: padStart } as _, i (i)}
+        <span
+          class="block h-14 w-20 shrink-0"
+          aria-hidden="true"
+          data-testid="filmstrip-pad"
+        ></span>
+      {/each}
+      {#each tiles as tile (tile.id)}
+        {@const current = tile.id === focusedId}
+        {#if tile.href}
+          <a
+            href={resolve(tile.href)}
+            class="{TILE} {tone(current)}"
+            aria-current={current ? 'true' : undefined}
+            data-active={current ? 'true' : undefined}
+            aria-label={tile.label}
+            title={tile.label}
+            data-testid="filmstrip-item"
+            data-image-id={tile.id}
+          >
+            {@render thumb(tile)}
+          </a>
+        {:else}
+          <button
+            type="button"
+            class="{TILE} {tone(current)}"
+            aria-current={current ? 'true' : undefined}
+            data-active={current ? 'true' : undefined}
+            aria-label={tile.label}
+            title={tile.label}
+            data-testid="filmstrip-item"
+            onclick={() => onSelect?.(tile.id)}
+          >
+            {@render thumb(tile)}
+          </button>
+        {/if}
+      {/each}
+      {#each { length: padEnd } as _, i (i)}
+        <span
+          class="block h-14 w-20 shrink-0"
+          aria-hidden="true"
+          data-testid="filmstrip-pad"
+        ></span>
+      {/each}
+    </ScrollStrip>
+  </div>
 </div>

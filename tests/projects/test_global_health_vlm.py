@@ -40,4 +40,18 @@ async def test_global_vlm_status_needs_no_bound_project(monkeypatch: pytest.Monk
 
     status = await health.vlm_status(scoped=False)
 
-    assert status == {'reachable': True, 'model': 'served-model'}
+    assert status == {'reachable': True, 'configured': True, 'model': 'served-model'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.unbound
+async def test_no_endpoint_is_not_configured_rather_than_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(vlm_endpoints, 'env_builtin', lambda: None)
+    monkeypatch.setattr('src.services.config_store.get_global_config_store', _Store)
+
+    status = await health.vlm_status(scoped=False)
+
+    assert status['configured'] is False
+    assert status['reachable'] is False

@@ -56,6 +56,19 @@ describe('PhotoViewerState', () => {
     );
   });
 
+  it('widens the strip when its measured width fits more, reading only the photos it lacks', async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    serveContext(ids);
+    const s = new PhotoViewerState();
+    await s.show('p15', CTX);
+    await vi.waitFor(() => expect(s.strip.length).toBe(2 * STRIP_REACH + 1));
+    vi.mocked(getPhotoNeighbours).mockClear();
+    s.setReach(6);
+    await vi.waitFor(() => expect(s.strip.map((t) => t.id)).toEqual(ids.slice(9, 22)));
+    const read = vi.mocked(getPhotoNeighbours).mock.calls.map((c) => c[0]);
+    expect(read.sort()).toEqual(['p10', 'p11', 'p19', 'p20', 'p21', 'p9']);
+  });
+
   it('stepping on reads only the new edge of the strip', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();
