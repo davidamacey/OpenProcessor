@@ -100,10 +100,11 @@ class Psql:
         self.command = command
 
     def rows(self, sql: str) -> list[list[str]]:
-        argv = [*self.command, '-X', '-A', '-t', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', sql]
+        # the query goes on stdin: a big trash names thousands of ids, past the kernel's argument limit
+        argv = [*self.command, '-X', '-A', '-t', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-f', '-']
         try:
             done = subprocess.run(  # nosec B603  argv list, no shell
-                argv, capture_output=True, text=True, timeout=PSQL_TIMEOUT_S, check=False
+                argv, input=sql, capture_output=True, text=True, timeout=PSQL_TIMEOUT_S, check=False
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AccessError(f'psql did not run: {exc}') from exc
