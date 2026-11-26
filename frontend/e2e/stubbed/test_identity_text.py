@@ -198,7 +198,8 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
     seen = serve(stub)
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.goto(f'{app_url}{URL}/privacy')
-    modes = page.get_by_role('radio')
+    # the page's own modes; the top bar's Library | Workspace switch is a radio group too
+    modes = page.get_by_role('main').get_by_role('radio')
     expect(modes).to_have_text(['Off', 'Store the text'], timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('privacy-effective')).to_have_text('Store the text')
     expect(page.get_by_test_id('privacy-retention')).to_have_value('90')

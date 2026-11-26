@@ -25,7 +25,10 @@ def test_a_search_sends_the_reading_and_the_match_kind_and_keeps_the_text_out_of
     page.goto(f'{app_url}{URL}/search')
     submit = page.get_by_test_id('text-search-submit')
     expect(submit).to_be_disabled(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_role('radio')).to_have_text(['Exact', 'Close', 'Part of the text'])
+    # the page's own match kinds; the top bar's Library | Workspace switch is a radio group too
+    expect(page.get_by_role('main').get_by_role('radio')).to_have_text(
+        ['Exact', 'Close', 'Part of the text']
+    )
     shot(page, 'identity-text-search-empty', widths=(1440, 430))
     page.set_viewport_size({'width': 1440, 'height': 900})
 

@@ -300,9 +300,9 @@ PAGES = [
         'cluster-detail-source-missing',
         '/p/default/workspace?view=clusters&scope=cluster:1',
         serve_cluster_grid,
-        '[role="status"]',
+        'main [role="status"]',
     ),
-    ('review-source-missing', REVIEW_PATH, serve_review_pane, '[role="status"]'),
+    ('review-source-missing', REVIEW_PATH, serve_review_pane, 'main [role="status"]'),
     ('classes', '/p/default/classes', serve_classes, 'main'),
     ('settings', '/p/default/settings', serve_settings, 'main'),
     (
