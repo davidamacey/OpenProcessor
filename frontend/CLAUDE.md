@@ -38,7 +38,7 @@ Do not add per-feature history here.
 | Path                                    | What is there                                                                                                              |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `src/routes/`                           | Pages. Every page is `p/[project]/<section>` except `/projects` and the redirects in `+page.ts` and `[...legacy]/+page.ts` |
-| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, status chip, the one global keydown listener                                         |
+| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, API notice, the one global keydown listener                                          |
 | `src/lib/api*.ts`                       | Typed API wrappers (`api.ts` plus `api_<area>.ts`); the only files that build `${API_PREFIX}` URLs                         |
 | `src/lib/stores/`                       | Rune stores (projects, health, keymap, region profile, vocabularies)                                                       |
 | `src/lib/components/`                   | Shared components (`Modal.svelte`, `StrategyBar`, `SlotCard`, ...)                                                         |
@@ -146,7 +146,9 @@ project_is_library` on the workspace routes that read photos. The nav reads the 
 `GET {API_PREFIX}/health` (global) carries deployment facts; the scoped
 `{prefix}/health` carries the project's region profile and `api_features`. The root layout
 reads the global one once (bounded retries); `healthStore.poll()` keeps the scoped facts
-fresh, and a successful poll seeds the region slot. The top-bar status chip polls it.
+fresh, and a successful poll seeds the region slot. The top bar shows nothing while the API is
+healthy; `healthNotice()` (`$stores/health.svelte`) says when it is down or degraded and links to
+Settings, System status (`/settings/system`), which lists the served services.
 
 ### Served per-tab filters
 

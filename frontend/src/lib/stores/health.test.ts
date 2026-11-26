@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { healthChip, healthStore, HEALTH_CHIP_TEXT } from './health.svelte';
+import { healthNotice, healthStore } from './health.svelte';
 import {
   REGION_PROFILE_CHANGED_NOTICE,
   regionProfileStore,
@@ -7,15 +7,63 @@ import {
 import { toastStore } from './toast.svelte';
 import { WIDGET_TAG_PROFILE } from '$lib/test/fixtures/regionSlot';
 
-describe('healthChip', () => {
-  it('reads "checking", not "down", before the first poll has settled', () => {
-    expect(healthChip(false, null)).toBe('checking');
-    expect(HEALTH_CHIP_TEXT[healthChip(false, null)]).not.toContain('down');
+describe('healthNotice', () => {
+  const up = {
+    ok: true,
+    lastChecked: 1,
+    error: null,
+    health: { status: 'ok' as const, triton: { reachable: true } },
+  };
+
+  it('says nothing before the first poll has settled, even though nothing is ok yet', () => {
+    expect(
+      healthNotice({ ok: false, lastChecked: null, error: null, health: null }, 'h'),
+    ).toBeNull();
   });
 
-  it('reports ok / down once a poll has settled', () => {
-    expect(healthChip(true, 1)).toBe('ok');
-    expect(healthChip(false, 1)).toBe('down');
+  it('says nothing about a healthy API: pro apps show no permanent status pill', () => {
+    expect(healthNotice(up, 'h')).toBeNull();
+  });
+
+  it('says nothing when only the optional VLM is unreachable (the global "degraded")', () => {
+    const noVlm = { ...up, health: { ...up.health, status: 'degraded' as const } };
+    expect(healthNotice(noVlm, 'h')).toBeNull();
+  });
+
+  it('is "down" with the served reason when the API cannot be reached', () => {
+    const n = healthNotice(
+      { ok: false, lastChecked: 1, error: 'Failed to fetch', health: null },
+      'localhost:5184',
+    );
+    expect(n).toMatchObject({ level: 'down', label: 'API unreachable' });
+    expect(n?.detail).toContain('localhost:5184');
+    expect(n?.detail).toContain('Failed to fetch');
+  });
+
+  it('is "down" when the API answers that it is down', () => {
+    const n = healthNotice(
+      { ok: false, lastChecked: 1, error: null, health: { status: 'down' } },
+      'h',
+    );
+    expect(n).toMatchObject({ level: 'down', label: 'API down' });
+  });
+
+  it('is "degraded" when the inference server cannot be reached', () => {
+    const n = healthNotice(
+      {
+        ...up,
+        health: {
+          status: 'degraded',
+          triton: { reachable: false, detail: 'connection refused' },
+        },
+      },
+      'h',
+    );
+    expect(n).toEqual({
+      level: 'degraded',
+      label: 'Inference server unreachable',
+      detail: 'connection refused',
+    });
   });
 });
 

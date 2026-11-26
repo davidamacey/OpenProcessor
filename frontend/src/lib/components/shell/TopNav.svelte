@@ -4,7 +4,8 @@
    * right: the menu button (below 768px), the logo, the space switch (Library | Workspace; in the
    * drawer below 768px), the project switcher, the breadcrumb, the
    * grouped nav in the order of the loop (Dashboard | Data | Workspace | Data quality | Model | Settings; a group with several pages is a
-   * menu), Resources and the API chip. Below 768px the nav moves into a left Drawer. Every
+   * menu), Resources and, only while the API is down or degraded, a status link to Settings,
+   * System status (a healthy API shows nothing). Below 768px the nav moves into a left Drawer. Every
    * label, group and path comes from the one table in `$lib/projectPaths`.
    *
    * The bar is tight between 768px and 1280px, so it gives up the least needed first (the
@@ -34,7 +35,7 @@
   } from '$lib/projectPaths';
   import { projectsStore } from '$stores/projects.svelte';
   import { crumbName } from '$stores/crumbName.svelte';
-  import { HEALTH_CHIP_TEXT, healthChip, healthStore } from '$stores/health.svelte';
+  import { healthNotice, healthStore } from '$stores/health.svelte';
 
   interface Props {
     apiBase: string;
@@ -68,18 +69,10 @@
   const itemClass = (active: boolean): string =>
     `${ITEM} ${active ? 'text-fg-1 after:bg-accent' : 'text-fg-2 after:bg-transparent'}`;
 
-  const chipState = $derived(healthChip(healthStore.ok, healthStore.lastChecked));
-  const dotClass = $derived(
-    chipState === 'ok' ? 'bg-success' : chipState === 'down' ? 'bg-danger' : 'bg-fg-3',
-  );
+  // A healthy API shows nothing; the bar speaks only when something the app needs is missing,
+  // and the full status is on Settings, System status.
   const where = $derived(apiBase || window.location.host);
-  const dotTitle = $derived(
-    chipState === 'checking'
-      ? `Checking API at ${where}…`
-      : healthStore.ok
-        ? `API OK at ${where} (last checked ${healthStore.lastChecked ? new Date(healthStore.lastChecked).toLocaleTimeString() : '—'})`
-        : `API unavailable at ${where}: ${healthStore.error ?? 'no response'}`,
-  );
+  const notice = $derived(healthNotice(healthStore, where));
 </script>
 
 <header
@@ -119,8 +112,6 @@
     <div class="max-xl:hidden" data-testid="space-switch-wide"><SpaceSwitch /></div>
   </div>
   <ProjectSwitcher />
-
-  <AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
 
   {#if crumbs.length}
     <nav
@@ -181,18 +172,32 @@
 
   <ResourcesMenu />
 
-  <span
-    class="chip shrink-0 gap-1.5 rounded-full bg-surface-1 text-fg-2"
-    title={dotTitle}
-    data-testid="api-health"
-  >
-    <span class="size-2 rounded-full {dotClass}"></span>
-    <span class="hidden lg:inline" data-testid="api-health-chip"
-      >{HEALTH_CHIP_TEXT[chipState]}</span
-    >
-    <span class="sr-only lg:hidden">{HEALTH_CHIP_TEXT[chipState]}</span>
+  <!-- The live region is always present, so a notice that appears is announced. -->
+  <span role="status" class="shrink-0">
+    {#if notice}
+      <a
+        href={resolve(projectHref('/settings/system'))}
+        class="chip shrink-0 gap-1.5 {notice.level === 'down'
+          ? 'chip-danger'
+          : 'chip-warn'}"
+        title={notice.detail}
+        aria-label="{notice.label}. Open system status"
+        data-testid="health-notice"
+      >
+        <Icon name="triangle-alert" size={14} />
+        <span class="hidden lg:inline">{notice.label}</span>
+      </a>
+    {/if}
   </span>
 </header>
+
+<!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
+     any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
+     inside it to the 48px bar instead of the viewport. -->
+<!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
+     any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
+     inside it to the 48px bar instead of the viewport. -->
+<AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
 
 {#if drawerOpen}
   <Drawer label="Navigation" onclose={() => (drawerOpen = false)}>

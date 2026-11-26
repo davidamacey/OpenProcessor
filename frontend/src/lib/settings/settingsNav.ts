@@ -121,6 +121,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   preset('serving_profile'),
   {
+    id: 'system',
+    label: 'System status',
+    path: '/settings/system',
+    group: 'deployment',
+    scope: 'Deployment',
+    keywords: 'health api online offline inference server triton vlm version',
+  },
+  {
     id: 'keyboard',
     label: 'Keyboard shortcuts',
     path: '/settings/keyboard',

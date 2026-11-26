@@ -12,6 +12,7 @@ import type {
   LibrarySummary,
   MetadataOpResponse,
   TimelineBuckets,
+  TimelineLocate,
   TimelinePhotos,
   TimelinePhotosQuery,
   TrashRequest,
@@ -52,6 +53,19 @@ export function getTimelinePhotos(
 ): Promise<TimelinePhotos> {
   return apiFetch<TimelinePhotos>(
     `${scoped()}/library/timeline/photos${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/timeline/locate`: the month a photo sits in, in the list `filter` names (404 when
+ *  the list leaves it out). */
+export function getTimelineLocate(
+  query: LibraryFilter & { image_id: string; granularity: 'month' },
+  signal?: AbortSignal,
+): Promise<TimelineLocate> {
+  return apiFetch<TimelineLocate>(
+    `${scoped()}/library/timeline/locate${qs({ ...query })}`,
     {},
     signal,
   );

@@ -5,7 +5,11 @@ title: Troubleshooting
 
 # Troubleshooting
 
-## The status chip stays red / "API OK" never shows
+## The top bar shows "API unreachable"
+
+A healthy API shows nothing in the top bar. When it does not answer, a red link appears there
+(amber when the inference server is unreachable); it opens Settings, **System status**, which
+lists the services and the reason the API gave.
 
 - Confirm `PUBLIC_API_PREFIX` matches the backend's own `OP_API_PREFIX`
   exactly.

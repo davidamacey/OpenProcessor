@@ -128,6 +128,7 @@ const SUBPAGE_LABELS: Partial<Record<ProjectSection, Record<string, string>>> = 
     'embedding-spaces': 'Embedding spaces',
     'ingest-policy': 'Ingest policy',
     keyboard: 'Keyboard shortcuts',
+    system: 'System status',
     'cluster-profiles': 'Cluster profiles',
     'assist-loop-presets': 'Assist-loop presets',
     'near-dup-profiles': 'Near-duplicate profiles',

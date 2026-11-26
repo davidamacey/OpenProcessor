@@ -18,6 +18,7 @@
   import LocationDialog from '$components/library/viewer/LocationDialog.svelte';
   import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
   import { ACTS } from '$lib/library/bulkActions';
+  import { rememberViewing } from '$lib/library/gridAnchor';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
   import { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
@@ -41,6 +42,10 @@
     untrack(() => void viewer.show(id, where));
   });
   $effect(() => () => viewer.dispose());
+  // The grid the viewer closes onto scrolls to the photo shown last, not the one opened.
+  $effect(() => {
+    if (viewer.activeId) rememberViewing(viewer.activeId);
+  });
 
   // Back returns to the grid only when the viewer was opened from inside the library; a photo
   // opened from a shared link or a new tab goes to the library's front page instead.
