@@ -97,6 +97,9 @@ def test_photos_go_straight_to_the_bucket_and_are_ingested(api: Any, tmp_path: P
         assert not keys_under(client, STORE_BUCKET, f'incoming/{slug}/'), 'the finish left objects'
         originals = keys_under(client, STORE_BUCKET, f'{prefix}originals/')
         assert originals == {_original_key(prefix, data) for data in files.values()}
+        # each photo keeps the name the tool sent, as the classic upload does, never the bucket key
+        stored = sorted(row['source_identifier'] for row in project.photo_rows())
+        assert stored == sorted(str(path) for path in paths), stored
 
 
 def test_the_server_refuses_a_post_of_more_bytes_than_was_signed(api: Any) -> None:
