@@ -1,0 +1,43 @@
+---
+sidebar_position: 23
+title: Events, calendars and memories
+---
+
+# Events, calendars and memories
+
+The library finds the occasions in your photos, names them, and makes memories you can play as a
+slideshow. Memories follow your exclusion rules.
+
+## What you can do, in order
+
+1. **Events and trips.** Photos taken close together in time and place become events
+   (`/p/<project>/library/events`). Rebuild them after a large import.
+2. **Connect a calendar (optional).** Add a Google calendar, a CalDAV calendar (iCloud with an
+   app-specific password, Nextcloud, Fastmail) or an ICS link or file. Calendar entries are matched to
+   events: accept or reject each match, or link an entry to a person. Descriptions are stored only
+   if you turn that setting on.
+3. **Set the library's holiday country.** Holidays then name days and can be used in exclusion
+   rules.
+4. **Get memories.** The library builds memory suggestions (nightly, or on request) with a template
+   title; a memory shows chapters, the photos in them and why each was chosen. Remove a photo you
+   do not want. A small row of **featured photos** shows photos from earlier years.
+5. **Make a memory from your words.** Type "the beach in summer"; the library finds the photos nearest
+   to the words, inside your rules. Words never leave the machine unless a VLM endpoint is active,
+   and then only the words, never a picture.
+6. **Edit and play the slideshow.** Each memory has a timeline: title card, shots with a held time,
+   cuts or dissolves, a slow pan and zoom that never cuts a face, captions and music. Edit it and undo.
+7. **Choose music.** A starter set of free tracks is included; add your own (mp3, m4a, aac, wav, flac,
+   ogg or opus, up to 64 MiB) with its licence. A track that needs a credit gets an end card.
+8. **Render a video.** With the `render` tier, a slideshow becomes an MP4 with the cuts on the beat.
+9. **Places and the map.** Photos and videos with GPS appear on the map; a video plays beside its
+   route. Add a GPX track to place photos that have no GPS.
+
+## RAW photos
+
+A camera RAW is shown by the full-size JPEG inside it; the RAW stays the original and is what Download
+sends. A RAW with a JPEG of its name beside it is one photo with both files.
+
+## Good to know
+
+- Turn memories off with the library setting `memories_enabled`.
+- Developer view: [Memories and calendars, for developers](../developer-guide/library-memories-dev.mdx).
