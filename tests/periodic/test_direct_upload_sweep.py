@@ -194,6 +194,22 @@ def test_a_key_the_store_refused_to_delete_fails_the_tick(store: Stubber) -> Non
         asyncio.run(sweep.tick())
 
 
+def test_a_delete_the_store_answers_with_an_error_fails_the_tick(store: Stubber) -> None:
+    _expect_objects(store, [('incoming/a/1/0.jpg', OLD)])
+    store.add_client_error(
+        'delete_objects',
+        service_error_code='AccessDenied',
+        http_status_code=403,
+        expected_params={
+            'Bucket': BUCKET,
+            'Delete': {'Objects': [{'Key': 'incoming/a/1/0.jpg'}], 'Quiet': True},
+        },
+    )
+    with pytest.raises(PeriodicTickError) as raised:
+        asyncio.run(sweep.tick())
+    assert 'incoming/' not in str(raised.value)
+
+
 def test_with_a_folder_store_the_tick_does_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

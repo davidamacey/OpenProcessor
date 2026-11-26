@@ -219,6 +219,39 @@ def test_a_delete_that_leaves_objects_behind_raises() -> None:
         store.delete_prefix('projects/7')
 
 
+def test_delete_keys_removes_exactly_those_objects_under_the_store_prefix() -> None:
+    store, stubber = _stubbed('incoming')
+    keys = [f'a/1/{n}.jpg' for n in range(1500)]
+    for chunk in (keys[:1000], keys[1000:]):
+        stubber.add_response(
+            'delete_objects',
+            {},
+            {
+                'Bucket': BUCKET,
+                'Delete': {'Objects': [{'Key': f'incoming/{k}'} for k in chunk], 'Quiet': True},
+            },
+        )
+    assert store.delete_keys(keys) == 1500
+    stubber.assert_no_pending_responses()
+
+
+def test_delete_keys_of_nothing_calls_nothing() -> None:
+    store, stubber = _stubbed()
+    assert store.delete_keys([]) == 0
+    stubber.assert_no_pending_responses()
+
+
+def test_delete_keys_that_leaves_an_object_behind_raises() -> None:
+    store, stubber = _stubbed()
+    stubber.add_response(
+        'delete_objects',
+        {'Errors': [{'Key': 'a', 'Code': 'AccessDenied', 'Message': 'no'}]},
+        None,
+    )
+    with pytest.raises(OSError, match='were not deleted'):
+        store.delete_keys(['a'])
+
+
 @pytest.mark.parametrize('status', ['Enabled', 'Suspended'])
 def test_a_versioned_bucket_is_refused(status: str) -> None:
     store, stubber = _stubbed()
