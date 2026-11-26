@@ -96,9 +96,24 @@ def test_a_meaning_named_like_an_r8_word_has_r8s_number_for_each_encoder(body, n
     assert entry.phrases[0] == phrase
 
 
+UTILITY_PE_THRESHOLD = (
+    0.1665  # utility-eval/1 on COCO val2017 + utility photos, held-out half, precision >= 0.90
+)
+
+
+def test_the_utility_meanings_carry_the_measured_pe_threshold_and_no_mobileclip_number(
+    body,
+) -> None:
+    for name in NAMES['utility']:
+        entry = _by_name(body)[name]
+        assert set(entry.thresholds) == {PE}, name
+        assert entry.thresholds[PE].photo == UTILITY_PE_THRESHOLD
+        assert entry.thresholds[PE].group is None
+
+
 def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
-    others = [m for m in body.meanings if m.name not in MEASURED]
-    assert len(others) == 23
+    others = [m for m in body.meanings if m.name not in MEASURED and m.kind != 'utility']
+    assert len(others) == 18
     assert all(m.thresholds == {} for m in others)
     assert {'city', 'party'} <= {m.name for m in others}
 
@@ -127,7 +142,7 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
         assert city.source == 'phrase_floor'
         assert city.photo == phrase_floor(model)
         assert snow.source == 'measured'
-        assert document.n_not_measured(body, model) == 23
+        assert document.n_not_measured(body, model) == (18 if model == PE else 23)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:

@@ -32,6 +32,13 @@ def test_every_variant_is_a_valid_phrase_list_for_its_meaning() -> None:
             MeaningEntry.model_validate({**shipped[name], 'phrases': phrases})
 
 
+def test_the_candidates_base_phrases_are_the_shipped_ones() -> None:
+    profile = lu.load_profile(CANDIDATES)
+    assert {n: e['phrases'] for n, e in profile.items()} == {
+        n: m['phrases'] for n, m in _shipped_utility().items()
+    }
+
+
 def test_the_draft_has_twenty_phrases_and_the_whiteboard_room_scenes_are_flagged() -> None:
     profile = lu.load_profile(CANDIDATES)
     base = sum(len(e['phrases']) for e in profile.values())

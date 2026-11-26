@@ -381,9 +381,14 @@
       "labels": {"en": "Screenshots"},
       "phrases": [
         "a screenshot of a phone screen",
-        "a screenshot of an app with buttons and text",
-        "a screenshot of a chat conversation"
-      ]
+        "a screenshot of a chat conversation",
+        "a screenshot of a computer screen with windows and menus",
+        "a screenshot of a web page",
+        "a photo of a computer monitor showing software"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "receipt",
@@ -393,17 +398,25 @@
         "a photo of a paper receipt",
         "a printed shopping receipt with prices",
         "a long till receipt held in a hand"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "document",
       "kind": "utility",
       "labels": {"en": "Documents"},
       "phrases": [
-        "a photo of a printed document with text",
         "a scanned page of a letter or form",
-        "a photo of a paper page with a table"
-      ]
+        "a photo of a paper page with a table",
+        "a photo of a passport or identity card",
+        "a photo of a certificate or printed form",
+        "a scanned page of a book or newspaper"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "whiteboard",
@@ -412,7 +425,10 @@
       "phrases": [
         "a photo of a whiteboard with writing",
         "a whiteboard covered in diagrams and notes"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "slide",
@@ -422,7 +438,10 @@
         "a photo of a presentation slide on a screen",
         "a slide with a title and bullet points",
         "a projected slide in a meeting room"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "city",
