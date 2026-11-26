@@ -26,6 +26,7 @@ erase of its photos' copies in other projects (``copies.py``), except those a tr
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime as dt
 import logging
@@ -35,7 +36,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
+from src.clients.storage.roots import build_rooted_store
 from src.config.job_kinds import KINDS
+from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import erased_originals, erasure as repo, erasure_text, privacy_purges
 from src.db.repos.entities import entity_keys_by_id
@@ -532,12 +535,16 @@ async def sweep_renders(project_id: uuid.UUID, job_id: uuid.UUID) -> None:
             )
 
 
-async def erase_project_files(project_key: int) -> None:
+async def erase_project_files(project_key: int, project_slug: str) -> None:
     """A project delete's files: every kept original, then every derived file of the project (the
-    front calls with no keys send ``all``). A front failure rises for the caller to answer."""
+    front calls with no keys send ``all``), then the project's unfinished direct uploads in the
+    bucket (``incoming/<slug>/``; none with a folder store). A failure rises for the caller to
+    answer, and every step is repeatable."""
     client = get_photo_path_client()
     await client.forget_originals(project_key)
     await client.forget_derived(project_key)
+    rooted = build_rooted_store(storage_root_paths())
+    await asyncio.to_thread(rooted.delete_project_incoming, project_slug)
 
 
 async def record_project_erased(totals: Mapping[str, int]) -> None:
