@@ -51,6 +51,7 @@
   <span
     class="pointer-events-none absolute top-1 left-1 flex size-6 items-center justify-center text-white drop-shadow"
     aria-hidden="true"
+    data-testid="face-check"
   >
     <Icon
       name={selected ? 'circle-check' : 'circle'}

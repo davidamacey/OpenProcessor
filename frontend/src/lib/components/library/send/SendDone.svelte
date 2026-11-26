@@ -37,6 +37,7 @@
     href={resolve(projectHref('/workspace', slug) as '/')}
     title="Open {targetName} to label these photos and train a model"
     data-testid="send-open"
+    data-sveltekit-preload-data="tap"
     onclick={onclose}>Open {targetName}</a
   >
 </div>

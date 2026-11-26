@@ -307,7 +307,7 @@
         bind:value={cudaDevices}
       />
     {:else}
-      <div class="flex flex-wrap gap-3 text-body">
+      <div class="flex flex-wrap gap-3 text-body" role="radiogroup" aria-label="GPUs">
         {#each gpuOptions.options as opt (opt.value)}
           <label class="flex cursor-pointer items-center gap-2">
             <input
