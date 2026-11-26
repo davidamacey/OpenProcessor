@@ -228,19 +228,40 @@ def test_the_meanings_build_waits_when_the_clip_tower_is_cold(
         asyncio.run(run())
 
 
-@pytest.mark.parametrize('ready', [True, False])
-def test_a_memory_from_words_opens_the_clip_tower_on_a_mobileclip_install(
-    monkeypatch: pytest.MonkeyPatch, ready: bool
+@pytest.mark.parametrize(
+    ('space_model', 'pe_ready', 'clip_ready', 'opens', 'names'),
+    [
+        (CLIP_MODEL, False, True, True, ''),
+        (CLIP_MODEL, True, False, False, CLIP_MODEL),
+        # a PE library on a MobileCLIP install (it needs the switch): its own PE tower is checked
+        (PE_MODEL, True, False, True, ''),
+        (PE_MODEL, False, True, False, PE_MODEL),
+    ],
+)
+def test_a_memory_from_words_checks_the_tower_of_the_librarys_own_frame_space(
+    monkeypatch: pytest.MonkeyPatch,
+    space_model: str,
+    pe_ready: bool,
+    clip_ready: bool,
+    opens: bool,
+    names: str,
 ) -> None:
+    from src.clients import pe_encoder as pe_module
     from src.services import serving_router
 
     async def open_pool(**_k: Any) -> Any:
         return SimpleNamespace(close=_Pool().close)
 
+    async def frame_space() -> Any:
+        return _space(space_model, 512, 'mobileclip2_s2')
+
+    pe_tower = _Tower(PE_MODEL, 1024, ready=pe_ready)
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
+    monkeypatch.setattr(from_prompt.search, 'frame_space', frame_space)
+    monkeypatch.setattr(pe_module, 'PEEncoder', lambda triton_pool: pe_tower)
     monkeypatch.setattr(
-        clip_module, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=ready)
+        text_towers, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=clip_ready)
     )
 
     async def run() -> Any:
@@ -248,8 +269,8 @@ def test_a_memory_from_words_opens_the_clip_tower_on_a_mobileclip_install(
         tower.executor.shutdown(wait=False)
         return tower
 
-    if ready:
+    if opens:
         assert asyncio.run(run()) is not None
     else:
-        with pytest.raises(from_prompt.TextTowerError, match=CLIP_MODEL):
+        with pytest.raises(from_prompt.TextTowerError, match=names):
             asyncio.run(run())

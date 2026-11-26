@@ -33,8 +33,8 @@ _PROBE_ERRORS: tuple[type[Exception], ...] = (NoServerError, *TRITON_CALL_ERRORS
 class ClipTextEncoder:
     """The text tower of the MobileCLIP model the deployment names (``CLIP_TEXT_MODEL``)."""
 
-    def __init__(self, text_model: str | None = None) -> None:
-        self._text_model = text_model or TritonModelConfig.CLIP_TEXT_MODEL
+    def __init__(self) -> None:
+        self._text_model = TritonModelConfig.CLIP_TEXT_MODEL
         self._ready = False  # a positive probe is kept (the PE tower does the same)
 
     @property

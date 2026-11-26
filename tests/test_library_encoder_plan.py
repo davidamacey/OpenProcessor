@@ -248,6 +248,36 @@ async def test_the_project_record_of_a_mobileclip_library_under_mobileclip_has_n
     assert await encoder_mismatch_of('shots') is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('encoder', 'kind', 'reads'), [('mobileclip', 'workspace', 1), ('pe', 'workspace', 0)]
+)
+async def test_the_project_record_reads_the_projects_kind_at_most_once(
+    monkeypatch: pytest.MonkeyPatch, embedding_registry: Any, encoder: str, kind: str, reads: int
+) -> None:
+    """A workspace's finding names no re-embed route, so the kind is read once under a MobileCLIP
+    install (to pick the encoder to compare with) and not at all under PE with no mismatch."""
+    from src.services.embedding_spaces import encoder_guard
+
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    embedding_registry.kind = kind
+    if (
+        encoder == 'mobileclip'
+    ):  # a workspace holding MobileCLIP vectors: a mismatch under any install
+        for target in (Target.ITEM, Target.BOX):
+            embedding_registry.add(_mobile_space(target), primary=True)
+    seen: list[str] = []
+    original = encoder_guard.find_row
+
+    async def counting(slug: str) -> Any:
+        seen.append(slug)
+        return await original(slug)
+
+    monkeypatch.setattr(encoder_guard, 'find_row', counting)
+    await encoder_guard.encoder_mismatch_of('shots')
+    assert len(seen) == reads
+
+
 def test_search_by_picture_on_a_mobileclip_library_passes_its_guard(
     mobileclip: None, library: None
 ) -> None:

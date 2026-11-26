@@ -90,6 +90,8 @@ def _params(target: Target) -> dict[str, Any]:
 async def test_three_builds_of_one_library_start_together_and_a_fourth_for_a_target_is_busy(
     pg, job_env, producer, wakes
 ) -> None:
+    """Proves the index: three jobs of one space key coexist when the scope names the target. That
+    ``start._start`` passes such a scope is proved by ``test_switch.py`` (the scopes it passes)."""
     project = make_job_project(pg)
 
     async def start(target: Target) -> Any:
@@ -148,6 +150,10 @@ async def test_a_space_that_is_not_ready_rolls_the_whole_flip_back(pg_env, catal
 
 
 async def test_two_finishers_flip_once_and_the_other_changes_nothing(pg_env, catalog) -> None:
+    """Races the flip itself (``promote_all`` with ``retire_previous``, which is all
+    ``promote_when_built`` does between its read and its clear queue): one wins, the old three are
+    retiring once, and the loser rolls back. ``test_switch.py`` proves ``promote_when_built`` queues
+    clears only for a win."""
     project, _ = make_project(pg_env.conninfo('super'))
     async with async_session_factory()() as session:
         await _pe_primaries(session, project)
@@ -161,7 +167,13 @@ async def test_two_finishers_flip_once_and_the_other_changes_nothing(pg_env, cat
         async with async_session_factory()() as session:
             try:
                 outcomes.append(
-                    await promote_all(session, project, [(t, KEY) for t in TARGETS], force=True)
+                    await promote_all(
+                        session,
+                        project,
+                        [(t, KEY) for t in TARGETS],
+                        force=True,
+                        retire_previous=True,
+                    )
                 )
             except EmbeddingSpaceError as exc:
                 outcomes.append(exc)
@@ -177,6 +189,8 @@ async def test_two_finishers_flip_once_and_the_other_changes_nothing(pg_env, cat
     async with async_session_factory()() as session:
         assert await _epoch(session, project) == before + 1
         assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
+        old = [s for (_t, k), s in (await _rows(session, project)).items() if k != KEY]
+        assert [(s.role, s.status) for s in old] == [(Role.OPTIONAL, Status.RETIRING)] * 3
 
 
 async def _rows(session: Any, project: uuid.UUID) -> dict[tuple[Target, str], repo.SpaceRow]:

@@ -136,9 +136,9 @@ async def encoder_mismatch_of(slug: str) -> EncoderMismatch | None:
         spaces = await primary_spaces(slug)
     except EmbeddingSpaceError:
         return None
-    library = core_encoder().key != 'pe' and await _is_library_slug(slug)
-    found = _mismatches(slug, spaces, library=library)
-    if found and not library and await _is_library_slug(slug):
+    under_pe = core_encoder().key == 'pe'
+    found = _mismatches(slug, spaces, library=False if under_pe else await _is_library_slug(slug))
+    if found and under_pe and await _is_library_slug(slug):
         found = _mismatches(slug, spaces, library=True)
     if not found:
         return None
