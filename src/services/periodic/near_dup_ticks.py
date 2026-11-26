@@ -36,11 +36,7 @@ CORE_BUILD_GAP_S = 600
 
 async def _has_profile(project: TickProject) -> bool:
     async with async_session_factory()() as session, project_tx(session, project.id):
-        try:
-            await profiles.active_profile(session, project.id)
-        except profiles.NoActiveProfileError:
-            return False
-    return True
+        return await profiles.has_active_profile(session, project.id)
 
 
 async def _built_levels(project: TickProject, levels: tuple[str, ...]) -> list[tuple[str, int]]:

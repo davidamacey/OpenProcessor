@@ -201,7 +201,10 @@ one tile (the `collapse_stacks` filter term is on there by default and `false` s
 trash, search results and the photos an action selects are never collapsed); the tile carries `stack_size`
 and the badge `stack`, and a count and its list agree. A stack whose top is trashed, hidden or archived is
 shown as its photos that are in the list, so a photo is never lost by collapsing. A RAW and its JPEG are one
-photo already and are not stacked. There is no burst stack.
+photo already and are not stacked. There is no burst stack. A library gets its first stacks when its first
+photo run ends: that run starts the first near-duplicate build by itself, and the stacks show as soon as
+the build finishes, not at the weekly build. New photos join stacks
+through the rescore that follows ingest.
 
 The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which
 are compared in a fixed order and the first difference decides: a screenshot or document ranks last, sharper

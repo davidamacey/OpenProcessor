@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.services.curation.bulk_ingest.sources import IngestSource
+from src.services.library import stack_chain
 from src.services.library.metadata import chain
 from src.services.library.people import chain as people_chain
 
@@ -151,6 +152,7 @@ def handler(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord) -> A
         return False
 
     monkeypatch.setattr(people_chain, 'start_after_run', no_people_run)
+    monkeypatch.setattr(stack_chain, 'start_after_run', no_people_run)
     return jobs_c.bulk_ingest_run
 
 
@@ -265,3 +267,29 @@ async def test_a_cancelled_run_starts_no_people_grouping(
     await handler(_ctx())
 
     assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_a_finished_library_run_starts_the_first_stack_build_and_a_cancelled_one_does_not(
+    monkeypatch: pytest.MonkeyPatch, handler: Any
+) -> None:
+    seen: list[tuple[Any, Any]] = []
+
+    async def start(project_id: Any, run_id: Any) -> bool:
+        seen.append((project_id, run_id))
+        return True
+
+    async def no_scan(*_a: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(chain, 'start_after_run', no_scan)
+    monkeypatch.setattr(stack_chain, 'start_after_run', start)
+
+    await handler(_ctx())
+    assert seen == [(PROJECT, RUN)]
+
+    monkeypatch.setattr(
+        _Run, 'result', {'failed': 0, 'unreadable': 0, 'unaccounted': 0, 'cancelled': True}
+    )
+    await handler(_ctx())
+    assert seen == [(PROJECT, RUN)], 'a cancelled run starts no build'

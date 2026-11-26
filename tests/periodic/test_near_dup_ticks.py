@@ -7,21 +7,23 @@ same slot is delivered twice.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime as dt
-from typing import TYPE_CHECKING, Any
+import uuid
+from typing import Any
 
 import pytest
 from fixtures.job_rows import sql
 from near_duplicates.conftest import make_project, scope_for
 
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import new_project_record
 from src.db.repos import near_dup as repo
+from src.services.library import stack_chain
 from src.services.near_duplicates import pending, profiles
 from src.services.periodic import near_dup_ticks
 from src.services.periodic.runner import run_periodic
-
-
-if TYPE_CHECKING:
-    import uuid
 
 
 pytestmark = [
@@ -140,3 +142,33 @@ def test_the_weekly_full_build_starts_one_image_score_per_week_and_only_for_buil
 
     assert jobs(pg, built) == [('near_dup_score', 'image')]
     assert jobs(pg, unbuilt) == []
+
+
+def end_run(project: uuid.UUID, run: uuid.UUID) -> bool:
+    """The end of a photo run of a library project, as ``bulk_ingest_run`` reports it."""
+    record = dataclasses.replace(
+        new_project_record('memories', base_curation_config()), kind='library'
+    )
+    with bind_project(record):
+        return asyncio.run(stack_chain.start_after_run(project, run))
+
+
+def test_a_library_run_end_builds_the_stacks_once_and_only_while_the_library_has_none(pg) -> None:
+    fresh, built = new_project(pg), new_project(pg)
+    build_level(built, 'image')
+    run = uuid.uuid4()
+
+    assert end_run(fresh, run)
+    assert not end_run(fresh, run)  # the same run again: a job is live (and the key repeats)
+    assert not end_run(built, uuid.uuid4())  # it has a current run
+
+    assert jobs(pg, fresh) == [('near_dup_score', 'image')]
+    assert jobs(pg, built) == []
+
+
+def test_a_library_without_an_active_profile_gets_no_first_build(pg) -> None:
+    project = new_project(pg)
+    sql(pg, "DELETE FROM config_activations WHERE project_id = %s AND axis = 'near_dup'", project)
+
+    assert not end_run(project, uuid.uuid4())
+    assert jobs(pg, project) == []

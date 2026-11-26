@@ -152,10 +152,12 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
 
 
 async def _start_after_library_run(ctx: JobContext) -> None:
-    """The photo run of a library is done: its videos, GPX files and members are read next, and a
-    library with faces and no full grouping run gets one. A start that fails does not fail the
-    finished run: the ticks start both again."""
+    """The photo run of a library is done: its videos, GPX files and members are read next, a
+    library with faces and no full grouping run gets one, and a library with no stacks yet gets its
+    first near-duplicate build. A start that fails does not fail the finished run: the ticks start
+    the first two again, and the next run end the third."""
     from src.core.exceptions import RequestRejectedError
+    from src.services.library import stack_chain
     from src.services.library.metadata import chain as metadata_chain
     from src.services.library.people import chain as people_chain
 
@@ -163,6 +165,7 @@ async def _start_after_library_run(ctx: JobContext) -> None:
     for name, start in (
         ('library_metadata_scan', metadata_chain.start_after_run),
         ('library_people_group', people_chain.start_after_run),
+        ('near_dup_score', stack_chain.start_after_run),
     ):
         try:
             await start(ctx.project_id, ctx.job_id)
