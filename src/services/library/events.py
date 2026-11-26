@@ -22,7 +22,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_events as repo, library_place_reads, settings as settings_repo
+from src.db.repos import (
+    event_judge_work,
+    library_events as repo,
+    library_place_reads,
+    settings as settings_repo,
+)
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
@@ -272,7 +277,11 @@ async def _write_edges(
     before: dict[int, set[int]],
 ) -> int:
     """Bring the edges of every entity in ``wanted`` to its photos, a chunk of pairs at a time (each
-    chunk holds its entities, then its photos, and refolds its pairs); the edges changed."""
+    chunk holds its entities, then its photos, and refolds its pairs); the edges changed.
+
+    Each event whose photos changed also opens a judging row on its first photo
+    (:mod:`~src.db.repos.event_judge_work`), in the chunk's transaction, so the meanings build judges
+    the event again."""
     add = sorted((e, p) for e, ps in wanted.items() for p in ps - before.get(e, set()))
     drop = sorted((e, p) for e, ps in before.items() if e in wanted for p in ps - wanted[e])
     changed = 0
@@ -280,7 +289,10 @@ async def _write_edges(
         part_add, part_drop = add[start : start + PAIR_CHUNK], drop[start : start + PAIR_CHUNK]
         async with async_session_factory()() as session, project_tx(session, project):
             await lock_entities(session, {e for e, _p in (*part_add, *part_drop)})
-            held = set(await lock_photos(session, {p for _e, p in (*part_add, *part_drop)}))
+            judge_on = {min(wanted[e]) for e, _p in (*part_add, *part_drop)}
+            held = set(
+                await lock_photos(session, {p for _e, p in (*part_add, *part_drop)} | judge_on)
+            )
             kept_add = [(e, p) for e, p in part_add if p in held]
             kept_drop = [(e, p) for e, p in part_drop if p in held]
             await repo.delete_edges(session, kept_drop, analyser_id)
@@ -304,6 +316,12 @@ async def _write_edges(
                 ],
             )
             changed += await store_memberships(session, project, [*kept_add, *kept_drop])
+            await event_judge_work.open_work(
+                session,
+                project,
+                analyser_id=analyser_id,
+                photo_keys=sorted(judge_on & held),
+            )
     return changed
 
 

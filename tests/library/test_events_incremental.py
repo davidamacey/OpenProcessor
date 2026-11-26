@@ -107,6 +107,33 @@ def test_new_photos_keep_the_identity_of_the_event_they_join(w: PeopleWorld) -> 
     assert sorted(v[1] for v in after.values()) == [12, 15]
 
 
+def _judging_rows(w: PeopleWorld) -> dict[int, str]:
+    """``{photo_key: state}`` of the rows that queue events for group-mode judging."""
+    rows = w.sql(
+        "SELECT photo_key, state FROM analysis_ledger WHERE kind = 'event_meanings' "
+        'AND project_id = %s',
+        w.project,
+    )
+    return dict(rows)
+
+
+def test_events_made_or_changed_are_queued_for_group_mode_judging_and_unchanged_ones_are_not(
+    w: PeopleWorld,
+) -> None:
+    one, two = _burst(w, 1, 12, DAY1), _burst(w, 100, 12, DAY3)
+    _build(w)
+    assert _judging_rows(w) == {min(one): 'pending', min(two): 'pending'}
+    w.sql(
+        "UPDATE analysis_ledger SET state = 'done' WHERE kind = 'event_meanings' "
+        'AND project_id = %s',
+        w.project,
+    )
+    late = _burst(w, 200, 3, DAY1 + dt.timedelta(minutes=12))
+    window = events.Window(DAY1 - events.WINDOW, DAY1 + events.WINDOW)
+    _build(w, window, extra=tuple(late))
+    assert _judging_rows(w) == {min(one): 'pending', min(two): 'done'}  # only the grown event
+
+
 def test_a_rerun_of_the_whole_library_keeps_every_identity(w: PeopleWorld) -> None:
     _burst(w, 1, 12, DAY1)
     _burst(w, 100, 12, DAY3)
