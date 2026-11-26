@@ -83,6 +83,8 @@ Notes that apply across phases:
   uploads the images into a throwaway library project (its month counts must add up) and
   `send_to_project` copies them all into the training project (the job's counts must equal the dry
   run's and the project's photo total); `ingest` is skipped and both phases become required.
+  With `--exclude-class NAME` the `exclusion_rule` phase sets a block rule on that class (it must cover some
+  photos, not all) and the send must leave out exactly those photos.
 - The segmenter tier needs a HuggingFace token for the gated SAM 3 model. Export
   `HF_TOKEN_FILE=<path>` before an unattended install; without it the installer drops the
   segmenter tier, so a run that must cover it fails unattended.
