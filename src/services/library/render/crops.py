@@ -11,10 +11,15 @@ One engine call per photo (``crop_store_keys``): a photo that is in several shot
 made together. A busy engine answers :class:`DerivedBusyError` with a retry hint; a bounded number of
 tries waits for it (tenacity, https://tenacity.readthedocs.io/en/stable/) and then the error reaches
 the job, which fails with a code the person can act on.
+
+With the store on a bucket a crop file has no path: FFmpeg reads a copy fetched into a scratch folder the
+render owns (``CropFetch``).
 """
 
 from __future__ import annotations
 
+import asyncio
+import posixpath
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -36,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from src.clients.storage.roots import RootedStore
     from src.domain.memory_timeline import Preset, Rect
 
 BUSY_ATTEMPTS: Final = 6
@@ -69,8 +75,30 @@ async def _keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[str]:
     raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
 
 
-async def shot_files(wants: Sequence[ShotWant], preset: Preset) -> list[Path]:
-    """The local file of each want, in the order of ``wants``.
+@dataclass(frozen=True)
+class CropFetch:
+    """Where the crop files of a bucket store are copied for FFmpeg: ``folder`` is under the scratch root
+    and belongs to the render, which removes it."""
+
+    store: RootedStore
+    folder: Path
+
+
+def _fetch_all(fetch: CropFetch, keys: Sequence[str]) -> list[Path]:
+    """One local copy per distinct key (a key used by two shots is downloaded once), in the order of ``keys``."""
+    copies: dict[str, Path] = {}
+    for key in dict.fromkeys(keys):
+        copy = fetch.folder / f'{len(copies):04d}-{posixpath.basename(key)}'
+        fetch.store.fetch(key, copy)
+        copies[key] = copy
+    return [copies[key] for key in keys]
+
+
+async def shot_files(
+    wants: Sequence[ShotWant], preset: Preset, fetch: CropFetch | None = None
+) -> list[Path]:
+    """The local file of each want, in the order of ``wants``: the folder store's file, or with ``fetch``
+    (the store is a bucket) a copy fetched into the render's scratch folder.
 
     Raises:
         DerivedBusyError: the engine stayed busy for every try.
@@ -86,4 +114,7 @@ async def shot_files(wants: Sequence[ShotWant], preset: Preset) -> list[Path]:
         cuts = [CropCut(wants[p].box, max_side=side) for p in positions]
         keys = await _keys(wants[positions[0]].photo, cuts)
         found.update(zip(positions, keys, strict=True))
-    return [served_file(found[position]) for position in range(len(wants))]
+    keys = [found[position] for position in range(len(wants))]
+    if fetch is not None:
+        return await asyncio.to_thread(_fetch_all, fetch, keys)
+    return [served_file(key) for key in keys]

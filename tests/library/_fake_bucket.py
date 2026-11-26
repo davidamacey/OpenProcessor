@@ -6,6 +6,7 @@ code under test runs the same routing and write rules as on a bucket; only the n
 
 from __future__ import annotations
 
+import io
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -71,6 +72,11 @@ class FakeBucketClient:
         if Key not in self.objects:
             raise _gone('HeadObject')
         return {'ContentLength': len(self.objects[Key]), 'LastModified': datetime.now(UTC)}
+
+    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:  # boto3's keyword names
+        if Key not in self.objects:
+            raise _gone('GetObject')
+        return {'Body': io.BytesIO(self.objects[Key])}
 
     def get_paginator(self, _name: str) -> _Paginator:
         return _Paginator(self)

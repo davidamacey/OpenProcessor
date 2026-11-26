@@ -24,12 +24,13 @@ import functools
 import tempfile
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.job_kinds.library_render import RENDER_SOFT_LIMIT_S
-from src.config.storage import storage_root_paths
+from src.config.storage import storage_root_paths, store_is_bucket
 from src.core.logging import get_logger
 from src.db.repos import music_tracks, renders
 from src.db.repos.photos import PhotoRow, load_photos, photo_keys_by_image_id
@@ -39,9 +40,10 @@ from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import Timeline, drop_shots
 from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto, DerivedRenderError
+from src.services.library.job_scratch import in_bucket, scratch_folder
 from src.services.library.memories.eligibility import EligibilityError, eligibility
 from src.services.library.render import assemble
-from src.services.library.render.crops import ShotWant, shot_box, shot_files
+from src.services.library.render.crops import CropFetch, ShotWant, shot_box, shot_files
 from src.services.library.render.ffmpeg_graph import (
     BuiltGraph,
     Encoder,
@@ -53,6 +55,8 @@ from src.services.library.video import encoder_check, ffmpeg
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.storage.roots import RootedStore
@@ -106,8 +110,23 @@ def _derived(row: PhotoRow, store: RootedStore) -> DerivedPhoto:
         if row.content_sha256 is None
         else ContentRef(row.size_bytes, row.imohash.hex(), row.content_sha256.hex())
     )
-    path = str(store.local_path_for(row.storage_key))
+    # an original in a bucket has no path: the engine call takes its key
+    path = (
+        row.storage_key
+        if in_bucket(row.storage_key)
+        else str(store.local_path_for(row.storage_key))
+    )
     return DerivedPhoto(row.image_id, path, storage_key=row.storage_key, content=content)
+
+
+@asynccontextmanager
+async def _crop_scratch(store: RootedStore) -> AsyncIterator[CropFetch | None]:
+    """With a bucket store, the scratch folder the crop files are fetched into (removed on exit)."""
+    if not store_is_bucket():
+        yield None
+        return
+    async with scratch_folder('render') as folder:
+        yield CropFetch(store, folder)
 
 
 async def _kept(
@@ -205,6 +224,39 @@ async def _encode(
     raise _failure(reason)
 
 
+async def _draw_and_encode(
+    ctx: JobContext,
+    store: RootedStore,
+    timeline: Timeline,
+    photos: list[PhotoRow],
+    files: list[Path],
+    music_path: Path | None,
+    part_key: str,
+    encoder: Encoder,
+) -> tuple[Path, BuiltGraph, Encoder]:
+    """Draw the cards, build the filtergraph and encode into the part file: ``(part file, graph, encoder)``."""
+    with tempfile.TemporaryDirectory(prefix='op-render-') as folder:
+        work = Path(folder)
+        pictures = await asyncio.to_thread(assemble.draw_pictures, work, timeline)
+        graph = build_graph(
+            preset=timeline.preset,
+            fps=timeline.fps,
+            shots=assemble.shot_inputs(
+                timeline, files, pictures.captions, [p.width / p.height for p in photos]
+            ),
+            title_card=pictures.title,
+            end_card=pictures.end,
+            music=None
+            if timeline.music is None or music_path is None
+            else assemble.music_input(timeline.music, music_path),
+        )
+        graph_file = work / 'graph.txt'
+        await asyncio.to_thread(graph_file.write_text, graph.filter_complex, 'utf-8')
+        output = store.reserve_path(part_key)
+        used = await _encode(ctx, graph, graph_file, output, encoder)
+    return output, graph, used
+
+
 async def _render(
     ctx: JobContext, row: renders.RenderToDo, render_id: uuid.UUID, store: RootedStore
 ) -> dict[str, Any]:
@@ -235,32 +287,18 @@ async def _render(
         )
         for shot, photo in zip(timeline.items, photos, strict=True)
     ]
-    try:
-        files = await shot_files(wants, timeline.preset)
-    except DerivedBusyError:
-        raise _failure('engine_busy') from None
-    except (DerivedRenderError, FileNotFoundError):
-        raise _failure('photo_unreadable') from None
     part_key, final_key = output_keys(slug, render_id)
-    with tempfile.TemporaryDirectory(prefix='op-render-') as folder:
-        work = Path(folder)
-        pictures = await asyncio.to_thread(assemble.draw_pictures, work, timeline)
-        graph = build_graph(
-            preset=timeline.preset,
-            fps=timeline.fps,
-            shots=assemble.shot_inputs(
-                timeline, files, pictures.captions, [p.width / p.height for p in photos]
-            ),
-            title_card=pictures.title,
-            end_card=pictures.end,
-            music=None
-            if timeline.music is None or music_path is None
-            else assemble.music_input(timeline.music, music_path),
+    async with _crop_scratch(store) as fetch:
+        try:
+            files = await shot_files(wants, timeline.preset, fetch)
+        except DerivedBusyError:
+            raise _failure('engine_busy') from None
+        except (DerivedRenderError, FileNotFoundError):
+            raise _failure('photo_unreadable') from None
+        # FFmpeg reads the fetched copies until the encode ends
+        output, graph, used = await _draw_and_encode(
+            ctx, store, timeline, photos, files, music_path, part_key, encoder
         )
-        graph_file = work / 'graph.txt'
-        await asyncio.to_thread(graph_file.write_text, graph.filter_complex, 'utf-8')
-        output = store.reserve_path(part_key)
-        used = await _encode(ctx, graph, graph_file, output, encoder)
     size = output.stat().st_size
     store.commit(part_key, final_key)
     async with ctx.session() as session:
