@@ -216,6 +216,10 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'the sweep sends no files (422) and has no bucket store; signing writes no row or file '
         '(covered in tests/curation/test_direct_upload_sign.py)'
     ),
+    ('POST', '/uploads/direct/{upload_id}/finish'): (
+        'the sweep sends no files (422) and has no bucket store; the key is computed from the '
+        'bound slug, never from the request (covered in tests/curation/test_direct_upload_finish.py)'
+    ),
     ('POST', '/label_ops/{op_id}/undo'): (
         "the sweep has no such operation (404); another project's operation id is covered in "
         'test_label_ops_isolation'

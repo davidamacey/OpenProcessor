@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.services.curation.ingest_models import BatchIngestResult, IngestResult
+    from src.services.curation.object_ingest import ObjectIngestOutcome
 
 
 class IngestImageRequest(BaseModel):
@@ -138,3 +139,12 @@ def batch_response(
     else:
         status = 'partial'
     return CurationBatchIngestResponse(status=status, summary=summary, results=results)
+
+
+def object_outcome_response(outcome: ObjectIngestOutcome) -> CurationBatchIngestResponse:
+    """The answer of an ingest by object key: the objects already stored (``duplicate``) first,
+    then the objects that never reached the ingest flow and the flow's own results."""
+    response = batch_response(outcome.batch, [image_response(r) for r in outcome.failed])
+    response.results = [*(image_response(r) for r in outcome.duplicates), *response.results]
+    response.summary.duplicates += len(outcome.duplicates)
+    return response

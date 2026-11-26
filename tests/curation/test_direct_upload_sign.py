@@ -8,9 +8,7 @@ one store call (``create_multipart_upload``) is a ``Stubber`` response.
 from __future__ import annotations
 
 import base64
-import io
 import json
-import logging
 import os
 import re
 from datetime import UTC, datetime
@@ -18,19 +16,18 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-import structlog
 from _curation_app import SCOPED, curation_test_app
 from botocore.stub import ANY, Stubber
 from fastapi.testclient import TestClient
 
 from src.clients.s3_client import make_s3_client
 from src.config.storage import store_s3_settings
-from src.core import logging as app_logging
 from src.routers.curation._common import router
 from src.services.curation import direct_upload as service
 
 
 if TYPE_CHECKING:
+    import io
     from collections.abc import Iterator
     from pathlib import Path
 
@@ -66,16 +63,6 @@ def direct_on(bucket_store: None, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def curation_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Re-read the curation settings after a test sets an ``OP_UPLOAD_*`` limit."""
-    import src.config.curation_accessors as accessors
-
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
-    yield
-    accessors._default_curation_config = None
-
-
-@pytest.fixture
 def store_calls(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stubber]:
     """The store's own client, stubbed: it answers ``create_multipart_upload`` only."""
     client = make_s3_client(
@@ -105,26 +92,6 @@ def signed_params(direct_on: None, monkeypatch: pytest.MonkeyPatch) -> list[dict
 
     monkeypatch.setattr(signer, 'generate_presigned_url', recording)
     return seen
-
-
-@pytest.fixture
-def app_logs() -> Iterator[io.StringIO]:
-    """Every line the application's own logging (``configure_logging`` at DEBUG) renders while the
-    test runs, botocore's included."""
-    root = logging.getLogger()
-    botocore = logging.getLogger('botocore')
-    handlers, level, botocore_level = list(root.handlers), root.level, botocore.level
-    structlog.reset_defaults()
-    app_logging.configure_logging(json_logs=True, log_level='DEBUG')
-    buffer = io.StringIO()
-    tap = logging.StreamHandler(buffer)
-    tap.setFormatter(root.handlers[0].formatter)
-    root.addHandler(tap)
-    yield buffer
-    root.handlers[:] = handlers
-    root.setLevel(level)
-    botocore.setLevel(botocore_level)
-    structlog.reset_defaults()
 
 
 def _sign_client() -> TestClient:

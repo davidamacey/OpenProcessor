@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+import io
+import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+import structlog
 from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import src.services.labeling.vlm_url_policy as policy
 from curation.region_profile_app import scripted_impact
+from src.core import logging as app_logging
 from src.core.db_session import get_db
 from src.services.labeling.vlm_endpoint_body import VlmProbeRecord
 from tests.curation.field_coverage_fakes import bind_app
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 API = '/curation'
@@ -92,6 +100,36 @@ class VlmApi:
         response = self.client.get(f'{ACTIVE}/active')
         assert response.status_code == 200, response.text
         return response.json()
+
+
+@pytest.fixture
+def curation_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Re-read the curation settings after a test sets an ``OP_UPLOAD_*`` limit."""
+    import src.config.curation_accessors as accessors
+
+    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    yield
+    accessors._default_curation_config = None
+
+
+@pytest.fixture
+def app_logs() -> Iterator[io.StringIO]:
+    """Every line the application's own logging (``configure_logging`` at DEBUG) renders while the
+    test runs, botocore's included (the direct-upload tests check that no URL or key is in it)."""
+    root = logging.getLogger()
+    botocore = logging.getLogger('botocore')
+    handlers, level, botocore_level = list(root.handlers), root.level, botocore.level
+    structlog.reset_defaults()
+    app_logging.configure_logging(json_logs=True, log_level='DEBUG')
+    buffer = io.StringIO()
+    tap = logging.StreamHandler(buffer)
+    tap.setFormatter(root.handlers[0].formatter)
+    root.addHandler(tap)
+    yield buffer
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    botocore.setLevel(botocore_level)
+    structlog.reset_defaults()
 
 
 @pytest.fixture(autouse=True)

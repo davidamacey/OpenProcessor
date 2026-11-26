@@ -14186,6 +14186,122 @@
         "title": "DirectUploadFileRequest",
         "type": "object"
       },
+      "DirectUploadFinishFile": {
+        "additionalProperties": false,
+        "description": "One file of the sign answer. ``multipart_id`` and ``parts`` are both set for a multipart\nfile and both null for a POST file.",
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "multipart_id": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multipart Id"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DirectUploadFinishPart"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          }
+        },
+        "required": [
+          "index",
+          "name"
+        ],
+        "title": "DirectUploadFinishFile",
+        "type": "object"
+      },
+      "DirectUploadFinishPart": {
+        "additionalProperties": false,
+        "description": "One uploaded part: its number and the ``ETag`` the store answered to its ``PUT``.",
+        "properties": {
+          "etag": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Etag",
+            "type": "string"
+          },
+          "number": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "etag"
+        ],
+        "title": "DirectUploadFinishPart",
+        "type": "object"
+      },
+      "DirectUploadFinishRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DirectUploadFinishFile"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "DirectUploadFinishRequest",
+        "type": "object"
+      },
+      "DirectUploadFinishResponse": {
+        "description": "What the ingest did with the files that passed (the ``/ingest/objects`` answer) and the\nfiles that never reached it. It sits here, not in ``src/schemas``, because ``ingest`` is a\nrouter model.",
+        "properties": {
+          "ingest": {
+            "$ref": "#/components/schemas/CurationBatchIngestResponse"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/DirectUploadRejected"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ingest",
+          "rejected"
+        ],
+        "title": "DirectUploadFinishResponse",
+        "type": "object"
+      },
       "DirectUploadMultipartFile": {
         "properties": {
           "index": {
@@ -14282,6 +14398,37 @@
           "post"
         ],
         "title": "DirectUploadPostFile",
+        "type": "object"
+      },
+      "DirectUploadRejected": {
+        "description": "A file that did not reach the ingest, and why.",
+        "properties": {
+          "error": {
+            "enum": [
+              "not_found",
+              "too_large",
+              "bad_type",
+              "bad_parts",
+              "failed"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "error"
+        ],
+        "title": "DirectUploadRejected",
         "type": "object"
       },
       "DirectUploadSignRequest": {
@@ -111529,6 +111676,69 @@
           }
         },
         "summary": "Curation Sign Direct Upload",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/uploads/direct/{upload_id}/finish": {
+      "post": {
+        "description": "Complete the multipart files, check each object's size and type in the store, ingest the\nones that pass and delete the upload's incoming objects. A file that fails a check is listed in\n``rejected`` with its reason; it never fails the request. 409 ``direct_upload_off`` unless\n``OP_UPLOAD_DIRECT`` is on and the store is a bucket; 422 past the served upload limits\n(``GET /ingest/config``) and for an ``upload_id`` that is not 32 lowercase hex digits.",
+        "operationId": "curation_finish_direct_upload_curation_projects__project__uploads_direct__upload_id__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectUploadFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectUploadFinishResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Curation Finish Direct Upload",
         "tags": [
           "Curation"
         ]

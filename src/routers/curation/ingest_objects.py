@@ -25,8 +25,7 @@ from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
-    batch_response,
-    image_response,
+    object_outcome_response,
 )
 from src.routers.curation._ingest_objects_models import (
     IngestObjectsRequest,
@@ -94,10 +93,7 @@ async def curation_ingest_objects(
         source=body.source,
         run_id=body.ingest_run_id,
     )
-    response = batch_response(outcome.batch, [image_response(r) for r in outcome.failed])
-    response.results = [*(image_response(r) for r in outcome.duplicates), *response.results]
-    response.summary.duplicates += len(outcome.duplicates)
-    return response
+    return object_outcome_response(outcome)
 
 
 @router.post('/ingest/objects/presign', response_model=ObjectPresignResponse)
