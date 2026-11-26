@@ -752,3 +752,21 @@ def test_main_writes_the_report_and_exits_1_when_a_check_fails(tmp_path, monkeyp
         erase.main(['check', '--psql', 'p', '--api', 'u', '--snapshot', str(tmp_path / 'none')])
         == 2
     )
+
+
+def test_a_long_query_goes_to_psql_on_stdin_not_in_the_argument_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A snapshot of a big trash names thousands of ids; on the command line that passes the
+    kernel's argument limit (E2BIG, `Argument list too long`), so the query travels on stdin."""
+    seen: dict[str, Any] = {}
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen['argv'], seen['input'] = argv, kwargs.get('input')
+        return subprocess.CompletedProcess(argv, 0, stdout='1\t2\n', stderr='')
+
+    monkeypatch.setattr(erase.subprocess, 'run', run)
+    sql = 'SELECT 1, 2 WHERE 1 = ANY(' + erase.literal(list(range(200_000)), 'bigint') + ')'
+    assert erase.Psql(['psql']).rows(sql) == [['1', '2']]
+    assert sql not in seen['argv']
+    assert seen['input'] == sql

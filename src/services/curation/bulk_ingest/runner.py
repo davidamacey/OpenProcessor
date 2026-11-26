@@ -73,6 +73,19 @@ SUMMARY_KEYS = (
 COUNTER_KEYS = ('ingested', 'duplicates', *SUMMARY_KEYS)
 
 
+def _add_own_photos(delta: dict[str, Any], photos: Sequence[OwnPhoto]) -> None:
+    """Add the crops of the photos this run stored and the route did not count again (its summary
+    counts them for ``success`` only). ``indexed_*`` and ``near_duplicates`` are the route's own and
+    stay as it answered: nothing in the store says which batch produced them."""
+    for photo in photos:
+        delta['crops_indexed'] += photo.n_items
+        delta['n_embedded'] += photo.n_embedded
+        delta['n_not_embedded'] += photo.n_items - photo.n_embedded
+        delta['n_embed_failed'] += photo.n_embed_failed
+        routes = delta['decode_routes']
+        routes[photo.decode_route] = routes.get(photo.decode_route, 0) + 1
+
+
 def ended_with_errors(result: Mapping[str, Any]) -> bool:
     """Whether a finished run is ``completed_with_errors``: a file failed, an entry could not be
     queued, or the counts do not add up (``processed`` is not ``ingested + duplicates + failed``),
@@ -112,6 +125,18 @@ class RetryWait:
     due_in_s: float
 
 
+@dataclass(frozen=True)
+class OwnPhoto:
+    """What the store holds of a photo the run stored and no row has settled (the crops the route
+    counted when it stored the photo, and that the answer to a resend does not repeat). Items with
+    no vector are ``n_items - n_embedded``; ``n_embed_failed`` of them failed in the encoder."""
+
+    n_items: int
+    n_embedded: int
+    n_embed_failed: int
+    decode_route: str
+
+
 class FileLedger(Protocol):
     """The queue rows of one source, as the runner needs them."""
 
@@ -139,10 +164,13 @@ class FileLedger(Protocol):
         another's."""
         ...
 
-    async def stored_unsettled(self, image_ids: Sequence[str], run_tag: str) -> set[str]:
-        """Of ``image_ids``, the photos run ``run_tag`` stored whose file no row has settled: a run
-        that died after the store and before the settlement. Its resumed attempt gets ``duplicate``
-        for such a file, and the file is the run's own ingest."""
+    async def stored_unsettled(
+        self, image_ids: Sequence[str], run_tag: str
+    ) -> Mapping[str, OwnPhoto]:
+        """Of ``image_ids``, the photos run ``run_tag`` stored whose file no row has settled, each
+        with what the store holds of it: a run that died after the store and before the settlement,
+        or a batch sent again after the route failed part-way. The answer to a file sent again is
+        ``duplicate``, and the file is the run's own ingest with the crops it stored."""
         ...
 
     async def waiting(self) -> RetryWait | None:
@@ -388,18 +416,23 @@ class BulkIngestRun:
         done: list[tuple[str, str | None]] = []
         failed: list[tuple[str, str, str]] = []
         ingested = duplicates = 0
+        own_photos: list[OwnPhoto] = []
         holders = await self._unsettled_holders(body.get('results', []))
         for res in body.get('results', []):
             claimed_rows = by_path.pop(res.get('image_path'), [])
             if res.get('status') in ('success', 'duplicate'):
-                own = res.get('status') == 'duplicate' and self._take_holder(
-                    res.get('image_id'), holders
+                own = (
+                    self._take_holder(res.get('image_id'), holders)
+                    if res.get('status') == 'duplicate'
+                    else None
                 )
                 # one count per queue row the answer settles, so the counts add up to the rows
-                if res.get('status') == 'success' or own:
+                if res.get('status') == 'success' or own is not None:
                     ingested += len(claimed_rows)
                 else:
                     duplicates += len(claimed_rows)
+                if own is not None:
+                    own_photos.append(own)
                 done.extend((c.file_key, res.get('image_id')) for c in claimed_rows)
             else:
                 failed.extend(
@@ -419,6 +452,7 @@ class BulkIngestRun:
         delta['decode_routes'] = {
             route: int(n) for route, n in (summary.get('decode_routes') or {}).items()
         }
+        _add_own_photos(delta, own_photos)
         # the totals move only once the rows they count are settled, in one transaction; the ledger
         # adds the delta to its stored cursor, so batches that settle at once lose no count
         gave_up = await self.ledger.settle(done, failed, delta=delta)
@@ -441,7 +475,9 @@ class BulkIngestRun:
         for route, n in delta['decode_routes'].items():
             self.decode_routes[route] = self.decode_routes.get(route, 0) + n
 
-    async def _unsettled_holders(self, results: Sequence[Mapping[str, Any]]) -> set[str]:
+    async def _unsettled_holders(
+        self, results: Sequence[Mapping[str, Any]]
+    ) -> Mapping[str, OwnPhoto]:
         """The photos among the batch's ``duplicate`` answers that this run stored and no row has
         settled: an earlier attempt died after the store, or a batch was sent again after the route
         failed part-way. The file sent again for one is counted as the run's ingest, not as a
@@ -453,15 +489,17 @@ class BulkIngestRun:
                 if r.get('status') == 'duplicate' and r.get('image_id')
             )
         )
-        return await self.ledger.stored_unsettled(ids, self.run_id) if ids else set()
+        return await self.ledger.stored_unsettled(ids, self.run_id) if ids else {}
 
-    def _take_holder(self, image_id: str | None, holders: set[str]) -> bool:
-        """``True`` once per photo: the first file that answers for a photo the run stored is its
-        ingest; a second file with the same content is a duplicate, as in a run never interrupted."""
+    def _take_holder(
+        self, image_id: str | None, holders: Mapping[str, OwnPhoto]
+    ) -> OwnPhoto | None:
+        """The photo once: the first file that answers for a photo the run stored is its ingest; a
+        second file with the same content is a duplicate, as in a run never interrupted."""
         if image_id is None or image_id not in holders or image_id in self._counted_holders:
-            return False
+            return None
         self._counted_holders.add(image_id)
-        return True
+        return holders[image_id]
 
     def _note_batch(self, *, all_failed: bool, reason: str | None) -> None:
         if not all_failed:

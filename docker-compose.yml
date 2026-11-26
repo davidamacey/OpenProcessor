@@ -363,6 +363,10 @@ services:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     restart: always
+    # uvicorn drains in-flight requests for --timeout-graceful-shutdown=30 s after SIGTERM; compose's
+    # default 10 s would SIGKILL a batch part-way through its commit groups
+    # (https://docs.docker.com/reference/compose-file/services/#stop_grace_period).
+    stop_grace_period: 35s
     # CFG-5: previously the ONLY var reaching this container from .env was
     # OP_API_PREFIX (explicitly interpolated below) -- everything else in
     # .env (see env.template) was silently unreachable. env_file loads the
