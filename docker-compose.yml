@@ -2461,11 +2461,146 @@ services:
       loki:
         condition: service_started
 
+  # The optional local S3-compatible server (Silo, a maintained MinIO fork that keeps its S3 API and
+  # MINIO_* settings): "bucket" storage on one machine without a cloud account. Off unless the profile
+  # s3local is enabled; the default store stays a local folder. Settings: lane BK8b in env.template.
+  # Silo's pages do not document MINIO_ROOT_USER_FILE, so the wrapper reads the two key files itself
+  # (MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are documented) and refuses an empty file: an empty
+  # root user would fall back to the published default key. The image runs as root and its /data
+  # is root-owned, so the server keeps root with only DAC_OVERRIDE (to read the mode-600 key files).
+  # https://silo.pgsty.com/reference/minio-server/settings/root-credentials/
+  s3-local:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    logging: *default-logging
+    restart: unless-stopped
+    profiles:
+      - s3local
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        for f in root_user root_password; do
+          [[ -s "/run/secrets/op_s3_local/$$f" ]] || { echo "s3-local: secrets/storage_s3_local/$$f is empty; fill it before starting the s3local profile" >&2; exit 1; }
+        done
+        export MINIO_ROOT_USER="$$(< /run/secrets/op_s3_local/root_user)"
+        export MINIO_ROOT_PASSWORD="$$(< /run/secrets/op_s3_local/root_password)"
+        exec silo server /data
+    environment:
+      # The browser (Cropwright) uploads straight to the bucket: it must be allowed to read the
+      # response's ETag. The init sets the per-bucket rule; this is the server-wide fallback.
+      - MINIO_API_CORS_ALLOW_ORIGIN=http://127.0.0.1:${OP_CROPWRIGHT_PORT:-5184},http://localhost:${OP_CROPWRIGHT_PORT:-5184}
+    ports:
+      - "${OP_BIND_ADDRESS:-127.0.0.1}:${S3_LOCAL_PORT:-4614}:9000"
+    volumes:
+      - openprocessor-s3-local:/data
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 12
+    networks:
+      - triton_net
+
+  # Runs once after the server is healthy and is safe to run again: the bucket named by
+  # OP_STORAGE_URL (s3://bucket), a user that reaches only that bucket (its keys are the two files of
+  # secrets/storage_s3, the ones the store services read), the lifecycle rule that expires
+  # incoming/ after one day and the browser CORS rule. It then probes the three server behaviours the
+  # store depends on and exits non-zero when one is missing. The alias is the exported variable
+  # MC_HOST_local (https://silo.pgsty.com/reference/minio-mc/minio-client-settings/), so no key is
+  # an argument of `alias set`; `admin user add` takes the new key as arguments inside this
+  # short-lived container. Credentials must not hold ':', '@' or '/' (the installer's are
+  # alphanumeric). mcli pages: https://silo.pgsty.com/reference/minio-mc/ (mb, cors, ilm rule add)
+  # and https://silo.pgsty.com/reference/minio-mc-admin/ (user add, policy create, policy attach).
+  s3-local-init:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    logging: *default-logging
+    restart: "no"
+    profiles:
+      - s3local
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        fail() { echo "s3-local-init: $$*" >&2; exit 1; }
+        for f in op_s3_local/root_user op_s3_local/root_password op_s3/access_key_id op_s3/secret_access_key; do
+          [[ -s "/run/secrets/$$f" ]] || fail "/run/secrets/$$f is empty (secrets/storage_s3_local and secrets/storage_s3 hold the keys)"
+        done
+        case "$${OP_STORAGE_URL:-}" in
+          s3://?*) bucket="$${OP_STORAGE_URL#s3://}" ;;
+          *) fail "OP_STORAGE_URL must be s3://<bucket>, it is '$${OP_STORAGE_URL:-}'" ;;
+        esac
+        [[ "$$bucket" != */* ]] || fail "OP_STORAGE_URL names a bucket only, no path: $$bucket"
+        root_user="$$(< /run/secrets/op_s3_local/root_user)"
+        root_password="$$(< /run/secrets/op_s3_local/root_password)"
+        app_key="$$(< /run/secrets/op_s3/access_key_id)"
+        app_secret="$$(< /run/secrets/op_s3/secret_access_key)"
+        export MC_HOST_local="http://$${root_user}:$${root_password}@s3-local:9000"
+        export MC_HOST_app="http://$${app_key}:$${app_secret}@s3-local:9000"
+
+        mcli mb --ignore-existing "local/$$bucket"
+        printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation","s3:GetBucketVersioning","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}' "$$bucket" "$$bucket" > /tmp/op-store-policy.json
+        mcli admin user add local "$$app_key" "$$app_secret"
+        mcli admin policy create local op-store /tmp/op-store-policy.json
+        mcli admin policy attach local op-store --user "$$app_key" || [[ "$$(mcli admin user info local "$$app_key")" == *op-store* ]] || fail "the policy op-store is not attached to the store user"
+
+        rules="$$(mcli ilm rule ls "local/$$bucket" 2>&1 || true)"
+        [[ "$$rules" == *incoming/* ]] || mcli ilm rule add --prefix incoming/ --expire-days 1 "local/$$bucket"
+
+        port="$${OP_CROPWRIGHT_PORT:-5184}"
+        printf '<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule><AllowedOrigin>http://127.0.0.1:%s</AllowedOrigin><AllowedOrigin>http://localhost:%s</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>POST</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>' "$$port" "$$port" > /tmp/cors.xml
+        mcli cors set "local/$$bucket" /tmp/cors.xml
+
+        # Probe (lane BK1): a create-only put (If-None-Match: *) is refused the second time.
+        sha="$$(printf x | sha256sum)"
+        sha="$${sha%% *}"
+        signer="$${app_key}:$${app_secret}"
+        put() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 --aws-sigv4 'aws:amz:us-east-1:s3' --user "$$signer" -H "x-amz-content-sha256: $$sha" -H 'If-None-Match: *' -X PUT --data-binary x "http://s3-local:9000/$$bucket/probe/if-none-match"; }
+        first="$$(put || true)"
+        second="$$(put || true)"
+        mcli rm "app/$$bucket/probe/if-none-match" > /dev/null || true
+        [[ "$$first" == 200 && "$$second" == 412 ]] || fail "probe If-None-Match: the first create-only put answered '$$first' and the second '$$second', not 200 and 412 (lane BK1 needs the server to refuse an existing key)"
+
+        # Probe (lane BK11): the browser preflight is allowed for the Cropwright origin and the stored
+        # rule exposes ETag.
+        origin="http://localhost:$$port"
+        header="$$(curl -s -D - -o /dev/null --max-time 10 -X OPTIONS -H "Origin: $$origin" -H 'Access-Control-Request-Method: PUT' "http://s3-local:9000/$$bucket/probe/cors" || true)"
+        header="$${header,,}"
+        [[ "$$header" == *"access-control-allow-origin: $$origin"* ]] || fail "probe CORS: the preflight for $$origin was not allowed (lane BK11)"
+        stored="$$(mcli cors get "local/$$bucket")"
+        [[ "$$stored" == *ETag* ]] || fail "probe CORS: the stored rule does not expose ETag (lane BK11)"
+        echo "s3-local-init: bucket $$bucket, user $$app_key and the lifecycle and CORS rules are in place"
+    environment:
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
+    depends_on:
+      s3-local:
+        condition: service_healthy
+    networks:
+      - triton_net
+
 networks:
   triton_net:
     driver: bridge
 
 volumes:
+  openprocessor-s3-local:
   prometheus_data:
   grafana_data:
   loki_data:

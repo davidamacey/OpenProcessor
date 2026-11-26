@@ -39,6 +39,7 @@ IMAGE_KEYS_TABLE=(
     "alloy|ALLOY_IMAGE|third|grafana/alloy:v1.17.1"
     "node_exporter|NODE_EXPORTER_IMAGE|third|prom/node-exporter:v1.10.2"
     "dcgm_exporter|DCGM_EXPORTER_IMAGE|third|nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04"
+    "s3_local|S3_LOCAL_IMAGE|third|docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z"
 )
 
 # image_keys [KIND] -> every key (of KIND "build" or "third"), table order
