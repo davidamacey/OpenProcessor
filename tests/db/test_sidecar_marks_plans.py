@@ -59,7 +59,8 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         ('analysis_ledger', 'photos'),
         _psycopg(repo._OPEN_OF_IMAGES),
     ),
-    ('settle by primary key', 'pk_analysis_ledger', ('analysis_ledger',), _psycopg(repo._SETTLE)),
+    # the settle touches only open rows (state <> 'done'), so the partial index of open rows serves it
+    ('settle open marks', 'ix_analysis_ledger_open', ('analysis_ledger',), _psycopg(repo._SETTLE)),
 )
 
 
