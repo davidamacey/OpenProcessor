@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# acceptance_phases_library.sh - the library_ingest and send_to_project phases
+# acceptance_phases_library.sh - the library_ingest, exclusion_rule and send_to_project phases
 # =============================================================================
 # Sourced by acceptance_run.sh after acceptance_phases.sh (it uses ingest_images_into and
 # create_project_and_wait from there, track_extra_project from acceptance_phases_import.sh). With
@@ -43,6 +43,34 @@ ph_library_ingest() {
     ev "library ${lib} stores ${stored} photos; timeline buckets add up ($(jqb '.buckets | length') buckets, undated $(jqb '.undated_count'))"
 }
 
+ph_exclusion_rule() {
+    ((WITH_LIBRARY)) || skip "needs --with-library"
+    [[ -n "$EXCLUDE_CLASS" ]] || skip "needs --exclude-class"
+    [[ -n "$(st_get library_slug)" ]] || fail "library_ingest did not create the library"
+    local lib_api rule_id photos n_excluded
+    lib_api="$(library_api)"
+    photos="$(st_get library_photos)"
+    api_json POST "${lib_api}/exclusions" \
+        "$(jq -nc --arg c "$EXCLUDE_CLASS" '{subject_kind:"class", subject:{class_name:$c}, level:"block"}')"
+    expect 200
+    rule_id="$(jqb '.rule.rule_id')"
+    [[ -n "$rule_id" && "$rule_id" != null ]] || fail "the rule answered no rule_id: $(snippet)"
+    ev "block rule ${rule_id} on class '${EXCLUDE_CLASS}' created"
+    # n_excluded is null while the count is unknown; the rule is read back until it is a number
+    _rule_counted() {
+        api GET "${lib_api}/exclusions"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        n_excluded="$(jq -r --arg r "$rule_id" '.rules[] | select(.rule_id == $r) | .n_excluded // empty' "$BODY" 2>/dev/null)"
+        [[ "$n_excluded" =~ ^[0-9]+$ ]]
+    }
+    poll "$PHASE_TIMEOUT" _rule_counted \
+        || fail "rule ${rule_id} has no excluded count within ${PHASE_TIMEOUT}s"
+    (( n_excluded > 0 && n_excluded < photos )) \
+        || fail "rule on '${EXCLUDE_CLASS}' covers ${n_excluded} of ${photos} photos; it must cover some and not all"
+    st_set exclusion_n "$n_excluded"
+    ev "rule covers ${n_excluded} of ${photos} photos"
+}
+
 # send_body DRY_RUN: the whole library to the training project (it exists and is empty: `existing` target).
 send_body() {
     jq -nc --arg s "$SLUG" --argjson dry "$1" \
@@ -52,7 +80,7 @@ send_body() {
 ph_send_to_project() {
     ((WITH_LIBRARY)) || skip "needs --with-library"
     [[ -n "$(st_get library_slug)" ]] || fail "library_ingest did not create the library"
-    local lib_api n_photos n_items n_classes job_id status result base_total
+    local lib_api n_photos n_items n_classes job_id status result base_total left_out excluded
     lib_api="$(library_api)"
     api_json POST "${lib_api}/library/send_to_project" "$(send_body true)"; expect 200
     n_photos="$(jqb '.n_photos')"
@@ -60,7 +88,12 @@ ph_send_to_project() {
     n_classes="$(jqb '.classes | length')"
     [[ "$(jqb '.job_id')" == null ]] || fail "the dry run started a job: $(snippet)"
     [[ "$n_photos" =~ ^[0-9]+$ && "$n_photos" -gt 0 ]] || fail "the dry run would send no photos: $(snippet)"
-    ev "dry run: ${n_photos} photos, ${n_items} items, ${n_classes} classes, left out by rules $(jqb '.n_left_out_by_rules')"
+    left_out="$(jqb '.n_left_out_by_rules')"
+    ev "dry run: ${n_photos} photos, ${n_items} items, ${n_classes} classes, left out by rules ${left_out}"
+    excluded="$(st_get exclusion_n)"
+    excluded="${excluded:-0}"
+    [[ "$left_out" == "$excluded" ]] \
+        || fail "the dry run left out by rules ${left_out} photos; the rule covers ${excluded}"
     api GET "${PROJECT_API}/ingest/status"; expect 200
     base_total="$(jqb '.total // 0')"
 
@@ -90,8 +123,10 @@ ph_send_to_project() {
     }
     poll "$PHASE_TIMEOUT" _training_has_photos \
         || fail "training project ${SLUG} holds $(jqb '.total // 0') photos (before the send ${base_total}); the send copied ${n_photos}"
+    (( n_photos == $(st_get library_photos) - excluded )) \
+        || fail "the send holds ${n_photos} photos; the library has $(st_get library_photos) and the rule leaves out ${excluded}"
     st_set ingested "$n_photos"
-    ev "training project ${SLUG} holds ${n_photos} sent photos; counts match the dry run (${n_photos} photos, ${n_items} items, ${n_classes} classes)"
+    ev "training project ${SLUG} holds ${n_photos} sent photos; counts match the dry run (${n_photos} photos, ${n_items} items, ${n_classes} classes, ${excluded} left out by the rule)"
     send_in_parts "$lib_api" "$(st_get library_photos)"
 }
 
@@ -170,8 +205,11 @@ send_in_parts() {
     api GET "${API_PREFIX}/projects/${slug}/ingest/status"; expect 200
     local total
     total="$(jqb '.total // 0')"
-    [[ "$total" == "$copied" && "$total" == "$stored" ]] \
-        || fail "new project ${slug} holds ${total} photos; the jobs copied ${copied}, the library has ${stored} (each photo once)"
+    local excluded want
+    excluded="$(st_get exclusion_n)"
+    want=$((stored - ${excluded:-0}))
+    [[ "$total" == "$copied" && "$total" == "$want" ]] \
+        || fail "new project ${slug} holds ${total} photos; the jobs copied ${copied}, the library has ${stored} and ${want} to send (each photo once)"
     api GET "${API_PREFIX}/projects/${slug}/classes"; expect 200
     local dup name
     dup="$(jqb '[.classes[].class_name] | group_by(.) | map(select(length > 1) | .[0]) | join(",")')"
