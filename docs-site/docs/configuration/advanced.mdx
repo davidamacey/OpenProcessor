@@ -115,6 +115,24 @@ down the ingest answers 503 with `Retry-After`. The API never decodes a photo.
 Every engine setting, what the 503 `engine_unavailable` answer means and what to look at when
 ingest is slow: [The frame engine](../operations/frame-engine.mdx).
 
+## Where the product keeps its own files
+
+Chosen at install (`--storage`, see [Storage and sizing](../operations/storage.mdx#where-the-product-keeps-its-own-files)); these are the
+settings it writes. An installed product's storage is not switched.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OP_STORAGE_URL` | `file:///data/store` | `file:///data/store` (local folders) or `s3://<bucket>` |
+| `OP_STORAGE_S3_ENDPOINT` | empty (AWS) | The S3 server address when the bucket is not AWS (`http://s3-local:9000` for the `s3local` profile) |
+| `OP_STORAGE_S3_ALLOW_HTTP` | `false` | Allow a plain `http://` endpoint |
+| `OP_STORAGE_S3_REGION` | `us-east-1` | Region |
+| `OP_STORAGE_S3_PUBLIC_ENDPOINT` | the endpoint | The S3 address the browser reaches, when it differs, for direct upload |
+| `OP_STORAGE_SCRATCH_ROOT` | set by compose | The local folder for tools and transfers; required with a bucket |
+| `OP_UPLOAD_DIRECT` | `false` | `true` lets the browser and the upload tool send photos straight to the bucket; needs a bucket and its CORS rule |
+
+The bucket's keys are the files `secrets/storage_s3/access_key_id` and `secret_access_key` (mode 600): both with
+text use them, both empty use the machine's role. They are not `.env` values.
+
 ## Ingest sources (S3 and triggers)
 
 How to use them: [Ingest from S3 and watched sources](../guides/ingest-sources.mdx).

@@ -563,12 +563,28 @@ cmd_cropwright() {
     log_info "apply it: ./openprocessor restart cropwright"
 }
 
+# _config_storage_line: the one line that says where the product keeps its own files. It reads the URL
+# and the endpoint only, never a credential.
+_config_storage_line() {
+    local url endpoint
+    url="$(_env_value OP_STORAGE_URL)"
+    endpoint="$(_env_value OP_STORAGE_S3_ENDPOINT)"
+    if [[ "$url" != s3://* ]]; then
+        echo "storage: local folders"
+    elif [[ "$endpoint" == "http://s3-local:9000" ]]; then
+        echo "storage: local S3 server (profile s3local)"
+    else
+        echo "storage: bucket ${url#s3://} at ${endpoint:-the default S3 endpoint}"
+    fi
+}
+
 cmd_config() {
     local sub="${1:-show}"
     case "$sub" in
         show)
             local env_file="${PROJECT_DIR}/.env"
             [[ -f "$env_file" ]] || { log_error "no .env at ${env_file}"; return 1; }
+            _config_storage_line
             # Redact every token/key/secret/password/credential/auth value, with or
             # without a leading `export`.
             sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)=.*/\1=***/' "$env_file"

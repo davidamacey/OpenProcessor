@@ -28,6 +28,59 @@ record and writes only the rows that differ; it never changes a claim. The job k
 `fold_rebuild` refolds a project in chunks and resumes after a pause, and the periodic worker
 recounts the summaries and corrects any drift. Nothing is emptied while readers run.
 
+## Where the product keeps its own files
+
+The product's own files are the photos you upload (the kept originals), and what it makes from them:
+thumbnails, previews, crops, exports, training files and snapshots, and the prepared video files. You choose
+where they live **once, at install**:
+
+| Way | Install option | What it is |
+|---|---|---|
+| Local folders (default) | none, or `--storage local` | `OP_STORAGE_URL=file:///data/store`, the `openprocessor-store` volume |
+| A cloud bucket | `--storage bucket --storage-url s3://<bucket>` | any S3-compatible service; add `--storage-endpoint <url>` when it is not AWS |
+| The local S3 server | `--storage local-s3` | the compose profile `s3local` (service `s3-local`, port `S3_LOCAL_PORT`, default 4614): a bucket named `openprocessor` on this host, with random keys made for you |
+
+The installer writes the one setting `OP_STORAGE_URL` (and its companions) to `.env`. A bucket's access
+key and secret go in as files, never on the command line and never in `.env`:
+`--storage-access-key-id-file PATH --storage-secret-key-file PATH` (mode 600, both or neither; neither
+means the machine's own role). They are stored under `secrets/storage_s3/`. A plain `http://` endpoint
+sends your photos unencrypted, so the installer asks you to type `http` (unattended installs set
+`OP_ALLOW_HTTP_STORAGE=1`). `./openprocessor config show` prints one `storage:` line that says which way
+this install uses and never a key.
+
+**The storage of an installed product cannot be switched.** To move, export your datasets, install fresh
+with the other option and import them.
+
+### What you see in a bucket
+
+```text
+projects/<project key>/originals/<xx>/<sha256>
+projects/<project key>/derived/thumbs/<image id>/grid_360.jpg      (also mid_720, preview_1600)
+projects/<project key>/derived/crops/<image id>/<box id>_<variant>.jpg
+projects/<project key>/derived/exports/   training/   snapshots/   sidecars/   raw_previews/   video/
+incoming/<slug>/<upload id>/<index>          direct uploads waiting to be ingested
+```
+
+### What never moves
+
+Your source folders and source buckets (read in place), the database, the model files, the local
+derived-file cache and scratch folder (`OP_STORAGE_SCRATCH_ROOT`, needed with a bucket), the landing folder,
+the trainer's own run folder, the slideshow render and music folders, and logs and monitoring data.
+
+### Set the bucket up
+
+- **Private.** No public access, no public read policy. The API reads the product's files itself and
+  serves them to you; it never hands out presigned read URLs for them.
+- **Never versioned.** A versioned bucket would keep an erased photo as an old version, so the API
+  refuses to start when versioning is enabled or suspended.
+- **Lifecycle rules.** Expire `incoming/` after one day, and abort incomplete multipart uploads
+  ([S3 lifecycle: abort incomplete multipart uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)).
+  The `s3local` profile sets the first rule for you.
+- **CORS, only for direct upload.** With `OP_UPLOAD_DIRECT=true` the browser sends photos straight to the
+  bucket ([S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors.html)). Allow the origin of
+  your frontend, the methods `POST` and `PUT`, and `ExposeHeaders: ETag`: the browser must read each
+  part's `ETag`, and the upload stops without it.
+
 ## Put the databases on SSD or NVMe (`OP_DATA_DIR`)
 
 PostgreSQL, Valkey and the file store keep their data in Docker named volumes, which live in Docker's

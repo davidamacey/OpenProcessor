@@ -42,7 +42,7 @@
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
 #   OP_BIND_ADDRESS / --bind         publish address (default 127.0.0.1)
-#   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+12
+#   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+14
 #   OP_DATA_DIR / --data-dir DIR     keep the database, queue and upload-store data under DIR (absolute;
 #                                    an SSD); created if missing, the store owned by uid 1000
 #   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
@@ -54,11 +54,16 @@
 #                                    copy; the TensorRT engines (./models) and ./data stay per install.
 #   --offline-models                 set HF_HUB_OFFLINE=1 for the stack: no model call reaches the hub
 #                                    (every pinned revision must already be in the cache)
+#   --storage local|bucket|local-s3  where the product keeps its own files (default local folders);
+#                                    bucket takes --storage-url s3://NAME, optional --storage-endpoint URL
+#                                    and --storage-access-key-id-file / --storage-secret-key-file (both or
+#                                    neither); local-s3 adds the local S3 server (compose profile s3local)
 #   OP_WITH_MONITORING / --with-monitoring, OP_SAMPLE_DATA / --sample-data
 #   OP_UNATTENDED / --unattended     no prompts (auto when /dev/tty is unusable)
 #   OP_DRY_RUN / --dry-run           print every mutating command, run none
 #   OP_FORCE_CPU / --cpu             no GPU: explains why and exits 4 (there is no CPU inference path)
 #   OP_ALLOW_PUBLIC_BIND=1           unattended consent for a non-loopback --bind
+#   OP_ALLOW_HTTP_STORAGE=1          unattended consent for a plain http:// --storage-endpoint
 #   OP_ALLOW_EXTERNAL_VLM=1          unattended consent for a non-private --vlm-remote
 #   --yes                            consent to a destructive step (uninstall, rollback,
 #                                    upgrade) without a prompt; --unattended implies it.
@@ -1497,6 +1502,7 @@ PORT_DEFAULTS=(
     "GRAFANA_PORT 4605 monitoring"
     "LOKI_PORT 4606 monitoring"
     "DCGM_PORT 4610 monitoring"
+    "S3_LOCAL_PORT 4614 s3local"
 )
 
 _host_ports_from_docker_ports() {
@@ -1556,6 +1562,7 @@ plan_ports() {
             base) ;;
             core) ;;
             monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
+            s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
             *) _has_tier "$tier" || continue ;;
         esac
         if [[ -n "$base" ]]; then
@@ -1738,6 +1745,141 @@ require_bind_consent() {
     log_warn "Put a reverse proxy with auth in front (see SECURITY.md)."
     prompt_line reply "Type 'expose' to continue: " "OP_ALLOW_PUBLIC_BIND=1"
     [[ "$reply" == "expose" ]] || die "bind address not confirmed" "$EXIT_CONSENT"
+}
+
+# --- Where the product keeps its own files: --storage local|bucket|local-s3 ---
+STORAGE_MODE=local
+STORAGE_LOCAL_URL=file:///data/store
+STORAGE_LOCAL_S3_URL=s3://openprocessor
+STORAGE_LOCAL_S3_ENDPOINT=http://s3-local:9000
+
+# validate_storage_flags: the options that need no install state (called by parse_args).
+validate_storage_flags() {
+    local f
+    if [[ -n "$STORAGE_FLAG" && ! "$STORAGE_FLAG" =~ ^(local|bucket|local-s3)$ ]]; then
+        die "--storage must be local, bucket or local-s3" "$EXIT_USAGE"
+    fi
+    if [[ "$STORAGE_FLAG" != bucket ]]; then
+        for f in "$STORAGE_URL_FLAG" "$STORAGE_ENDPOINT_FLAG" "$STORAGE_KEY_ID_FILE" "$STORAGE_SECRET_FILE"; do
+            [[ -z "$f" ]] || die "--storage-url, --storage-endpoint and the key file options go only with --storage bucket" "$EXIT_USAGE"
+        done
+        return 0
+    fi
+    [[ "$STORAGE_URL_FLAG" =~ ^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] \
+        || die "--storage bucket needs --storage-url s3://<bucket> (the bucket name only, no path)" "$EXIT_USAGE"
+    if [[ -n "$STORAGE_ENDPOINT_FLAG" ]] && ! url_host "$STORAGE_ENDPOINT_FLAG" >/dev/null; then
+        die "--storage-endpoint must be an http(s) URL (got '${STORAGE_ENDPOINT_FLAG}')" "$EXIT_USAGE"
+    fi
+    if [[ -n "$STORAGE_KEY_ID_FILE" && -z "$STORAGE_SECRET_FILE" ]] || [[ -z "$STORAGE_KEY_ID_FILE" && -n "$STORAGE_SECRET_FILE" ]]; then
+        die "give both --storage-access-key-id-file and --storage-secret-key-file, or neither (an instance role)" "$EXIT_USAGE"
+    fi
+    if [[ -n "$STORAGE_KEY_ID_FILE" ]]; then
+        check_secret_file "$STORAGE_KEY_ID_FILE" "--storage-access-key-id-file" || exit "$EXIT_USAGE"
+        check_secret_file "$STORAGE_SECRET_FILE" "--storage-secret-key-file" || exit "$EXIT_USAGE"
+    fi
+}
+
+# storage_installed_mode -> local | bucket | local-s3, read from the install's .env
+storage_installed_mode() {
+    local url endpoint
+    url="$(read_env_var "$ENV_FILE" OP_STORAGE_URL || true)"
+    endpoint="$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ENDPOINT || true)"
+    if [[ "$url" != s3://* ]]; then echo local
+    elif [[ "$endpoint" == "$STORAGE_LOCAL_S3_ENDPOINT" ]]; then echo local-s3
+    else echo bucket
+    fi
+}
+
+# require_http_storage_consent ENDPOINT: a plain http:// S3 endpoint sends the photos unencrypted.
+require_http_storage_consent() {
+    local reply
+    [[ "$1" == http://* ]] || return 0
+    if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
+        [[ "${OP_ALLOW_HTTP_STORAGE:-0}" == 1 ]] && return 0
+        die "--storage-endpoint ${1} is plain http: the photos would cross the network unencrypted; unattended installs must also set OP_ALLOW_HTTP_STORAGE=1" "$EXIT_CONSENT"
+    fi
+    log_warn "The storage endpoint ${1} is plain http: the photos cross the network unencrypted."
+    prompt_line reply "Type 'http' to continue: " "OP_ALLOW_HTTP_STORAGE=1"
+    [[ "$reply" == http ]] || die "plain http storage endpoint not confirmed" "$EXIT_CONSENT"
+}
+
+# _storage_set KEY VALUE: one .env line of the choice, printed on a dry run.
+_storage_set() {
+    env_set "$1" "$2"
+    [[ "$OP_DRY_RUN" != 1 ]] || echo "DRY: set ${1}=${2}"
+}
+
+# storage_resolve EXISTING: the one choice, made at install and kept after (STORAGE_MODE), and its
+# .env lines. An installed product keeps its storage: a different choice is refused.
+storage_resolve() {
+    local existing="$1" installed endpoint=""
+    installed="$(storage_installed_mode)"
+    if (( existing )); then
+        if [[ -n "$STORAGE_FLAG" && "$STORAGE_FLAG" != "$installed" ]] \
+            || [[ "$STORAGE_FLAG" == bucket && "$STORAGE_URL_FLAG" != "$(read_env_var "$ENV_FILE" OP_STORAGE_URL || true)" ]]; then
+            die "the storage of an installed product cannot be switched; export your datasets, install fresh, import them" "$EXIT_USAGE"
+        fi
+        STORAGE_MODE="$installed"
+    else
+        STORAGE_MODE="${STORAGE_FLAG:-local}"
+    fi
+    (( ! existing )) || [[ -n "$STORAGE_FLAG" ]] || { log_info "storage: ${STORAGE_MODE} (kept)"; return 0; }
+    case "$STORAGE_MODE" in
+        local)
+            _storage_set OP_STORAGE_URL "$STORAGE_LOCAL_URL"
+            ;;
+        bucket)
+            endpoint="$STORAGE_ENDPOINT_FLAG"
+            require_http_storage_consent "$endpoint"
+            _storage_set OP_STORAGE_URL "$STORAGE_URL_FLAG"
+            _storage_set OP_STORAGE_S3_ENDPOINT "$endpoint"
+            _storage_set OP_STORAGE_S3_ALLOW_HTTP "$([[ "$endpoint" == http://* ]] && echo true || echo false)"
+            ;;
+        local-s3)
+            _storage_set OP_STORAGE_URL "$STORAGE_LOCAL_S3_URL"
+            _storage_set OP_STORAGE_S3_ENDPOINT "$STORAGE_LOCAL_S3_ENDPOINT"
+            _storage_set OP_STORAGE_S3_ALLOW_HTTP true
+            ;;
+    esac
+    log_info "storage: ${STORAGE_MODE}"
+}
+
+# _storage_put_secret FILE VALUE: a credential file at mode 600; the value never reaches argv or a log.
+_storage_put_secret() {
+    ( umask 077; printf '%s' "$2" > "$1" ) || return 1
+    chmod 600 "$1"
+}
+
+# _storage_fill_random FILE LENGTH: random letters and digits (the s3-local setup service refuses ':', '@'
+# and '/'), only into a file that is still empty, so a re-run never rotates a key.
+_storage_fill_random() {
+    [[ -s "$1" ]] && return 0
+    _storage_put_secret "$1" "$(head -c 1024 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-"$2")"
+}
+
+# storage_write_secrets: after ensure_control_plane_secrets made the empty files. A bucket's key files
+# are copied in; the local S3 server gets random root and application keys.
+storage_write_secrets() {
+    local sdir="${OP_DIR}/secrets"
+    case "$STORAGE_MODE" in
+        bucket)
+            [[ -z "$STORAGE_KEY_ID_FILE" ]] && return 0
+            _storage_put_secret "${sdir}/storage_s3/access_key_id" "$(<"$STORAGE_KEY_ID_FILE")" \
+                || die "could not write the bucket keys under ${sdir}/storage_s3"
+            _storage_put_secret "${sdir}/storage_s3/secret_access_key" "$(<"$STORAGE_SECRET_FILE")" \
+                || die "could not write the bucket keys under ${sdir}/storage_s3"
+            [[ "$OP_DRY_RUN" != 1 ]] || echo "DRY: write secrets/storage_s3/access_key_id and secret_access_key (mode 600)"
+            ;;
+        local-s3)
+            local spec
+            for spec in storage_s3_local/root_user:16 storage_s3_local/root_password:32 \
+                storage_s3/access_key_id:20 storage_s3/secret_access_key:40; do
+                _storage_fill_random "${sdir}/${spec%:*}" "${spec#*:}" \
+                    || die "could not make the local S3 server keys under ${sdir}"
+            done
+            [[ "$OP_DRY_RUN" != 1 ]] || echo "DRY: make random keys in secrets/storage_s3_local and secrets/storage_s3 (mode 600)"
+            ;;
+    esac
 }
 
 # url_host URL -> the real host (after any userinfo), lower-cased
@@ -2543,12 +2685,21 @@ Usage: setup-openprocessor.sh [options]
   --vlm-model-id ID       choose a VLM catalog entry explicitly
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
                           address also narrows Cropwright to that interface
-  --port-base N           shift the 46xx port block to N..N+12
+  --port-base N           shift the 46xx port block to N..N+14
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
   --model-cache DIR       one host folder for the downloaded model files (the hub cache, the
                           vLLM cache and the weights); installs naming it share one copy
   --offline-models        no model call reaches the Hugging Face hub (needs the pinned models cached)
+  --storage local|bucket|local-s3
+                          where the product keeps its own files, chosen once at install: local folders
+                          (default), a cloud bucket, or the local S3 server (compose profile s3local)
+  --storage-url s3://NAME the bucket (with --storage bucket)
+  --storage-endpoint URL  the S3 server address, for a bucket that is not AWS; plain http:// needs your
+                          consent (type 'http', or OP_ALLOW_HTTP_STORAGE=1 unattended)
+  --storage-access-key-id-file PATH | --storage-secret-key-file PATH
+                          the bucket's keys as files (mode 600), both or neither (neither: an instance
+                          role); never given on the command line
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
@@ -2594,6 +2745,8 @@ parse_args() {
     GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
     ENCODER_FLAG=""
     SERVE_FLAG=""
+    STORAGE_FLAG=""; STORAGE_URL_FLAG=""; STORAGE_ENDPOINT_FLAG=""
+    STORAGE_KEY_ID_FILE=""; STORAGE_SECRET_FILE=""
     OP_VLM_URL="${OP_VLM_URL:-}"
     OP_VLM_MODEL="${OP_VLM_MODEL:-}"
     OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
@@ -2626,6 +2779,11 @@ parse_args() {
             --profile) need_arg "$@"; GPU_PROFILE_FLAG="$2"; shift 2 ;;
             --encoder) need_arg "$@"; ENCODER_FLAG="$2"; shift 2 ;;
             --serve) need_arg "$@"; SERVE_FLAG="$2"; shift 2 ;;
+            --storage) need_arg "$@"; STORAGE_FLAG="$2"; shift 2 ;;
+            --storage-url) need_arg "$@"; STORAGE_URL_FLAG="$2"; shift 2 ;;
+            --storage-endpoint) need_arg "$@"; STORAGE_ENDPOINT_FLAG="$2"; shift 2 ;;
+            --storage-access-key-id-file) need_arg "$@"; STORAGE_KEY_ID_FILE="$2"; shift 2 ;;
+            --storage-secret-key-file) need_arg "$@"; STORAGE_SECRET_FILE="$2"; shift 2 ;;
             --vlm-remote) need_arg "$@"; OP_VLM_URL="$2"; shift 2 ;;
             --vlm-model) need_arg "$@"; OP_VLM_MODEL="$2"; shift 2 ;;
             --vlm-key-file) need_arg "$@"; OP_VLM_KEY_FILE="$2"; shift 2 ;;
@@ -2696,6 +2854,7 @@ parse_args() {
             die "--serve ${SERVE_FLAG} does not match --encoder ${ENCODER_FLAG}: only --encoder both can build one encoder and serve the other" "$EXIT_USAGE"
         fi
     fi
+    validate_storage_flags
     if [[ -n "$OP_IMAGE_TAG" && ! "$OP_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
         die "--image-tag is not a valid Docker tag" "$EXIT_USAGE"
     fi
@@ -3209,6 +3368,7 @@ do_install() {
     # --- consent ------------------------------------------------------------
     require_bind_consent "$OP_BIND_ADDRESS"
     env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
+    storage_resolve "$existing"
     # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
     # recorded by an earlier run) is left alone.
     [[ -z "$OP_DATA_DIR" ]] || env_set OP_DATA_DIR "$OP_DATA_DIR"
@@ -3371,6 +3531,7 @@ do_install() {
         esac
     done
     [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
+    [[ "$STORAGE_MODE" == local-s3 ]] && profiles+=(s3local)
     env_set COMPOSE_PROFILES "$(IFS=,; echo "${profiles[*]:-}")"
     env_set OP_TIERS "${SELECTED_TIERS// /,}"
     host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
@@ -3395,6 +3556,7 @@ do_install() {
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
+    storage_write_secrets
     for d in models data data/samples data/source db-backups; do
         mkdir -p "${OP_DIR}/${d}"
     done
