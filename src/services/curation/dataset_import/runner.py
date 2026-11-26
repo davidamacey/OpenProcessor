@@ -22,6 +22,7 @@ from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services.curation.dataset_import import limits
 from src.services.curation.dataset_import.chunk import import_chunk
+from src.services.curation.dataset_import.paths import source_store_key
 from src.services.curation.dataset_import.prepare import (
     PinnedProfile,
     PreparedImport,
@@ -40,6 +41,7 @@ from src.services.models.model_wait import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.options import DatasetImportRequest
@@ -130,7 +132,8 @@ def scan_document(
         'reuse_key': prepared.reuse_key,
         'name': request.options.name,
         'source_format': prepared.scan.format,
-        'source_root': str(prepared.scan.root),
+        # An export of a bucket is recorded by its store key: the download folder is the run's own.
+        'source_root': source_store_key(request.source) or str(prepared.scan.root),
         'freeze_test': freeze_test,
     }
     op = prepared.scan.op_export
@@ -159,13 +162,21 @@ def load_pinned(raw: dict[str, Any]) -> tuple[Any, PinnedProfile | None, str]:
 
 
 async def rescan(
-    request: DatasetImportRequest, expected_sha: str | None, *, path_guard: PathGuard
+    request: DatasetImportRequest,
+    expected_sha: str | None,
+    *,
+    path_guard: PathGuard,
+    local: Path | None = None,
 ) -> list[ScanEntry]:
-    """Scan the dataset again and refuse to go on when it changed since the start."""
+    """Scan the dataset again and refuse to go on when it changed since the start. ``local`` is the
+    folder an export of a bucket was downloaded into."""
     scan = await scan_dataset(
-        request.source, path_guard=path_guard, missing_label=request.options.missing_label
+        request.source,
+        path_guard=path_guard,
+        missing_label=request.options.missing_label,
+        local=local,
     )
-    if source_sha(scan) != expected_sha:
+    if await asyncio.to_thread(source_sha, scan) != expected_sha:
         raise DatasetChangedError(expected_sha)
     return ordered_entries(scan.entries)
 

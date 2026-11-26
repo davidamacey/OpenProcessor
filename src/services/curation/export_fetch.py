@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.clients.storage.scratch import ScratchFolder
+from src.clients.storage.scratch import ScratchFolder, download_tree
 from src.config.storage import store_is_bucket
 from src.services.curation.export_support import export_path, export_store, exports_key
 
@@ -55,6 +55,24 @@ def fetch_export(name: str, dest: Path, labels_only: bool) -> Path:
         return export_path(key)
     store.fetch_tree(key, dest, skip=LABELS_ONLY_SKIP if labels_only else ())
     return dest
+
+
+@asynccontextmanager
+async def downloaded_export(key: str, *, owner: str) -> AsyncIterator[Path]:
+    """The whole export at the bucket ``key`` (of any project), pictures included, as a local folder
+    for the block: downloaded into the scratch folder named ``owner`` after a free-space check, and
+    removed when the block ends, whatever way it ends.
+
+    Raises:
+        ScratchSpaceError: the scratch volume lacks the room; nothing is downloaded.
+        FileNotFoundError: the bucket holds nothing under ``key``.
+    """
+    scratch = await asyncio.to_thread(ScratchFolder, owner)
+    try:
+        await asyncio.to_thread(download_tree, export_store(), key, scratch.path)
+        yield scratch.path
+    finally:
+        await asyncio.to_thread(scratch.remove)
 
 
 @asynccontextmanager

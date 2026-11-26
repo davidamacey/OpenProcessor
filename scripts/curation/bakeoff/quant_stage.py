@@ -48,7 +48,8 @@ def _quantize_and_variant_models(
             'model_key_prefix': 'run:<run_id>',  # variant keys: '<prefix>:<fmt>'
             'checkpoint': '/.../weights/best.pt',
             'imgsz': 640,
-            'calib_dataset': '/exports/<export>',  # default: first dataset
+            'calib_dataset': '/exports/<export>',  # default: first dataset; with a bucket the
+            # job names 'calib_store_key' and the evaluator fills this in with its downloaded copy
             'calib_split': 'train',
             'n_calib': 1000,
             'formats': ['fp32_onnx', 'fp16_onnx', 'int8_onnx'],

@@ -22,6 +22,8 @@ Job spec v2 (written by the API)::
             {
                 'id': 'export:20260924T233203Z',
                 'dir_name': 'export__20260924T233203Z',
+                # A folder store names the folder; a bucket names 'store_key' instead and the
+                # evaluator downloads the export into its own scratch folder (export_download.py).
                 'path': '/exports/20260924T233203Z',
                 'test_label_sha': '<16 hex>',  # verified before scoring
                 'frozen_test_sha': '<16 hex>',
@@ -60,12 +62,16 @@ import os
 import subprocess
 import sys
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.clients.s3_client import ObjectStoreError
+
 from . import quant_stage
 from .compare import build_comparison, build_matrix, to_markdown
+from .export_download import local_exports
 from .freeze import test_sha
 from .profile import BakeoffProfile, resolve_profile
 from .quant_stage import COREML_UNAVAILABLE
@@ -369,8 +375,29 @@ def run_job(spec: dict[str, Any], cancelled: Callable[[], bool] = lambda: False)
         return _error_status(job_id, out_dir, str(exc))
 
     datasets: list[dict[str, Any]] = list(spec.get('datasets') or [])
-    raw_models: list[dict[str, Any]] = list(spec.get('models') or [])
     quant = spec.get('quantize') or {}
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(local_exports(job_id, datasets, quant))
+        except (OSError, ObjectStoreError) as exc:
+            return _error_status(
+                job_id, out_dir, f'could not fetch the exports from the store: {exc}'
+            )
+        return _score_job(spec, job_id, out_dir, profile, datasets, quant, cancelled)
+
+
+def _score_job(
+    spec: dict[str, Any],
+    job_id: str,
+    out_dir: Path,
+    profile: BakeoffProfile,
+    datasets: list[dict[str, Any]],
+    quant: dict[str, Any],
+    cancelled: Callable[[], bool],
+) -> dict[str, Any]:
+    """Score the job's models on its datasets (every dataset already a local folder)."""
+    job_profile = spec.get('profile')
+    raw_models: list[dict[str, Any]] = list(spec.get('models') or [])
     failed: list[dict[str, Any]] = []
     _add_quantized_variants(quant, datasets, out_dir, raw_models, failed)
     if job_profile:

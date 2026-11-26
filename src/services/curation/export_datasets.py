@@ -8,6 +8,7 @@ same from a folder store and from a bucket and downloads nothing.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
@@ -20,6 +21,7 @@ from src.services.curation.export_support import export_path, export_store, expo
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 logger = get_logger(__name__)
@@ -63,8 +65,33 @@ def dataset_row(
     }
 
 
-def scan_export_datasets() -> list[dict[str, Any]]:
-    """Every materialized dataset version of the bound project.
+@dataclass(frozen=True)
+class ExportVersion:
+    """One export of the bound project with its manifest."""
+
+    kind: str
+    profile_name: str | None
+    name: str
+    meta: dict[str, Any]
+    is_current: bool
+
+
+def current_export_name(profile_name: str | None) -> str | None:
+    """The name of the export the ``current`` pointer of the multi-class exports (``None``) or of
+    one single-class profile names; ``None`` when no export was made yet."""
+    from src.services.curation.export_models import SingleClassExportProfile
+    from src.services.curation.export_single_class import resolve_current_single_class_dir
+
+    try:
+        if profile_name is None:
+            return resolve_current_export_dir().name
+        return resolve_current_single_class_dir(SingleClassExportProfile(name=profile_name)).name
+    except FileNotFoundError:
+        return None
+
+
+def iter_export_versions() -> Iterator[ExportVersion]:
+    """Every materialized export version of the bound project, with its manifest.
 
     Multi-class versions live directly under the exports folder
     (``<exports>/<version>/manifest.json``). Single-class exports live one
@@ -73,47 +100,33 @@ def scan_export_datasets() -> list[dict[str, Any]]:
     ``current`` link, so a child without a manifest is scanned as a profile folder.
     """
     from src.services.curation.export_models import SingleClassExportProfile
-    from src.services.curation.export_single_class import resolve_current_single_class_dir
 
     store = export_store()
-    try:
-        current: str | None = resolve_current_export_dir().name
-    except FileNotFoundError:
-        current = None
-    rows: list[dict[str, Any]] = []
+    current = current_export_name(None)
     for name in store.list_folders(exports_key()):
         if name == 'current':
             continue
         meta = read_manifest(export_path(exports_key(name)))
         if meta is not None:
-            rows.append(
-                dataset_row(
-                    name,
-                    meta,
-                    kind=MULTI_CLASS_DATASET_KIND,
-                    profile_name=None,
-                    is_current=name == current,
-                )
-            )
+            yield ExportVersion(MULTI_CLASS_DATASET_KIND, None, name, meta, name == current)
             continue
         profile = SingleClassExportProfile(name=name)
-        try:
-            profile_current: str | None = resolve_current_single_class_dir(profile).name
-        except FileNotFoundError:
-            profile_current = None
+        profile_current = current_export_name(name)
         for version in store.list_folders(exports_key(name)):
             if version == profile.current_link_name:
                 continue
             vmeta = read_manifest(export_path(exports_key(name, version)))
-            if vmeta is None:
-                continue
-            rows.append(
-                dataset_row(
-                    version,
-                    vmeta,
-                    kind=SINGLE_CLASS_DATASET_KIND,
-                    profile_name=name,
-                    is_current=version == profile_current,
+            if vmeta is not None:
+                yield ExportVersion(
+                    SINGLE_CLASS_DATASET_KIND, name, version, vmeta, version == profile_current
                 )
-            )
-    return rows
+
+
+def scan_export_datasets() -> list[dict[str, Any]]:
+    """Every materialized dataset version of the bound project, as list rows."""
+    return [
+        dataset_row(
+            v.name, v.meta, kind=v.kind, profile_name=v.profile_name, is_current=v.is_current
+        )
+        for v in iter_export_versions()
+    ]

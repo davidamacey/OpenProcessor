@@ -260,6 +260,15 @@ async def test_max_positive_images_caps_evenly_across_strata(tmp_path):
     assert manifest['sampling_mode'] == 'stratified_even'
     # Both strata present: an even round-robin, not a flat truncation.
     assert set(manifest['stratum_distribution']) == {'pos:0', 'pos:1'}
+    summary = manifest['eval_summary']  # what a bucket's bake-off listing reads
+    assert summary['class_names'] == manifest['class_names']
+    assert summary['export_id_map'] == {'0': 0, '1': 1}
+    test_lines = [
+        line
+        for p in (Path(result.export_dir) / 'labels' / 'test').rglob('*.txt')
+        for line in p.read_text().splitlines()
+    ]
+    assert summary['test']['objects'] == len(test_lines)
 
 
 @pytest.mark.asyncio

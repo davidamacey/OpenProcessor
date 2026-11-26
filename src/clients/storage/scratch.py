@@ -15,6 +15,8 @@ from src.config.storage import scratch_root
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.clients.storage.roots import RootedStore
+
 
 def require_inside(path: Path, root: Path) -> Path:
     """``path`` resolved, when it lies strictly inside ``root``; ``ValueError`` otherwise."""
@@ -53,6 +55,18 @@ def require_free_space(folder: Path, needed_bytes: int, *, margin: float = 1.1) 
             f'not enough free space on the scratch volume: the download needs {needed:,} bytes '
             f'(its size plus {round((margin - 1) * 100)}%), {free:,} are free'
         )
+
+
+def download_tree(store: RootedStore, key: str, dest: Path) -> int:
+    """Download everything under the bucket ``key`` into ``dest`` (a folder inside a scratch folder,
+    or the scratch folder itself), after checking that the volume has room for it.
+
+    Raises:
+        ScratchSpaceError: the volume lacks the room; nothing is downloaded.
+        FileNotFoundError: the bucket holds nothing under ``key``.
+    """
+    require_free_space(dest if dest.exists() else dest.parent, store.tree_size(key))
+    return store.fetch_tree(key, dest)
 
 
 JOBS_DIR = 'jobs'

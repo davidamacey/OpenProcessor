@@ -104,6 +104,11 @@ def write_label_stats_from_disk(export_dir: Path, names: list[str]) -> None:
     )
 
 
+def single_class_id_map(profile: SingleClassExportProfile) -> dict[int, int]:
+    """Registry class id to dense label id of a single-class export: the profile's class order."""
+    return {cid: i for i, cid in enumerate(profile.class_ids)}
+
+
 def write_class_registry(
     export_dir: Path,
     names: list[str],
@@ -117,7 +122,7 @@ def write_class_registry(
     id means; reading the live registry instead would silently describe
     a different dataset once the registry moves on.
     """
-    export_id_map = {str(cid): i for i, cid in enumerate(profile.class_ids)}
+    export_id_map = {str(cid): i for cid, i in single_class_id_map(profile).items()}
     payload = {
         'version': 1,
         'exported_at': datetime.now(UTC).isoformat(),
