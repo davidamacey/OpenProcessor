@@ -656,12 +656,56 @@ def test_a_render_that_never_finishes_stops_at_twice_the_budget() -> None:
 def test_run_judges_time_and_beats_together() -> None:
     doc = _tl([0.0] + [2.0 * k for k in range(1, 60)], [2.0 * k for k in range(1, 60)])
     api = Renders(['done'] * 3, doc)
-    rows, code = rb.run(api, 'm', 'landscape_1080p', 'hardware', 3)
+    rows, code = rb.run(api, 'm', 'landscape_1080p', 'hardware', 3, ['m'])
     assert [r['verdict'] for r in rows] == ['pass', 'pass']
     assert code == 0
     assert api.posted == 3
     late = _tl([0.0] + [2.0 * k + 0.3 for k in range(1, 60)], [2.0 * k for k in range(1, 60)])
-    assert rb.run(Renders(['done'] * 3, late), 'm', 'p', 'cpu', 3)[1] == 1
+    assert rb.run(Renders(['done'] * 3, late), 'm', 'p', 'cpu', 3, ['m'])[1] == 1
+
+
+class ShortMemories:
+    """Several memories of the target length, each with about 23 cuts, as the served timelines have."""
+
+    def __init__(self, n: int, cuts: int = 23) -> None:
+        starts = [2.4 * k for k in range(cuts + 1)]
+        beats = [2.4 * k for k in range(1, cuts + 2)]
+        self.docs = [_tl(starts, beats, last=2.4) for _ in range(n)]
+        self.docs.append(_tl([0.0, 10.0], []))  # a memory far from the target length: never pooled
+        self.posted: list[str] = []
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/memories':
+            return {
+                'memories': [{'memory_id': str(i)} for i in range(len(self.docs))],
+                'next_cursor': None,
+            }
+        if path.endswith('/timeline'):
+            return self.docs[int(path.split('/')[-2])]
+        return {'status': 'done'}
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        self.posted.append(path)
+        return {'render_id': 'r', 'job_id': 'j'}
+
+
+def test_the_cuts_of_the_memories_of_the_target_length_are_pooled_for_the_bar() -> None:
+    api = ShortMemories(3)
+    assert rb.pool_memories(api, '0', 10) == ['0', '1', '2']
+    assert rb.pool_memories(api, '0', 2) == ['0', '1']
+    assert rb.pool_memories(api, '0', 1) == ['0']
+    assert rb.pooled_cuts(api, ['0', '1', '2']) == (69, 69)
+
+
+def test_one_memory_has_too_few_cuts_for_the_registered_bar_and_the_pool_has_enough() -> None:
+    alone, code = rb.run(ShortMemories(3), '0', 'landscape_1080p', 'hardware', 3, ['0'])
+    assert alone[1]['verdict'] == 'too_few'
+    assert code == 3
+    pooled, code = rb.run(ShortMemories(3), '0', 'landscape_1080p', 'hardware', 3, ['0', '1', '2'])
+    assert [r['verdict'] for r in pooled] == ['pass', 'pass']
+    assert pooled[1]['n'] == 69
+    assert code == 0
+    assert rb.MIN_CUTS == 50  # the bar is pooled for, never lowered
 
 
 def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops_are_counted(
