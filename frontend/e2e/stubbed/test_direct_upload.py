@@ -1,7 +1,7 @@
 """With the served `upload.direct` true, the Ingest page sends photos to the bucket, not to the API.
 
 - every file goes to the bucket address as a presigned POST and `/ingest/upload` is never called
-- the sign request names each file's size and type, the finish request carries no key
+- the sign request names each file's size and type, the finish request carries no key but each photo's own name
 - the person sees the same panel and results table as with today's upload; a file the finish
   answer rejects is a failed row
 - a bucket that refuses the request (no CORS rule) shows the failed row with that sentence
@@ -72,6 +72,7 @@ def _serve_direct(stub, *, reject: str | None = None) -> dict[str, list]:
         files = request.post_data_json['files']
         seen['finish'].append(files)
         names = {f['index']: f['name'] for f in files}
+        identifiers = {f['index']: f['identifier'] for f in files}
         rejected = [
             fill('DirectUploadRejected', index=i, name=n, error='too_large')
             for i, n in names.items()
@@ -84,7 +85,7 @@ def _serve_direct(stub, *, reject: str | None = None) -> dict[str, list]:
                 image_id=f'img-{i}',
                 image_path=f'/store/{i}.jpg',
                 n_crops=2,
-                source_identifier=f's3://bucket/{_key(i)}#etag=abc',
+                source_identifier=identifiers[i],
             )
             for i, n in names.items()
             if n != reject
@@ -142,9 +143,12 @@ def test_direct_upload_sends_to_the_bucket_and_never_to_the_api(stub, page, app_
     assert all(f['size'] > 0 and f['content_type'] for f in seen['sign'][0])
     finish_files = seen['finish'][0]
     assert len(finish_files) == 3
-    assert all(set(f) == {'index', 'name', 'multipart_id', 'parts'} for f in finish_files)
+    assert all(
+        set(f) == {'index', 'name', 'identifier', 'multipart_id', 'parts'} for f in finish_files
+    )
+    assert all(f['identifier'].endswith(f['name']) for f in finish_files)
     body = page.locator('body').inner_text()
-    assert 'too_large' in body
+    assert 'larger than this deployment' in body
     shot(page, 'direct-upload-done', widths=(1440, 430), height=1400)
 
 

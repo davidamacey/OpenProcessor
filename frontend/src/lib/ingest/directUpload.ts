@@ -14,6 +14,7 @@
  * `AbortSignal.any`: https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static.
  */
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
+import { DIRECT_REJECTION_TEXT } from '$lib/ingest/directUploadCopy';
 import type {
   BatchIngestResponse,
   BatchIngestSummary,
@@ -113,6 +114,7 @@ async function sendWithRetry(
 
 async function sendPost(
   file: File,
+  identifier: string,
   target: DirectUploadPostFile,
   run: AbortSignal,
 ): Promise<DirectUploadFinishFile> {
@@ -125,11 +127,18 @@ async function sendPost(
     file.size,
     run,
   );
-  return { index: target.index, name: file.name, multipart_id: null, parts: null };
+  return {
+    index: target.index,
+    name: file.name,
+    identifier,
+    multipart_id: null,
+    parts: null,
+  };
 }
 
 async function sendParts(
   file: File,
+  identifier: string,
   target: DirectUploadMultipartFile,
   run: AbortSignal,
 ): Promise<DirectUploadFinishFile> {
@@ -149,6 +158,7 @@ async function sendParts(
   return {
     index: target.index,
     name: file.name,
+    identifier,
     multipart_id: target.multipart_id,
     parts,
   };
@@ -156,10 +166,13 @@ async function sendParts(
 
 function sendFile(
   file: File,
+  identifier: string,
   target: DirectUploadSignResponse['files'][number],
   run: AbortSignal,
 ): Promise<DirectUploadFinishFile> {
-  return 'post' in target ? sendPost(file, target, run) : sendParts(file, target, run);
+  return 'post' in target
+    ? sendPost(file, identifier, target, run)
+    : sendParts(file, identifier, target, run);
 }
 
 const EMPTY_SUMMARY: BatchIngestSummary = {
@@ -204,34 +217,26 @@ function failedResult(
   };
 }
 
-/** The object key inside a result's `s3://bucket/key#etag=...` reference. */
-function keyOfReference(reference: string | null): string | null {
-  const key = /^s3:\/\/[^/]+\/([^#]*)/.exec(reference ?? '')?.[1];
-  return key === undefined ? null : decodeURIComponent(key);
-}
-
 /**
- * The finish answer in the shape of today's upload answer. The run controller pairs a result with
- * its file by the identifier it sent; the finish answer names an object, so each result is paired
- * through the key the sign answer gave that file.
+ * The finish answer in the shape of today's upload answer. The ingest results come as the server
+ * served them: each is named by the identifier this client sent, which is how the run controller
+ * pairs a result with its file.
  */
 function combine(
   req: IngestUploadRequest,
-  sign: DirectUploadSignResponse,
   ingest: BatchIngestResponse | null,
   rejected: DirectUploadRejected[],
   unsent: Map<number, string>,
 ): BatchIngestResponse {
-  const indexOfKey = new Map(sign.files.map((f) => [f.key, f.index]));
-  const results = (ingest?.results ?? []).map((r) => {
-    const index = indexOfKey.get(keyOfReference(r.source_identifier) ?? '');
-    return index === undefined
-      ? r
-      : { ...r, source_identifier: req.identifiers[index] ?? r.source_identifier };
-  });
+  const results = [...(ingest?.results ?? [])];
   for (const r of rejected) {
     results.push(
-      failedResult(r.name, req.identifiers[r.index] ?? r.name, r.error, r.error),
+      failedResult(
+        r.name,
+        req.identifiers[r.index] ?? r.name,
+        DIRECT_REJECTION_TEXT[r.error],
+        r.error,
+      ),
     );
   }
   for (const [index, error] of unsent) {
@@ -272,8 +277,13 @@ export async function directUpload(
     const file = req.files[target.index];
     if (!file)
       throw new Error(`the sign answer names file ${target.index}, which was not sent`);
+    const identifier = req.identifiers[target.index];
+    if (identifier === undefined)
+      throw new Error(
+        `the sign answer names file ${target.index}, which has no identifier`,
+      );
     try {
-      sent.push(await sendFile(file, target, signal));
+      sent.push(await sendFile(file, identifier, target, signal));
     } catch (e) {
       if (!(e instanceof UploadFailure)) throw e;
       unsent.set(target.index, e.message);
@@ -281,7 +291,11 @@ export async function directUpload(
   }
   const finish =
     sent.length > 0
-      ? await finishDirectUpload(sign.upload_id, { files: sent }, signal)
+      ? await finishDirectUpload(
+          sign.upload_id,
+          { files: sent, source: req.source },
+          signal,
+        )
       : null;
-  return combine(req, sign, finish?.ingest ?? null, finish?.rejected ?? [], unsent);
+  return combine(req, finish?.ingest ?? null, finish?.rejected ?? [], unsent);
 }

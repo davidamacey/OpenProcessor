@@ -198,10 +198,15 @@ export interface DirectUploadSignResponse {
   files: (DirectUploadPostFile | DirectUploadMultipartFile)[];
 }
 
-/** `DirectUploadFinishFile`: `multipart_id` and `parts` are both set or both null. */
+/**
+ * `DirectUploadFinishFile`: `name` gives the file's extension, `identifier` is the photo's own
+ * name (what the byte upload sends as `image_paths`); `multipart_id` and `parts` are both set or
+ * both null.
+ */
 export interface DirectUploadFinishFile {
   index: number;
   name: string;
+  identifier: string;
   multipart_id: string | null;
   parts: { number: number; etag: string }[] | null;
 }
@@ -209,6 +214,7 @@ export interface DirectUploadFinishFile {
 /** `DirectUploadFinishRequest`. */
 export interface DirectUploadFinishRequest {
   files: DirectUploadFinishFile[];
+  source: string;
 }
 
 /** `DirectUploadRejected`: a file that did not reach the ingest, with the served reason code. */

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A photo uploaded straight to the bucket keeps its own name: the direct upload sends each file's identifier (the one the byte upload sends as `image_paths`) and the run's source with the finish, the library stores and answers that identifier, and `directUpload` no longer rewrites the answer's identifiers. A file the finish refuses shows one sentence (`$lib/ingest/directUploadCopy`, one for each served code) instead of the bare code twice; the code stays the Failed list's kind filter.
 - The photo viewer no longer drops an arrow key pressed while the photo at the edge of the loaded window is still reading its own neighbours: the press waits for that read and, as presses queue, each steps on from the photo the one before it opened.
 - The photo viewer's filmstrip fills its whole width: it holds as many tiles as fit (measured), with the open photo in the middle and the same number of neighbours each side, instead of seven tiles in the corner. At the first or last photo, empty slots keep the open tile centred. On a phone it holds fewer tiles, still centred.
 - Settings, System status: the Disk space chip follows the served level (green OK, amber Low, red Critical) instead of showing OK while the detail says "low". A labelling model (VLM) that is not set up shows a neutral "Not set up" with a hint that it is needed only for labelling in projects; "Not reachable" stays for a configured endpoint that does not answer.
