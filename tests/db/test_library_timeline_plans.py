@@ -42,6 +42,7 @@ SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 MONTHS = 600
 JUNE = dt.datetime.combine(dt.date(2022, 6, 14), dt.time(12))
 Statement = tuple[str, dict[str, Any]]
+Maker = Callable[[Any, int], Statement]  # (bound project, a photo key in the middle of its library)
 
 
 def _psycopg(sql: str) -> str:
@@ -68,58 +69,60 @@ def _built(
 
 def _page(
     order: str = 'taken', seg: Any = 'v', after: Any = None, limit: int = 201, **f: Any
-) -> Callable[[Any], Statement]:
-    return lambda p: _built(p, order, **f).statement(seg, after, limit)
+) -> Maker:
+    return lambda p, _mid: _built(p, order, **f).statement(seg, after, limit)
 
 
 REACH = 25  # the most photos the viewer's neighbours read asks for each side
+# A neighbours read asks for the photos before a row that exists: the key sits in the middle of the
+# library, so the rows before it are many and a plan that walks the primary key cannot look cheap
+# because the bound is past every key.
+MID = object()
 
 
-def _before(order: str, values: list[Any], read: int = 0) -> Callable[[Any], Statement]:
+def _before(order: str, values: list[Any], read: int = 0) -> Maker:
     """The ``REACH`` photos before the row holding ``values``: the ``read``-th segment read."""
 
-    def make(p: Any) -> Statement:
+    def make(p: Any, mid: int) -> Statement:
         built = _built(p, order=order)
-        seg, keyset = before_segments(built.sort, values)[read]
-        sql = row_sql(
-            [*built.where, keyset.sql], built.sort, seg, reverse=True, limit_param='reach'
-        )
+        _seg, keyset = before_segments(built.sort, [mid if v is MID else v for v in values])[read]
+        sql = row_sql([*built.where, keyset.sql], built.sort, reverse=True, limit_param='reach')
         return sql, {**built.params, **keyset.params, 'reach': REACH}
 
     return make
 
 
-def _position_added(p: Any) -> Statement:
+def _position_added(p: Any, mid: int) -> Statement:
     built = _built(p, order='added')
-    before = before_clause(built.sort, [10**12])
+    before = before_clause(built.sort, [mid])
     sql = capped_count_sql([*built.where, before.sql], cap_param='cap')
     return sql, {**built.params, **before.params, 'cap': 10_001}
 
 
-def _locate(p: Any) -> Statement:
+def _locate(p: Any, _mid: int) -> Statement:
     built = _built(p, buckets='2022-06')
     before = before_clause(built.sort, [JUNE, 10**12])
     return exact_count_sql([*built.where, before.sql]), {**built.params, **before.params}
 
 
-def _position(p: Any) -> Statement:
+def _position(p: Any, mid: int) -> Statement:
     built = _built(p)
-    before = before_clause(built.sort, [JUNE, 10**12])
+    before = before_clause(built.sort, [JUNE, mid])
     sql = capped_count_sql([*built.where, before.sql], cap_param='cap')
     return sql, {**built.params, **before.params, 'cap': 10_001}
 
 
-def _count(p: Any) -> Statement:
+def _count(p: Any, _mid: int) -> Statement:
     built = _built(p, favourite=True)
     return capped_count_sql(built.where, cap_param='cap'), {**built.params, 'cap': 10_001}
 
 
-def _grouped(p: Any) -> Statement:
+def _grouped(p: Any, _mid: int) -> Statement:
     built = _built(p, visibility='favourites')
     return grouped_buckets_sql(built.where, 'month'), dict(built.params)
 
 
-def _bounds(p: Any) -> Statement:
+def _bounds(p: Any, _mid: int) -> Statement:
     built = _built(p)
     starts = [
         dt.datetime.combine(dt.date(1980 + m // 12, m % 12 + 1, 1), dt.time())
@@ -131,7 +134,7 @@ def _bounds(p: Any) -> Statement:
     }
 
 
-def _summary(p: Any) -> Statement:
+def _summary(p: Any, _mid: int) -> Statement:
     return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
 
 
@@ -143,7 +146,7 @@ SMART_RULES = (
 )  # fmt: skip
 
 
-def _smart_page(p: Any) -> Statement:
+def _smart_page(p: Any, _mid: int) -> Statement:
     scope = LibraryScope(project_id=p, location_policy='store')
     branches, params = [], {'cap': 10_001}
     for i, rule in enumerate(SMART_RULES):
@@ -154,22 +157,22 @@ def _smart_page(p: Any) -> Statement:
     return smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap'), params
 
 
-def _facet(name: str) -> Callable[[Any], Statement]:
+def _facet(name: str) -> Maker:
     """A facet over the favourites (the grouped path's list: a facet reads every photo it counts)."""
 
-    def make(p: Any) -> Statement:
+    def make(p: Any, _mid: int) -> Statement:
         built = _built(p, visibility='favourites')
         return facet_sql(name, built.where, limit_param='lim'), {**built.params, 'lim': 20}
 
     return make
 
 
-def _tiles(keys: list[int]) -> Callable[[Any], Statement]:
-    return lambda p: (TILES_SQL, {'keys': keys, 'project': p})
+def _tiles(keys: list[int]) -> Maker:
+    return lambda p, _mid: (TILES_SQL, {'keys': keys, 'project': p})
 
 
 # (case, index the plan must use (``a|b``: either), statement of the bound project)
-CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
+CASES: tuple[tuple[str, str, Maker], ...] = (
     ('taken page', 'ix_photo_state_taken', _page()),
     ('taken page after a cursor', 'ix_photo_state_taken', _page(after=[JUNE, 10**12])),
     ('undated segment', 'ix_photo_state_taken', _page(seg='n')),
@@ -180,13 +183,13 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('added', 'ix_photo_state_added', _page(order='added')),
     ('trashed', 'ix_photo_state_trashed', _page(order='trashed', visibility='trash')),
     ('selection walk', 'ix_photo_state_taken', _page(limit=1001, max_key=10**12)),
-    ('photos before a dated one', 'ix_photo_state_taken', _before('taken', [JUNE, 10**12])),
-    ('photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, 10**12])),
-    ('dated photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, 10**12], 1)),
+    ('photos before a dated one', 'ix_photo_state_taken', _before('taken', [JUNE, MID])),
+    ('photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, MID])),
+    ('dated photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, MID], 1)),
     ('photos after, one window', 'ix_photo_state_taken', _page(after=[JUNE, 10**12], limit=REACH)),
     ('locate in a month', 'ix_photo_state_taken', _locate),
     ('neighbour position', 'ix_photo_state_taken', _position),
-    ('photos before, added order', 'ix_photo_state_added', _before('added', [10**12])),
+    ('photos before, added order', 'ix_photo_state_added', _before('added', [MID])),
     ('photos after, added order, one window', 'ix_photo_state_added', _page(order='added', after=[10**12], limit=REACH)),
     ('neighbour position, added order', 'ix_photo_state_added', _position_added),
     ('favourite count', 'ix_photo_state_favourite', _count),
@@ -234,23 +237,34 @@ def explain(conn: Any, statement: Statement) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
+def _middle_key(conn: Any, project: Any) -> int:
+    """The photo key halfway through the project's photos."""
+    row = conn.execute(
+        'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key '
+        'OFFSET (SELECT count(*) / 2 FROM photo_state WHERE project_id = %s) LIMIT 1',
+        (project, project),
+    ).fetchone()
+    assert row, 'the project holds no photo'
+    return int(row[0])
+
+
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])
 def test_each_builder_statement_uses_its_index(planner, case: str, index: str, make: Any) -> None:
     conn, project, _keys = planner
-    plan = explain(conn, make(project))
+    plan = explain(conn, make(project, _middle_key(conn, project)))
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     assert 'Seq Scan on photo_state' not in plan, plan
 
 
 def test_the_trash_order_walks_its_index_with_no_full_sort(planner) -> None:
     conn, project, _keys = planner
-    plan = explain(conn, _page(order='trashed', visibility='trash')(project))
+    plan = explain(conn, _page(order='trashed', visibility='trash')(project, 0))
     assert 'ix_photo_state_trashed' in plan, plan
     assert not re.search(r'(?<!Incremental )Sort  ', plan), plan
 
 
 def test_a_page_of_tiles_reads_photo_state_by_its_key(planner) -> None:
     conn, project, keys = planner
-    plan = explain(conn, _tiles(keys)(project))
+    plan = explain(conn, _tiles(keys)(project, 0))
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan

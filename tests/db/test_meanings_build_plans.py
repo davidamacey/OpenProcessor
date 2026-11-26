@@ -38,6 +38,10 @@ EVENT_SIZE_EVERY = 1000
 """An event holds the photos whose key plus its number is a multiple of this: 100 of the 100,000."""
 DIM = 64
 BATCH = 1_000
+BACKLOG_EVERY = 1
+"""One photo in this many has an open judging row. Every one: the most a library can hold (the events job
+opens one row per changed event, so a real backlog is the event count), 100,000 rows against the page of
+:data:`BATCH` a close reads."""
 MEMBERS_OF_ENTITY = 'pk_membership_state|ix_membership_state_weight|ix_membership_state_position'
 """The indexes that hold ``(entity_key, ..., subject_key)`` of a photo member: any of them answers the
 members of one entity without the table."""
@@ -149,8 +153,8 @@ def planner(pg):
             conn.execute(
                 'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
                 "SELECT photo_key, project_id, 'event_meanings', %s, 'pending' FROM photos "
-                'WHERE project_id = %s AND photo_key %% 100 = 0',
-                (meaning, project),
+                'WHERE project_id = %s AND photo_key %% %s = 0',
+                (meaning, project, BACKLOG_EVERY),
             )
         analyse(
             conn,
@@ -264,9 +268,12 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             ('analysis_ledger',),
             _psycopg(judging._WAITING),
         ),
+        # the statement closes only open rows (state <> 'done'), exactly the partial index's predicate, so
+        # the open-rows index is the smaller one that holds (project, kind, photo_key); the primary key
+        # would also hold rows the statement never touches
         (
             'judging rows closed',
-            'pk_analysis_ledger',
+            'ix_analysis_ledger_open',
             ('analysis_ledger',),
             _psycopg(judging._CLOSE),
         ),
@@ -297,3 +304,12 @@ def test_each_statement_uses_its_index_and_never_scans_its_large_table(planner, 
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for large in tables:
         assert f'Seq Scan on {large.split(".", 1)[-1]}' not in plan, f'{case}:\n{plan}'
+
+
+def test_closing_a_page_of_judging_rows_probes_by_photo_key_whatever_the_backlog(planner) -> None:
+    """With every photo open (100,000 rows) the close costs its page: one probe of the open-rows index
+    per photo of the page, never a read of the backlog."""
+    conn, params, _table = planner
+    plan = explain(conn, _psycopg(judging._CLOSE), params)
+    assert 'photo_key = s.k' in plan, plan
+    assert 'Seq Scan on analysis_ledger' not in plan, plan
