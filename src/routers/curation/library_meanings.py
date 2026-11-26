@@ -54,7 +54,8 @@ async def get_meanings_status(session: DbSessionDep) -> MeaningStatus:
 @router.get('/library/meanings', response_model=MeaningPage, tags=[TAG], dependencies=LIBRARY)
 async def list_meanings(session: DbSessionDep, q: Annotated[MeaningsQuery, Query()]) -> MeaningPage:
     """The things that hold photos, most photos first, with their headings. A count is the photos
-    the library shows (capped at 10,000: `count_capped`). Without `kind`: themes and settings."""
+    the library shows (capped at 10,000: `count_capped`). Without `kind`: themes, settings and utilities
+    (screenshots, receipts, documents, whiteboards, slides)."""
     try:
         return await browse.list_meanings(
             session, current_project_id(), kinds=q.kind, cursor=q.cursor, limit=q.limit

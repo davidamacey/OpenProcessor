@@ -9330,7 +9330,7 @@
               }
             ],
             "default": null,
-            "description": "`theme` and `setting` when left out.",
+            "description": "`theme`, `setting` and `utility` when left out.",
             "title": "Kind"
           },
           "limit": {

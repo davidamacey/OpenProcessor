@@ -42,6 +42,7 @@ def _body(*entries: dict[str, Any], **top: Any) -> MeaningSetBody:
             'group_labels': {
                 'theme': {'en': 'Themes', 'de': 'Themen'},
                 'setting': {'en': 'Places'},
+                'utility': {'en': 'Documents'},
             },
             **top,
         }
@@ -73,7 +74,9 @@ def test_labels_and_headings_come_in_the_language_else_english() -> None:
     assert document.label_of(None, 'gone', 'en') == 'gone', 'a meaning the document dropped'
     assert document.heading_of(body, 'theme', 'de') == 'Themen'
     assert document.heading_of(body, 'setting', 'de') == 'Places'
-    assert document.heading_of(body, 'utility', 'en') == 'utility', 'no heading: the kind itself'
+    assert document.heading_of(body, 'event_kind', 'en') == 'event_kind', (
+        'no heading: the kind itself'
+    )
 
 
 @pytest.mark.parametrize(
@@ -201,11 +204,31 @@ def test_the_page_lists_themes_and_settings_by_default_most_photos_first(
         ('snow', 2, 'theme', 'theme'),
         ('city', 1, 'setting', 'setting'),
     ]
-    assert [(g.group, g.label) for g in page.groups] == [('theme', 'Themes'), ('setting', 'Places')]
+    assert [(g.group, g.label) for g in page.groups] == [
+        ('theme', 'Themes'),
+        ('setting', 'Places'),
+        ('utility', 'Documents'),
+    ]
     assert all(not i.count_capped for i in page.items)
     only = _page(w, kinds=['event_kind'])
     assert [i.name for i in only.items] == ['hiking']
     assert [g.group for g in only.groups] == ['event_kind']
+
+
+@db
+def test_a_whiteboard_is_its_own_thing_under_the_utility_heading(
+    w: MeaningWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _entry('whiteboard', 'utility'), _entry('receipt', 'utility'))
+    w.meaning('whiteboard', 'utility')
+    w.match('whiteboard', [0, 1, 2])
+    w.meaning('receipt', 'utility')
+    w.match('receipt', [3])
+    page = _page(w)
+    assert [(i.name, i.count, i.group) for i in page.items] == [
+        ('whiteboard', 3, 'utility'),
+        ('receipt', 1, 'utility'),
+    ]
 
 
 @db
