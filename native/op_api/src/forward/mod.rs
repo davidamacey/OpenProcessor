@@ -19,6 +19,7 @@
 
 mod connect;
 pub mod headers;
+mod store_file;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -188,13 +189,17 @@ fn with_id(error: ApiError, id: Option<&str>) -> ApiError {
     }
 }
 
-/// The fallback of the router: forward the request.
+/// The fallback of the router: forward the request. An answer that names a stored file with
+/// `x-op-store-key` is replaced by that file (the `store_file` module); every other answer is the
+/// Python API's own.
 pub async fn handler(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
-    state.forwarder.forward(peer, request).await
+    let ask = store_file::Ask::of(&request);
+    let response = state.forwarder.forward(peer, request).await;
+    store_file::replace(&state.derived, &state.metrics, ask, response).await
 }
 
 #[cfg(test)]
