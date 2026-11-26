@@ -47,9 +47,16 @@ SERVICES = {
 }
 
 
+def _serve(stub, health, services) -> None:
+    """The health read, the served service rows and the classes the project layout loads on
+    every page."""
+    stub.on('GET', r'/health$', health)
+    stub.on('GET', r'/system/status$', services)
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+
+
 def test_a_healthy_api_shows_no_indicator_and_the_status_is_in_settings(stub, page, app_url):
-    stub.on('GET', r'/health$', UP)
-    stub.on('GET', r'/system/status$', SERVICES)
+    _serve(stub, UP, SERVICES)
     page.goto(f'{app_url}{SYSTEM}')
     api = page.locator('[data-service="api"]')
     expect(api).to_contain_text('Online', timeout=ACTION_TIMEOUT_MS)
@@ -61,7 +68,7 @@ def test_a_healthy_api_shows_no_indicator_and_the_status_is_in_settings(stub, pa
         expect(row).to_contain_text('OK')
     expect(page.locator('[data-service="vlm"]')).to_contain_text('Not set up')
     expect(page.get_by_test_id('health-notice')).to_have_count(0)
-    expect(page.locator('header')).not_to_contain_text('API OK')
+    expect(page.get_by_role('banner')).not_to_contain_text('API OK')
 
 
 def test_a_service_that_is_down_is_a_row_but_not_a_top_bar_notice(stub, page, app_url):
@@ -74,8 +81,7 @@ def test_a_service_that_is_down_is_a_row_but_not_a_top_bar_notice(stub, page, ap
             *SERVICES['services'][1:],
         ],
     }
-    stub.on('GET', r'/health$', UP)
-    stub.on('GET', r'/system/status$', down)
+    _serve(stub, UP, down)
     page.goto(f'{app_url}{SYSTEM}')
     database = page.locator('[data-service="database"]')
     expect(database).to_contain_text('Problem', timeout=ACTION_TIMEOUT_MS)
@@ -90,8 +96,7 @@ def test_a_failed_service_list_keeps_the_api_rows_and_can_be_read_again(stub, pa
     def services(_request, _match):
         return (200, SERVICES) if state['up'] else (500, {'detail': 'stub: services unavailable'})
 
-    stub.on('GET', r'/health$', UP)
-    stub.on('GET', r'/system/status$', services)
+    _serve(stub, UP, services)
     page.goto(f'{app_url}{SYSTEM}')
     expect(page.get_by_test_id('system-services-failed')).to_contain_text(
         'stub: services unavailable', timeout=ACTION_TIMEOUT_MS
@@ -104,8 +109,7 @@ def test_a_failed_service_list_keeps_the_api_rows_and_can_be_read_again(stub, pa
 
 
 def test_a_down_api_shows_a_named_link_to_the_system_status(stub, page, app_url):
-    stub.on('GET', r'/health$', DOWN)
-    stub.on('GET', r'/system/status$', SERVICES)
+    _serve(stub, DOWN, SERVICES)
     page.goto(f'{app_url}{SYSTEM}')
     notice = page.get_by_role('link', name='API down. Open system status')
     expect(notice).to_be_visible(timeout=ACTION_TIMEOUT_MS)
@@ -119,8 +123,7 @@ def test_an_unreachable_api_says_why_and_clears_when_it_returns(stub, page, app_
     def health(_request, _match):
         return (200, UP) if state['up'] else (400, {'detail': 'stub: health unavailable'})
 
-    stub.on('GET', r'/health$', health)
-    stub.on('GET', r'/system/status$', SERVICES)
+    _serve(stub, health, SERVICES)
     page.goto(f'{app_url}{SYSTEM}')
     notice = page.get_by_role('link', name='API unreachable. Open system status')
     expect(notice).to_be_visible(timeout=ACTION_TIMEOUT_MS)
