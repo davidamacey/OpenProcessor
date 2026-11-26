@@ -352,6 +352,35 @@ def test_overlapping_settlements_lose_no_counts_at_full_concurrency() -> None:
     assert ledger.checkpoint['decode_routes'] == {'gpu': n // 2, 'cpu_small': n // 2}
 
 
+def test_a_run_whose_counts_add_up_ends_clean() -> None:
+    run, _ = _run(MemoryLedger(_paths(9)), FakeSender(duplicates={'001.jpg'}))
+    result = asyncio.run(run.run())
+    assert result['processed'] == 9
+    assert result['unaccounted'] == 0
+    assert runner.ended_with_errors(result) is False
+
+
+def test_a_run_whose_counts_do_not_add_up_does_not_end_as_a_plain_completed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whatever loses a count (here: the totals of the first batch), the files were processed and
+    no count names them: the run ends with errors instead of reporting a short total as complete."""
+    run, _ = _run(MemoryLedger(_paths(8)), FakeSender(), batch_size=4, concurrency=1)
+    original = run._add_to_totals
+    seen: list[int] = []
+
+    def losing(delta: Any) -> None:
+        seen.append(1)
+        if len(seen) > 1:
+            original(delta)
+
+    monkeypatch.setattr(run, '_add_to_totals', losing)
+    result = asyncio.run(run.run())
+    assert (result['processed'], result['ingested']) == (8, 4)
+    assert result['unaccounted'] == 4
+    assert runner.ended_with_errors(result) is True
+
+
 def test_the_library_counts_of_every_batch_add_up_in_the_result() -> None:
     run, _ = _run(MemoryLedger(_paths(6)), FakeSender())
     result = asyncio.run(run.run())

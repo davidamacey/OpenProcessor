@@ -92,7 +92,11 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
     from src.config import get_curation_config
     from src.services.curation.bulk_ingest.ledger import DbLedger
     from src.services.curation.bulk_ingest.limits import loopback_url
-    from src.services.curation.bulk_ingest.runner import BulkIngestRun, BulkOptions
+    from src.services.curation.bulk_ingest.runner import (
+        BulkIngestRun,
+        BulkOptions,
+        ended_with_errors,
+    )
     from src.services.curation.bulk_ingest.s3_listing import ScanResult, ScanStoppedError
     from src.services.curation.bulk_ingest.sender import url_sender
     from src.services.curation.bulk_ingest.source_scan import scan_source
@@ -144,7 +148,7 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
             await sender.aclose()
         if not result['cancelled']:
             await _start_after_library_run(ctx)
-    return JobResult(result, with_errors=result['failed'] > 0 or result['unreadable'] > 0)
+    return JobResult(result, with_errors=ended_with_errors(result))
 
 
 async def _start_after_library_run(ctx: JobContext) -> None:

@@ -73,6 +73,13 @@ SUMMARY_KEYS = (
 COUNTER_KEYS = ('ingested', 'duplicates', *SUMMARY_KEYS)
 
 
+def ended_with_errors(result: Mapping[str, Any]) -> bool:
+    """Whether a finished run is ``completed_with_errors``: a file failed, an entry could not be
+    queued, or the counts do not add up (``processed`` is not ``ingested + duplicates + failed``),
+    so a person reading the totals must not take them for a clean import."""
+    return bool(result['failed'] or result['unreadable'] or result['unaccounted'])
+
+
 @dataclass(frozen=True)
 class BulkOptions:
     source_tag: str = 'bulk_ingest'
@@ -388,10 +395,11 @@ class BulkIngestRun:
                 own = res.get('status') == 'duplicate' and self._take_holder(
                     res.get('image_id'), holders
                 )
+                # one count per queue row the answer settles, so the counts add up to the rows
                 if res.get('status') == 'success' or own:
-                    ingested += 1
+                    ingested += len(claimed_rows)
                 else:
-                    duplicates += 1
+                    duplicates += len(claimed_rows)
                 done.extend((c.file_key, res.get('image_id')) for c in claimed_rows)
             else:
                 failed.extend(
@@ -530,9 +538,21 @@ class BulkIngestRun:
         now = time.monotonic()
         wall = round(now - self._started, 3)
         images = self.totals['ingested'] + self.totals['duplicates']
+        unaccounted = self.processed - images - self.failed
+        if unaccounted:
+            logger.error(
+                'bulk_ingest_counts_do_not_add_up',
+                run=self.run_id,
+                processed=self.processed,
+                ingested=self.totals['ingested'],
+                duplicates=self.totals['duplicates'],
+                failed=self.failed,
+            )
         return {
             **self.counters(now),
             'processed': self.processed,
+            # files processed that no count names: never non-zero unless a count was lost
+            'unaccounted': unaccounted,
             'cancelled': self.reporter.cancelled(),
             RESULT_KEY: JobPerfSummary(
                 images=images,
