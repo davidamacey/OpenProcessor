@@ -3154,6 +3154,33 @@
         "title": "DateRangeSubject",
         "type": "object"
       },
+      "EncoderProgress": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "done": 18200,
+            "total": 63400
+          }
+        ],
+        "properties": {
+          "done": {
+            "description": "Photos, boxes and objects embedded so far, over the three runs.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos, boxes and objects to embed, over the three runs.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "EncoderProgress",
+        "type": "object"
+      },
       "Event": {
         "additionalProperties": false,
         "description": "``GET {L}/events/{event_id}``.",
@@ -7893,6 +7920,96 @@
           "help"
         ],
         "title": "LevelWord",
+        "type": "object"
+      },
+      "LibraryEncoder": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "encoder": "pe",
+            "install_encoder": "mobileclip",
+            "install_label": "MobileCLIP2-S2",
+            "job_ids": [],
+            "label": "PE-Core L/14-336",
+            "model": "pe_core_l14_336@1",
+            "progress": null,
+            "reason": "This library's photos were embedded with PE-Core L/14-336; this install serves MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "state": "switch_needed"
+          }
+        ],
+        "properties": {
+          "encoder": {
+            "description": "The library's encoder: `pe` or `mobileclip`.",
+            "title": "Encoder",
+            "type": "string"
+          },
+          "install_encoder": {
+            "description": "The install's library encoder: `pe` or `mobileclip`.",
+            "title": "Install Encoder",
+            "type": "string"
+          },
+          "install_label": {
+            "description": "The same, as a person reads it.",
+            "title": "Install Label",
+            "type": "string"
+          },
+          "job_ids": {
+            "description": "The re-embed jobs running or waiting; empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "label": {
+            "description": "The same, as a person reads it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "description": "`key@version` of the library's frame space model.",
+            "title": "Model",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncoderProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only while `state` is `re_embedding`; otherwise null."
+          },
+          "reason": {
+            "description": "A served sentence for the state.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "switch_needed",
+              "re_embedding",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encoder",
+          "label",
+          "model",
+          "install_encoder",
+          "install_label",
+          "state",
+          "reason",
+          "progress",
+          "job_ids"
+        ],
+        "title": "LibraryEncoder",
         "type": "object"
       },
       "LibraryFilter": {

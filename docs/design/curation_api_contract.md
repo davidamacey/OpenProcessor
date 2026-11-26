@@ -2856,6 +2856,22 @@ where). A source folder is never touched. The daily tick `op.periodic.library_tr
 `library_trash_expire` for a library that holds a photo trashed more than `TRASH_RETENTION_DAYS` (30)
 ago; both jobs share the group `library_trash`, so one runs per library.
 
+## Library routes: the encoder
+
+A library's frame, item and box vectors follow the install's library encoder (`OP_CORE_ENCODER`,
+`pe` or `mobileclip`); a workspace is always PE. A library embedded with the other encoder is
+refused by its writers, and `{L}` below is `/curation/projects/{project}/library`.
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version`, `install_encoder`, `install_label`, `state`: `ready`, `switch_needed`, `re_embedding` or `failed`, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
+| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (a space of the encoder was retired before), `422 embedding_model_unavailable` |
+
+The re-embed registers (or builds again) the encoder's three spaces and queues one `embedding_reindex`
+build each. When all three are ready and each run visited every photo, box and object with none
+failed, one fenced transaction makes them primary (one `config_epoch` bump) and the old three are
+retired and cleared. Photos, boxes, faces, places, people and edits are kept; only vector spaces change.
+
 ## Video on the map (models)
 
 A library video plays beside its GPS route; a marker on the route moves with playback, and a video

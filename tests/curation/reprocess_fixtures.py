@@ -196,7 +196,9 @@ def source_route() -> FakeEngineRoute | None:
     return None if pe is None else FakeEngineRoute(pe)
 
 
-async def fake_embed_on_gpu(route: Any, _photo: Any, boxes: Any, *, frame: bool = True) -> Any:
+async def fake_embed_on_gpu(
+    route: Any, _photo: Any, boxes: Any, *, frame: bool = True, specs: Any = None
+) -> Any:
     from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
 
     whole = await route.pe.embed_whole_frame_image(None) if frame else None

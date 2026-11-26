@@ -49,6 +49,9 @@ def scorable_for(model: str | None) -> bool:
     return any(lim is not None for lim in document.limits_for(shipped(), model).values())
 
 
+COPY_DESCRIPTION: Final = 'the shipped set of meanings'
+
+
 async def install() -> bool:
     """Save the shipped set as the bound project's document ``default``; ``False`` when the project
     already has one (a concurrent first save)."""
@@ -58,11 +61,53 @@ async def install() -> bool:
             document.DOCUMENT,
             shipped().model_dump(mode='json'),
             expected_revision=None,
-            description='the shipped set of meanings',
+            description=COPY_DESCRIPTION,
         )
     except research_kinds.RevisionConflictError:
         return False
     return True
 
 
-__all__ = ['NAME', 'TemplateUnreadableError', 'install', 'scorable_for', 'shipped']
+async def refresh_unedited(model: str | None) -> bool:
+    """Save the shipped set again over an unedited copy of it that has no number for ``model``.
+
+    A library that was copied the shipped set while it held no thresholds for the library's model
+    (its encoder changed since) would show its things off for good. The copy is still the shipped one
+    when it is at revision 1 with the description :data:`COPY_DESCRIPTION` and holds no entry for
+    ``model``; then, and only when the shipped set can be scored for ``model``, it is saved again from
+    the shipped body at ``expected_revision=1``. An edited document is left alone (its status lists
+    the meanings as not measured), and a save that loses to a concurrent one changes nothing.
+    Returns whether a new revision was saved.
+    """
+    if model is None or not scorable_for(model):
+        return False
+    loaded = await document.load_set()
+    doc = await research_kinds.get_document(document.KIND, document.DOCUMENT)
+    if loaded is None or doc is None:
+        return False
+    if loaded.revision != 1 or doc.description != COPY_DESCRIPTION:
+        return False
+    if document.n_not_measured(loaded.body, model) != len(loaded.body.meanings):
+        return False
+    try:
+        await research_kinds.save_document(
+            document.KIND,
+            document.DOCUMENT,
+            shipped().model_dump(mode='json'),
+            expected_revision=1,
+            description=COPY_DESCRIPTION,
+        )
+    except research_kinds.RevisionConflictError:
+        return False
+    return True
+
+
+__all__ = [
+    'COPY_DESCRIPTION',
+    'NAME',
+    'TemplateUnreadableError',
+    'install',
+    'refresh_unedited',
+    'scorable_for',
+    'shipped',
+]

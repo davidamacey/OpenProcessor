@@ -31,6 +31,7 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
 | Metadata edits | `POST {L}/media/capture_time`, `POST {L}/media/location`, `POST {L}/media/keywords`, `POST {L}/media/text`; `GET {L}/media/{media_id}/metadata`; `GET`/`POST {L}/keywords`; `PATCH`/`DELETE {L}/keywords/{keyword_id}`; `GET {L}/metadata/report`; `POST {L}/photos/annotations` |
 | Sidecars | `POST {L}/sidecars/export` (202, a job; 409 `sidecars_beside_disabled`, 409 `job_busy`) |
 | Trash and undo | `POST {L}/photos/trash`, `POST {L}/photos/restore`, `GET {L}/trash`, `POST {L}/trash/empty`, `GET {L}/operations`, `POST {L}/operations/{op_id}/undo` |
+| Encoder | `GET {L}/encoder` (the model the photos were embedded with, the model this install serves, `state`: `ready`, `switch_needed`, `re_embedding` or `failed`, a served `reason`, `progress`, `job_ids`); `POST {L}/encoder/re_embed` (202 when builds were queued, 200 with the status when there is nothing to queue; `Idempotency-Key` header; 409 `embedding_capacity_unknown`, 409 `embedding_space_state`) |
 | Settings | `GET`/`PATCH {L}/settings` (`language`, `home_place`, `holiday_country`, `holiday_subdivision`, `memories_enabled`, `vlm_titles`, `calendar_store_descriptions`, `hide_low_quality`, `body_link`; `expected_revision` required) |
 
 ## Notes

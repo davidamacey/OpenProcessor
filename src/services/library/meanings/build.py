@@ -307,6 +307,8 @@ async def prepare(project: uuid.UUID) -> tuple[status.Current, ResolvedSpace] | 
     if cur.loaded is None and template.scorable_for(cur.model):
         await template.install()
         cur = await _current(project)
+    elif cur.loaded is not None and await template.refresh_unedited(cur.model):
+        cur = await _current(project)
     if not cur.on or cur.loaded is None or cur.model is None:
         return 'off'
     return cur, await frame_space()

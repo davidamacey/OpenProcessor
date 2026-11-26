@@ -161,6 +161,22 @@ async def test_a_box_edit_embeds_with_the_mobileclip_crop_spec_and_passes_the_gu
 
 
 @pytest.mark.asyncio
+async def test_a_call_whose_specs_lack_the_encoder_it_needs_is_refused() -> None:
+    """The re-index job names one spec per space; asking for the other embeds nothing."""
+    crop_only = reprocess_gpu_embed.EmbedSpecs(
+        crop=wire.CropEmbedSpec('mobileclip2_s2_image_encoder', 256, 32)
+    )
+    with pytest.raises(ValueError, match='do not name the encoder'):
+        await reprocess_gpu_embed.embed_on_gpu(
+            SimpleNamespace(frame_engine=object()),  # type: ignore[arg-type]
+            b'jpeg',
+            [],
+            frame=True,
+            specs=crop_only,
+        )
+
+
+@pytest.mark.asyncio
 async def test_a_mobileclip_library_passes_the_guard_for_every_target(
     mobileclip: None, library: None, mobile_spaces: None
 ) -> None:

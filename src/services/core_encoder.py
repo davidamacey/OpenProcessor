@@ -117,7 +117,26 @@ def _use(row: NewModelVersion, model: str, target: Target) -> EncoderUse:
     )
 
 
-def _encoder_name_of_space(space: str) -> str:
+#: What a person is told the library's encoder is called.
+ENCODER_LABELS: dict[str, str] = {'pe': 'PE-Core L/14-336', 'mobileclip': 'MobileCLIP2-S2'}
+
+
+def use_of_version(model_key: str, version: int, target: Target) -> EncoderUse:
+    """The engine use of the catalogue row ``model_key`` ``version`` for a ``target`` (a frame or a
+    crop cut): its Triton model, input size, recipe, pad, width and space key.
+
+    Raises:
+        CoreEncoderError: the catalogue has no available row of that version, the row has no image
+            model, or its resize rule is no engine recipe.
+    """
+    row = _row(model_key, version)
+    if row.triton_image_model is None:
+        msg = f'the embedding catalogue row {model_key} v{version} has no image model'
+        raise CoreEncoderError(msg)
+    return _use(row, row.triton_image_model, target)
+
+
+def encoder_name_of_space(space: str) -> str:
     """``pe`` or ``mobileclip`` for a core frame space key of one of the two families, else the key."""
     for model_key, name in ((PE_FRAME_KEY, 'pe'), (MOBILECLIP_KEY, 'mobileclip')):
         if space.startswith(f'{model_key}_v'):
@@ -140,7 +159,7 @@ def require_frame_space(stored_space: str) -> None:
     if stored_space == served.frame.space:
         return
     msg = (
-        f"the core library's frame vectors are of the {_encoder_name_of_space(stored_space)} "
+        f"the core library's frame vectors are of the {encoder_name_of_space(stored_space)} "
         f'encoder ({stored_space}), but this API serves OP_CORE_ENCODER={served.key} '
         f'({served.frame.space}): a query of one cannot be compared with vectors of the other. '
         'Finish the switch: run the db-migrate step, then recreate api-py, jobs-worker and '

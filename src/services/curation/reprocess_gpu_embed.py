@@ -51,6 +51,16 @@ class GpuEmbedRoute:
 
 
 @dataclass(frozen=True)
+class EmbedSpecs:
+    """The frame and crop encoders a call embeds with, when the caller names them (the re-index
+    job binds no project, so it cannot ask the bound project's kind). A space is of one target, so
+    a caller names the one it needs; the call refuses (``ValueError``) to embed with the other."""
+
+    frame: wire.EmbedSpec | None = None
+    crop: wire.CropEmbedSpec | None = None
+
+
+@dataclass(frozen=True)
 class StoredBoxVectors:
     """L2-normalized vectors of one photo: the whole frame (``None`` when not asked) and one row per
     box sent, in order."""
@@ -88,9 +98,13 @@ async def embed_on_gpu(
     boxes: Sequence[Sequence[float]],
     *,
     frame: bool = True,
+    specs: EmbedSpecs | None = None,
 ) -> StoredBoxVectors | None:
     """The vectors of the photo ``data``: its whole frame when ``frame`` and one row per box of
     ``boxes`` (stored ``bbox_norm``); ``None`` when the engine cannot read the photo.
+
+    The encoders are ``specs`` when given, else the bound project's (a library's is the install's
+    library encoder, a workspace's PE).
 
     Raises:
         EngineUnavailableError: the engine is overloaded or the call failed.
@@ -98,10 +112,17 @@ async def embed_on_gpu(
     """
     rows = np.asarray(boxes, np.float64).reshape(-1, 4)
     branches = (*(('embed_frame',) if frame else ()), *(('embed_crops',) if len(rows) else ()))
+    if specs is None:
+        specs = EmbedSpecs(
+            frame=embed_spec() if frame else None, crop=crop_embed_spec() if len(rows) else None
+        )
+    if (frame and specs.frame is None) or (len(rows) and specs.crop is None):
+        msg = 'the encoder specs of this call do not name the encoder it needs'
+        raise ValueError(msg)
     plan = wire.EnginePlan(
         branches=branches,
-        embed=embed_spec() if frame else None,
-        crop_embed=crop_embed_spec() if len(rows) else None,
+        embed=specs.frame if frame else None,
+        crop_embed=specs.crop if len(rows) else None,
     )
     answer = await call_engine(
         route.frame_engine, data, plan, rows if len(rows) else None, caller='reprocess_embed'
@@ -124,6 +145,7 @@ async def embed_on_gpu(
 
 
 __all__ = [
+    'EmbedSpecs',
     'GpuEmbedRoute',
     'StoredBoxVectors',
     'app_embed_route',

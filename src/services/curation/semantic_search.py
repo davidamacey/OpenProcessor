@@ -188,7 +188,7 @@ async def text_vectors(
     pe_encoder: Any, executor: Any, query: str, spaces: Sequence[ResolvedSpace]
 ) -> dict[str, QueryVector]:
     """Encode ``query`` once per text model the spaces need, each with the tower of its own model
-    (``pe_encoder`` for PE-Core's, the MobileCLIP tower for MobileCLIP's), refusing (422) a space
+    (``pe_encoder`` for PE-Core's, the process's CLIP text tower for the CLIP model's), refusing (422) a space
     whose text model this API does not serve."""
     by_model: dict[str, tuple[Any, list[ResolvedSpace]]] = {}
     for space in spaces:

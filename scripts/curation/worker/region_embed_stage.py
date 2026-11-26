@@ -43,7 +43,12 @@ logger = get_logger('curation_worker')
 
 #: Photos sent to the engine at once by one flush.
 ENGINE_CALLS_IN_FLIGHT = 8
-_PLAN = wire.EnginePlan(branches=('embed_crops',), crop_embed=crop_embed_spec())
+
+
+def _plan() -> wire.EnginePlan:
+    """The engine plan of one box-embed call: the bound project's crop encoder (read per call: the
+    spec follows the project's kind)."""
+    return wire.EnginePlan(branches=('embed_crops',), crop_embed=crop_embed_spec())
 
 
 def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
@@ -67,7 +72,7 @@ async def _photo_vectors(
             if photo is None:
                 return None
             rows = np.asarray([b.bbox_norm for b in boxes], np.float64).reshape(-1, 4)
-            answer = await call_frame_engine(engine, photo, _PLAN, rows, caller='region_embed')
+            answer = await call_frame_engine(engine, photo, _plan(), rows, caller='region_embed')
             if isinstance(answer, str):
                 return None
             vectors = np.asarray(answer.outputs[wire.CROP_EMBEDDINGS], np.float32)

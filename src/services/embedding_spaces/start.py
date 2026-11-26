@@ -46,9 +46,14 @@ async def _start(
     estimate: int | None,
     idempotency_key: str | None,
     requested_by: str,
+    switch: bool = False,
 ) -> Started:
     params = EmbeddingReindexParams(
-        space_key=space.space_key, target=space.target, mode=mode, batch_size=batch_size
+        space_key=space.space_key,
+        target=space.target,
+        mode=mode,
+        batch_size=batch_size,
+        switch=switch,
     ).model_dump(mode='json')
     run_ids: list[uuid.UUID] = []
 
@@ -69,6 +74,7 @@ async def _start(
         KIND,
         project_id,
         params=params,
+        scope=f'{space.target.value}:{space.space_key}',
         idempotency_key=idempotency_key,
         requested_by=requested_by,
         with_rows=rows,
@@ -90,11 +96,13 @@ async def register_and_build(
     idempotency_key: str | None,
     requested_by: str,
     batch_size: int = 64,
+    switch: bool = False,
 ) -> Started:
     """Register a ``pending`` candidate space and queue its ``build``.
 
     A repeat with the same ``Idempotency-Key`` answers the first job (``created`` false) instead
-    of ``embedding_space_exists``; a different key or none is that 409.
+    of ``embedding_space_exists``; a different key or none is that 409. ``switch`` marks the build
+    as one of a library's encoder switch (:mod:`src.services.embedding_spaces.switch`).
     """
     try:
         row = await spaces.register_space(
@@ -119,6 +127,7 @@ async def register_and_build(
             idempotency_key=idempotency_key,
             batch_size=batch_size,
             requested_by=requested_by,
+            switch=switch,
         )
     try:
         estimate = await require_room(capacity, target, row.dim)
@@ -134,6 +143,7 @@ async def register_and_build(
         estimate=estimate,
         idempotency_key=idempotency_key,
         requested_by=requested_by,
+        switch=switch,
     )
 
 
@@ -148,6 +158,7 @@ async def _repeat(
     idempotency_key: str,
     batch_size: int,
     requested_by: str,
+    switch: bool,
 ) -> Started:
     """The space exists: it is a repeat only if the job service knows this key for these params."""
     async with project_tx(session, project_id):
@@ -169,6 +180,7 @@ async def _repeat(
         estimate=None,
         idempotency_key=idempotency_key,
         requested_by=requested_by,
+        switch=switch,
     )
 
 
@@ -183,10 +195,12 @@ async def build_again(
     batch_size: int,
     idempotency_key: str | None,
     requested_by: str,
+    switch: bool = False,
 ) -> Started:
     """Re-start a ``failed`` or ``building`` space (``build``) or fill a ``ready`` one (``backfill``).
 
-    A second job for the same space is 409 ``job_busy`` from the job's exclusive scope.
+    A second job for the same space is 409 ``job_busy`` from the job's exclusive scope
+    (``<target>:<space_key>``).
     """
     async with project_tx(session, project_id):
         row = await repo.get_space(session, project_id, target, key)
@@ -208,6 +222,7 @@ async def build_again(
         estimate=estimate,
         idempotency_key=idempotency_key,
         requested_by=requested_by,
+        switch=switch,
     )
 
 

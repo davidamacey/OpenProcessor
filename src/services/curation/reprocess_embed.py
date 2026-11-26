@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
     from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
-    from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
+    from src.services.curation.reprocess_gpu_embed import EmbedSpecs, GpuEmbedRoute
 
 logger = get_logger(__name__)
 
@@ -121,11 +121,13 @@ async def _target_vectors(
     region_boxes: list[Sequence[float]],
     *,
     frame: bool,
+    specs: EmbedSpecs | None = None,
 ) -> _Vectors | None:
     """The vectors of ``photo`` (a box asked twice, crop and region, is embedded once), or ``None``
-    when the engine cannot decode it. The engine reads the photo by its key; no bytes are read here."""
+    when the engine cannot decode it. The engine reads the photo by its key; no bytes are read here.
+    ``specs`` names the encoders when the caller binds no project (the re-index job)."""
     keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
-    found = await embed_on_gpu(gpu, photo, keys, frame=frame)
+    found = await embed_on_gpu(gpu, photo, keys, frame=frame, specs=specs)
     if found is None:
         return None
     row = {k: found.boxes[i] for i, k in enumerate(keys)}
