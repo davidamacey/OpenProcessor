@@ -1,7 +1,7 @@
 """A 503 with Retry-After from the ingest route (``database_busy``, Triton down) and a connection
 that cannot be made (the API restarts) are a bounded retry of the batch, never a whole-batch
-failure; other statuses, and a connection that breaks after the request went out, still fail at
-once."""
+failure; a connection that breaks after the request went out, or a 502, is tried again a few
+times; other statuses and a read timeout fail at once."""
 
 from __future__ import annotations
 
@@ -116,22 +116,66 @@ async def test_a_connection_that_never_comes_up_gives_up_as_busy_with_no_retry_a
     assert caught.value.retry_after == 0.0
 
 
-@pytest.mark.parametrize(
-    'error',
-    [httpx.ReadError('reset'), httpx.RemoteProtocolError('closed'), httpx.ReadTimeout('hung')],
-)
-async def test_a_failure_after_the_request_went_out_is_not_retried_and_not_busy(
-    error: httpx.TransportError,
-) -> None:
-    """It may be a file that crashes or hangs the worker, so it uses an attempt."""
+async def test_a_failure_after_the_request_went_out_is_not_retried_and_not_busy() -> None:
+    """A read timeout: a file that hangs the worker must not be sent again for as long as the
+    request timeout, so it fails at once and uses an attempt."""
     calls = 0
 
     def handler(_req: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        raise error
+        raise httpx.ReadTimeout('hung')
 
     with pytest.raises(BatchRequestError) as caught:
         await _sender(httpx.MockTransport(handler)).post_batch(['/a.jpg'], source='s', run_id='r')
     assert not isinstance(caught.value, sender_mod.BatchBusyError)
     assert calls == 1
+
+
+def _broken(_req: httpx.Request) -> httpx.Response:
+    raise httpx.RemoteProtocolError('server disconnected')
+
+
+def _bad_gateway(_req: httpx.Request) -> httpx.Response:
+    return httpx.Response(502, json={'detail': 'The API did not answer correctly'})
+
+
+@pytest.mark.parametrize('failing', [_broken, _bad_gateway])
+async def test_a_batch_the_api_broke_under_is_tried_again_a_few_times_then_uses_an_attempt(
+    failing,
+) -> None:
+    """The API was killed or restarted under the request (the connection breaks, or the front
+    answers 502): the batch is idempotent, so it is sent again, but only a few times because the
+    same break can be a file that crashes the worker; then it is no busy outcome (that would
+    use no attempt)."""
+    calls = 0
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return failing(req)
+
+    with pytest.raises(sender_mod.BatchInterruptedError) as caught:
+        await _sender(httpx.MockTransport(handler)).post_batch(['/a.jpg'], source='s', run_id='r')
+    assert not isinstance(caught.value, sender_mod.BatchBusyError)
+    assert calls == sender_mod.INTERRUPTED_MAX_ATTEMPTS
+
+
+async def test_an_api_restart_under_a_batch_is_survived() -> None:
+    """The gate's case: the request is cut (502), the API is then down (503 with Retry-After),
+    then it is back: one batch, no failure."""
+    answers = [
+        httpx.Response(502, json={'detail': 'The API did not answer correctly'}),
+        httpx.Response(503, json=BUSY, headers={'Retry-After': '5'}),
+        httpx.Response(503, json=BUSY, headers={'Retry-After': '5'}),
+        httpx.Response(200, json={'results': []}),
+    ]
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return answers.pop(0)
+
+    body = await _sender(httpx.MockTransport(handler)).post_batch(
+        ['/a.jpg'], source='s', run_id='r'
+    )
+    assert body == {'results': []}
+    assert not answers
