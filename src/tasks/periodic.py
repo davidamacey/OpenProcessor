@@ -10,6 +10,7 @@ from __future__ import annotations
 from src.services.periodic import (
     cluster_refresh,
     db_backup,
+    direct_upload_sweep,
     gpu_arbiter,
     ingest_dispatch,
     job_stats,
@@ -62,6 +63,12 @@ def open_vocab_sweep_tick() -> None:
 def upload_sweep_tick() -> None:
     """Remove extracted dataset uploads past their time that no import refers to."""
     run_periodic('upload_sweep', upload_sweep.tick())
+
+
+@app.task(name='op.periodic.direct_upload_sweep', **_TICK)
+def direct_upload_sweep_tick() -> None:
+    """Remove direct-upload objects and open multipart uploads a day old that were never finished."""
+    run_periodic('direct_upload_sweep', direct_upload_sweep.tick())
 
 
 @app.task(name='op.periodic.job_stats', **_TICK)

@@ -24,6 +24,7 @@ OPEN_VOCAB_SWEEP_DEFAULT_S = 120
 JOB_STATS_INTERVAL_S = 30
 VLM_STAGING_SWEEP_INTERVAL_S = 15 * 60
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
+DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
 SERVING_INVENTORY_INTERVAL_S = 60
@@ -74,6 +75,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.vlm_batch_staging_sweep', VLM_STAGING_SWEEP_INTERVAL_S
     )
     schedule['upload_sweep'] = _every('op.periodic.upload_sweep', UPLOAD_SWEEP_INTERVAL_S)
+    schedule['direct_upload_sweep'] = _every(
+        'op.periodic.direct_upload_sweep', DIRECT_UPLOAD_SWEEP_INTERVAL_S
+    )
     schedule['serving_inventory'] = _every(
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
     )
