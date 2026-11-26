@@ -19,6 +19,27 @@ highlight one part of it.
 | Workflows | Region cascade | The detection worker's legs (region detector, segmenter, OCR text hint) over a per-project profile, candidate selection up to `max_regions_per_item`, one numbered VLM verify per item, per-box verdicts and text, and the terminal statuses. |
 | Sequences | Training and promote | The job-file protocol between the API and the trainer for one project, the GPU arbiter, and the gated promote into Triton. |
 
+## The product in one picture
+
+```
+ browser (Cropwright, Svelte)
+        |  :4603
+   api (Rust front)  ---- routes not ported ---->  api-py (FastAPI) --- jobs ---> Celery workers
+        |                                              |    |                      (Valkey broker)
+        v                                              |    v
+   frame-engine (Rust)  -- model calls -->  triton-server (TensorRT, GPU)
+   decodes each photo once on the GPU                  |
+        |                                              v
+        +--------- writes ------------------>  postgres (record, vectors, events)
+
+ tiers:  core + cropwright (+ render) = the photo library
+         + curation, vlm, trainer     = projects: label your own classes, train a model
+```
+
+Rust does every step that touches a photo's bytes; Python owns routes, database writes and jobs.
+The project tiers can be added to a library-only install later, with no re-ingest
+([Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+
 The diagrams predate the 0.7.0 control plane in places. In 0.7.0 the control
 data is in PostgreSQL, long jobs run on Celery workers with Valkey as the
 broker, and the shared job volumes are gone. The text below is current:
