@@ -69,6 +69,22 @@ def _commons(root: Path, authors: int, per_author: int) -> None:
     (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
 
 
+def _commons_shaped_like_the_public_set(root: Path) -> None:
+    """Author sizes as in the public Commons face set: a few with 30 photos or more, many with 8 to 12.
+
+    Identities are shared across authors, so half of them can be held out.
+    """
+    sizes = [34] * 40 + [20] * 20 + [12] * 40 + [8] * 50
+    rows = []
+    (root / 'images').mkdir(parents=True)
+    for a, size in enumerate(sizes):
+        for i in range(size):
+            rel = f'images/a{a}_{i}.jpg'
+            (root / rel).write_bytes(b'x')
+            rows.append({'author': f'author {a}', 'identity': f'id{(a + i) % 60}', 'path': rel})
+    (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+
+
 def _utility(root: Path, n: int) -> None:
     (root / 'images').mkdir(parents=True)
     with (root / 'labels.csv').open('w', newline='') as h:
@@ -92,8 +108,11 @@ def test_series_are_one_author_and_authors_without_name_or_size_are_left_out(
 
 
 def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(
+        mem, 'MIN_MEMORY_PHOTOS', 0
+    )  # two series are far below the registered sample
     _commons(tmp_path / 'c', 2, 10)
     _utility(tmp_path / 'u', 6)
     written: dict[str, str] = {}
@@ -117,6 +136,67 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
     assert len(day[0]) == len(day[1]) == 1
     assert any(p['excluded'] for p in manifest['photos'])
     assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 2
+
+
+def test_the_series_are_the_authors_with_the_most_photos(tmp_path: Path) -> None:
+    _commons_shaped_like_the_public_set(tmp_path)
+    series = mem.series_by_author(mem.read_labels(tmp_path / 'labels.jsonl'), 50, 0)
+    assert [len(s) for s in series] == [mem.MAX_SERIES_PHOTOS] * 40 + [20] * 10
+
+
+def test_the_default_library_can_place_the_registered_sample_with_meanings_on_and_off(
+    tmp_path: Path,
+) -> None:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _utility(tmp_path / 'u', 400)
+    plan = mem.plan_library(
+        mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
+        mem.utility_paths(tmp_path / 'u'),
+        mem.DEFAULT_SERIES,
+        0,
+    )
+    reach = mem.predictions(plan)
+    assert reach['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
+    assert reach['meanings_off'] >= mem.MIN_MEMORY_PHOTOS
+    held_out = [p for p in plan if p['excluded']]
+    utility = [p for p in plan if p['kind'] == 'utility']
+    assert held_out
+    assert len(utility) == 400
+    assert {p['series'] for p in held_out} == {p['series'] for p in plan}  # inside every window
+    assert {p['series'] for p in utility} == {p['series'] for p in plan}
+
+
+def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commons(tmp_path / 'c', 20, 10)  # 200 face photos
+    _utility(tmp_path / 'u', 30)
+    work = tmp_path / 'w'
+    with pytest.raises(mem.SampleTooSmallError, match='registered sample needs 500'):
+        mem.prepare(tmp_path / 'c', tmp_path / 'u', work, 20, 0, lambda p, t: None)
+    assert not work.exists()
+    code = mem.main(
+        ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
+         '--work', str(work), '--series', '20']
+    )  # fmt: skip
+    assert code == ea.EXIT_TOO_FEW
+    assert 'not prepared' in capsys.readouterr().out
+    assert not work.exists()
+
+
+def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
+    tmp_path: Path,
+) -> None:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _utility(tmp_path / 'u', 400)
+    manifest = mem.prepare(
+        tmp_path / 'c', tmp_path / 'u', tmp_path / 'w', mem.DEFAULT_SERIES, 0, lambda p, t: None
+    )
+    assert manifest['series'] == mem.DEFAULT_SERIES
+    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == mem.DEFAULT_SERIES
+    line = mem.prediction_line(manifest['photos'])
+    assert line.startswith('predicted placement in period memories: {"meanings_on": ')
+    assert mem.predictions(manifest['photos'])['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
 
 
 class Library:
@@ -276,7 +356,8 @@ def test_months_count_the_eligible_photos_and_meanings_on_leave_the_utility_phot
     on = mem.capture_months(photos, True)
     assert sum(off.values()) == 800
     assert sum(on.values()) == 400
-    assert sorted(off) == ['2019:03', '2019:04', '2019:05', '2019:06']
+    assert sorted(off)[:2] == ['2019:02', '2019:03']
+    assert len(off) == 5  # 40 series of 3 days from 25 February: February to June
     photos[0]['excluded'] = True
     assert sum(mem.capture_months(photos, False).values()) == 799
 

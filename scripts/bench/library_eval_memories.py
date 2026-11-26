@@ -5,7 +5,7 @@ Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5
 
     # write the test library: copies of public photos with capture times, into --work
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
-        --commons <commons_faces dir> --utility <utility_photos dir> [--series 40] [--seed 0]
+        --commons <commons_faces dir> --utility <utility_photos dir> [--series 60] [--seed 0]
 
     # exclude people, build events and memories, count the leaks (ingests the copies first when the
     # manifest has no image ids)
@@ -13,14 +13,19 @@ Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
         [--rating-sheet <csv>] [--ratings <csv>]
 
-The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture
-times a few minutes apart; series start days apart, so the product's own event builder makes each series
-one event. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
+The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``; the ``--series`` authors with the
+most photos), each written with capture times a few minutes apart; series start days apart, so the product's own
+event builder makes each series one event. The first series start in the month before the others, so the
+library's first month (a part month, never a period memory) holds as few photos as possible. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
 get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
 of the identities with enough photos are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
 ``block``). Public photos have no calendars: ``--prepare`` also writes ``calendar.ics``, one entry per
 series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
 an id.
+
+``--prepare`` works out, from the planned capture times alone (``profile_numbers``), how many photos the period
+memories can place with meanings on and off, prints both, and refuses (exit 3, nothing written) when the
+meanings-on number is below ``MIN_MEMORY_PHOTOS``: such a library could never reach the registered sample.
 
 Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
 photo at a time ingests only later); an excluded identity that still has no person refuses the run with
@@ -68,6 +73,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench._eval_api import (
+    EXIT_TOO_FEW,
     Api,
     Bar,
     HttpApi,
@@ -85,6 +91,8 @@ from scripts.bench.library_eval_exclusion import person_of
 
 
 MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
+# The profile asks for this share more than the minimum, so a build that drops a few photos still places it.
+PLACEMENT_HEADROOM = 1.2
 LEAK_EXCLUDED = Bar('excluded_identity_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
 LEAK_UTILITY = Bar('utility_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
 MIN_UTILITY_PHOTOS = 100
@@ -102,7 +110,10 @@ MAX_SERIES_PHOTOS = 30
 MIN_PHOTOS_PER_EXCLUDED = 5  # photos of one identity in the library before it can be excluded
 SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
 SERIES_SPACING_DAYS = 3  # days between series
-FIRST_SERIES = datetime(2019, 3, 2, 10, 0, 0, tzinfo=UTC)  # written as a zone-less EXIF time
+DEFAULT_SERIES = 60  # about 1,970 photos; with meanings on, five or more full months of 80 eligible photos or more
+# Written as a zone-less EXIF time. Two series fall in February, the part month of the library, so March on
+# is full; a shift of the zone cannot move a series across the first month's start.
+FIRST_SERIES = datetime(2019, 2, 25, 10, 0, 0, tzinfo=UTC)
 JOB_TIMEOUT_SECONDS = 3600.0
 SOURCE = 'library_eval_memories'
 LEVEL = 'block'
@@ -128,13 +139,18 @@ def read_labels(path: Path) -> list[dict[str, Any]]:
 def series_by_author(
     rows: list[dict[str, Any]], count: int, seed: int
 ) -> list[list[dict[str, Any]]]:
-    """Up to ``count`` series: the photos of one author, ``MIN_SERIES_PHOTOS`` to ``MAX_SERIES_PHOTOS`` each."""
+    """Up to ``count`` series: the photos of one author, ``MIN_SERIES_PHOTOS`` to ``MAX_SERIES_PHOTOS`` each.
+
+    The authors with the most photos come first (equal sizes in the order the seed shuffles them), so a
+    library of ``count`` series is as large as the public set allows.
+    """
     by_author: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         if row.get('author'):
             by_author.setdefault(row['author'], []).append(row)
     authors = sorted(a for a, rs in by_author.items() if len(rs) >= MIN_SERIES_PHOTOS)
     random.Random(seed).shuffle(authors)
+    authors.sort(key=lambda a: -min(len(by_author[a]), MAX_SERIES_PHOTOS))
     out = []
     for author in authors[:count]:
         picks = sorted(by_author[author], key=lambda r: r['path'])
@@ -185,6 +201,60 @@ def calendar_ics(series_count: int) -> str:
     return '\r\n'.join(lines) + '\r\n'
 
 
+def plan_library(
+    commons_rows: list[dict[str, Any]], utility: list[str], count: int, seed: int
+) -> list[dict[str, Any]]:
+    """The photos of the test library in manifest order, without touching a file.
+
+    Each entry has the ``source`` (``commons`` or ``utility``) and ``path`` to copy and the manifest fields
+    ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is ``taken(series, slot)``
+    with the slot its place in its series.
+    """
+    series = series_by_author(commons_rows, count, seed)
+    excluded = excluded_identities(series, seed)
+    plan: list[dict[str, Any]] = []
+    for k, rows in enumerate(series):
+        plan.extend(
+            {
+                'source': 'commons',
+                'path': row['path'],
+                'series': k,
+                'kind': 'face',
+                'identity': row['identity'],
+                'excluded': row['identity'] in excluded,
+            }
+            for row in rows
+        )
+        plan.extend(
+            {
+                'source': 'utility',
+                'path': path,
+                'series': k,
+                'kind': 'utility',
+                'identity': None,
+                'excluded': False,
+            }
+            for path in utility[k :: len(series)]
+        )
+    return plan
+
+
+class SampleTooSmallError(Exception):
+    """The planned library cannot place ``MIN_MEMORY_PHOTOS`` photos in period memories with meanings on."""
+
+
+def predictions(photos: list[dict[str, Any]]) -> dict[str, int]:
+    """Photos the period memories can place with the profile of ``profile_numbers``, meanings on and off."""
+    return {
+        'meanings_on': profile_numbers(photos, True)[1],
+        'meanings_off': profile_numbers(photos, False)[1],
+    }
+
+
+def prediction_line(photos: list[dict[str, Any]]) -> str:
+    return f'predicted placement in period memories: {json.dumps(predictions(photos))}'
+
+
 def prepare(
     commons: Path,
     utility: Path,
@@ -193,36 +263,37 @@ def prepare(
     seed: int,
     writer: Any = write_exif_time,
 ) -> dict[str, Any]:
-    """Copy the series and the utility photos into ``work`` with capture times; write ``manifest.json``."""
-    series = series_by_author(read_labels(commons / 'labels.jsonl'), count, seed)
-    excluded = excluded_identities(series, seed)
-    util = utility_paths(utility)
-    work.mkdir(parents=True, exist_ok=True)
-    photos: list[dict[str, Any]] = []
+    """Copy the series and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
-    def put(source: Path, series_index: int, slot: int, meta: dict[str, Any]) -> None:
+    Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered sample.
+    """
+    plan = plan_library(read_labels(commons / 'labels.jsonl'), utility_paths(utility), count, seed)
+    reach = predictions(plan)
+    if reach['meanings_on'] < MIN_MEMORY_PHOTOS:
+        raise SampleTooSmallError(
+            f'{len(plan)} planned photos place at most {reach["meanings_on"]} photos in period memories with '
+            f'meanings on; the registered sample needs {MIN_MEMORY_PHOTOS}'
+        )
+    work.mkdir(parents=True, exist_ok=True)
+    roots = {'commons': commons, 'utility': utility}
+    slots: Counter[int] = Counter()
+    photos: list[dict[str, Any]] = []
+    for entry in plan:
+        source = roots[entry['source']] / entry['path']
         name = f'{len(photos):06d}{source.suffix}'
         shutil.copyfile(source, work / name)
-        writer(work / name, taken(series_index, slot))
-        photos.append({'file': name, 'series': series_index, **meta})
-
-    for k, rows in enumerate(series):
-        for slot, row in enumerate(rows):
-            put(
-                commons / row['path'],
-                k,
-                slot,
-                {
-                    'kind': 'face',
-                    'identity': row['identity'],
-                    'excluded': row['identity'] in excluded,
-                },
-            )
-        for slot, path in enumerate(util[k :: len(series)], start=len(rows)):
-            put(utility / path, k, slot, {'kind': 'utility', 'identity': None, 'excluded': False})
-    manifest = {'seed': seed, 'series': len(series), 'photos': photos}
+        writer(work / name, taken(entry['series'], slots[entry['series']]))
+        slots[entry['series']] += 1
+        photos.append(
+            {'file': name, **{k: entry[k] for k in ('series', 'kind', 'identity', 'excluded')}}
+        )
+    manifest: dict[str, Any] = {
+        'seed': seed,
+        'series': len({p['series'] for p in photos}),
+        'photos': photos,
+    }
     (work / 'manifest.json').write_text(json.dumps(manifest))
-    (work / 'calendar.ics').write_text(calendar_ics(len(series)))
+    (work / 'calendar.ics').write_text(calendar_ics(manifest['series']))
     return manifest
 
 
@@ -284,12 +355,14 @@ def profile_numbers(photos: list[dict[str, Any]], meanings_on: bool) -> tuple[di
     A period memory is a full calendar month with ``PERIOD_MIN_PHOTOS_MONTH`` eligible photos or more; the
     library's first month is a part month and is never one (``periods.full_periods``). Each places at most
     ``selection.photos`` of its photos, so that number is the minimum over the memories that reaches the
-    sample, within the model's ceiling. Event and theme memories add to the count; they are not predicted.
+    sample with ``PLACEMENT_HEADROOM`` to spare, within the model's ceiling. Event and theme memories add to
+    the count; they are not predicted.
     """
     months = capture_months(photos, meanings_on)
     offered = [n for month, n in sorted(months.items())[1:] if n >= PERIOD_MIN_PHOTOS_MONTH]
+    target = int(MIN_MEMORY_PHOTOS * PLACEMENT_HEADROOM)
     per_memory = next(
-        (k for k in range(PROFILE_MIN_PHOTOS, PROFILE_MAX_PHOTOS) if placed(k, offered) >= MIN_MEMORY_PHOTOS),
+        (k for k in range(PROFILE_MIN_PHOTOS, PROFILE_MAX_PHOTOS) if placed(k, offered) >= target),
         PROFILE_MAX_PHOTOS,
     )  # fmt: skip
     numbers = {
@@ -464,7 +537,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--prepare', action='store_true')
     ap.add_argument('--commons', type=Path, help='the commons_faces folder')
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
-    ap.add_argument('--series', type=int, default=40)
+    ap.add_argument('--series', type=int, default=DEFAULT_SERIES)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--work', type=Path)
     ap.add_argument('--project')
@@ -497,8 +570,13 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     if args.prepare:
         if not (args.commons and args.utility and args.work):
             ap.error('--prepare needs --commons, --utility and --work')
-        manifest = prepare(args.commons, args.utility, args.work, args.series, args.seed)
+        try:
+            manifest = prepare(args.commons, args.utility, args.work, args.series, args.seed)
+        except SampleTooSmallError as exc:
+            print(f'not prepared: {exc}')
+            return EXIT_TOO_FEW
         print(json.dumps({'series': manifest['series'], 'photos': len(manifest['photos'])}))
+        print(prediction_line(manifest['photos']))
         return 0
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
