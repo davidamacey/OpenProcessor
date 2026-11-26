@@ -119,15 +119,17 @@ class FileLedger(Protocol):
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
-        cursor: Mapping[str, Any] | None = None,
+        delta: Mapping[str, Any] | None = None,
     ) -> Sequence[str]:
         """``(file_key, image_id)`` rows done; ``(file_key, error, error_kind)`` rows failed.
         A transient kind keeps the file's attempts and makes it wait (at least ``retry_after_s``
         when the API said so) until it has failed that way too often; any other kind counts an
         attempt. Returns the keys of the files that gave up on that count: they are failed for
-        good and wait no more. ``cursor``, the run's totals including these rows, is stored in
-        the same transaction, so a resumed run starts from the totals of exactly the rows that
-        are settled."""
+        good and wait no more. ``delta``, what these rows add to the run's totals (a count per key,
+        ``decode_routes`` a count per route), is added to the stored cursor in the same transaction,
+        so a resumed run starts from the totals of exactly the rows that are settled. It is a delta
+        and never a snapshot: settlements that overlap each add their own and none overwrites
+        another's."""
         ...
 
     async def stored_unsettled(self, image_ids: Sequence[str], run_tag: str) -> set[str]:
@@ -405,15 +407,16 @@ class BulkIngestRun:
             for c in rows
         )
         summary = body.get('summary', {})
-        totals = {key: self.totals[key] + summary.get(key, 0) for key in SUMMARY_KEYS}
-        totals['ingested'] = self.totals['ingested'] + ingested
-        totals['duplicates'] = self.totals['duplicates'] + duplicates
-        routes = dict(self.decode_routes)
-        for route, n in (summary.get('decode_routes') or {}).items():
-            routes[route] = routes.get(route, 0) + int(n)
-        # the totals move only once the rows they count are settled, in one transaction
-        gave_up = await self.ledger.settle(done, failed, cursor={**totals, 'decode_routes': routes})
-        self.totals, self.decode_routes = totals, routes
+        delta: dict[str, Any] = {key: int(summary.get(key, 0)) for key in SUMMARY_KEYS}
+        delta['ingested'] = ingested
+        delta['duplicates'] = duplicates
+        delta['decode_routes'] = {
+            route: int(n) for route, n in (summary.get('decode_routes') or {}).items()
+        }
+        # the totals move only once the rows they count are settled, in one transaction; the ledger
+        # adds the delta to its stored cursor, so batches that settle at once lose no count
+        gave_up = await self.ledger.settle(done, failed, delta=delta)
+        self._add_to_totals(delta)
         self._attempt_done += len(done)
         self._failed_keys.difference_update(key for key, _ in done)
         for key, _, kind in failed:
@@ -423,6 +426,14 @@ class BulkIngestRun:
             (r.get('error') for r in body.get('results', []) if r.get('error')), None
         )
         self._note_batch(all_failed=not done, reason=first_error)
+
+    def _add_to_totals(self, delta: Mapping[str, Any]) -> None:
+        """Add one settled batch to the run's totals. No await between the read and the write, so
+        batches that settled at once each count."""
+        for key in COUNTER_KEYS:
+            self.totals[key] += delta[key]
+        for route, n in delta['decode_routes'].items():
+            self.decode_routes[route] = self.decode_routes.get(route, 0) + n
 
     async def _unsettled_holders(self, results: Sequence[Mapping[str, Any]]) -> set[str]:
         """The photos among the batch's ``duplicate`` answers that this run stored before an earlier

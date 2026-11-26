@@ -58,7 +58,9 @@ class MemoryLedger:
         # PostgreSQL); a file that reaches it is failed for good and settle names it
         self.transient_cap = 20
         self.transient: dict[str, int] = {}
-        # the run's totals as the last settlement stored them (the job's checkpoint)
+        # the run's totals as the job's checkpoint holds them: each settlement adds its delta (as
+        # the DB ledger does in SQL) and ``checkpoints`` keeps what the row held after each one
+        self.checkpoint: dict[str, Any] = {}
         self.checkpoints: list[dict[str, Any]] = []
         # photos the dead attempt stored whose file no row settled (named by their image id)
         self.run_photos: set[str] = set()
@@ -89,10 +91,12 @@ class MemoryLedger:
         done: Any,
         failed: Any,
         retry_after_s: float | None = None,
-        cursor: Any = None,
+        delta: Any = None,
     ) -> list[str]:
-        if cursor is not None:
-            self.checkpoints.append(dict(cursor))
+        # the real ledger yields on its database round trip: batches overlap here as they do there
+        await asyncio.sleep(0)
+        if delta is not None:
+            self._add_to_checkpoint(delta)
         gave_up: list[str] = []
         for key, image in done:
             self.rows[key] = 'done'
@@ -114,6 +118,18 @@ class MemoryLedger:
                 else:
                     self.due[key] = self.now + row.retry_in_s
         return gave_up
+
+    def _add_to_checkpoint(self, delta: Any) -> None:
+        for key, amount in delta.items():
+            if key == 'decode_routes':
+                routes = self.checkpoint.setdefault('decode_routes', {})
+                for route, n in amount.items():
+                    routes[route] = routes.get(route, 0) + n
+            else:
+                self.checkpoint[key] = self.checkpoint.get(key, 0) + amount
+        self.checkpoints.append(
+            {**self.checkpoint, 'decode_routes': dict(self.checkpoint.get('decode_routes', {}))}
+        )
 
     async def waiting(self) -> RetryWait | None:
         if not self.due:
@@ -317,6 +333,23 @@ def test_counts_duplicates_apart_from_ingested_images() -> None:
     assert (result['ingested'], result['duplicates'], result['failed']) == (4, 2, 0)
     assert ledger.count('done') == 6
     assert ledger.images['/served/imgs/002.jpg'] == '002.jpg'
+
+
+def test_overlapping_settlements_lose_no_counts_at_full_concurrency() -> None:
+    """Sixteen batches settle at once, each across an await (the ledger's database round trip): the
+    run's totals, its processed count and the stored checkpoint still add up to every file."""
+    n = 320
+    ledger = MemoryLedger(_paths(n))
+    run, _ = _run(ledger, FakeSender(), batch_size=4, concurrency=16)
+    result = asyncio.run(run.run())
+
+    assert (result['ingested'], result['duplicates'], result['failed']) == (n, 0, 0)
+    assert result['processed'] == n
+    assert (result['crops_indexed'], result['indexed_global']) == (2 * n, n)
+    assert result['decode_routes'] == {'gpu': n // 2, 'cpu_small': n // 2}
+    assert ledger.checkpoint['ingested'] == n
+    assert ledger.checkpoint['crops_indexed'] == 2 * n
+    assert ledger.checkpoint['decode_routes'] == {'gpu': n // 2, 'cpu_small': n // 2}
 
 
 def test_the_library_counts_of_every_batch_add_up_in_the_result() -> None:
@@ -545,7 +578,12 @@ def test_the_run_tallies_the_decode_routes_of_the_images_it_ingested() -> None:
 
 def test_a_resumed_run_continues_the_decode_route_tally() -> None:
     ledger, sender = MemoryLedger(_paths(4)), FakeSender()
-    run, _ = _run(ledger, sender, prior={'ingested': 6, 'decode_routes': {'gpu': 6}})
+    prior = {'ingested': 6, 'decode_routes': {'gpu': 6}}
+    ledger.checkpoint = {
+        'ingested': 6,
+        'decode_routes': {'gpu': 6},
+    }  # the row the dead attempt left
+    run, _ = _run(ledger, sender, prior=prior)
     result = asyncio.run(run.run())
 
     assert result['decode_routes'] == {'gpu': 8, 'cpu_small': 2}
