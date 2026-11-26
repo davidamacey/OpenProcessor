@@ -10,6 +10,10 @@ use std::path::PathBuf;
 use op_local_file::{FileClaim, FileRef};
 use tempfile::TempDir;
 
+use object_store::ObjectStoreExt;
+use op_storage::durable::Durable;
+
+use super::derived::{Bucket, bed_over_durable, bucket, bucket_over};
 use super::read::KeyedRoots;
 use super::*;
 use crate::wire::contract::contract;
@@ -217,5 +221,135 @@ async fn many_keyed_photos_never_have_more_files_open_than_the_host_pool_has_thr
     assert!(
         (1..=2).contains(&peak),
         "peak {peak}: the fake has 2 host threads"
+    );
+}
+
+// A kept original on a bucket: the engine's store is the bucket, the key rule is the same.
+
+const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const SMALL_LIMIT: u64 = 4096;
+
+fn stored_key() -> String {
+    format!("projects/7/originals/01/{SHA}")
+}
+
+async fn put(bucket: &Bucket, bytes: &Bytes) {
+    let path = object_store::path::Path::from(stored_key());
+    let payload = object_store::PutPayload::from(bytes.clone());
+    bucket.memory.put(&path, payload).await.expect("an object");
+}
+
+/// The status a flow answers for `photo`, which must have been refused before any decode.
+async fn refused_status(b: &Bed, photo: Photo) -> String {
+    let answer = b
+        .flow
+        .process(photo)
+        .await
+        .expect("an answer, not an error");
+    assert_eq!(answer.decode_route, "none");
+    assert!(answer.outputs.is_empty());
+    assert!(b.fake.events().is_empty(), "nothing reached the card");
+    answer.status
+}
+
+/// A flow over `durable` that reads no local store directory, as with an `s3://` URL.
+fn bucket_flow(durable: Durable, limit: u64) -> Bed {
+    let mut b = bed_over_durable(durable);
+    b.flow.settings.keyed = Arc::new(KeyedRoots::new(None, None, limit).expect("no roots"));
+    b
+}
+
+fn stored(bytes: &Bytes, plan: &str) -> Photo {
+    let mut photo = photo_of(Bytes::new(), plan);
+    photo.image = ImageInput::File(FileRef::new(&stored_key(), FileClaim::of(bytes)).expect("key"));
+    photo
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_original_on_a_bucket_answers_what_its_bytes_answer_without_the_finish_pool() {
+    let bucket = bucket();
+    let bytes = jpeg(1000, 750, 1);
+    put(&bucket, &bytes).await;
+    let by_key = bucket_flow(bucket_over(bucket.memory.clone()), 256 * MIB as u64);
+    let by_bytes = bed();
+    let a = by_key
+        .flow
+        .process(stored(&bytes, INGEST))
+        .await
+        .expect("answer");
+    let b = by_bytes
+        .flow
+        .process(photo_of(bytes.clone(), INGEST))
+        .await
+        .expect("answer");
+    assert_same(&a, &b, "a stored original");
+    assert_eq!(device_work(&by_key), device_work(&by_bytes));
+    assert_eq!(
+        by_key.fake.host_peak.load(Ordering::SeqCst),
+        0,
+        "the finish pool read nothing"
+    );
+    assert_released(&by_key).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_original_that_cannot_be_used_answers_its_status_before_any_decode() {
+    let bucket = bucket();
+    let bytes = Bytes::from(vec![9u8; 2000]);
+    let flow = || bucket_flow(bucket_over(bucket.memory.clone()), SMALL_LIMIT);
+    // missing: nothing is stored under the key
+    assert_eq!(
+        refused_status(&flow(), stored(&bytes, INGEST)).await,
+        "missing"
+    );
+    // changed: the object has another size than the claim, then the same size and other bytes
+    put(&bucket, &Bytes::from(vec![9u8; 2001])).await;
+    assert_eq!(
+        refused_status(&flow(), stored(&bytes, INGEST)).await,
+        "changed"
+    );
+    let mut edited = bytes.to_vec();
+    edited[1000] ^= 1;
+    put(&bucket, &Bytes::from(edited)).await;
+    assert_eq!(
+        refused_status(&flow(), stored(&bytes, INGEST)).await,
+        "changed"
+    );
+    // too_large: an object over the limit, under a claim that is within it
+    put(&bucket, &Bytes::from(vec![9u8; 5000])).await;
+    assert_eq!(
+        refused_status(&flow(), stored(&bytes, INGEST)).await,
+        "too_large"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claim_over_the_limit_is_refused_before_the_store_is_asked_anything() {
+    let empty = bucket();
+    let big = Bytes::from(vec![9u8; 5000]);
+    let b = bucket_flow(bucket_over(empty.memory.clone()), SMALL_LIMIT);
+    assert_eq!(
+        refused_status(&b, stored(&big, INGEST)).await,
+        "too_large",
+        "an empty bucket would say missing"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_fails_answers_unreadable() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let object = dir.path().join(stored_key());
+    std::fs::create_dir_all(object.parent().expect("parent")).expect("folders");
+    std::fs::write(&object, b"x").expect("object");
+    std::fs::set_permissions(&object, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+        .expect("mode");
+    if std::fs::File::open(&object).is_ok() {
+        return; // a user that ignores file modes cannot make the store fail this way
+    }
+    let local = object_store::local::LocalFileSystem::new_with_prefix(dir.path()).expect("store");
+    let b = bucket_flow(bucket_over(Arc::new(local)), SMALL_LIMIT);
+    assert_eq!(
+        refused_status(&b, stored(&Bytes::from_static(b"x"), INGEST)).await,
+        "unreadable"
     );
 }

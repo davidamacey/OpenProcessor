@@ -1066,6 +1066,7 @@ dependencies = [
  "libheif-rs",
  "memchr",
  "nalgebra",
+ "object_store",
  "op_config",
  "op_local_file",
  "op_storage",

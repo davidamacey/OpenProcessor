@@ -6,7 +6,9 @@
 //! server's `op_storage` uses too: a key resolves only to a file inside the canonical root, and a
 //! symlink that leaves the root is refused. A kept original,
 //! `projects/<project>/originals/<xx>/<sha256>`, is found with `op_storage::local::original_path`
-//! under the local store directory (`OP_STORAGE_URL`), which applies the same containment. After the read the photo is the same `Bytes` a bytes
+//! under the local store directory (`OP_STORAGE_URL`), which applies the same containment. With an
+//! `s3://` store there is no directory: the original is fetched from the bucket on the network
+//! runtime ([`KeyedRoots::read_stored`]). After the read the photo is the same `Bytes` a bytes
 //! request carries and follows the same path (route, budget, decode); only the way the bytes
 //! arrive differs.
 //!
@@ -23,7 +25,10 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use op_local_file::{CanonicalDirError, FileRef, KeyError, Root, canonical_dir, resolve_under};
+use op_storage::durable::Durable;
+use op_storage::error::StorageError;
 use op_storage::local::original_path;
+use op_storage::originals;
 use rustix::fs::OFlags;
 
 use crate::pyfmt::repr_str;
@@ -89,7 +94,8 @@ impl KeyedRoots {
     }
 
     /// The same roots, reading kept originals under `store` (the local directory of
-    /// `OP_STORAGE_URL`; `None`: an original's key is refused as `root_not_configured`).
+    /// `OP_STORAGE_URL`; `None`: an original's key is read from the engine's bucket store, and
+    /// refused as `root_not_configured` when it has none, see [`KeyedRoots::check`]).
     ///
     /// # Errors
     ///
@@ -114,13 +120,29 @@ impl KeyedRoots {
         }
     }
 
+    /// The bucket `file` is read from, when it is read from one: a kept original's key, no local
+    /// store directory, and a store that has a bucket (`OP_STORAGE_URL=s3://...`). `store` is the
+    /// engine's store (`None` when `OP_STORAGE_URL` is unset).
+    #[must_use]
+    pub fn bucket_store<'a>(
+        &self,
+        file: &FileRef,
+        store: Option<&'a Durable>,
+    ) -> Option<&'a Durable> {
+        store.filter(|durable| {
+            matches!(file.root(), Root::Projects)
+                && self.store.is_none()
+                && durable.bucket().is_some()
+        })
+    }
+
     /// Whether this engine reads files under the key's root. Needs no disk.
     ///
     /// # Errors
     ///
     /// `root_not_configured`, naming the root and the setting that would configure it.
-    pub fn check(&self, file: &FileRef) -> Result<(), RequestError> {
-        if self.dir(file.root()).is_some() {
+    pub fn check(&self, file: &FileRef, store: Option<&Durable>) -> Result<(), RequestError> {
+        if self.dir(file.root()).is_some() || self.bucket_store(file, store).is_some() {
             return Ok(());
         }
         let setting = match file.root() {
@@ -145,16 +167,7 @@ impl KeyedRoots {
     /// claim's (a size that differs is seen before the file is read), `unreadable` for a key
     /// that resolves outside its root, a file that is no regular file and any other read error.
     pub fn read(&self, file: &FileRef) -> Result<Bytes, Refusal> {
-        let size = file.claim().size;
-        if size > self.max_bytes {
-            return Err(refuse(
-                "too_large",
-                format!(
-                    "the claim is {size} bytes, the limit is {} bytes",
-                    self.max_bytes
-                ),
-            ));
-        }
+        self.within_limit(file)?;
         let Some(dir) = self.dir(file.root()) else {
             return Err(refuse("unreadable", "no root is configured"));
         };
@@ -165,6 +178,54 @@ impl KeyedRoots {
         .map_err(resolve_refusal)?;
         read_checked(&path, file)
     }
+
+    /// The bytes of the kept original `file` names, fetched from the bucket `durable` with one
+    /// `GET` into one buffer (no disk, no cache), checked against its claim. Async: it runs on
+    /// the network runtime and never on the finish pool.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal`]: `too_large` when the claimed size passes the limit (the store is not asked)
+    /// or the stored object does, `missing` when there is no such object, `changed` when the
+    /// object's size or sampled hash is not the claim's, `unreadable` for any store error.
+    pub async fn read_stored(&self, durable: &Durable, file: &FileRef) -> Result<Bytes, Refusal> {
+        self.within_limit(file)?;
+        let bytes = originals::read(durable, file.key(), self.max_bytes)
+            .await
+            .map_err(stored_refusal)?;
+        file.claim()
+            .check(&bytes)
+            .map_err(|e| refuse("changed", e.to_string()))?;
+        Ok(bytes)
+    }
+
+    /// `too_large` when the claimed size passes the limit, before anything is opened or asked.
+    fn within_limit(&self, file: &FileRef) -> Result<(), Refusal> {
+        let size = file.claim().size;
+        if size > self.max_bytes {
+            return Err(refuse(
+                "too_large",
+                format!(
+                    "the claim is {size} bytes, the limit is {} bytes",
+                    self.max_bytes
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The status of a stored original that could not be read. `originals::read` refuses a key that is
+/// not an original's (`FileRef` has already ruled that out) and an object over the limit it was
+/// given, which is the `Refused` seen here.
+fn stored_refusal(e: StorageError) -> Refusal {
+    let status = match &e {
+        StorageError::NotFound { .. } => "missing",
+        StorageError::SizeMismatch { .. } => "changed",
+        StorageError::Refused { .. } => "too_large",
+        _ => "unreadable",
+    };
+    refuse(status, e.to_string())
 }
 
 fn open_nonblocking(path: &Path) -> io::Result<File> {

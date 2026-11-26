@@ -323,7 +323,8 @@ impl Pipeline for GpuPipeline {
     }
 
     fn check_source(&self, file: &FileRef) -> Result<(), RequestError> {
-        self.flow.settings.keyed.check(file)
+        let store = self.flow.derived.as_ref().map(|d| &d.durable);
+        self.flow.settings.keyed.check(file, store)
     }
 
     fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {

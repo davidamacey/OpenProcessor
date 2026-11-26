@@ -5,6 +5,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
 use op_local_file::{FileClaim, FileRef};
+use op_storage::durable::Durable;
 use tempfile::TempDir;
 
 use super::*;
@@ -165,7 +166,9 @@ fn a_root_that_is_not_configured_refuses_its_keys_and_says_which_setting() {
     let landing_only =
         KeyedRoots::new(Some(&d.base.join("landing")), None, LIMIT).expect("one root");
     let source_key = named("source/a.jpg", b"x");
-    let message = landing_only.check(&source_key).expect_err("no source root");
+    let message = landing_only
+        .check(&source_key, None)
+        .expect_err("no source root");
     assert!(
         message
             .to_string()
@@ -173,11 +176,15 @@ fn a_root_that_is_not_configured_refuses_its_keys_and_says_which_setting() {
         "{message}"
     );
     assert!(message.to_string().contains("OP_FRAME_ENGINE_SOURCE_ROOT"));
-    assert!(landing_only.check(&named("landing/7/a.0", b"x")).is_ok());
+    assert!(
+        landing_only
+            .check(&named("landing/7/a.0", b"x"), None)
+            .is_ok()
+    );
     assert_eq!(status(&landing_only, &source_key), "unreadable");
     let none = KeyedRoots::none();
-    assert!(none.check(&named("landing/7/a.0", b"x")).is_err());
-    assert!(none.check(&source_key).is_err());
+    assert!(none.check(&named("landing/7/a.0", b"x"), None).is_err());
+    assert!(none.check(&source_key, None).is_err());
 }
 
 #[test]
@@ -248,7 +255,7 @@ fn a_kept_original_that_is_a_link_out_of_the_store_is_unreadable() {
 fn an_original_with_no_store_root_is_refused_and_the_message_names_the_setting() {
     let d = disk();
     let key = named(&original_key(), b"x");
-    let message = d.roots.check(&key).expect_err("no store root");
+    let message = d.roots.check(&key, None).expect_err("no store root");
     assert!(
         message
             .to_string()
@@ -256,13 +263,41 @@ fn an_original_with_no_store_root_is_refused_and_the_message_names_the_setting()
         "{message}"
     );
     assert!(message.to_string().contains("OP_STORAGE_URL"));
-    assert!(with_store(&d).check(&key).is_ok());
+    assert!(with_store(&d).check(&key, None).is_ok());
     let absent = d
         .roots
         .clone()
         .with_store_root(Some(&d.base.join("nope")))
         .unwrap_err();
     assert!(absent.contains("store root") && absent.contains("not usable"));
+}
+
+fn memory_store(bucket: Option<&str>) -> Durable {
+    Durable::from_store_named(
+        std::sync::Arc::new(object_store::memory::InMemory::new()),
+        op_storage::durable::Backend::Streamed,
+        true,
+        bucket.map(str::to_owned),
+    )
+}
+
+#[test]
+fn an_original_is_read_from_the_bucket_only_when_the_store_has_one_and_no_directory() {
+    let d = disk();
+    let key = named(&original_key(), b"x");
+    let bucket = memory_store(Some("photos"));
+    assert!(d.roots.check(&key, Some(&bucket)).is_ok());
+    assert!(d.roots.bucket_store(&key, Some(&bucket)).is_some());
+    // a store with no bucket name, and no store at all, give the refusal naming the setting
+    let nameless = memory_store(None);
+    let refused = d.roots.check(&key, Some(&nameless)).expect_err("no bucket");
+    assert!(refused.to_string().contains("OP_STORAGE_URL"), "{refused}");
+    assert!(d.roots.check(&key, None).is_err());
+    // a landed or source file is never read from the bucket
+    let landed = named("landing/7/a.0", b"x");
+    assert!(d.roots.bucket_store(&landed, Some(&bucket)).is_none());
+    // a local store directory wins: its originals are files, not objects
+    assert!(with_store(&d).bucket_store(&key, Some(&bucket)).is_none());
 }
 
 /// Runs the read on another thread; a read that blocks fails the test after a few seconds.

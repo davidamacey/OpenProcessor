@@ -602,6 +602,13 @@ impl StubPipeline {
             ImageInput::File(file) => file.clone(),
         };
         let roots = Arc::clone(&self.roots);
+        let store = self.store.as_ref().map(|s| &s.durable);
+        if let Some(bucket) = roots.bucket_store(&file, store) {
+            return Ok(roots
+                .read_stored(bucket, &file)
+                .await
+                .map_err(|refusal| refusal.status));
+        }
         let read = tokio::task::spawn_blocking(move || roots.read(&file))
             .await
             .map_err(|e| PipelineError::Engine(format!("stub read: {e}")))?;
@@ -628,7 +635,8 @@ impl Pipeline for StubPipeline {
     }
 
     fn check_source(&self, file: &FileRef) -> Result<(), RequestError> {
-        self.roots.check(file)
+        self.roots
+            .check(file, self.store.as_ref().map(|s| &s.durable))
     }
 
     fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
