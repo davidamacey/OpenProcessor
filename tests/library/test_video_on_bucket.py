@@ -16,9 +16,9 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
-from _fake_bucket import FakeBucketClient, bucket_store, files_under
 from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import ClientError
+from fixtures.fake_bucket import FakeBucketClient, files_under, rooted_bucket_store
 
 from src.db.repos import video_playables as repo
 from src.domain import video_keys
@@ -78,7 +78,7 @@ def bucket(
 ) -> tuple[RootedStore, FakeBucketClient]:
     (tmp_path / 'source').mkdir()
     (tmp_path / 'source' / 'clip.mov').write_bytes(b'read in place')
-    store, client = bucket_store(monkeypatch, scratch, {'photos': tmp_path / 'source'})
+    store, client = rooted_bucket_store(monkeypatch, scratch, {'photos': tmp_path / 'source'})
     client.put('projects/7/originals/ab/abcdef0123', ORIGINAL)
     return store, client
 

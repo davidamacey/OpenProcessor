@@ -14,9 +14,9 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _fake_bucket import bucket_store
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from fixtures.fake_bucket import rooted_bucket_store
 
 from src.config.project_context import bind_project
 from src.core.error_handlers import request_rejected_response
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
-    from _fake_bucket import FakeBucketClient
+    from fixtures.fake_bucket import FakeBucketClient
 
     from src.config.projects import ProjectRecord
 
@@ -50,7 +50,9 @@ def world(
     """A bucket with a ready remux, a segment and a playlist; ``state`` steers the row."""
     (tmp_path / 'source').mkdir()
     (tmp_path / 'source' / 'clip.mov').write_bytes(b'read in place')
-    store, client = bucket_store(monkeypatch, tmp_path / 'scratch', {'photos': tmp_path / 'source'})
+    store, client = rooted_bucket_store(
+        monkeypatch, tmp_path / 'scratch', {'photos': tmp_path / 'source'}
+    )
     monkeypatch.setenv('OP_STORAGE_URL', 's3://photos')
     state: dict[str, Any] = {
         'view': SimpleNamespace(state='ready', playable_key=PLAYABLE_KEY),
