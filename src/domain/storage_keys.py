@@ -14,12 +14,14 @@ from src.domain import derived_keys
 
 
 ROOT_NAMES = frozenset(
-    {'source', 'projects', 'models', 'staging', 'upgrade', 'bakeoff_results', 'store'}
+    {'source', 'projects', 'models', 'staging', 'upgrade', 'bakeoff_results', 'store', 'incoming'}
 )
 
 # The Rust store names a kept original ``projects/<key>/originals/...``; Python reads it under its
 # read-only root ``store``.
 STORE_ROOT = 'store'
+# Direct uploads waiting to be ingested (``incoming/<slug>/...``); exists only with a bucket.
+INCOMING_ROOT = 'incoming'
 _STORE_PREFIX = f'{STORE_ROOT}/'
 _RUST_STORE_AREA = 'projects/'
 _ORIGINAL_KEY = re.compile(

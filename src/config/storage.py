@@ -10,12 +10,12 @@ that sub-folder is the separate ``pytorch_models`` mount, not a folder of the mo
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.config.curation_accessors import get_curation_config
-from src.config.env import EnvError, env_optional_str, env_path
+from src.config.env import EnvError, env_bool, env_optional_str, env_path, env_str
 from src.config.projects import projects_data_root
 
 
@@ -31,6 +31,13 @@ PYTORCH_MODELS_DIR = Path('/app/pytorch_models')
 SOURCE_ROOT_NAME = 'source_root'
 PROJECT_STATE_ROOT = 'project_state'
 STORAGE_URL_VAR = 'OP_STORAGE_URL'
+S3_ENDPOINT_VAR = 'OP_STORAGE_S3_ENDPOINT'
+S3_ALLOW_HTTP_VAR = 'OP_STORAGE_S3_ALLOW_HTTP'
+S3_REGION_VAR = 'OP_STORAGE_S3_REGION'
+S3_ACCESS_KEY_ID_FILE_VAR = 'OP_STORAGE_S3_ACCESS_KEY_ID_FILE'
+S3_ACCESS_KEY_VALUE_FILE_VAR = 'OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE'
+SCRATCH_ROOT_VAR = 'OP_STORAGE_SCRATCH_ROOT'
+DEFAULT_S3_REGION = 'us-east-1'
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,19 @@ class StorageRootPaths:
     pytorch_models: Path
     # The directory of the Rust durable store (``OP_STORAGE_URL``), None when it has none.
     store: Path | None = None
+    # The bucket of an ``s3://`` store, None with a local store: the ``store`` and ``incoming`` roots.
+    s3: S3StoreSettings | None = None
+
+
+@dataclass(frozen=True)
+class S3StoreSettings:
+    bucket: str
+    endpoint_url: str | None
+    region: str
+    # Both set (read from files), or both None: boto3's default credential chain.
+    access_key_id: str | None = field(repr=False)
+    secret_access_key: str | None = field(repr=False)
+    scratch_root: Path
 
 
 def storage_root_paths() -> StorageRootPaths:
@@ -58,6 +78,7 @@ def storage_root_paths() -> StorageRootPaths:
         bakeoff_results=cfg.state_dir / 'projects',
         pytorch_models=PYTORCH_MODELS_DIR,
         store=store_local_dir(),
+        s3=store_s3_settings() if store_is_bucket() else None,
     )
 
 
@@ -90,6 +111,71 @@ def store_local_dir() -> Path | None:
     if not directory.startswith('/'):
         raise EnvError(STORAGE_URL_VAR, url, 'a file:// URL needs an absolute path')
     return Path(directory)
+
+
+def store_is_bucket() -> bool:
+    """Whether ``OP_STORAGE_URL`` names a bucket (``s3://...``): the one place that decides."""
+    url = env_optional_str(STORAGE_URL_VAR)
+    return url is not None and url.startswith('s3://')
+
+
+def scratch_root() -> Path:
+    """The local folder where files for tools (ffmpeg) and transfers live while the store is a bucket.
+
+    Raises :class:`EnvError` naming ``OP_STORAGE_SCRATCH_ROOT`` when it is unset or not absolute.
+    """
+    value = env_optional_str(SCRATCH_ROOT_VAR)
+    if value is None:
+        raise EnvError(SCRATCH_ROOT_VAR, '', 'not set: a bucket store needs a local scratch folder')
+    if not value.startswith('/'):
+        raise EnvError(SCRATCH_ROOT_VAR, value, 'must be an absolute folder')
+    return Path(value)
+
+
+def store_s3_settings() -> S3StoreSettings:
+    """The settings of a bucket ``store`` root, read from the variables the Rust side also reads.
+
+    Raises :class:`EnvError` naming the variable for a URL that is not ``s3://<bucket>``, an
+    ``http://`` endpoint without ``OP_STORAGE_S3_ALLOW_HTTP``, a half or unreadable credential
+    pair, or a missing scratch root. A credential value is never part of an error.
+    """
+    url = env_optional_str(STORAGE_URL_VAR) or ''
+    bucket = url.removeprefix('s3://')
+    if not store_is_bucket() or not bucket or '/' in bucket:
+        raise EnvError(STORAGE_URL_VAR, url, 'expected s3://bucket with no path')
+    endpoint = env_optional_str(S3_ENDPOINT_VAR)
+    if endpoint is not None and endpoint.startswith('http://') and not env_bool(S3_ALLOW_HTTP_VAR):
+        raise EnvError(
+            S3_ENDPOINT_VAR,
+            endpoint,
+            f'plain http needs {S3_ALLOW_HTTP_VAR}=true (local test servers)',
+        )
+    key_id = _credential(S3_ACCESS_KEY_ID_FILE_VAR, S3_ACCESS_KEY_VALUE_FILE_VAR)
+    secret = _credential(S3_ACCESS_KEY_VALUE_FILE_VAR, S3_ACCESS_KEY_ID_FILE_VAR)
+    return S3StoreSettings(
+        bucket=bucket,
+        endpoint_url=endpoint,
+        region=env_str(S3_REGION_VAR, DEFAULT_S3_REGION),
+        access_key_id=key_id,
+        secret_access_key=secret,
+        scratch_root=scratch_root(),
+    )
+
+
+def _credential(file_var: str, other_file_var: str) -> str | None:
+    """The content of the file ``file_var`` names; ``None`` when both variables are unset or empty."""
+    path = env_optional_str(file_var)
+    if path is None:
+        if env_optional_str(other_file_var) is not None:
+            raise EnvError(file_var, '', f'not set: it goes with {other_file_var}, both or neither')
+        return None
+    try:
+        text = Path(path).read_text(encoding='utf-8').strip()
+    except OSError as exc:
+        raise EnvError(file_var, path, f'the file cannot be read ({type(exc).__name__})') from exc
+    if not text:
+        raise EnvError(file_var, path, 'the file is empty')
+    return text
 
 
 def require_storage_url() -> None:

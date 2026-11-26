@@ -57,6 +57,21 @@ def _preflight() -> None:
     ensure_env_region_profile()
 
 
+async def _check_store_versioning() -> None:
+    """With a bucket store, refuse to start on a bucket that keeps old versions: deleting there only
+    adds a delete marker, so an erase would not remove a photo. The front starts only after this
+    process is healthy, so a versioned bucket stops both."""
+    from src.config.storage import store_is_bucket, store_s3_settings
+
+    if not store_is_bucket():
+        return
+    from src.clients.storage.s3 import s3_store
+
+    store = s3_store(store_s3_settings())
+    await asyncio.to_thread(store.check_unversioned)
+    logger.info('store_bucket_unversioned')
+
+
 async def _start_pools(settings: Settings) -> None:
     """The shared CPU executor and the high-throughput async Triton pool."""
     # Sizes are this process's share of the deployment totals (src/config/api_pools.py).
@@ -323,6 +338,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info('startup_begin', phase='initialization')
 
     _preflight()
+    await _check_store_versioning()
     await startup_gate.require_control_plane(settings)
     await _start_pools(settings)
     await _check_core_library()
