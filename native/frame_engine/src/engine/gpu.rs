@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use gpu_frame::{
     AllocError, ByteCount, CallError, CancelToken, Context, DecodeError, DeviceBuf, DeviceRange,
     Encoder, Encoders, FramePool, InferCall, InputTensor, Lane, Lanes, ModelCalls, ModelServer,
-    OutputTensor, SliceError, Stream, WorkerPool,
+    OutputTensor, Refused, SliceError, Stream, WorkerPool,
 };
 use tokio::sync::Notify;
 
@@ -700,6 +700,11 @@ impl Device for Gpu {
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Input, SliceError> {
         let slice = self.server.region().slice(bytes, wait).await?;
+        Ok(Input { slice, body: None })
+    }
+
+    fn slice_now(&self, bytes: usize) -> Result<Input, Refused> {
+        let slice = self.server.region().slice_now(bytes)?;
         Ok(Input { slice, body: None })
     }
 

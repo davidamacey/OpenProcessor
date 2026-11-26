@@ -4,7 +4,7 @@
   "instance_count": 2,
   "max_batch_size": 32,
   "preferred_batch_sizes": [8, 16, 32],
-  "frame_engine_region_mib": 16,
+  "frame_engine_region_mib": 64,
   "frame_engine_pool_mib": 727,
   "frame_engine_budget_mib": 630,
   "frame_engine_lanes": 1,

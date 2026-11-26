@@ -42,4 +42,4 @@ pub use nvjpeg::{
 };
 pub use pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
 pub use region::{Region, Slice};
-pub use slab::SliceError;
+pub use slab::{Refused, SlabState, SliceError};

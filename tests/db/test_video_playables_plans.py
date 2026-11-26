@@ -45,6 +45,9 @@ def params(planner) -> dict[str, Any]:
     ).fetchone()
     return {
         'project': base['p'],
+        'video_id': conn.execute(
+            'SELECT video_id FROM library_videos WHERE video_key = %s', (row[0],)
+        ).fetchone()[0],
         'video_key': row[0],
         'mode': row[1],
         'grace': 60.0,
@@ -85,6 +88,18 @@ def test_each_playable_statement_uses_its_index_and_never_scans_the_table(
     conn, _ = planner
     plan = explain(conn, sql_of(statement), params)
     assert any(index in plan for index in indexes), f'none of {indexes} is used:\n{plan}'
+    assert 'Seq Scan on video_playables' not in plan, plan
+
+
+def test_the_play_routes_one_statement_reads_the_video_and_its_row_by_index(
+    planner, params
+) -> None:
+    """The video by its wire id, its row of one mode and the job: no scan of either large table."""
+    conn, _ = planner
+    plan = explain(conn, sql_of(repo._VIEW_BY_VIDEO), params)
+    assert 'uq_library_videos_video_id' in plan, plan
+    assert any(index in plan for index in (UNIQUE, VIDEO_KEY)), plan
+    assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Seq Scan on video_playables' not in plan, plan
 
 

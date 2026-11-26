@@ -193,11 +193,14 @@ impl<D: Device> Work<'_, D> {
         let mut batch = Vec::new();
         let mut warps = Vec::new();
         while let Some(next) = chunks.peek() {
-            let bytes = next.input.bytes();
-            if !batch.is_empty() && !self.calls.within_window(bytes) {
+            let (bytes, staged) = (next.input.bytes(), !batch.is_empty());
+            let Some(slice) = self
+                .calls
+                .stage_next(self.clock, bytes, FACE_ALIGN, staged)
+                .await?
+            else {
                 break;
-            }
-            let slice = self.calls.stage(self.clock, bytes, FACE_ALIGN).await?;
+            };
             if let Some(chunk) = chunks.next() {
                 warps.push(Warp {
                     input: slice,

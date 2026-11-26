@@ -57,6 +57,28 @@ impl fmt::Display for SliceError {
 
 impl std::error::Error for SliceError {}
 
+/// What the slab held at one moment: the free blocks as well as the bytes in use, because a
+/// slice needs one contiguous block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlabState {
+    /// The slab's total size in bytes.
+    pub size: usize,
+    /// Bytes handed out, after rounding up to the alignment.
+    pub in_use: usize,
+    /// The free `[offset, length)` blocks, sorted by offset.
+    pub free_blocks: Vec<(usize, usize)>,
+}
+
+/// A slice not given at once, with what the slab held when it was refused (read under the same
+/// lock as the refusal, so the two agree).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// [`SliceError::TooLarge`], or [`SliceError::Overload`] when no block is free now.
+    pub error: SliceError,
+    /// The slab at the refusal.
+    pub state: SlabState,
+}
+
 /// The free list: `[offset, length)` blocks sorted by offset, never adjacent (coalesced).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirstFit {
@@ -125,6 +147,15 @@ impl FirstFit {
     pub fn free_blocks(&self) -> &[(usize, usize)] {
         &self.free
     }
+
+    /// Size, use and free blocks now.
+    pub fn state(&self) -> SlabState {
+        SlabState {
+            size: self.size,
+            in_use: self.in_use,
+            free_blocks: self.free.clone(),
+        }
+    }
 }
 
 /// A [`FirstFit`] shared by threads and tasks, with bounded waits.
@@ -175,6 +206,31 @@ impl Slab {
                 region: size,
             }),
         }
+    }
+
+    /// The offset of `bytes` (rounded up to [`ALIGN`]) when a block is free now, never waiting.
+    /// It counts no wait.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] with [`SliceError::TooLarge`] when the rounded size is larger than the slab, or
+    /// [`SliceError::Overload`] when no block holds it now; either carries the slab's state then.
+    pub fn take_now(&self, bytes: usize) -> Result<usize, Refused> {
+        let mut list = self.lock();
+        let error = match aligned(bytes) {
+            Some(n) if n <= list.size() => match list.take(n) {
+                Some(off) => return Ok(off),
+                None => SliceError::Overload { need: bytes },
+            },
+            _ => SliceError::TooLarge {
+                need: bytes,
+                region: list.size(),
+            },
+        };
+        Err(Refused {
+            error,
+            state: list.state(),
+        })
     }
 
     /// The offset of `bytes` (rounded up to [`ALIGN`]), waiting at most `wait`; for async callers.
@@ -327,6 +383,36 @@ mod tests {
                 region: 1024
             })
         );
+    }
+
+    #[test]
+    fn a_take_now_never_waits_and_a_refusal_shows_the_holes() {
+        let s = Slab::new(4096).unwrap();
+        let a = s.take_now(1024).unwrap();
+        let b = s.take_now(1024).unwrap();
+        s.take_now(1024).unwrap();
+        s.give(a, 1024);
+        // 2048 bytes are free, in two holes of 1024: none holds 1500
+        let refused = s.take_now(1500).unwrap_err();
+        assert_eq!(refused.error, SliceError::Overload { need: 1500 });
+        assert_eq!(
+            refused.state,
+            SlabState {
+                size: 4096,
+                in_use: 2048,
+                free_blocks: vec![(0, 1024), (3072, 1024)]
+            }
+        );
+        assert_eq!(s.usage().waits, 0, "a refusal at once is not a wait");
+        assert_eq!(
+            s.take_now(8192).unwrap_err().error,
+            SliceError::TooLarge {
+                need: 8192,
+                region: 4096
+            }
+        );
+        s.give(b, 1024);
+        assert_eq!(s.take_now(1500), Ok(0), "the freed neighbours coalesced");
     }
 
     #[test]
