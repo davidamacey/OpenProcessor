@@ -64,7 +64,7 @@ def test_search_keeps_its_wire_and_passes_the_query_parameters(
 
     monkeypatch.setattr(core_face_search, 'search_by_face', search)
     body = client.post('/faces/search', params={'face_index': 1, 'top_k': 3}, **_upload()).json()
-    assert seen == {'face_index': 1, 'top_k': 3, 'min_score': 0.7, 'confidence': 0.5}
+    assert seen == {'face_index': 1, 'top_k': 3, 'min_score': 0.45, 'confidence': 0.5}
     assert body['query_face']['box'] == FACE['box']
     assert body['total_results'] == 1
     assert body['results'][0] == {

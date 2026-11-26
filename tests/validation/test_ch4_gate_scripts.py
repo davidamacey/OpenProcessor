@@ -585,6 +585,12 @@ def test_a_file_in_the_store_that_carries_an_image_id_is_found(tmp_path):
         erase.files_naming(tmp_path, [IMAGE], limit=1)
 
 
+def test_text_columns_get_a_literal_for_uuid_and_integer_text():
+    assert erase.literal([IMAGE_2], 'text') == f"ARRAY['{IMAGE_2}']::text[]"
+    assert erase.literal([7], 'text') == "ARRAY['7']::text[]"
+    assert erase.literal([], 'text') == 'ARRAY[]::text[]'
+
+
 def test_literals_refuse_what_is_not_a_key_so_nothing_is_injected():
     assert erase.literal([1, 2], 'bigint') == 'ARRAY[1,2]::bigint[]'
     assert erase.literal([], 'uuid') == 'ARRAY[]::uuid[]'
@@ -592,6 +598,10 @@ def test_literals_refuse_what_is_not_a_key_so_nothing_is_injected():
         erase.literal(['1); DROP TABLE photos; --'], 'bigint')
     with pytest.raises(erase.AccessError):
         erase.literal(["x' OR '1'='1"], 'uuid')
+    with pytest.raises(erase.AccessError):
+        erase.literal(["x' OR '1'='1"], 'text')
+    with pytest.raises(erase.AccessError, match='no literal'):
+        erase.literal([1], 'jsonb')
     with pytest.raises(erase.AccessError):
         erase._slug("lib'; --")
     with pytest.raises(erase.AccessError):

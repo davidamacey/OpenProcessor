@@ -369,6 +369,40 @@ def mark_done(
         )
 
 
+# Photos this run stored whose file no queue row has settled: the run died between the store and the
+# settlement, and the file is sent again. Plan: ``uq_photos_image_id`` for the photos,
+# ``ix_ingest_source_files_image`` for the NOT EXISTS.
+_STORED_BY_RUN = text(
+    """
+    SELECT p.image_id::text AS image_id FROM photos p
+    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+      AND p.ingest_run_tag = :run
+      AND NOT EXISTS (SELECT 1 FROM ingest_source_files f
+                      WHERE f.source_id = :source AND f.image_id = p.image_id::text
+                        AND f.status = 'done')
+    """
+)
+
+
+def stored_by_run_unsettled(
+    session: Session,
+    source_id: uuid.UUID,
+    project_id: uuid.UUID,
+    run_tag: str,
+    image_ids: Sequence[str],
+) -> set[str]:
+    """Of ``image_ids``, the photos that ingest run ``run_tag`` stored and that no ``done`` row of
+    the source names yet. A resumed run answers a file it sent again with ``duplicate`` when the
+    run that died stored it before it could settle it: that file is the run's own ingest."""
+    if not image_ids:
+        return set()
+    rows = session.execute(
+        _STORED_BY_RUN,
+        {'source': source_id, 'project': project_id, 'run': run_tag, 'ids': list(image_ids)},
+    )
+    return {r.image_id for r in rows}
+
+
 def error_text(message: str, kind: str) -> str:
     """The stored ``error``: the reason, led by the failure kind when there is one."""
     return f'[{kind}] {message}'[:300] if kind else message[:300]

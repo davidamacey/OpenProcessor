@@ -6731,7 +6731,7 @@
     },
     "/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: ArcFace cosine for a positive identification (default 0.45)\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_faces_identify_post",
         "parameters": [
           {
@@ -6749,13 +6749,13 @@
             }
           },
           {
-            "description": "Similarity threshold for positive identification",
+            "description": "ArcFace cosine for a positive identification (0.45 is a same-person match)",
             "in": "query",
             "name": "threshold",
             "required": false,
             "schema": {
-              "default": 0.6,
-              "description": "Similarity threshold for positive identification",
+              "default": 0.45,
+              "description": "ArcFace cosine for a positive identification (0.45 is a same-person match)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Threshold",
@@ -6875,7 +6875,7 @@
     },
     "/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_faces_search_post",
         "parameters": [
           {
@@ -6906,13 +6906,13 @@
             }
           },
           {
-            "description": "Minimum similarity score (0.7 recommended for identity)",
+            "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.7,
-              "description": "Minimum similarity score (0.7 recommended for identity)",
+              "default": 0.45,
+              "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -8719,13 +8719,13 @@
             }
           },
           {
-            "description": "Minimum similarity score (0.7 recommended for identity matching)",
+            "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.7,
-              "description": "Minimum similarity score (0.7 recommended for identity matching)",
+              "default": 0.45,
+              "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -8791,13 +8791,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -8876,13 +8876,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -9081,13 +9081,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.2,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -9959,7 +9959,7 @@
     },
     "/v1/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: ArcFace cosine for a positive identification (default 0.45)\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_v1_faces_identify_post",
         "parameters": [
           {
@@ -9977,13 +9977,13 @@
             }
           },
           {
-            "description": "Similarity threshold for positive identification",
+            "description": "ArcFace cosine for a positive identification (0.45 is a same-person match)",
             "in": "query",
             "name": "threshold",
             "required": false,
             "schema": {
-              "default": 0.6,
-              "description": "Similarity threshold for positive identification",
+              "default": 0.45,
+              "description": "ArcFace cosine for a positive identification (0.45 is a same-person match)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Threshold",
@@ -10105,7 +10105,7 @@
     },
     "/v1/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_v1_faces_search_post",
         "parameters": [
           {
@@ -10136,13 +10136,13 @@
             }
           },
           {
-            "description": "Minimum similarity score (0.7 recommended for identity)",
+            "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.7,
-              "description": "Minimum similarity score (0.7 recommended for identity)",
+              "default": 0.45,
+              "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -11767,13 +11767,13 @@
             }
           },
           {
-            "description": "Minimum similarity score (0.7 recommended for identity matching)",
+            "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.7,
-              "description": "Minimum similarity score (0.7 recommended for identity matching)",
+              "default": 0.45,
+              "description": "Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -11840,13 +11840,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -11926,13 +11926,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",
@@ -12133,13 +12133,13 @@
             }
           },
           {
-            "description": "Minimum similarity score threshold",
+            "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.2,
-              "description": "Minimum similarity score threshold",
+              "default": 0.0,
+              "description": "Minimum cosine similarity; 0 keeps every hit and top_k decides",
               "maximum": 1.0,
               "minimum": 0.0,
               "title": "Min Score",

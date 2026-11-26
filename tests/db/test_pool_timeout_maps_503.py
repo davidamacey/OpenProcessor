@@ -54,7 +54,7 @@ async def test_an_exhausted_pool_answers_503_database_busy_within_the_timeout(
         assert response.status_code == 503
         assert response.json()['code'] == 'database_busy'
         assert response.headers['retry-after'] == '2'
-        assert POOL_TIMEOUT_S - 1 <= waited <= POOL_TIMEOUT_S + 2
+        assert POOL_TIMEOUT_S - 0.5 <= waited <= POOL_TIMEOUT_S + 2
         assert (await holder).status_code == 200
         # The pool recovers once the connection is returned.
         assert (await client.get('/query')).json() == {'one': 1}

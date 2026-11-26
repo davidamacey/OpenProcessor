@@ -45,12 +45,23 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 DRIVER = 'postgresql+psycopg'
-POOL_TIMEOUT_S = 5
+# How long a request waits for a pooled connection before it is told 503 ``database_busy``. Short on
+# purpose: a request can wait for a connection three times (the project registry's and the config
+# store's refresh on the poll pool, then its own session) and then for a lock up to the app role's
+# ``lock_timeout`` (``src/db/roles.py``), and the waits add up. With 1 s and 2 s a request that
+# can get neither is answered within 5 s even then; with 5 s and 5 s it took 15 s (gate 6.3: a
+# held ACCESS EXCLUSIVE lock, 200 concurrent requests). SQLAlchemy's default is 30 s, meant for
+# batch programs: https://docs.sqlalchemy.org/en/21/core/pooling.html#sqlalchemy.pool.QueuePool
+POOL_TIMEOUT_S = 1
 POOL_RECYCLE_S = 1800
 # A job worker runs batched backfills and bulk inserts that the API role's short limits would cancel.
 JOB_STATEMENT_TIMEOUT = '30min'
 JOB_LOCK_TIMEOUT = '30s'
 CHILD_POOL_SIZE = 2
+# A Celery child's claim, heartbeat thread and terminal write share its two connections: a heartbeat
+# that gave up on a busy pool would lose the job's lease, so it keeps the 5 s wait it always had
+# and not the short request wait (``POOL_TIMEOUT_S``).
+CHILD_POOL_TIMEOUT_S = 5
 # A worker that shares its two connections among concurrent coroutines waits longer than a request.
 WORKER_POOL_TIMEOUT_S = 30
 # A periodic tick holds one connection for its advisory-lock transaction and opens its body's
@@ -129,7 +140,7 @@ def _cached[T](kind: str, build: Callable[[], T]) -> T:
 
 
 def get_async_engine() -> AsyncEngine:
-    """The API request-path engine: ``max_overflow=0`` and a 5 s wait that the app maps to 503."""
+    """The API request-path engine: ``max_overflow=0`` and a short wait that the app maps to 503."""
 
     def build() -> AsyncEngine:
         settings = DatabaseSettings.from_env()
@@ -186,7 +197,7 @@ def get_sync_engine(application_name: str | None = None) -> Engine:
         return create_engine(
             database_url(settings, application_name=application_name or f'op-job-{os.getpid()}'),
             connect_args=_connect_args(settings, job_limits=True),
-            **_pool_options(CHILD_POOL_SIZE),
+            **_pool_options(CHILD_POOL_SIZE, timeout=CHILD_POOL_TIMEOUT_S),
         )
 
     return _cached('sync', build)

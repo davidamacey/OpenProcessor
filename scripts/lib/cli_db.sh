@@ -62,6 +62,12 @@ _db_backup() {
     log_success "backup written: ${file}"
 }
 
+# A restore that failed before it changed anything must not leave the stack stopped.
+_db_resume() {
+    log_error "$1; bringing the stack back up"
+    dc up -d || log_error "could not start the stack; run ./openprocessor start"
+}
+
 _db_restore() {
     local file="" yes=0 reply svc
     while (( $# > 0 )); do
@@ -83,14 +89,22 @@ _db_restore() {
         grep -qx -- "$svc" <<<"$active" && stop+=("$svc")
     done
     if (( ${#stop[@]} > 0 )); then
-        dc stop "${stop[@]}" || return 1
+        dc stop "${stop[@]}" || { _db_resume "the apps could not be stopped"; return 1; }
     fi
-    dc up -d --wait postgres || return 1
+    dc up -d --wait postgres || { _db_resume "postgres did not come up"; return 1; }
     # The role bootstrap first, so op_owner and op_app exist on a fresh host before pg_restore
     # grants anything; then the restore itself.
-    dc run --rm --no-deps db-migrate || return 1
-    dc exec -T postgres pg_restore -U op_super --clean --if-exists --no-owner --no-privileges \
-        --role=op_owner -d openprocessor < "$file" || { log_error "pg_restore failed"; return 1; }
+    dc run --rm --no-deps db-migrate || { _db_resume "the role bootstrap failed"; return 1; }
+    # The tables of vec belong to op_vector and those of txt to op_text_owner, not to op_owner, so
+    # the restore runs as the superuser and keeps the dump's owners (without --no-owner pg_restore
+    # issues ALTER OWNER, which only a superuser may). --single-transaction makes it all or nothing:
+    # a failure rolls back and the database is as it was
+    # (https://www.postgresql.org/docs/current/app-pgrestore.html).
+    if ! dc exec -T postgres pg_restore -U op_super --single-transaction --clean --if-exists \
+        -d openprocessor < "$file"; then
+        _db_resume "pg_restore failed; the database was not changed (it ran as one transaction)"
+        return 1
+    fi
     # A dump from an older schema is upgraded, and the grants are applied again.
     dc run --rm --no-deps db-migrate || return 1
     # events.xid belongs to one cluster's transaction counter; old cursors would compare wrongly.

@@ -111,8 +111,12 @@ def ingest(
     names: Sequence[str],
     image_ids: list[str] | None = None,
 ) -> int:
-    """Ingest the named photos through ``/ingest/batch``; returns how many it answered for and
-    appends the image ids it was given to ``image_ids``."""
+    """Ingest the named photos through ``/ingest/batch``; returns how many it stored or knew as
+    duplicates, and appends the ids of those photos to ``image_ids``.
+
+    The answer (``batch_answer``, ``native/op_ingest/src/upload/core.rs``) carries counts
+    (``processed``, ``duplicates``) and the ids of failures only, so each photo is sent with its
+    file name as its own ``image_id`` and a photo not in ``error_details`` has that id."""
     done = 0
     for i in range(0, len(names), BATCH):
         group = names[i : i + BATCH]
@@ -130,13 +134,18 @@ def ingest(
         resp = client.post(
             '/ingest/batch',
             files=files,
-            data={'image_paths': json.dumps(list(group)), 'skip_duplicates': 'true'},
+            data={
+                'image_paths': json.dumps(list(group)),
+                'image_ids': json.dumps(list(group)),
+                'skip_duplicates': 'true',
+            },
         )
         resp.raise_for_status()
-        results = resp.json().get('results', group)
-        done += len(results)
+        body = resp.json()
+        done += int(body['processed']) + int(body['duplicates'])
         if image_ids is not None:
-            image_ids.extend(r['image_id'] for r in results if r.get('image_id'))
+            failed = {e['image_id'] for e in body.get('error_details') or []}
+            image_ids.extend(n for n in group if n not in failed)
     return done
 
 
@@ -183,6 +192,14 @@ def core_encoder_named(client: httpx.Client) -> str | None:
     resp.raise_for_status()
     named: str | None = resp.json().get('models', {}).get('core_encoder')
     return named
+
+
+def require_served_encoder(client: httpx.Client, encoder: str) -> None:
+    """Refuse to measure when the service names another encoder: its number would be wrong."""
+    named = core_encoder_named(client)
+    if named != encoder:
+        msg = f'GET / names core_encoder {named!r}, expected {encoder!r}: nothing measured'
+        raise CheckError(msg)
 
 
 def check_run(client: httpx.Client, result: dict[str, Any], encoder: str) -> list[str]:
@@ -302,6 +319,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         if args.mode == 'run':
+            try:
+                require_served_encoder(client, args.encoder)
+            except CheckError as exc:
+                print(f'FAIL {exc}')
+                return 1
             result = measure(client, args.dataset)
             failed = check_run(client, result, args.encoder)
             print(

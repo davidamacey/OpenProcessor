@@ -56,6 +56,21 @@ describe('ProjectPickerController', () => {
     expect(c.hasMore).toBe(false);
   });
 
+  it('names the served kind of a loaded row, and none for an unloaded slug', async () => {
+    pages.next = [
+      testProjectsResponse([
+        testProject({ slug: 'aa' }),
+        testProject({ slug: 'll', kind: 'library' }),
+      ]),
+    ];
+    const c = new ProjectPickerController();
+    c.open();
+    await vi.waitFor(() => expect(c.loading).toBe(false));
+    expect(c.kindOfSlug('ll')).toBe('library');
+    expect(c.kindOfSlug('aa')).toBe('workspace');
+    expect(c.kindOfSlug('zz')).toBeNull();
+  });
+
   it('remembers recent projects for the session only', () => {
     const c = new ProjectPickerController();
     c.remember(testProject({ slug: 'aa', display_name: 'A' }));

@@ -32,10 +32,10 @@ async def search_by_object(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.5,
+        0.0,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score threshold',
+        description='Minimum cosine similarity; 0 keeps every hit and top_k decides',
     ),
     class_filter: list[int] | None = Query(
         None,
@@ -68,7 +68,7 @@ async def search_by_object(
         image: Query image file containing objects (JPEG/PNG)
         box_index: Which detected object to use as query (0 = first/most confident)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.0-1.0)
+        min_score: Minimum cosine similarity (0.0-1.0, default 0.0)
         class_filter: Optional filter by COCO class IDs
 
     Returns:

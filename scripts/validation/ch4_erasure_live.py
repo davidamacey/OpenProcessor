@@ -114,6 +114,13 @@ def literal(values: list[Any], cast: str) -> str:
         if not all(_UUID.fullmatch(str(v)) for v in values):
             raise AccessError('a value is not a uuid')
         items = [f"'{v}'" for v in values]
+    elif cast == 'text':
+        # A text column (the txt schema keeps image ids as text) is matched on uuid or digit text only.
+        if not all(
+            _UUID.fullmatch(str(v)) or (str(v).isascii() and str(v).isdigit()) for v in values
+        ):
+            raise AccessError('a value is neither a uuid nor an integer')
+        items = [f"'{v}'" for v in values]
     else:
         raise AccessError(f'no literal for {cast}')
     return f'ARRAY[{",".join(items)}]::{cast}[]' if items else f'ARRAY[]::{cast}[]'

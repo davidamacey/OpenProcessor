@@ -290,6 +290,31 @@ describe('ProjectSwitcher', () => {
       expect(input.getAttribute('aria-activedescendant')).toBe('project-option-default');
     });
 
+    it('goes to the library home when a library is picked from a workspace page', async () => {
+      render();
+      await open();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-option-photos"]')!
+        .click();
+      flushSync();
+      expect(goto).toHaveBeenCalledWith('/p/photos/library');
+    });
+
+    it('goes to the workspace home when a workspace is picked from a library', async () => {
+      const other = testProject({ slug: 'other' });
+      const res = testProjectsResponse([DEFAULT, PHOTOS, other]);
+      projectsStore.list = res.projects;
+      served.all = res.projects;
+      projectsStore.select(PHOTOS);
+      render();
+      await open();
+      target
+        .querySelector<HTMLButtonElement>('[data-testid="project-option-other"]')!
+        .click();
+      flushSync();
+      expect(goto).toHaveBeenCalledWith('/p/other/dashboard');
+    });
+
     it('names the kind of the active project in a chip on the button', () => {
       projectsStore.select(PHOTOS);
       render();

@@ -27,10 +27,10 @@ async def search_by_image(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.5,
+        0.0,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score threshold',
+        description='Minimum cosine similarity; 0 keeps every hit and top_k decides',
     ),
 ) -> SearchResponse:
     """
@@ -49,7 +49,7 @@ async def search_by_image(
     Args:
         image: Query image file (JPEG/PNG)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.0-1.0)
+        min_score: Minimum cosine similarity (0.0-1.0, default 0.0)
 
     Returns:
         SearchResponse with similar images ordered by similarity score.
@@ -89,10 +89,10 @@ async def search_by_text(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.2,
+        0.0,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score threshold',
+        description='Minimum cosine similarity; 0 keeps every hit and top_k decides',
     ),
     use_cache: bool = Query(
         True,
@@ -112,13 +112,15 @@ async def search_by_text(
     - Find images by content description
     - Zero-shot image retrieval
 
-    Note: Text-to-image scores are typically lower than image-to-image.
-    A min_score of 0.2 is usually appropriate for text queries.
+    Note: the score is the cosine between the text and the photo vectors, and text-to-image
+    cosines are low (a good match is often 0.1 to 0.3, and the range depends on the encoder), so
+    no fixed floor fits every encoder: the default 0 lets top_k decide. Raise min_score only
+    after looking at the scores your encoder gives.
 
     Args:
         text: Search query in natural language (max 500 chars, truncated to 77 tokens)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.0-1.0)
+        min_score: Minimum cosine similarity (0.0-1.0, default 0.0)
         use_cache: Use cached text embeddings for repeated queries
 
     Returns:
