@@ -1,8 +1,9 @@
-"""The encoder of the core routes: one deployment choice, read from the model catalogue.
+"""The encoder of the library side: one deployment choice, read from the model catalogue.
 
 ``OP_CORE_ENCODER`` is ``pe`` (the default) or ``mobileclip``. It picks the frame, crop and text
 encoders of the core routes (``/embed``, ``/analyze``, ``/search``, core ``/ingest``, core
-duplicates). Curation and the gallery stay PE only and never read this module.
+duplicates) and of every library project (``kind: "library"``). Workspaces (curation projects) stay
+PE only and never read this module.
 
 Every number of a row (size, width, resize rule, pad) comes from ``examples/embedding/catalog.tsv``
 through :func:`load_catalog`; the only things fixed here are which catalogue rows each choice uses

@@ -14,6 +14,8 @@ from src.config.crop_encoder import CROP_ENCODERS
 from src.config.faces import FACE_SPACE_ENCODER
 from src.db.repos import embedding_spaces as spaces_repo, projects as repo
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.embedding_spaces import EmbeddingSpaceError, space_key
+from src.services.core_encoder import core_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.near_duplicates.profiles import seed_default_profile
 from src.services.rejections import rejection
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.core_encoder import CoreEncoder
 
 
 def rejection_for(exc: repo.ProjectRepoError, *, action: str | None = None) -> Exception:
@@ -117,6 +121,31 @@ class DefaultEncoderMissingError(RuntimeError):
     """The catalog has no default encoder version: a project cannot be created without one."""
 
 
+async def versions_of_encoder(
+    session: AsyncSession, encoder: CoreEncoder
+) -> dict[str, spaces_repo.ModelVersionRow]:
+    """The stored catalogue version of the frame and of the crop encoder, by use.
+
+    Raises:
+        EmbeddingSpaceError: the catalogue stored in the database lacks a version the encoder needs
+            (``embedding_model_unavailable``).
+    """
+    stored = await session.run_sync(spaces_repo.list_model_versions)
+    by_space = {space_key(v.model_key, v.version): v for v in stored}
+    found: dict[str, spaces_repo.ModelVersionRow] = {}
+    for name, use in (('frame', encoder.frame), ('crop', encoder.crop)):
+        version = by_space.get(use.space)
+        if version is None:
+            msg = (
+                f'the embedding catalogue stored in the database has no version {use.space}, '
+                f'which OP_CORE_ENCODER={encoder.key} needs for the {name} encoder: run the '
+                'catalogue sync (db-migrate) first'
+            )
+            raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503)
+        found[name] = version
+    return found
+
+
 async def create_with_default_spaces(
     session: AsyncSession,
     new: repo.NewProject,
@@ -128,12 +157,16 @@ async def create_with_default_spaces(
     box from the crop encoder, frame from the frame encoder, and for a library a fourth, the face
     space from the face encoder) and the default near-duplicate profile, active.
 
-    ``frame`` and ``crop`` name the versions of a project that does not take the curation PE
-    defaults (the built-in ``core`` library follows ``OP_CORE_ENCODER``).
+    A workspace takes the curation PE defaults. A library given neither ``frame`` nor ``crop``
+    takes the versions of ``OP_CORE_ENCODER`` (:func:`core_encoder`), the encoder of the library
+    side; the built-in ``core`` library passes its own.
 
     One transaction, so a failure in either leaves nothing behind.
     """
     row = await repo.create_project(session, new)
+    if new.kind == 'library' and frame is None and crop is None:
+        versions = await versions_of_encoder(session, core_encoder())
+        frame, crop = versions['frame'], versions['crop']
 
     async def version_of(key: tuple[str, int]) -> spaces_repo.ModelVersionRow:
         found = await session.run_sync(lambda s: spaces_repo.get_model_version(s, *key))
