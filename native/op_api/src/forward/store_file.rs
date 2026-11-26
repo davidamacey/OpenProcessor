@@ -18,17 +18,26 @@
 //! | an original | [`originals::stream`] |
 //! | `exports`, `training`, `snapshots`, `video` | [`Derived::stream`] (large; never held whole) |
 //!
+//! One `Range` of a `GET` is served (a browser seeks in a video with it): `206` with
+//! `Content-Range`, or `416` with `bytes */total` for a range past the end, read from the store
+//! with the range, never by reading the object whole (a small file's range is cut from the
+//! cached bytes). `Accept-Ranges: bytes` is on every send. See [`range`] for the header rules.
+//!
 //! A key of any other form is a bug of the API and is answered `502`.
+
+mod range;
+
+use std::ops::Range;
 
 use axum::body::Body;
 use axum::response::{IntoResponse, Response};
 use futures_util::TryStreamExt;
-use http::header::CONTENT_LENGTH;
-use http::{HeaderValue, Method, StatusCode};
+use http::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, RANGE};
+use http::{HeaderMap, HeaderValue, Method, StatusCode};
 use op_storage::derived::Derived;
 use op_storage::error::StorageError;
 use op_storage::keys::{DerivedKind, Root, StorageKey};
-use op_storage::originals;
+use op_storage::originals::{self, ByteRange};
 
 use crate::errors::ApiError;
 use crate::metrics::Metrics;
@@ -55,14 +64,32 @@ const KINDS: [DerivedKind; 8] = [
 /// What the front needs of the request, read before the request is handed to the forwarder.
 pub struct Ask {
     method: Method,
+    range: Option<HeaderValue>,
+    if_range: Option<HeaderValue>,
 }
 
 impl Ask {
     /// The parts of `request` a stored file's answer depends on.
     #[must_use]
     pub fn of<B>(request: &http::Request<B>) -> Self {
+        let headers = request.headers();
         Self {
             method: request.method().clone(),
+            range: headers.get(RANGE).cloned(),
+            if_range: headers.get(IF_RANGE).cloned(),
+        }
+    }
+
+    /// The range to serve: the request's first valid `bytes` range, for a `GET` only, and only
+    /// when its `If-Range` (if any) is the entity tag of `answer`, Python's answer.
+    fn range_for(&self, answer: &HeaderMap) -> Option<ByteRange> {
+        if self.method != Method::GET {
+            return None;
+        }
+        let range = range::parse(self.range.as_ref()?)?;
+        match &self.if_range {
+            Some(tag) if !range::if_range_holds(tag, answer.get(ETAG)) => None,
+            _ => Some(range),
         }
     }
 }
@@ -133,8 +160,43 @@ fn target(text: &str) -> Option<Target> {
 struct Sent {
     status: StatusCode,
     length: u64,
+    content_range: Option<String>,
     body: Body,
     outcome: &'static str,
+}
+
+impl Sent {
+    fn whole(length: u64, body: Body) -> Self {
+        Self {
+            status: StatusCode::OK,
+            length,
+            content_range: None,
+            body,
+            outcome: "ok",
+        }
+    }
+
+    /// `206`: the bytes `span` of an object of `total` bytes.
+    fn partial(total: u64, span: &Range<u64>, body: Body) -> Self {
+        Self {
+            status: StatusCode::PARTIAL_CONTENT,
+            length: span.end - span.start,
+            content_range: Some(format!("bytes {}-{}/{total}", span.start, span.end - 1)),
+            body,
+            outcome: "partial",
+        }
+    }
+
+    /// `416`: no byte of an object of `total` bytes is in the range.
+    fn unsatisfiable(total: u64) -> Self {
+        Self {
+            status: StatusCode::RANGE_NOT_SATISFIABLE,
+            length: 0,
+            content_range: Some(format!("bytes */{total}")),
+            body: Body::empty(),
+            outcome: "range_not_satisfiable",
+        }
+    }
 }
 
 /// Replace `response` with the stored file it names, when it names one.
@@ -162,13 +224,23 @@ pub async fn replace(
         return refused();
     };
     let label = target.source.label();
-    match send(derived, &target, &ask).await {
+    let range = ask.range_for(&parts.headers);
+    match send(derived, &target, &ask.method, range).await {
         Ok(sent) => {
             metrics.store_file_sent(label, sent.outcome);
             parts.status = sent.status;
             parts
                 .headers
+                .insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            parts
+                .headers
                 .insert(CONTENT_LENGTH, HeaderValue::from(sent.length));
+            if let Some(content_range) = sent
+                .content_range
+                .and_then(|text| HeaderValue::from_str(&text).ok())
+            {
+                parts.headers.insert(CONTENT_RANGE, content_range);
+            }
             Response::from_parts(parts, sent.body)
         }
         Err(error) => {
@@ -179,41 +251,66 @@ pub async fn replace(
     }
 }
 
-async fn send(derived: &Derived, target: &Target, ask: &Ask) -> Result<Sent, StorageError> {
-    if ask.method == Method::HEAD {
+async fn send(
+    derived: &Derived,
+    target: &Target,
+    method: &Method,
+    range: Option<ByteRange>,
+) -> Result<Sent, StorageError> {
+    if method == Method::HEAD {
         let length = match target.source {
             Source::Original => originals::size(derived.durable(), target.key.as_str()).await?,
             Source::Derived(_) => derived.head(&target.key).await?,
         };
-        return Ok(Sent {
-            status: StatusCode::OK,
-            length,
-            body: Body::empty(),
-            outcome: "head",
-        });
+        let mut sent = Sent::whole(length, Body::empty());
+        sent.outcome = "head";
+        return Ok(sent);
     }
     if target.source.is_small() {
-        let bytes = derived.get(&target.key).await?;
-        return Ok(Sent {
-            status: StatusCode::OK,
-            length: bytes.len() as u64,
-            body: Body::from(bytes),
-            outcome: "ok",
-        });
+        return small(derived, &target.key, range).await;
     }
-    let stored = match target.source {
-        Source::Original => originals::stream(derived.durable(), target.key.as_str(), None).await?,
-        Source::Derived(_) => derived.stream(&target.key, None).await?,
+    let opened = match target.source {
+        Source::Original => originals::stream(derived.durable(), target.key.as_str(), range).await,
+        Source::Derived(_) => derived.stream(&target.key, range).await,
     };
-    Ok(Sent {
-        status: StatusCode::OK,
-        length: stored.total,
-        body: Body::from_stream(
-            stored
-                .body
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
-        ),
-        outcome: "ok",
+    let stored = match opened {
+        Ok(stored) => stored,
+        Err(StorageError::RangeNotSatisfiable { total, .. }) => {
+            return Ok(Sent::unsatisfiable(total));
+        }
+        Err(other) => return Err(other),
+    };
+    let body = Body::from_stream(
+        stored
+            .body
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
+    );
+    Ok(if range.is_some() {
+        Sent::partial(stored.total, &stored.served, body)
+    } else {
+        Sent::whole(stored.total, body)
+    })
+}
+
+/// A small file is read whole (from the disk cache after one conditional get on a bucket) and a
+/// range is cut from those bytes.
+async fn small(
+    derived: &Derived,
+    key: &StorageKey,
+    range: Option<ByteRange>,
+) -> Result<Sent, StorageError> {
+    let bytes = derived.get(key).await?;
+    let total = bytes.len() as u64;
+    let Some(range) = range else {
+        return Ok(Sent::whole(total, Body::from(bytes)));
+    };
+    let part = range::cut(range, total).and_then(|span| {
+        let part = range::slice(&bytes, &span)?;
+        Some((span, part))
+    });
+    Ok(match part {
+        Some((span, part)) => Sent::partial(total, &span, Body::from(part)),
+        None => Sent::unsatisfiable(total),
     })
 }
 

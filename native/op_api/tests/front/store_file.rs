@@ -6,6 +6,7 @@
 //! an empty body, its usual headers and the key header.
 
 mod counting;
+mod range;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
