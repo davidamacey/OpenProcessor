@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import json
-from typing import TYPE_CHECKING, Any
+from collections import Counter
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -15,10 +17,7 @@ from scripts.bench import (
     library_eval_framing as fr,
     library_eval_memories as mem,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from src.schemas.curation.memories_profile import CandidateMinimums
 
 
 class Pages:
@@ -85,6 +84,32 @@ def _commons_shaped_like_the_public_set(root: Path) -> None:
     (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
 
 
+def _fill(root: Path, n: int, with_person: int = 0) -> Path:
+    """A COCO-shaped folder: ``n`` face-free images and ``with_person`` images with a ``person``; returns the annotations."""
+    (root / 'val2017').mkdir(parents=True)
+    images, annotations = [], []
+    for i in range(n + with_person):
+        name = f'{i:012d}.jpg'
+        (root / 'val2017' / name).write_bytes(b'f')
+        images.append({'id': i, 'file_name': name})
+        annotations.append({'image_id': i, 'category_id': 1 if i >= n else 18})
+    path = root / 'instances.json'
+    path.write_text(
+        json.dumps(
+            {
+                'images': images,
+                'annotations': annotations,
+                'categories': [{'id': 1, 'name': 'person'}, {'id': 18, 'name': 'dog'}],
+            }
+        )
+    )
+    return path
+
+
+def _fill_names(root: Path, seed: int = 0) -> list[str]:
+    return mem.fill_paths(root / 'val2017', root / 'instances.json', seed)
+
+
 def _eligible(root: Path, **ineligible: str) -> dict[str, str | None]:
     """Eligibility of every identity of the labels: eligible except the ones named with a reason."""
     ids = {r['identity'] for r in mem.read_labels(root / 'labels.jsonl')}
@@ -119,19 +144,23 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
     monkeypatch.setattr(
         mem, 'MIN_MEMORY_PHOTOS', 0
     )  # two series are far below the registered sample
-    _commons(tmp_path / 'c', 2, 10)
+    monkeypatch.setattr(mem, 'MIN_EVENT_MEMORIES', 0)
+    _commons(tmp_path / 'c', 5, 10)
     _utility(tmp_path / 'u', 6)
+    _fill(tmp_path / 'f', 200)
     written: dict[str, str] = {}
     manifest = mem.prepare(
         tmp_path / 'c',
         tmp_path / 'u',
+        tmp_path / 'f' / 'val2017',
+        _fill_names(tmp_path / 'f'),
         tmp_path / 'w',
         2,
         0,
         _eligible(tmp_path / 'c'),
         lambda p, t: written.update({p.name: t}),
     )
-    assert manifest['series'] == 2
+    assert manifest['series'] == 5  # 2 event series and 3 small ones
     assert (
         sum(p['kind'] == 'utility' for p in manifest['photos']) == 6
     )  # the doubled path counts once
@@ -142,7 +171,7 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
     assert day[0] != day[1]
     assert len(day[0]) == len(day[1]) == 1
     assert any(p['excluded'] for p in manifest['photos'])
-    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 2
+    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 5
 
 
 def test_the_series_are_the_authors_with_the_most_photos(tmp_path: Path) -> None:
@@ -156,9 +185,11 @@ def test_the_default_library_can_place_the_registered_sample_with_meanings_on_an
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
     _utility(tmp_path / 'u', 400)
+    _fill(tmp_path / 'f', 2000)
     plan, dropped = mem.plan_library(
         mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
         mem.utility_paths(tmp_path / 'u'),
+        _fill_names(tmp_path / 'f'),
         mem.DEFAULT_SERIES,
         0,
         _eligible(tmp_path / 'c'),
@@ -180,13 +211,16 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
 ) -> None:
     _commons(tmp_path / 'c', 20, 10)  # 200 face photos
     _utility(tmp_path / 'u', 30)
+    _fill(tmp_path / 'f', 1000)
     work = tmp_path / 'w'
-    with pytest.raises(mem.SampleTooSmallError, match='registered sample needs 500'):
+    with pytest.raises(mem.SampleTooSmallError, match='registered sample needs'):
         mem.prepare(
             tmp_path / 'c',
             tmp_path / 'u',
+            tmp_path / 'f' / 'val2017',
+            _fill_names(tmp_path / 'f'),
             work,
-            20,
+            9,
             0,
             _eligible(tmp_path / 'c'),
             lambda p, t: None,
@@ -196,7 +230,8 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
     (tmp_path / 'c' / 'commons_faces.npz').write_bytes(b'')
     code = mem.main(
         ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
-         '--work', str(work), '--series', '20']
+         '--fill', str(tmp_path / 'f' / 'val2017'), '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
+         '--work', str(work), '--series', '9']
     )  # fmt: skip
     assert code == ea.EXIT_TOO_FEW
     assert 'not prepared' in capsys.readouterr().out
@@ -208,19 +243,23 @@ def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
     _utility(tmp_path / 'u', 400)
+    _fill(tmp_path / 'f', 2000)
     manifest = mem.prepare(
         tmp_path / 'c',
         tmp_path / 'u',
+        tmp_path / 'f' / 'val2017',
+        _fill_names(tmp_path / 'f'),
         tmp_path / 'w',
         mem.DEFAULT_SERIES,
         0,
         _eligible(tmp_path / 'c'),
         lambda p, t: None,
     )
-    assert manifest['series'] == mem.DEFAULT_SERIES
-    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == mem.DEFAULT_SERIES
+    assert manifest['series'] == 2 * mem.DEFAULT_SERIES + 1
+    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == manifest['series']
     line = mem.prediction_line(manifest['photos'])
     assert line.startswith('predicted placement in period memories: {"meanings_on": ')
+    assert '; predicted event memories: {"meanings_on": ' in line
     assert mem.predictions(manifest['photos'])['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
 
 
@@ -668,6 +707,7 @@ def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops
     tmp_path: Path,
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _fill(tmp_path / 'f', 2000)
     rows = mem.read_labels(tmp_path / 'c' / 'labels.jsonl')
     series = mem.series_by_author(rows, mem.DEFAULT_SERIES, 0)
     everyone, _ = mem.excluded_identities(series, 0, _eligible(tmp_path / 'c'))
@@ -682,7 +722,9 @@ def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops
     assert not excluded & set(barred)
     assert excluded == everyone - set(barred)  # the cut of the others does not move
     assert dropped == {'too_few_gated_faces': 2, 'no_linked_group': 2}
-    plan, plan_dropped = mem.plan_library(rows, [], mem.DEFAULT_SERIES, 0, eligibility)
+    plan, plan_dropped = mem.plan_library(
+        rows, [], _fill_names(tmp_path / 'f'), mem.DEFAULT_SERIES, 0, eligibility
+    )
     assert plan_dropped == dropped
     assert not {p['identity'] for p in plan if p['excluded']} & set(barred)
 
@@ -690,3 +732,61 @@ def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops
 def test_an_identity_missing_from_the_face_set_is_not_excluded() -> None:
     series = [[{'identity': 'x', 'path': f'p{i}'} for i in range(6)]]
     assert mem.excluded_identities(series, 0, {}) == (set(), {'not_in_face_set': 1})
+
+
+def _event_plan(tmp_path: Path, fill_count: int = 2000, seed: int = 0) -> list[dict[str, Any]]:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _utility(tmp_path / 'u', 400)
+    _fill(tmp_path / 'f', fill_count, with_person=300)
+    plan, _ = mem.plan_library(
+        mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
+        mem.utility_paths(tmp_path / 'u'),
+        _fill_names(tmp_path / 'f', seed),
+        mem.DEFAULT_SERIES,
+        seed,
+        _eligible(tmp_path / 'c'),
+    )
+    return plan
+
+
+def test_every_event_series_reaches_the_products_event_minimum_and_there_are_enough_of_them(
+    tmp_path: Path,
+) -> None:
+    plan = _event_plan(tmp_path)
+    sizes = Counter(p['series'] for p in plan)
+    events = mem.predicted_events(plan, True)
+    assert CandidateMinimums().event_photos == mem.EVENT_PHOTOS  # read from the product
+    assert len({p['series'] for p in plan}) >= mem.MIN_EVENT_MEMORIES
+    assert events == mem.DEFAULT_SERIES >= mem.MIN_EVENT_MEMORIES
+    assert mem.predicted_events(plan, False) >= mem.MIN_EVENT_MEMORIES
+    big = [k for k, n in sizes.items() if n >= mem.EVENT_PHOTOS]
+    assert len(big) >= mem.MIN_EVENT_MEMORIES
+    for k in big:
+        eligible = [
+            p for p in plan if p['series'] == k and not p['excluded'] and p['kind'] != 'utility'
+        ]
+        assert len(eligible) >= mem.EVENT_ELIGIBLE
+
+
+def test_fill_photos_are_face_free_from_the_fill_set_and_used_once(tmp_path: Path) -> None:
+    plan = _event_plan(tmp_path)
+    fill = [p for p in plan if p['source'] == 'fill']
+    allowed = set(_fill_names(tmp_path / 'f'))
+    assert fill
+    assert {p['path'] for p in fill} <= allowed
+    assert len({p['path'] for p in fill}) == len(fill)
+    assert all(
+        int(Path(p['path']).stem) < 2000 for p in fill
+    )  # the 300 images with a person are never used
+    assert all(p['identity'] is None and not p['excluded'] for p in fill)
+
+
+def test_the_plan_is_the_same_for_the_same_seed_and_differs_for_another(tmp_path: Path) -> None:
+    first = _event_plan(tmp_path / 'one')
+    assert _event_plan(tmp_path / 'two') == first
+    assert _event_plan(tmp_path / 'three', seed=1) != first
+
+
+def test_a_fill_set_too_small_refuses_the_library(tmp_path: Path) -> None:
+    with pytest.raises(mem.SampleTooSmallError, match='cannot fill'):
+        _event_plan(tmp_path, fill_count=50)
