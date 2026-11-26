@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Library settings has a Search model row (`GET {L}/encoder`, `POST {L}/encoder/re_embed`): the model the library's photos were embedded with, a state chip, the served sentence, and a Re-embed button when a switch is needed or the last re-embed failed. While a re-embed runs the row shows `done / total` and reads the status every five seconds, only then. A refused start shows the served message; "old vectors still being cleared" adds "Try again shortly". Search and Things, when the server answers `encoder_mismatch`, show its message with a link to this row.
+
 ### Fixed
 
 - The photo viewer no longer drops an arrow key pressed while the photo at the edge of the loaded window is still reading its own neighbours: the press waits for that read and, as presses queue, each steps on from the photo the one before it opened.
