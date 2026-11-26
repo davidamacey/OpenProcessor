@@ -227,7 +227,7 @@ def test_a_capture_write_racing_an_act_loses_neither(pg, monkeypatch, capture_fi
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         parser = analyser(conn, kind='capture_parser', name='capture', version='2')
     gate = asyncio.Event()
-    _pause_after(monkeypatch, 'load_photo_claims' if capture_first else '_captures', gate)
+    _pause_after(monkeypatch, 'load_photo_claims' if capture_first else '_inputs', gate)
 
     async def scenario() -> int:
         (key,) = await library_photos(project, 1)
