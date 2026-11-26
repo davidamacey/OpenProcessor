@@ -56,26 +56,40 @@ async def promote_all(
     keys: Sequence[tuple[Target, str]],
     *,
     force: bool = False,
+    retire_previous: bool = False,
 ) -> list[FlipResult]:
     """Make each ``(target, key)`` the primary space of its target in ONE transaction.
 
     Every flip is fenced like :func:`promote`, any refusal rolls all of them back, and
     ``config_epoch`` is bumped once (every result carries it). A library's encoder switch flips its
-    frame, item and box spaces together this way, so a reader never sees half of them.
+    frame, item and box spaces together this way, so a reader never sees half of them. With
+    ``retire_previous`` each demoted primary also moves ``ready -> retiring`` in the same
+    transaction (its ``previous`` is that retiring row), so demoting and retiring succeed or fail
+    together and the caller only has to queue the clear runs.
     """
     async with project_tx(session, project_id):
         flipped = [
-            await _flip_one(session, project_id, target, key, force=force) for target, key in keys
+            await _flip_one(
+                session, project_id, target, key, force=force, retire_previous=retire_previous
+            )
+            for target, key in keys
         ]
         epoch = await repo.bump_config_epoch(session, project_id)
         return [FlipResult(primary=p, previous=d, config_epoch=epoch) for p, d in flipped]
 
 
 async def _flip_one(
-    session: AsyncSession, project_id: uuid.UUID, target: Target, key: str, *, force: bool
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    target: Target,
+    key: str,
+    *,
+    force: bool,
+    retire_previous: bool = False,
 ) -> tuple[repo.SpaceRow, repo.SpaceRow | None]:
     """The fenced demote-and-promote of one target, inside the caller's ``project_tx``: the new
-    primary and the old one (now optional), or ``None`` when the target had no primary."""
+    primary and the old one (now optional, or retiring), or ``None`` when the target had no
+    primary."""
     candidate = await repo.get_space(session, project_id, target, key)
     if candidate is None:
         raise EmbeddingSpaceError(
@@ -108,6 +122,14 @@ async def _flip_one(
             raise EmbeddingSpaceError(
                 'embedding_space_changed', f'{old.space_key} changed during the flip'
             )
+        if retire_previous:
+            demoted = await repo.move_status(
+                session, old.id, expected=Status.READY, to=Status.RETIRING
+            )
+            if demoted is None:
+                raise EmbeddingSpaceError(
+                    'embedding_space_changed', f'{old.space_key} changed during the flip'
+                )
     promoted = await repo.set_role(
         session, candidate.id, expected_revision=candidate.revision, role=Role.PRIMARY
     )

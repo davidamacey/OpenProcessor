@@ -2865,12 +2865,16 @@ refused by its writers, and `{L}` below is `/curation/projects/{project}/library
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version`, `install_encoder`, `install_label`, `state`: `ready`, `switch_needed`, `re_embedding` or `failed`, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
-| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (a space of the encoder was retired before), `422 embedding_model_unavailable` |
+| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable` |
 
 The re-embed registers (or builds again) the encoder's three spaces and queues one `embedding_reindex`
-build each. When all three are ready and each run visited every photo, box and object with none
-failed, one fenced transaction makes them primary (one `config_epoch` bump) and the old three are
-retired and cleared. Photos, boxes, faces, places, people and edits are kept; only vector spaces change.
+build each. A space the library held and retired (a switch back to an earlier encoder) is built again
+from nothing: same row, emptied table, full build. When all three are ready, each run finished after
+visiting every photo, box and object with none failed, and no subject lacks a vector, one fenced
+transaction makes them primary (one `config_epoch` bump) and retires the old three; their clear runs
+are queued, and stacks and clusters are rebuilt on the new vectors. A repeat of the clear runs is
+queued by the next `POST` if one failed. Photos, boxes, faces, places, people and edits are kept; only
+vector spaces change. A new attempt after a failed build needs a new `Idempotency-Key`.
 
 ## Video on the map (models)
 

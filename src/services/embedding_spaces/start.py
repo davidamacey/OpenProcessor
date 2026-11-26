@@ -238,6 +238,14 @@ async def retire_and_clear(
     row = await spaces.retire_space(session, project_id, target=target, key=key)
     if row.status is Status.RETIRED:
         return Started(row, None, None, None)
+    return await queue_clear(session, project_id, row, requested_by=requested_by)
+
+
+async def queue_clear(
+    session: AsyncSession, project_id: uuid.UUID, row: repo.SpaceRow, *, requested_by: str
+) -> Started:
+    """Queue the ``clear`` run of a space that is retiring (or failed): 409 ``job_busy`` while
+    another job works on it."""
     return await _start(
         session,
         project_id,
@@ -292,15 +300,6 @@ async def cancel_run(
     clear_job = None
     if moved.job.status in TERMINAL:
         clear_job = (
-            await _start(
-                session,
-                project_id,
-                failed,
-                ReindexMode.CLEAR,
-                batch_size=1,
-                estimate=None,
-                idempotency_key=None,
-                requested_by=requested_by,
-            )
+            await queue_clear(session, project_id, failed, requested_by=requested_by)
         ).job_id
     return Cancelled(run_id, moved.job.status, True, failed.status.value, clear_job)

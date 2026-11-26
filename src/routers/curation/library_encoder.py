@@ -53,8 +53,10 @@ async def re_embed_library(
 ) -> LibraryEncoder:
     """Re-embed this library's photos, boxes and objects with the encoder of this install: no
     re-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is
-    nothing to queue. 409 `embedding_capacity_unknown` when the counts cannot be read, 409
-    `embedding_space_state` when a space of the encoder was retired before."""
+    nothing to queue. A space of the encoder that the library held and retired is built again from
+    nothing. 409 `embedding_capacity_unknown` when the counts cannot be read, 409
+    `embedding_space_state` while the old vectors of a wanted space are still being cleared (start
+    the re-embed again when that finishes)."""
     answer, queued = await encoder.re_embed(session, current_project_id(), idempotency_key)
     if not queued:
         response.status_code = 200

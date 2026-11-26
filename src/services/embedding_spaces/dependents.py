@@ -27,7 +27,8 @@ _CLUSTER_TARGET = {Target.ITEM: 'item', Target.BOX: 'region_box'}
 _NEAR_DUP_LEVEL = {Target.ITEM: 'item', Target.FRAME: 'image'}
 
 
-def _busy(exc: RequestRejectedError) -> bool:
+def is_job_busy(exc: RequestRejectedError) -> bool:
+    """Whether the job service refused a start because the same job is already active."""
     return isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
 
 
@@ -49,7 +50,7 @@ async def queue_dependents(
             )
             queued.append('cluster_run')
         except RequestRejectedError as exc:
-            if not _busy(exc):
+            if not is_job_busy(exc):
                 raise
     level = _NEAR_DUP_LEVEL.get(primary.target)
     if level is not None:
@@ -63,9 +64,9 @@ async def queue_dependents(
             )
             queued.append('near_dup_score')
         except RequestRejectedError as exc:
-            if not _busy(exc):
+            if not is_job_busy(exc):
                 raise
     return queued
 
 
-__all__ = ['queue_dependents']
+__all__ = ['is_job_busy', 'queue_dependents']

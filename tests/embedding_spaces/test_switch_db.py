@@ -17,7 +17,7 @@ from sqlalchemy import text
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.flip import promote_all
 from src.services.jobs.service import start_job
@@ -177,3 +177,157 @@ async def test_two_finishers_flip_once_and_the_other_changes_nothing(pg_env, cat
     async with async_session_factory()() as session:
         assert await _epoch(session, project) == before + 1
         assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
+
+
+async def _rows(session: Any, project: uuid.UUID) -> dict[tuple[Target, str], repo.SpaceRow]:
+    async with project_tx(session, project):
+        return {(s.target, s.space_key): s for s in await repo.list_spaces(session, project)}
+
+
+async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
+    """The switch there and back: the same rows come back as fresh builds, one epoch bump per
+    flip, never more than three live spaces of a target, and the old table is empty before the
+    rebuild."""
+    project, _ = make_project(pg_env.conninfo('super'))
+    emptied: list[str] = []
+
+    async def empty(row: repo.SpaceRow) -> None:
+        emptied.append(row.vector_table)
+
+    async with async_session_factory()() as session:
+        await _pe_primaries(session, project)
+        old = await _rows(session, project)
+        for target in TARGETS:
+            await _ready(session, project, target)
+        before = await _epoch(session, project)
+
+        there = await promote_all(
+            session, project, [(t, KEY) for t in TARGETS], force=True, retire_previous=True
+        )
+        assert {r.config_epoch for r in there} == {before + 1}
+        assert all(r.previous is not None and r.previous.status is Status.RETIRING for r in there)
+        for target in TARGETS:
+            await spaces.finish_retire(session, project, target=target, key='pe_core_l14_336_v1')
+
+        pe_key = 'pe_core_l14_336_v1'
+        for target in TARGETS:
+            revived = await spaces.revive_space(
+                session, project, target=target, key=pe_key, empty=empty
+            )
+            assert (revived.status, revived.role, revived.retired_at) == (
+                Status.PENDING,
+                Role.CANDIDATE,
+                None,
+            )
+            assert revived.id == old[(target, pe_key)].id
+            assert revived.vector_table == old[(target, pe_key)].vector_table
+            await spaces.begin_build(
+                session, project, target=target, key=pe_key, prepare=_noop_mapping
+            )
+            await spaces.mark_ready(session, project, target=target, key=pe_key)
+            async with project_tx(session, project):
+                assert await repo.count_live_spaces(session, project, target) <= 3
+        assert sorted(emptied) == sorted(old[(t, pe_key)].vector_table for t in TARGETS)
+
+        back = await promote_all(
+            session, project, [(t, pe_key) for t in TARGETS], force=True, retire_previous=True
+        )
+        assert {r.config_epoch for r in back} == {before + 2}
+        assert await _epoch(session, project) == before + 2
+        assert await _primaries(session, project) == dict.fromkeys(TARGETS, pe_key)
+
+
+async def test_a_flip_that_fails_leaves_the_old_primaries_ready_not_retiring(
+    pg_env, catalog
+) -> None:
+    project, _ = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        await _pe_primaries(session, project)
+        for target in (Target.FRAME, Target.ITEM):
+            await _ready(session, project, target)
+        await spaces.register_space(
+            session,
+            project,
+            model_key='mobileclip2_s2',
+            version=2,
+            target=Target.BOX,
+            created_by='test',
+            ready_engines=ENGINES,
+        )  # pending: never built, so the third flip is refused
+        with pytest.raises(EmbeddingSpaceError):
+            await promote_all(
+                session, project, [(t, KEY) for t in TARGETS], force=True, retire_previous=True
+            )
+        rows = await _rows(session, project)
+        old = [s for (t, k), s in rows.items() if k == 'pe_core_l14_336_v1']
+        assert {(s.role, s.status) for s in old} == {(Role.PRIMARY, Status.READY)}
+
+
+async def _retired_pe_frame(session: Any, project: uuid.UUID) -> None:
+    await _pe_primaries(session, project)
+    await _ready(session, project, Target.FRAME)
+    await promote_all(session, project, [(Target.FRAME, KEY)], force=True, retire_previous=True)
+    await spaces.finish_retire(session, project, target=Target.FRAME, key='pe_core_l14_336_v1')
+
+
+async def test_two_revivers_one_wins(pg_env, catalog) -> None:
+    project, _ = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        await _retired_pe_frame(session, project)
+
+    outcomes: list[object] = []
+
+    async def reviver() -> None:
+        async with async_session_factory()() as session:
+            try:
+                outcomes.append(
+                    await spaces.revive_space(
+                        session,
+                        project,
+                        target=Target.FRAME,
+                        key='pe_core_l14_336_v1',
+                        empty=_noop_mapping,
+                    )
+                )
+            except EmbeddingSpaceError as exc:
+                outcomes.append(exc)
+
+    async with asyncio.TaskGroup() as group:
+        group.create_task(reviver())
+        group.create_task(reviver())
+
+    wins = [o for o in outcomes if isinstance(o, repo.SpaceRow)]
+    losses = [o for o in outcomes if isinstance(o, EmbeddingSpaceError)]
+    assert (len(wins), len(losses)) == (1, 1)
+    assert losses[0].code == 'embedding_space_state'
+
+
+async def test_revive_refused_at_the_live_limit(pg_env, catalog) -> None:
+    project, _ = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        await _pe_primaries(session, project)
+        await spaces.register_space(
+            session,
+            project,
+            model_key='mobileclip2_s2',
+            version=2,
+            target=Target.ITEM,
+            created_by='test',
+            ready_engines=ENGINES,
+        )
+        await spaces.retire_space(session, project, target=Target.ITEM, key=KEY)  # pending: at once
+        for crop in ('pe_core_l14_crop224', 'pe_core_l14_crop336'):
+            await spaces.register_space(
+                session,
+                project,
+                model_key=crop,
+                version=1,
+                target=Target.ITEM,
+                created_by='test',
+                ready_engines=ENGINES,
+            )
+        with pytest.raises(EmbeddingSpaceError) as err:
+            await spaces.revive_space(
+                session, project, target=Target.ITEM, key=KEY, empty=_noop_mapping
+            )
+        assert err.value.code == 'embedding_space_limit'

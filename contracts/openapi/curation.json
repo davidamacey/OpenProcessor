@@ -80541,7 +80541,7 @@
     },
     "/curation/projects/{project}/library/encoder/re_embed": {
       "post": {
-        "description": "Re-embed this library's photos, boxes and objects with the encoder of this install: no\nre-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is\nnothing to queue. 409 `embedding_capacity_unknown` when the counts cannot be read, 409\n`embedding_space_state` when a space of the encoder was retired before.",
+        "description": "Re-embed this library's photos, boxes and objects with the encoder of this install: no\nre-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is\nnothing to queue. A space of the encoder that the library held and retired is built again from\nnothing. 409 `embedding_capacity_unknown` when the counts cannot be read, 409\n`embedding_space_state` while the old vectors of a wanted space are still being cleared (start\nthe re-embed again when that finishes).",
         "operationId": "re_embed_library_curation_projects__project__library_encoder_re_embed_post",
         "parameters": [
           {

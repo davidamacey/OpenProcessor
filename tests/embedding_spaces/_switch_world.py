@@ -19,7 +19,7 @@ PROJECT = uuid.uuid4()
 KEY_PE_FRAME = 'pe_core_l14_336_v1'
 KEY_PE_CROP = 'pe_core_l14_crop224_v1'
 KEY_CLIP = 'mobileclip2_s2_v2'
-TARGETS = (Target.FRAME, Target.ITEM, Target.BOX)
+TARGETS = switch.TARGETS
 SUBJECTS = {Target.FRAME: 12_400, Target.ITEM: 51_000, Target.BOX: 51_000}
 
 
@@ -59,10 +59,12 @@ def run(
     failed: int = 0,
     skipped: int = 0,
     status: str = 'completed',
+    finished: bool = True,
 ) -> dict[str, Any]:
     return {
         'job_id': str(uuid.uuid4()),
         'job_status': status,
+        'finished_at': dt.datetime.now(dt.UTC) if finished else None,
         'docs_total': total,
         'docs_done': done,
         'docs_failed': failed,

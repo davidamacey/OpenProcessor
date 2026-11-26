@@ -60,7 +60,9 @@ TRANSITIONS: dict[Status, frozenset[Status]] = {
     Status.READY: frozenset({Status.RETIRING}),
     Status.RETIRING: frozenset({Status.RETIRED}),
     Status.FAILED: frozenset({Status.BUILDING, Status.RETIRED}),
-    Status.RETIRED: frozenset(),
+    # Only ``spaces.revive_space`` takes this move: a retired space is built again from nothing
+    # (same row, same key), never reused. The generic build refuses a retired space.
+    Status.RETIRED: frozenset({Status.PENDING}),
 }
 
 
