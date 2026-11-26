@@ -13,19 +13,16 @@ an exception; only a front that cannot answer at all raises
 
 from __future__ import annotations
 
-import posixpath
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from src.clients import photo_path
 from src.config.project_context import current_project_id, current_project_key
-from src.config.storage import store_is_bucket, store_s3_settings
 from src.core.exceptions import EngineUnavailableError
 from src.db.repos.photos import known_source_identifiers
 from src.db.session import async_session_factory, project_tx
 from src.domain.content_ref import PhotoFile
-from src.domain.storage_keys import INCOMING_ROOT
 from src.services.curation.bulk_ingest.object_store import ObjectRef
 from src.services.curation.ingest_models import (
     ERROR_KIND_EMPTY,
@@ -60,35 +57,6 @@ class ObjectIngestOutcome:
     duplicates: list[IngestResult] = field(default_factory=list)
     failed: list[IngestResult] = field(default_factory=list)
     batch: BatchIngestResult | None = None
-
-
-class StoreIncomingRefusedError(ValueError):
-    """An object reference names a direct upload waiting in the store's own bucket."""
-
-
-def refuse_store_incoming(refs: Sequence[ObjectRef]) -> None:
-    """Refuse a reference to the store's own bucket under ``incoming/``: only the finish route of a
-    direct upload may hand such an object to :func:`ingest_objects`. Without this, a deployment
-    that lists its store bucket in ``OP_S3_ALLOWED`` would let one project ingest another project's
-    pending upload.
-
-    Raises :class:`StoreIncomingRefusedError`; the message names no key.
-    """
-    if not store_is_bucket():
-        return
-    bucket = store_s3_settings().bucket
-    if any(ref.bucket == bucket and _under_incoming(ref.key) for ref in refs):
-        msg = (
-            f"an object under {INCOMING_ROOT}/ of the store's own bucket is a pending direct "
-            'upload: only its finish route ingests it'
-        )
-        raise StoreIncomingRefusedError(msg)
-
-
-def _under_incoming(key: str) -> bool:
-    # A server or proxy may resolve dot segments and a leading slash, so compare the resolved form.
-    resolved = posixpath.normpath(f'/{key}').lstrip('/')
-    return resolved == INCOMING_ROOT or resolved.startswith(f'{INCOMING_ROOT}/')
 
 
 def _extension(key: str) -> str:

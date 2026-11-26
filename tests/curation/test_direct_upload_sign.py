@@ -1,7 +1,7 @@
-"""Direct upload into the store's bucket: the sign route and the refusal of the store's own
-``incoming/`` prefix on ``/ingest/objects``.
+"""Direct upload into the store's bucket: the sign route (``POST /uploads/direct``).
 
-Signing needs no network, so the POST policies and part URLs are botocore's real ones; only the
+The refusal of the store's bucket on the routes that read by bucket and key is in
+``test_store_bucket_refused.py``. Signing needs no network, so the POST policies and part URLs are botocore's real ones; only the
 one store call (``create_multipart_upload``) is a ``Stubber`` response.
 """
 
@@ -23,19 +23,14 @@ from fastapi.testclient import TestClient
 
 from src.clients.s3_client import make_s3_client
 from src.config.storage import store_s3_settings
-from src.routers.curation import ingest_objects as ingest_objects_route
-from src.routers.curation._common import _registry_dep, router
+from src.routers.curation._common import router
 from src.services.curation import direct_upload as service
-from src.services.curation.object_ingest import ObjectIngestOutcome
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from src.services.curation.bulk_ingest.object_store import ObjectRef
-
-OBJECTS_URL = f'{SCOPED}/ingest/objects'
 SIGN_URL = f'{SCOPED}/uploads/direct'
 CONFIG_URL = f'{SCOPED}/ingest/config'
 STORE_BUCKET = 'photos'
@@ -353,84 +348,3 @@ def test_without_a_public_endpoint_the_store_client_signs() -> None:
     public = service._signing_client(settings, PUBLIC_ENDPOINT)
     assert public.meta.endpoint_url == PUBLIC_ENDPOINT
     assert public is not service.s3_client_for(settings)
-
-
-@pytest.fixture
-def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
-    """The references that reached ``ingest_objects`` (a fake: no front, no database)."""
-    calls: list[list[ObjectRef]] = []
-
-    async def fake_ingest(_service: object, refs: list[ObjectRef], **_kw: Any) -> Any:
-        calls.append(refs)
-        return ObjectIngestOutcome()
-
-    async def fake_service(_registry: object) -> object:
-        return object()
-
-    monkeypatch.setattr(ingest_objects_route, 'ingest_objects', fake_ingest)
-    monkeypatch.setattr(ingest_objects_route, 'get_ingest_service', fake_service)
-    return calls
-
-
-def _objects_client() -> TestClient:
-    app = curation_test_app(router)
-    app.dependency_overrides[_registry_dep] = object
-    return TestClient(app)
-
-
-def _post_object(bucket: str, key: str) -> Any:
-    return _objects_client().post(OBJECTS_URL, json={'items': [{'bucket': bucket, 'key': key}]})
-
-
-@pytest.mark.usefixtures('bucket_store')
-@pytest.mark.parametrize(
-    'key',
-    [
-        'incoming/other-slug/0123456789abcdef0123456789abcdef/0.jpg',
-        '/incoming/other-slug/0123456789abcdef0123456789abcdef/0.jpg',
-        'x/../incoming/other-slug/0123456789abcdef0123456789abcdef/0.jpg',
-    ],
-)
-def test_a_pending_upload_of_the_store_bucket_is_refused(
-    monkeypatch: pytest.MonkeyPatch, ingested: list[list[ObjectRef]], key: str
-) -> None:
-    # The operator listed the store's bucket as a source: the refusal still holds.
-    monkeypatch.setenv('OP_S3_ALLOWED', STORE_BUCKET)
-    resp = _post_object(STORE_BUCKET, key)
-    assert resp.status_code == 422, resp.text
-    assert resp.json()['detail']['error'] == 'store_incoming_refused'
-    assert key not in resp.text
-    assert ingested == []
-
-
-@pytest.mark.usefixtures('bucket_store')
-def test_the_same_key_in_another_bucket_goes_to_the_allow_list(
-    monkeypatch: pytest.MonkeyPatch, ingested: list[list[ObjectRef]]
-) -> None:
-    key = 'incoming/other-slug/0123456789abcdef0123456789abcdef/0.jpg'
-    monkeypatch.setenv('OP_S3_ALLOWED', STORE_BUCKET)
-    resp = _post_object('imgs', key)
-    assert resp.status_code == 422, resp.text
-    assert resp.json()['detail']['error'] == 's3_not_allowed'
-
-    monkeypatch.setenv('OP_S3_ALLOWED', 'imgs')
-    assert _post_object('imgs', key).status_code == 200
-    assert [(r.bucket, r.key) for r in ingested[0]] == [('imgs', key)]
-
-
-@pytest.mark.usefixtures('bucket_store')
-def test_other_keys_of_the_store_bucket_go_to_the_allow_list(
-    monkeypatch: pytest.MonkeyPatch, ingested: list[list[ObjectRef]]
-) -> None:
-    monkeypatch.setenv('OP_S3_ALLOWED', STORE_BUCKET)
-    assert _post_object(STORE_BUCKET, 'incomingx/a.jpg').status_code == 200
-    assert len(ingested) == 1
-
-
-def test_a_local_store_has_no_bucket_to_refuse(
-    monkeypatch: pytest.MonkeyPatch, ingested: list[list[ObjectRef]]
-) -> None:
-    monkeypatch.setenv('OP_STORAGE_URL', 'file:///data/store')
-    monkeypatch.setenv('OP_S3_ALLOWED', STORE_BUCKET)
-    assert _post_object(STORE_BUCKET, 'incoming/a/b/0.jpg').status_code == 200
-    assert len(ingested) == 1

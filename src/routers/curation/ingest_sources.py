@@ -19,7 +19,7 @@ from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._ingest_bulk_models import BulkIngestRequest, BulkIngestRun
 from src.routers.curation._ingest_bulk_wire import run_wire, slug
@@ -116,7 +116,7 @@ def check_definition(source: IngestSource) -> None:
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc), project=slug()) from None
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc), project=slug()) from None
+        raise s3_refused(exc, project=slug()) from None
     except InvalidSourceDefinitionError as exc:
         raise api_error(422, 'ingest_source_invalid', str(exc), project=slug()) from None
 

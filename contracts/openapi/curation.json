@@ -9992,7 +9992,7 @@
               "bulk_ingest_invalid_source",
               "s3_not_configured",
               "s3_not_allowed",
-              "store_incoming_refused",
+              "store_bucket_refused",
               "direct_upload_off",
               "invalid_s3_event",
               "ingest_source_not_found",

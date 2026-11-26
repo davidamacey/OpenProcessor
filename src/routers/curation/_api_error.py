@@ -14,12 +14,25 @@ from typing import Any
 from fastapi import HTTPException
 
 from src.schemas.curation.config_common import ActiveRef, ErrorCode, error_body
+from src.services.curation.bulk_ingest.object_store import (
+    S3NotAllowedError,
+    StoreBucketRefusedError,
+)
 
 
 def api_error(status: int, code: ErrorCode, message: str, **fields: Any) -> HTTPException:
     """Build ``HTTPException(status, {"detail": ConfigErrorDetail})`` with only the
     top-level fields the code carries."""
     return HTTPException(status_code=status, detail=error_body(code, message, **fields))
+
+
+def s3_refused(exc: S3NotAllowedError, **fields: Any) -> HTTPException:
+    """The 422 for a bucket or key the allow list refuses: ``store_bucket_refused`` for the
+    store's own bucket, else ``s3_not_allowed``."""
+    code: ErrorCode = (
+        'store_bucket_refused' if isinstance(exc, StoreBucketRefusedError) else 's3_not_allowed'
+    )
+    return api_error(422, code, str(exc), **fields)
 
 
 def active_conflict_error(what: str, current: dict[str, Any] | None) -> HTTPException:

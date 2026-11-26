@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
 from src.routers._errors import server_error
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
@@ -42,11 +42,7 @@ from src.services.curation.bulk_ingest.object_store import (
     get_object_store,
 )
 from src.services.curation.ingest_service_factory import get_ingest_service
-from src.services.curation.object_ingest import (
-    StoreIncomingRefusedError,
-    ingest_objects,
-    refuse_store_incoming,
-)
+from src.services.curation.object_ingest import ingest_objects
 
 
 def _s3_config() -> S3Config:
@@ -64,7 +60,7 @@ def _check_allowed(config: S3Config, bucket: str, key: str) -> None:
     try:
         config.check(bucket, key)
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc)) from None
+        raise s3_refused(exc) from None
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc)) from None
 
@@ -87,15 +83,10 @@ async def curation_ingest_objects(
                 f'{cfg.upload_max_images_per_request}'
             ),
         )
-    refs = [ObjectRef(i.bucket, i.key, i.etag.strip('"'), i.version_id, i.size) for i in body.items]
-    try:
-        # A thread: the store's settings read its credential files.
-        await asyncio.to_thread(refuse_store_incoming, refs)
-    except StoreIncomingRefusedError as exc:
-        raise api_error(422, 'store_incoming_refused', str(exc)) from None
-    for ref in refs:
-        _check_allowed(s3, ref.bucket, ref.key)
+    for item in body.items:
+        _check_allowed(s3, item.bucket, item.key)
     service = await get_ingest_service(registry)
+    refs = [ObjectRef(i.bucket, i.key, i.etag.strip('"'), i.version_id, i.size) for i in body.items]
     outcome = await ingest_objects(
         service,
         refs,
