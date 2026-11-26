@@ -41,7 +41,7 @@ class _Paginator:
     def paginate(self, *, Bucket: str, Prefix: str = '', Delimiter: str = '') -> Any:
         keys = sorted(k for k in self._client.objects if k.startswith(Prefix))
         if not Delimiter:
-            yield {'Contents': [{'Key': k, 'Size': 1} for k in keys]}
+            yield {'Contents': [{'Key': k, 'Size': len(self._client.objects[k])} for k in keys]}
             return
         folders = {
             k[: len(Prefix) + k[len(Prefix) :].index(Delimiter) + 1]

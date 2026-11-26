@@ -36,6 +36,25 @@ def remove_inside(path: Path) -> None:
         resolved.unlink(missing_ok=True)
 
 
+class ScratchSpaceError(OSError):
+    """The scratch volume has too little free space for a download: refused before it starts."""
+
+
+def require_free_space(folder: Path, needed_bytes: int, *, margin: float = 1.1) -> None:
+    """Refuse when the volume of ``folder`` has less than ``needed_bytes * margin`` free.
+
+    Raises:
+        ScratchSpaceError: names the bytes needed (with the margin) and the bytes free.
+    """
+    free = shutil.disk_usage(folder).free
+    needed = int(needed_bytes * margin)
+    if needed > free:
+        raise ScratchSpaceError(
+            f'not enough free space on the scratch volume: the download needs {needed:,} bytes '
+            f'(its size plus {round((margin - 1) * 100)}%), {free:,} are free'
+        )
+
+
 JOBS_DIR = 'jobs'
 
 

@@ -129,6 +129,20 @@ def test_fetch_tree_skips_the_named_top_folders(tmp_path: Path, scratch: Path) -
     assert f'{PREFIX}/images/train/0.jpg' not in client.downloads
 
 
+def test_tree_size_sums_the_listing_without_reading_an_object(scratch: Path) -> None:
+    client = FakeBucketClient()
+    client.put(f'{PREFIX}/manifest.json', b'12345')
+    client.put(f'{PREFIX}/labels/train/a.txt', b'123')
+    client.put(f'{PREFIX}/images/train/a.jpg', b'x' * 100)
+    client.put('projects/7/derived/exports/other/manifest.json', b'x' * 999)
+    store = S3Store(client, 'photos', scratch)
+
+    assert store.tree_size(PREFIX) == 108
+    assert store.tree_size(PREFIX, skip=('images',)) == 8
+    assert client.downloads == []
+    assert client.names('get_object') == []
+
+
 def test_fetch_tree_with_everything_skipped_is_not_an_empty_folder(scratch: Path) -> None:
     client = FakeBucketClient()
     client.objects[f'{PREFIX}/images/train/0.jpg'] = b'jpeg'

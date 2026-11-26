@@ -137,6 +137,7 @@ COPY --chown=appuser:appuser docker/trainer/*.py ./
 COPY --chown=appuser:appuser src/tasks/__init__.py ./src/tasks/__init__.py
 COPY --chown=appuser:appuser src/tasks/runtime/ ./src/tasks/runtime/
 COPY --chown=appuser:appuser src/clients/__init__.py ./src/clients/__init__.py
+COPY --chown=appuser:appuser src/clients/s3_client.py ./src/clients/s3_client.py
 COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
 COPY --chown=appuser:appuser src/db/ ./src/db/
 COPY --chown=appuser:appuser src/config/ ./src/config/

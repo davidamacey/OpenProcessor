@@ -232,6 +232,14 @@ class RootedStore:
             raise ValueError(f'{prefix!r} is in a local root: use local_path, not fetch_tree')
         return store.fetch_tree(rel, dest_dir, skip)
 
+    def tree_size(self, prefix: str, skip: Collection[str] = ()) -> int:
+        """The bytes :meth:`fetch_tree` of ``prefix`` would download, from the bucket's listing."""
+        prefix = prefix.removesuffix('/')
+        store, rel = self._route(prefix)
+        if not isinstance(store, S3Store):
+            raise ValueError(f'{prefix!r} is in a local root: nothing is downloaded from it')
+        return store.tree_size(rel, skip)
+
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
     if paths.s3 is not None and paths.store is not None:

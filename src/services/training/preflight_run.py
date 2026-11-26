@@ -18,6 +18,7 @@ from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.export_fetch import readable_export
+from src.services.curation.export_manifest import ExportManifestUnreadableError
 from src.services.curation.export_readiness import (
     export_class_split_check,
     export_size_check,
@@ -30,7 +31,6 @@ from src.services.training.augmentation_presets import PRESET_IDS
 from src.services.training.preflight_checks import (
     MIN_FREE_DISK_GB,
     SINGLE_CLASS_DATASET_KINDS,
-    ExportManifestUnreadableError,
     PreflightCheck,
     PreflightReport,
     append_label_scan_checks,

@@ -55,6 +55,11 @@ structlog==26.1.0
 # src/db/pool_metrics.py (imported by the job runtime's engine) exposes pool histograms with it.
 prometheus-client==0.26.0
 
+# src/clients/storage/s3.py (the object store a run reads its export from): the same pins as the
+# api image (requirements.txt).
+boto3==1.43.125
+botocore==1.43.125
+
 # src/tasks/runtime/context.py retries with it.
 tenacity==9.2.1
 

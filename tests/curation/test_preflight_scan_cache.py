@@ -48,6 +48,31 @@ def test_a_different_class_filter_is_not_served_from_the_cache(export_dir: Path)
     assert everything.empty_label_images == 0
 
 
+def test_a_copy_of_the_same_export_in_another_folder_hits_the_cache(
+    export_dir: Path, tmp_path: Path
+) -> None:
+    """With a bucket store every preflight reads a fresh scratch copy of the same export."""
+    import shutil
+
+    first = scan_export_labels(export_dir)
+    copy = tmp_path / 'scratch-copy'
+    shutil.copytree(export_dir, copy)
+
+    assert scan_export_labels(copy) is first
+    assert len(preflight_scan._scan_cache) == 1
+
+
+def test_the_cache_is_bounded_and_drops_the_oldest_entry(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preflight_scan, 'SCAN_CACHE_MAX', 3)
+    for dense in range(5):
+        scan_export_labels(export_dir, include_classes=[10 * (dense + 1)])
+
+    assert len(preflight_scan._scan_cache) == 3
+    assert [key[1] for key in preflight_scan._scan_cache] == [(30,), (40,), (50,)]
+
+
 def test_the_same_filter_in_any_order_reuses_the_cached_scan(export_dir: Path) -> None:
     first = scan_export_labels(export_dir, include_classes=[20, 10])
     assert scan_export_labels(export_dir, include_classes=[10, 20]) is first
