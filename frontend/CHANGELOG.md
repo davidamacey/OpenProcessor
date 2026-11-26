@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The photo viewer's filmstrip fills its whole width: it holds as many tiles as fit (measured), with the open photo in the middle and the same number of neighbours each side, instead of seven tiles in the corner. At the first or last photo, empty slots keep the open tile centred. On a phone it holds fewer tiles, still centred.
 - Settings, System status: the Disk space chip follows the served level (green OK, amber Low, red Critical) instead of showing OK while the detail says "low". A labelling model (VLM) that is not set up shows a neutral "Not set up" with a hint that it is needed only for labelling in projects; "Not reachable" stays for a configured endpoint that does not answer.
 
 ### Changed

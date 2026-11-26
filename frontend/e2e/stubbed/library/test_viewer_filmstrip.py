@@ -34,10 +34,28 @@ def _expect_open(page: Page, app_url: str, first: str, index: int) -> None:
     current = page.locator('[data-testid="filmstrip-item"][aria-current="true"]')
     expect(current).to_have_count(1)
     expect(current).to_have_attribute('aria-label', f'Open photo {index + 1:,} of {TOTAL}')
-    # the strip is the photos around it, three each way, in the served order
+    # the strip is the photos around it, in the served order, the open one in the middle
     for offset in range(-3, 4):
         expect(_tile(page, index + offset)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('filmstrip-item')).to_have_count(7)
+    _expect_full_width_and_centred(page)
+
+
+def _expect_full_width_and_centred(page: Page) -> None:
+    """The strip holds as many tiles as its width fits, and the open tile is within one tile of
+    the middle of the strip."""
+    strip = page.get_by_test_id('filmstrip')
+    expect(page.get_by_test_id('filmstrip-item')).not_to_have_count(7, timeout=ACTION_TIMEOUT_MS)
+    box = strip.bounding_box()
+    current = page.locator('[data-testid="filmstrip-item"][aria-current="true"]').bounding_box()
+    assert box and current
+    tile = current['width']
+    last = page.get_by_test_id('filmstrip-item').last.bounding_box()
+    first = page.get_by_test_id('filmstrip-item').first.bounding_box()
+    assert first and last
+    # the real tiles span nearly the whole strip (a few empty slots at most at an end of the list)
+    assert last['x'] + last['width'] - first['x'] > box['width'] - 2 * (tile + 8)
+    middle = box['x'] + box['width'] / 2
+    assert abs(current['x'] + tile / 2 - middle) <= tile + 8, (current, box)
 
 
 def _open(stub, page, app_url, index):
@@ -141,7 +159,13 @@ def test_recently_added_asks_for_the_added_order(stub, page, app_url):
 
 def test_the_first_photo_has_no_tiles_before_it(stub, page, app_url):
     first = _open(stub, page, app_url, 0)
-    expect(page.get_by_test_id('filmstrip-item')).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
+    expect(_tile(page, 3)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(_tile(page, 0)).to_be_visible()
+    # nothing is faked before the first photo: empty slots keep it in the middle
+    expect(page.get_by_test_id('filmstrip-pad').first).to_be_attached()
+    expect(page.locator('[data-testid="filmstrip-item"]').first).to_have_attribute(
+        'aria-current', 'true'
+    )
     _tile(page, 3).click()
     expect(page.get_by_test_id('viewer-position')).to_have_text(f'4 of {TOTAL}')
     expect(page).to_have_url(f'{app_url}{LIBRARY_URL}/photo/{photo_id(first, 3)}')
