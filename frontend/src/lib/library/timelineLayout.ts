@@ -168,6 +168,25 @@ export function anchorShift(
 }
 
 /**
+ * The scroll position that brings a photo's tile back: `monthTop` is where its month starts,
+ * `box` its tile in the month's body. With `offset` the tile's top lands that far below the top
+ * of the screen (where it was when it was opened); without, the tile sits in the middle of the
+ * screen. Never past either end of the page.
+ */
+export function anchorScrollTop(
+  monthTop: number,
+  box: Box,
+  viewport: number,
+  pageHeight: number,
+  offset: number | null,
+): number {
+  const tileTop = monthTop + SECTION_HEADER + box.top;
+  const wanted =
+    offset === null ? tileTop - (viewport - box.height) / 2 : tileTop - offset;
+  return Math.round(Math.min(Math.max(0, wanted), Math.max(0, pageHeight - viewport)));
+}
+
+/**
  * `layoutPhotos` remembered per month, so a month is laid out again only when the grid width or
  * its photos (the same array) change. Not reactive on purpose: the grid calls it inside its own
  * derived values.

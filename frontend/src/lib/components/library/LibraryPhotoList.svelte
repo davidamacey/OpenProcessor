@@ -10,8 +10,9 @@
    * filter chips, what an empty list says and, while something is selected, the acts that
    * belong to this list alone (`selectionActs`).
    */
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import FilterBar from '$components/library/FilterBar.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
@@ -28,12 +29,14 @@
     PhotoTile as Tile,
     LibrarySelection as WireSelection,
   } from '$contracts/ts/libraryWire';
-  import type { TimelineOrder } from '$lib/api_library';
+  import { getTimelineLocate, type TimelineOrder } from '$lib/api_library';
   import { pluralTotal } from '$lib/format/count';
   import { barClearance } from '$lib/library/barClearance.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
+  import { rememberOpened, takeAnchor } from '$lib/library/gridAnchor';
   import { LibrarySelection, type PhotoRef } from '$lib/library/librarySelection.svelte';
+  import { libraryPathOf } from '$lib/library/libraryUrl';
   import { TimelineStore } from '$lib/library/timelineStore.svelte';
   import { photoHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -89,16 +92,56 @@
     scrollTop = scroller.scrollTop;
   }
 
+  // Where the grid scrolls to on the way back from the viewer: the photo it was showing (the one
+  // opened, or one stepped to). See `$lib/library/gridAnchor`.
+  const listKey = (): string => page.url.pathname + page.url.search;
+  let restore = $state<{ imageId: string; month: string; offset: number | null } | null>(
+    null,
+  );
+  afterNavigate(({ from }) => {
+    // Taken on every arrival so a record never outlives the visit it was made for.
+    const anchor = takeAnchor(listKey());
+    const fromViewer =
+      from?.url && libraryPathOf(from.url.pathname)?.startsWith('/library/photo/');
+    if (!anchor || !fromViewer) return;
+    if (anchor.month !== null) {
+      restore = { imageId: anchor.imageId, month: anchor.month, offset: anchor.offset };
+      return;
+    }
+    // A photo stepped to in the viewer: the server says which month it is in.
+    getTimelineLocate({ ...filter, image_id: anchor.imageId, granularity: 'month' }).then(
+      (where) =>
+        (restore = { imageId: anchor.imageId, month: where.bucket, offset: null }),
+      () => {
+        // A photo that left the list (trashed in the viewer): the grid opens at the top.
+      },
+    );
+  });
+
   // The viewer walks this list: its arrows and filmstrip are the neighbours in the same filter.
-  function open(photo: Tile): void {
+  function open(photo: Tile, month: string): void {
+    const tileTop = tileEl(photo.image_id)?.getBoundingClientRect().top;
+    const gridTop = scroller?.getBoundingClientRect().top;
+    rememberOpened({
+      listKey: listKey(),
+      imageId: photo.image_id,
+      month,
+      offset: tileTop === undefined || gridTop === undefined ? 0 : tileTop - gridTop,
+    });
     void goto(resolve(photoHref(photo.image_id, { context: 'timeline', filter }) as '/'));
+  }
+
+  function tileEl(id: string): HTMLElement | null {
+    return (
+      scroller?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`) ?? null
+    );
   }
 
   function press(photo: Tile, month: string, e: MouseEvent): void {
     const ref = { id: photo.image_id, month };
     if (e.shiftKey) selection.extendTo(ref);
     else if (e.ctrlKey || e.metaKey || !selection.empty) selection.toggle(ref);
-    else open(photo);
+    else open(photo, month);
   }
 
   function check(photo: Tile, month: string, e: MouseEvent): void {
@@ -225,6 +268,8 @@
         bind:offsets
         bind:scrollTop
         bind:viewport
+        {restore}
+        onrestored={() => (restore = null)}
         onextend={extend}
         endSpace={barClearance.height}
       >
