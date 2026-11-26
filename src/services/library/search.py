@@ -30,6 +30,7 @@ from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
 from src.domain.embedding_spaces import Target
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import Total
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
@@ -59,7 +60,6 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import FilterScope
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
-    from src.domain.library_filter import LibraryFilterSpec
     from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile, SearchTerms
     from src.schemas.curation.library_search import SearchQuery, SuggestQuery
     from src.services.curation.semantic_search_run import QueryVector
@@ -217,14 +217,17 @@ async def search_library(
     session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
 ) -> LibrarySearch:
     """One page of the search ``q``: the photos of the filter ranked by words and meaning, or like
-    the example photo; no photos when there is neither (the filter is still checked).
+    the example photo. With neither, the photos the filter selects, newest taken first (the
+    timeline's list and cursor, score 0.0); no photos when there is no filter either.
 
     Raises 400 (``ValueError``) for a query with both words and an example photo, a malformed filter
     value (a person id included) or cursor.
     """
     f = timeline.filter_of(q)
-    start = _start(q.cursor)
     words, space, vector = await _prepare(q, encoder)
+    if space is None and f != LibraryFilterSpec():
+        return await _listed(session, project_id, f, q)
+    start = _start(q.cursor)
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
         found = await _ranked_in(session, scope, project_id, f, q, (words, space, vector))
@@ -233,6 +236,27 @@ async def search_library(
         ranked, echo = found
         tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
     return _answer(ranked, tiles, start, q.limit, echo)
+
+
+async def _listed(
+    session: AsyncSession, project_id: uuid.UUID, f: LibraryFilterSpec, q: SearchQuery
+) -> LibrarySearch:
+    """The filter-only search: one page of the timeline list of ``f`` (the grid's own statement)."""
+    spec = query.ListSpec(f)
+    async with project_tx(session, project_id):
+        scope = await timeline.scope_for(session, project_id, f)
+        built = query.build(scope, spec)
+        total = query.carried_total(q.cursor, built.sort.sort_id)
+        if total is None:
+            total = await query.count(session, scope, spec)
+        page = await query.page_keys(
+            session, scope, spec, cursor=q.cursor, limit=q.limit, carry=total.as_wire()
+        )
+        tiles = await keyed_tiles_for(session, scope, page.photo_keys)
+    photos = [SearchTile(**tile.model_dump(), score=0.0) for _key, tile in tiles]
+    return LibrarySearch(
+        photos=photos, next_cursor=page.next_cursor, query_echo='', **total.as_wire()
+    )
 
 
 async def search_neighbours(
@@ -254,6 +278,10 @@ async def search_neighbours(
     """
     f = timeline.filter_of(q)
     words, space, vector = await _prepare(q, encoder)
+    if space is None and f != LibraryFilterSpec():
+        return await timeline.neighbours(
+            session, project_id, image_id, q.model_copy(update={'context': 'timeline'})
+        )
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
         own = await timeline.photo_key(session, project_id, image_id)

@@ -104,6 +104,9 @@ def test_a_town_opens_its_photos_and_has_no_places_inside(stub, page, app_url):
     expect(cascais.get_by_test_id('place-open').locator('img')).to_have_count(0)
     cascais.get_by_test_id('place-open').click()
     expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/search\?place=locality%3A2267094$'))
+    # a filter-only search lists the photos the place holds (no words, so no echo line)
+    expect(page.get_by_test_id('photo-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('search-echo')).to_have_count(0)
 
 
 def test_a_card_is_one_link_and_a_place_with_places_inside_offers_its_photos_on_its_page(

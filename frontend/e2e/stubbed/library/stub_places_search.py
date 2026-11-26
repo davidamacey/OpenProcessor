@@ -395,12 +395,11 @@ def serve_search(
         start = int(query.get('cursor', ['0'])[0])
         end = min(count, start + page_size)
         photos = [search_tile(i) for i in range(start, end)]
-        echo = q or 'the filters you picked'
         return {
             **_counted(photos, str(end) if end < count else None, total=count),
             'total_capped': capped,
             'photos': photos,
-            'query_echo': echo,
+            'query_echo': q,  # the server's echo of a filter-only search is empty
         }
 
     def suggest(request: Any, _m: Any) -> dict[str, Any]:

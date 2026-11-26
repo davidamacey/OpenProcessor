@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { filterTerms } from '$lib/library/facets';
 import { searchStateOf, searchQueryOf } from '$lib/library/searchUrl';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
 const url = (search: string) => new URL(`http://x/p/holiday/library/search${search}`);
+
+describe('a filter-only search address (a Places card or a map cell)', () => {
+  it.each(['?place=locality%3A2267094', '?bbox=-9.2,38.6,-9,38.8'])(
+    '%s has no words and one filter term, so the screen runs the search',
+    (search) => {
+      const state = searchStateOf(url(search));
+      expect(state.q).toBe('');
+      expect(filterTerms(state.filter, () => undefined)).toHaveLength(1);
+    },
+  );
+});
 
 describe('the search address', () => {
   it('reads nothing as an empty search', () => {
