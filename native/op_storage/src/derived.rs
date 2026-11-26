@@ -22,6 +22,7 @@ use crate::durable::Durable;
 use crate::erase;
 use crate::error::StorageError;
 use crate::keys::{Root, StorageKey};
+use crate::originals::{ByteRange, StoredStream, head_size, open_stream};
 
 /// The setting for the byte cap of the derived-file cache (network stores only; 0 turns it off).
 pub const CACHE_MAX_BYTES_KEY: &str = "OP_STORAGE_CACHE_MAX_BYTES";
@@ -183,6 +184,35 @@ impl Derived {
                 Err(e)
             }
         }
+    }
+
+    /// Stream a derived file, or one byte range of it, without reading it whole and past the disk
+    /// cache (a big export or a video is never cached). `Range` and the sizes are the store's:
+    /// see [`crate::originals::stream`].
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Refused`] when `key` is not a derived file's key,
+    /// [`StorageError::NotFound`] when there is none, [`StorageError::RangeNotSatisfiable`] when no
+    /// byte of the file is in `range`, [`StorageError::Store`] when the store fails.
+    pub async fn stream(
+        &self,
+        key: &StorageKey,
+        range: Option<ByteRange>,
+    ) -> Result<StoredStream, StorageError> {
+        check_derived(key, OBJECT_SEGMENTS)?;
+        open_stream(self.durable.store().as_ref(), key.as_path(), range).await
+    }
+
+    /// The size of a derived file: one `head`, past the disk cache.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Refused`] when `key` is not a derived file's key,
+    /// [`StorageError::NotFound`] when there is none, [`StorageError::Store`] when the store fails.
+    pub async fn head(&self, key: &StorageKey) -> Result<u64, StorageError> {
+        check_derived(key, OBJECT_SEGMENTS)?;
+        head_size(self.durable.store().as_ref(), key.as_path()).await
     }
 
     /// Delete one derived file. A file that is already gone is not an error. This host's cached
