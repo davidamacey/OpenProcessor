@@ -25,8 +25,24 @@ API = '/curation'
 WORKSPACE_URL = '/p/default/workspace?view=gallery'
 
 
+def _serve_dashboard(stub: Any) -> None:
+    """The reads a workspace's dashboard makes on landing: a test that ends on `/dashboard` must
+    answer them, or the ones that arrive before the page closes are unhandled and fail the test."""
+    stub.on('GET', r'/stats/classes(\?|$)', {'classes': []})
+    stub.on(
+        'GET',
+        r'/stats/dataset(\?|$)',
+        {'total_crops': 0, 'validated': 0, 'test_holdout': 0, 'by_source': {}},
+    )
+    stub.on(
+        'GET', r'/test_holdout/stats(\?|$)', {'total': 0, 'by_class': [], 'min_test_per_class': 5}
+    )
+    stub.on('GET', r'/crops(\?|$)', {'total': 0, 'next_cursor': None, 'limit': 60, 'crops': []})
+
+
 def _serve(stub: Any, libraries: tuple[str, ...] = (LIBRARY_SLUG,)) -> None:
     serve_gallery(stub, [])
+    _serve_dashboard(stub)
     # the last handler that matches answers: the library's own reads come first, then the list
     serve_library(stub)
     rows = [
@@ -139,6 +155,7 @@ def test_picking_a_workspace_from_a_library_lands_on_the_workspace_home(stub, pa
     expect(page.get_by_test_id('project-switcher-menu')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('project-option-cars').click()
     page.wait_for_url(re.compile(r'/p/cars/dashboard'), timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('heading', name='Dashboard')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_text('This project is not a photo library')).to_have_count(0)
 
 

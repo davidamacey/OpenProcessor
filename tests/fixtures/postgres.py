@@ -499,6 +499,22 @@ def pg(request: pytest.FixtureRequest, pg_server: PgServer) -> Iterator[PgDataba
         finally:
             _PROTECTED.pop(seeded, None)
         return
+    yield from _database_copy(request)
+
+
+@pytest.fixture
+def pg_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
+    """A fresh copy of the migrated template for ONE test.
+
+    For a test that changes what is in the database at a level other tests of its module must not see
+    (it creates tables with fixed names, restores a dump over the database): the module's ``pg`` is
+    shared by every test of the file, so a second such test finds the first one's objects. It is
+    the template's own copy (never the gate's seeded database).
+    """
+    yield from _database_copy(request)
+
+
+def _database_copy(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     server, template, secrets = request.getfixturevalue('_pg_template')
     worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
     name = f'op_t_{_RUN_ID}_{worker}_{next(_counter)}'

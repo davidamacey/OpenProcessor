@@ -2676,8 +2676,80 @@ print_gpu_plan() {
     done < <(printf '%s\n' "$plan" | grep '^warn=' || true)
 }
 
+# _df_row <path> -> "<filesystem>|<mount point>|<free KiB>" of the filesystem that holds <path>
+_df_row() {
+    df -Pk "$1" 2>/dev/null | awk 'NR==2 { print $1 "|" $6 "|" $4 }'
+}
+
+# disk_preflight "<tiers, space separated>" -- refuses (unless --force) when the disk cannot hold the
+# install, and says which disk. Container images are pulled into Docker's data root; models, data and
+# caches (the headroom) live under the install dir. On one filesystem the two add up; on two, each
+# is checked on its own. An upgrade already holds its models, data and caches under the install dir:
+# on a shared filesystem only the growth needs room, never less than the headroom. It changes
+# nothing, and an upgrade runs it before the backup and the file switch, so a refusal leaves the
+# install as it was.
+disk_preflight() {
+    # shellcheck disable=SC2034  # read by _has_tier
+    local SELECTED_TIERS="$1"
+    local image_gb=47 headroom=20 present=0 estimate need
+    _has_tier curation && image_gb=$((image_gb + 5))
+    _has_tier segmenter && image_gb=$((image_gb + 11))
+    _has_tier vlm && image_gb=$((image_gb + 34))
+    _has_tier trainer && image_gb=$((image_gb + 29))
+    estimate=$((image_gb + headroom))
+    [[ "$DIR_STATE" == owned ]] && present="$(installed_gb "$OP_REAL_DIR")"
+
+    # The target filesystem, not the dry run's scratch copy: the nearest
+    # existing ancestor of the real install dir (it may not exist yet).
+    local df_target="$OP_REAL_DIR" root row_dir row_root=""
+    while [[ ! -e "$df_target" && "$df_target" != / ]]; do df_target="$(dirname -- "$df_target")"; done
+    row_dir="$(_df_row "$df_target")"
+    root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+    [[ -n "$root" ]] && row_root="$(_df_row "$root")"
+    local free_dir="${row_dir##*|}" free_root="${row_root##*|}"
+    if ! [[ "$free_dir" =~ ^[0-9]+$ ]]; then
+        log_warn "could not check free disk space on ${df_target}"
+        return 0
+    fi
+    free_dir=$((free_dir / 1024 / 1024))
+    local shared=1
+    if [[ "$free_root" =~ ^[0-9]+$ ]]; then
+        free_root=$((free_root / 1024 / 1024))
+        [[ "${row_dir%|*}" == "${row_root%|*}" ]] || shared=0
+    else
+        log_warn "could not check free disk space on Docker's data root; counting the images against ${OP_REAL_DIR}'s filesystem"
+    fi
+
+    local problem=""
+    if (( shared )); then
+        need=$estimate
+        if [[ "$DIR_STATE" == owned ]]; then
+            need=$((estimate - present))
+            (( need < headroom )) && need=$headroom
+        fi
+        if (( free_dir < need )); then
+            local how=""
+            [[ "$DIR_STATE" == owned ]] && how=" (estimate ${estimate} GB, already installed ${present} GB)"
+            problem="need ~${need} GB free on ${OP_REAL_DIR}'s filesystem${how}, have ${free_dir} GB"
+        fi
+    else
+        if (( free_root < image_gb )); then
+            problem="need ~${image_gb} GB free for the images in Docker's data root ${root}, have ${free_root} GB"
+        fi
+        if (( free_dir < headroom )); then
+            problem="${problem:+${problem}; }need ~${headroom} GB free on ${OP_REAL_DIR}'s filesystem for models, data and caches, have ${free_dir} GB"
+        fi
+    fi
+    [[ -z "$problem" ]] && return 0
+    if [[ "$OP_FORCE" == 1 ]]; then
+        log_warn "${problem} (continuing: --force)"
+        return 0
+    fi
+    die "${problem} (use --force to try anyway)"
+}
+
 do_install() {
-    local mode="$1" existing=0 plan rec tiers_arg="" KEPT_GPU_PLAN=0
+    local mode="$1" existing=0 plan rec tiers_arg="" KEPT_GPU_PLAN=0 disk_checked=0
     if [[ -f "$STATE_FILE" ]]; then
         require_owned_install
         [[ -n "$(state_get version || true)" ]] && existing=1
@@ -2766,6 +2838,14 @@ do_install() {
     local prev
     prev="$(state_get version || true)"
     if (( existing )); then refuse_pre_070 "$prev" "$INSTALL_REF"; fi
+    # An upgrade's tiers are the installed ones (or --tiers), so its disk is known now: refuse here,
+    # before the consent prompt, the backup, the file switch and the stop of the running services.
+    # A new install learns its tiers from the GPU plan and checks below.
+    if (( existing )) && [[ -n "$OP_TIERS" ]]; then
+        tiers_validate "$OP_TIERS" || exit "$EXIT_USAGE"
+        disk_preflight "$(tiers_close_dependencies "$OP_TIERS")"
+        disk_checked=1
+    fi
     if (( existing )) && [[ -n "$prev" && "$prev" != "$INSTALL_REF" && "$mode" != repair ]]; then
         log_info "upgrade: $(_short_ref "$prev") -> $(_short_ref "$INSTALL_REF")"
         require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
@@ -3003,41 +3083,8 @@ do_install() {
     state_write
 
     # --- disk -----------------------------------------------------------------
-    local need=47 free_kib root
-    _has_tier curation && need=$((need + 5))
-    _has_tier segmenter && need=$((need + 11))
-    _has_tier vlm && need=$((need + 34))
-    _has_tier trainer && need=$((need + 29))
-    local estimate headroom=20 present=0
-    need=$((need + headroom))
-    estimate=$need
-    # An upgrade already holds its models, data and caches on this filesystem: only the
-    # growth needs room, never less than the headroom.
-    if [[ "$DIR_STATE" == owned ]]; then
-        present="$(installed_gb "$OP_REAL_DIR")"
-        need=$((estimate - present))
-        (( need < headroom )) && need=$headroom
-    fi
-    # The target filesystem, not the dry run's scratch copy: the nearest
-    # existing ancestor of the real install dir (it may not exist yet).
-    local df_target="$OP_REAL_DIR"
-    while [[ ! -e "$df_target" && "$df_target" != / ]]; do df_target="$(dirname -- "$df_target")"; done
-    free_kib="$(df -Pk "$df_target" 2>/dev/null | awk 'NR==2 { print $4 }')" || free_kib=""
-    root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
-    if [[ "$free_kib" =~ ^[0-9]+$ ]]; then
-        if (( free_kib / 1024 / 1024 < need )) && [[ "$OP_FORCE" != 1 ]]; then
-            local how=""
-            [[ "$DIR_STATE" == owned ]] && how=" (estimate ${estimate} GB, already installed ${present} GB)"
-            die "need ~${need} GB free on ${OP_REAL_DIR}'s filesystem${how}, have $(( free_kib / 1024 / 1024 )) GB (use --force to try anyway)"
-        fi
-    else
-        log_warn "could not check free disk space on ${df_target}"
-    fi
-    if [[ -n "$root" ]] && free_kib="$(df -Pk "$root" 2>/dev/null | awk 'NR==2 { print $4 }')" && [[ "$free_kib" =~ ^[0-9]+$ ]]; then
-        (( free_kib / 1024 / 1024 < need )) && log_warn "Docker's data root ${root} has $(( free_kib / 1024 / 1024 )) GB free; images need ~${need} GB"
-    else
-        log_warn "could not check free disk space on Docker's data root"
-    fi
+    # An upgrade checked it before it changed anything (above).
+    (( disk_checked )) || disk_preflight "$SELECTED_TIERS"
 
     # The databases wait on the disk for every commit: say so when it spins.
     storage_check_data_location "$OP_DIR"
