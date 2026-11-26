@@ -25,7 +25,7 @@ make up-monitoring
 | `node-exporter` | none | | Host CPU, memory and load metrics. |
 | `dcgm-exporter` | none | | NVIDIA DCGM GPU metrics (utilization, memory, power, temperature). It reads every GPU on the host. |
 | `valkey-exporter` | none | `VALKEY_EXPORTER_IMAGE` | Turns Valkey's `INFO` into Prometheus series (memory, clients, keys) for the queue's memory alert. |
-| `flower` | 4613 | | The Celery monitor: workers, queues and tasks. Bound to `OP_BIND_ADDRESS`, login from `secrets/flower/`; not a Grafana-style UI, so `OP_UI_BIND_ADDRESS` does not open it. |
+| `flower` | 4615 | `FLOWER_PORT` | The Celery monitor: workers, queues and tasks. Bound to `OP_BIND_ADDRESS`, login from `secrets/flower/`; not a Grafana-style UI, so `OP_UI_BIND_ADDRESS` does not open it. |
 
 :::warning[Change the Grafana admin password]
 Grafana's admin password is set by `GF_SECURITY_ADMIN_PASSWORD` in
@@ -144,7 +144,7 @@ is one the stack exports, so a rule on a missing series cannot come back.
 
 ## Jobs, Celery and Flower
 
-The `monitoring` profile also starts Flower (port 4613, bound to
+The `monitoring` profile also starts Flower (port 4615, bound to
 `OP_BIND_ADDRESS`, login from `secrets/flower/`), a Valkey exporter and a
 Prometheus scrape job for the Celery workers' own metrics
 (`OP_WORKER_METRICS_PORT`). Job gauges: `op_jobs{kind,status}`,

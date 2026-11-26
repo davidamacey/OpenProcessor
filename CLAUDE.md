@@ -108,7 +108,7 @@ connection pooler for PostgreSQL.
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt |
 | `vlm` | `vlm` | 4612 | Local vLLM serving a catalog model |
 | `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
-| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 | Opt in: `make up-monitoring` |
+| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in: `make up-monitoring` |
 | `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
 | `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
 | `s3-local` (with `s3-local-init`, `s3-local-setup`) | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: the local S3 server that holds the product's own files |
@@ -290,7 +290,7 @@ a browser; type checks do not prove a feature works.
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
 block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
 Prometheus 4604, Grafana 4605, Loki 4606,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
 The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).

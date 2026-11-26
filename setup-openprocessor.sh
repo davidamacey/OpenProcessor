@@ -1503,6 +1503,8 @@ PORT_DEFAULTS=(
     "LOKI_PORT 4606 monitoring"
     "DCGM_PORT 4610 monitoring"
     "S3_LOCAL_PORT 4614 s3local"
+    "FLOWER_PORT 4615 monitoring"
+    "DOCS_PORT 4616 docs"
 )
 
 _host_ports_from_docker_ports() {
@@ -1563,6 +1565,7 @@ plan_ports() {
             core) ;;
             monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
             s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
+            docs) [[ -f "${OP_DIR}/docker-compose.docs.yml" ]] || continue ;;
             *) _has_tier "$tier" || continue ;;
         esac
         if [[ -n "$base" ]]; then

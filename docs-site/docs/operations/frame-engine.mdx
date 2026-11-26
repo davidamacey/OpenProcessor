@@ -125,7 +125,7 @@ comments is in `env.template`.
 | Variable | Default | Change it when |
 |---|---|---|
 | `FRAME_ENGINE_GPU_ID` | Triton's card | never apart from Triton: they must share a card |
-| `FRAME_ENGINE_METRICS_PORT` | `4613` | the port is taken (the `monitoring` profile's Flower also publishes 4613) |
+| `FRAME_ENGINE_METRICS_PORT` | `4613` | the port is taken |
 | `OP_FRAME_ENGINE_URL` | `frame-engine:8001` | the engine runs elsewhere |
 | `OP_FRAME_ENGINE_WORKERS` | `16` | photos processed at once; lower it on a small card |
 | `OP_FRAME_ENGINE_MAX_IN_FLIGHT` | `128` | requests admitted at once; above it the engine answers overload and the API retries |

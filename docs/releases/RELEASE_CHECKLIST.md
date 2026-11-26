@@ -71,7 +71,7 @@ Carried forward from 0.5.0; nothing here changes for 0.6.0 unless noted.
 - **Docs hosting: DECIDED.** Both. A public GitHub Pages site built from `docs-site/` by
   `.github/workflows/docs.yml`, and a local docs container
   (`docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d --build docs`,
-  port 4613) for source checkouts. The Cropwright docs are a section of this one site. The
+  port 4616) for source checkouts. The Cropwright docs are a section of this one site. The
   docs image is not in `images.lock` or `make release`. Owner one-time steps if not already
   done: Settings > Pages > Source "GitHub Actions"; allow `main` on the `github-pages`
   environment; run the workflow by hand once from `main`.

@@ -299,7 +299,7 @@ Since 0.7.0 the stack has a control plane. Every service requires PostgreSQL and
 | `db-migrate` | One-shot: applies the Alembic revisions, then makes the built-in `core` library and its vector tables; the API and the workers wait for it and exit at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica) |
 | `cluster-worker` and the stream and auto-label workers | profile `curation` |
-| `flower` | Celery monitor on port 4613 (profile `monitoring`, bound to `OP_BIND_ADDRESS`) |
+| `flower` | Celery monitor on port 4615 (profile `monitoring`, bound to `OP_BIND_ADDRESS`) |
 
 **Secrets.** The installer creates `secrets/postgres/` (`super_password`, `owner_password`,
 `app_password`, `vector_password`), `secrets/valkey/ and `secrets/flower/` as the installing user, mode 600 in 700
