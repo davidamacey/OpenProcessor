@@ -172,7 +172,10 @@ def test_the_render_worker_has_its_own_image_the_media_card_and_a_read_only_stor
     assert 'env_file' not in svc
     found = mounts(svc)
     assert found['/data/store']['read_only'], 'the engine writes the crops; the render never does'
-    assert {t for t, m in found.items() if not m['read_only']} == {'/var/lib/openprocessor'}
+    # the state volume is its own; /app/data is the projects root it shares with the API (the
+    # track it reads, the beats file and the mp4 it writes)
+    writable = {t for t, m in found.items() if not m['read_only']}
+    assert writable == {'/var/lib/openprocessor', '/app/data'}
     devices = svc['deploy']['resources']['reservations']['devices']
     assert devices[0]['device_ids'] == ['${MEDIA_GPU_ID:-0}']
     assert env(svc)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
