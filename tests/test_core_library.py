@@ -4,15 +4,19 @@ undeletable, and its spaces follow ``OP_CORE_ENCODER``."""
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 import uuid
 from typing import Any
 
+import psycopg
 import pytest
 from sqlalchemy import text
 
 from src.config.projects import CORE_SLUG, is_valid_slug
 from src.config.settings import TritonModelConfig
 from src.core.exceptions import RequestRejectedError
+from src.db import lock_retry, vector_ddl
 from src.db.repos import photos as photos_repo, projects as repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
@@ -159,6 +163,51 @@ def test_an_empty_core_follows_the_setting_both_ways(monkeypatch: pytest.MonkeyP
     primary_back = {(s[0], s[3]) for s in back if s[1] == 'primary'}
     assert ('frame', PE_FRAME) in primary_back
     assert not any(s[3].startswith('mobileclip') for s in back if s[1] == 'primary')
+
+
+def test_a_switch_waits_out_a_routine_write_lock_on_projects_and_then_makes_its_tables(
+    monkeypatch: pytest.MonkeyPatch, pg: Any
+) -> None:
+    """Pending wave run (needs the test database). A session holds ``ROW EXCLUSIVE`` on ``projects``,
+    as any open transaction that writes it does; the vector table's foreign key needs ``SHARE ROW
+    EXCLUSIVE`` there. The switch retries in 1 s tries and finishes once the holder commits."""
+    hold_s = 3.0
+    monkeypatch.setattr(
+        lock_retry,
+        'DDL_POLICY',
+        lock_retry.LockRetryPolicy(
+            lock_timeout_s=1,
+            budget_s=60,
+            backoff_initial_s=0.2,
+            backoff_max_s=1,
+            probe_interval_s=0.3,
+        ),
+    )
+    record = asyncio.run(core_library.ensure_core_library())
+    assert record.lock_key is not None
+    _encoder(monkeypatch, 'mobileclip')
+    tables = [
+        vector_ddl.qualified(record.lock_key, target, 'mobileclip2_s2_v2')
+        for target in ('frame', 'item', 'box')
+    ]
+    with psycopg.connect(pg.conninfo('super')) as holder:
+        holder.execute('LOCK TABLE projects IN ROW EXCLUSIVE MODE')
+        release = threading.Timer(hold_s, holder.commit)
+        release.start()
+        started = time.monotonic()
+        try:
+            asyncio.run(core_library.ensure_core_library())
+        finally:
+            release.join()
+        waited = time.monotonic() - started
+        made = [
+            row[0]
+            for t in tables
+            for row in holder.execute('SELECT to_regclass(%s)', (t,)).fetchall()
+        ]
+    assert waited >= hold_s - 0.5
+    assert len(made) == 3
+    assert all(made)
 
 
 def test_a_swap_of_the_core_spaces_advances_the_epoch_every_process_polls(
