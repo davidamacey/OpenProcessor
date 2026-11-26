@@ -13,6 +13,7 @@
  * https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#uploading_a_file;
  * `AbortSignal.any`: https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static.
  */
+import { postToBucket, putPartToBucket } from '$lib/api_bucket';
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { DIRECT_REJECTION_TEXT } from '$lib/ingest/directUploadCopy';
 import type {
@@ -123,7 +124,7 @@ async function sendPost(
     form.append(name, value);
   form.append('file', file, file.name); // S3 reads the file field last
   await sendWithRetry(
-    (signal) => fetch(target.post.url, { method: 'POST', body: form, signal }),
+    (signal) => postToBucket(target.post.url, form, signal),
     file.size,
     run,
   );
@@ -147,7 +148,7 @@ async function sendParts(
     const start = (part.number - 1) * target.part_size;
     const body = file.slice(start, Math.min(file.size, start + target.part_size));
     const res = await sendWithRetry(
-      (signal) => fetch(part.url, { method: 'PUT', body, signal }),
+      (signal) => putPartToBucket(part.url, body, signal),
       body.size,
       run,
     );
