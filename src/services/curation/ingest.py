@@ -51,6 +51,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.clients import frame_engine
 from src.config import get_curation_config
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
@@ -270,7 +271,8 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
         Raises:
             EngineUnavailableError: the frame engine could not take the photo and nothing was
-                stored (a person is waiting: the route answers 503 with ``Retry-After``).
+                stored (a person is waiting: the route answers 503 with ``Retry-After``). The
+                engine gets :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS` in all.
         """
         [result] = await self.ingest_photos(
             [
@@ -280,12 +282,13 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                     source,
                     source_identifier=source_identifier,
                     ingest_run_id=ingest_run_id,
+                    engine_deadline_s=frame_engine.SYNC_DEADLINE_SECONDS,
                 )
             ],
         )
         if result.error_kind == ERROR_KIND_ENGINE_UNAVAILABLE:
             msg = result.error or 'the image engine is unavailable'
-            raise EngineUnavailableError(msg)
+            raise EngineUnavailableError(msg, stage_timeout=result.stage_timeout)
         if result.status == 'success':
             await schedule_open_vocab_after_ingest([result.image_id])
         return result

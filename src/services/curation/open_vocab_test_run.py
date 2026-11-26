@@ -81,7 +81,9 @@ async def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
         derivatives=(wire.RenditionSpec(_UPLOAD_RENDITION, max_side, _JPEG_QUALITY),),
     )
     try:
-        engine = await engine_inference.run(data, plan)
+        engine = await engine_inference.run(
+            data, plan, deadline_s=engine_inference.REQUEST_DEADLINE_S
+        )
     except engine_inference.ImageRejectedError as exc:
         if exc.too_large:
             raise TrialImageError('the uploaded image is too large to decode') from exc

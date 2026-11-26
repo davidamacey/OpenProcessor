@@ -22,6 +22,10 @@ from src.config.env import env_str
 
 
 PROFILES = ('full', 'ingest')
+#: tritonclient ``client_timeout`` (the longest the call may take end to end, DEADLINE_EXCEEDED
+#: after it) of a readiness read, and of a model load (a TensorRT plan loads in tens of seconds).
+READY_TIMEOUT_S = 5.0
+LOAD_TIMEOUT_S = 120.0
 
 
 class _SyncClient(Protocol):
@@ -50,13 +54,14 @@ def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
 
 
 async def ensure_loaded(client: Any, model_name: str) -> None:
-    """``client`` is a ``tritonclient.grpc.aio`` client."""
+    """``client`` is a ``tritonclient.grpc.aio`` client or an ``AsyncTritonPool``; both calls are
+    bounded by ``client_timeout``."""
     if not on_demand():
         return
-    if await client.is_model_ready(model_name):
+    if await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
         return
     try:
-        await client.load_model(model_name)
+        await client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
     except Exception:
-        if not await client.is_model_ready(model_name):
+        if not await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
             raise
