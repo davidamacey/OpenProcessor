@@ -4,11 +4,13 @@ fake APIs and fake stores. No stack, no GPU, no network."""
 from __future__ import annotations
 
 import json
+import types
+import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
 
-from scripts.bench.final import report, stitch
+from scripts.bench.final import distinct_sets, report, stitch
 
 
 if TYPE_CHECKING:
@@ -191,3 +193,74 @@ def test_report_renders_reads_and_vectors_from_their_files(tmp_path: Path) -> No
     text = report.render(tmp_path)
     assert '1,000,000 rows' in text
     assert '| timeline_buckets | 400 | 20.0 |' in text
+
+
+def _fake_archive(path: Path, names: list[str]) -> None:
+    with zipfile.ZipFile(path, 'w') as archive:
+        for name in names:
+            archive.writestr(name, f'photo {name}'.encode())
+
+
+def test_distinct_sets_takes_the_first_sorted_jpg_names_once(tmp_path: Path) -> None:
+    names = [f'train2017/{n:012d}.jpg' for n in (9, 3, 7, 1, 5)]
+    names += ['train2017/', 'train2017/notes.txt', 'other/000000000003.jpg']
+    zip_path = tmp_path / 'train.zip'
+    _fake_archive(zip_path, names)
+    out = tmp_path / 'picked'
+    summary = distinct_sets.make(zip_path, out, 3)
+    assert sorted(p.name for p in out.glob('*.jpg')) == [
+        '000000000001.jpg',
+        '000000000003.jpg',
+        '000000000005.jpg',
+    ]
+    assert summary['files'] == 3
+    assert summary['distinct_names'] == 3
+    assert summary['distinct_content'] == 3
+    assert len((out / 'SHA256SUMS').read_text().splitlines()) == 3
+
+
+def test_distinct_sets_refuses_a_short_archive_and_a_used_folder(tmp_path: Path) -> None:
+    zip_path = tmp_path / 'train.zip'
+    _fake_archive(zip_path, ['a/1.jpg', 'a/2.jpg'])
+    with pytest.raises(distinct_sets.SetError, match='only 2 distinct'):
+        distinct_sets.make(zip_path, tmp_path / 'new', 3)
+    used = tmp_path / 'used'
+    used.mkdir()
+    (used / 'x').write_text('x')
+    with pytest.raises(distinct_sets.SetError, match='not an empty folder'):
+        distinct_sets.make(zip_path, used, 1)
+
+
+def test_distinct_sets_never_writes_outside_the_folder_and_reports_byte_twins(
+    tmp_path: Path,
+) -> None:
+    zip_path = tmp_path / 'train.zip'
+    with zipfile.ZipFile(zip_path, 'w') as archive:
+        archive.writestr('../../evil.jpg', b'same')
+        archive.writestr('a/2.jpg', b'same')
+        archive.writestr('a/3.jpg', b'other')
+    out = tmp_path / 'picked'
+    summary = distinct_sets.make(zip_path, out, 3)
+    assert not (tmp_path.parent / 'evil.jpg').exists()
+    assert sorted(p.name for p in out.glob('*.jpg')) == ['2.jpg', '3.jpg', 'evil.jpg']
+    assert summary['byte_identical_groups'] == [['2.jpg', 'evil.jpg']]
+
+
+def test_distinct_sets_stops_when_the_disk_cannot_hold_the_photos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    zip_path = tmp_path / 'train.zip'
+    _fake_archive(zip_path, ['a/1.jpg'])
+    monkeypatch.setattr(
+        distinct_sets.shutil, 'disk_usage', lambda _p: types.SimpleNamespace(free=1)
+    )
+    with pytest.raises(distinct_sets.SetError, match='needed'):
+        distinct_sets.make(zip_path, tmp_path / 'new', 1)
+
+
+def test_distinct_sets_sorts_by_file_name_not_by_archive_folder(tmp_path: Path) -> None:
+    zip_path = tmp_path / 'train.zip'
+    _fake_archive(zip_path, ['b/2.jpg', 'a/3.jpg', 'c/1.jpg'])
+    summary = distinct_sets.make(zip_path, tmp_path / 'picked', 2)
+    assert summary['files'] == 2
+    assert sorted(p.name for p in (tmp_path / 'picked').glob('*.jpg')) == ['1.jpg', '2.jpg']
