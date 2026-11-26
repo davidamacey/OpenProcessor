@@ -2429,8 +2429,8 @@ Usage: setup-openprocessor.sh [options]
   --port-base N           shift the 46xx port block to N..N+12
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
-  --model-cache DIR       one host folder for the downloaded model files (hub cache, vLLM cache,
-                          source weights); installs naming the same folder share one copy
+  --model-cache DIR       one host folder for the downloaded model files (the hub cache, the
+                          vLLM cache and the weights); installs naming it share one copy
   --offline-models        no model call reaches the Hugging Face hub (needs the pinned models cached)
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install

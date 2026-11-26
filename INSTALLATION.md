@@ -130,6 +130,8 @@ Every flag also has an environment variable (the flag wins).
 | `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+12` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
+| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache` and `./pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
+| `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
