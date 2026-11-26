@@ -168,19 +168,25 @@ def encoder_mismatch_message(
     target: Target,
     space_build: EncoderBuild | None,
     served_build: EncoderBuild,
+    remedy: str | None = None,
 ) -> str | None:
     """Why a vector of ``served_build`` does not belong in the space registered for
     ``space_build`` (``None`` when it does): names the project, the space and both builds (model
-    and input size), and the remedy (nothing is migrated between builds, so the photos are
-    re-ingested into a new project)."""
+    and input size), and the remedy. By default nothing is migrated between builds, so the photos
+    are re-ingested into a new project; a caller whose project can be re-embedded passes its own
+    ``remedy`` sentence."""
     if space_build == served_build:
         return None
     registered = 'no image model' if space_build is None else space_build.label()
+    tail = (
+        'they are not comparable and nothing is migrated: re-ingest the photos into a new project'
+        if remedy is None
+        else f'they are not comparable: {remedy}'
+    )
     return (
         f'project {project}: the {target.value} space {space_key} holds vectors of '
         f'{registered}, but this encoder makes {target.value} vectors with '
-        f'{served_build.label()}; '
-        f'they are not comparable and nothing is migrated: re-ingest the photos into a new project'
+        f'{served_build.label()}; {tail}'
     )
 
 
@@ -192,6 +198,7 @@ def require_encoder(
     space_build: EncoderBuild | None,
     served_build: EncoderBuild,
     status: int = 409,
+    remedy: str | None = None,
 ) -> None:
     """Refuse a vector of ``served_build`` for a space registered for ``space_build``.
 
@@ -205,6 +212,7 @@ def require_encoder(
         target=target,
         space_build=space_build,
         served_build=served_build,
+        remedy=remedy,
     )
     if msg is not None:
         raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=status)

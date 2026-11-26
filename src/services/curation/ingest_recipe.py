@@ -48,7 +48,9 @@ class IngestRecipe:
 
 
 def curation_recipe() -> IngestRecipe:
-    """The recipe of every project but ``core``: PE, branches from the project's policy."""
+    """The recipe of every project but ``core``: branches from the project's policy; the encoders
+    are the bound project's (a workspace's PE, a library's ``OP_CORE_ENCODER``), so the project
+    must be bound."""
     return IngestRecipe('curation_ingest', pe_embed_spec(), pe_crop_embed_spec())
 
 

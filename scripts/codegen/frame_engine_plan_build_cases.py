@@ -265,6 +265,9 @@ def render() -> str:
     for path in (ROOT, ROOT / 'scripts' / 'codegen'):
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    from src.config.curation_accessors import base_curation_config
+    from src.config.project_context import bind_project
+    from src.config.projects import new_project_record
     from src.domain import frame_engine_wire as wire
     from src.services.curation import ingest_gpu_decode, reprocess_gpu_embed
 
@@ -275,16 +278,18 @@ def render() -> str:
     )
     encoders = [saved, *OTHER_ENCODERS]
     try:
-        body = {
-            'generated_by': SCRIPT,
-            'sources': SOURCES,
-            'parsed': _parsed(wire),
-            'ingest': _ingest(ingest_gpu_decode, encoders),
-            'library_ingest': _library_ingest(ingest_gpu_decode, encoders),
-            'stored_boxes': _stored_boxes(reprocess_gpu_embed, ingest_gpu_decode, encoders),
-            'strings': _strings(wire),
-            'floats': _floats(),
-        }
+        # the specs follow the bound project's kind (a workspace is PE); these cases are PE's
+        with bind_project(new_project_record('cases', base_curation_config())):
+            body = {
+                'generated_by': SCRIPT,
+                'sources': SOURCES,
+                'parsed': _parsed(wire),
+                'ingest': _ingest(ingest_gpu_decode, encoders),
+                'library_ingest': _library_ingest(ingest_gpu_decode, encoders),
+                'stored_boxes': _stored_boxes(reprocess_gpu_embed, ingest_gpu_decode, encoders),
+                'strings': _strings(wire),
+                'floats': _floats(),
+            }
     finally:
         (
             ingest_gpu_decode.PE_IMAGE_MODEL,
