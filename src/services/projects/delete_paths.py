@@ -49,24 +49,32 @@ def _project_scoped_dirs(record: ProjectRecord) -> list[tuple[Path, Path, str]]:
     """Every one of the project's own dirs as ``(path, shared root, name)``: the path must
     resolve strictly inside ``shared root / name`` (§4 step 6: "a path outside
     refuses"). The exports folder of a project with a key is in the store: ``(export_root,
-    <store>/projects, <key>)``. A new project's dirs are siblings under
+    <store>/projects, <key>)``; with a bucket it is the scratch build folder ``(export_root,
+    <scratch root>/projects, <key>)``. A new project's dirs are siblings under
     ``OP_PROJECTS_DATA_ROOT`` (exports, class registry, bakeoff eval) or
     under the deployment ``state_dir``/jobs roots (uploads, job dirs,
     autolabel state) -- never under ``default``'s own dirs, which
     :func:`resources_for_new` never nests anything into."""
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import projects_data_root
-    from src.config.storage import store_local_dir
+    from src.config.storage import scratch_root, store_is_bucket, store_local_dir
 
     base = base_curation_config()
     data_root = projects_data_root()
     state_projects_root = base.state_dir / 'projects'
     store = store_local_dir()
-    exports = (
-        (record.resources.export_root, store / 'projects', str(record.lock_key))
-        if store is not None and record.lock_key is not None
-        else (record.resources.export_root, data_root, record.slug)
-    )
+    exports = (record.resources.export_root, data_root, record.slug)
+    if record.lock_key is not None:
+        if store is not None:
+            exports = (record.resources.export_root, store / 'projects', str(record.lock_key))
+        elif store_is_bucket():
+            # The exports of a bucket are built in the scratch folder; the bucket's own prefix goes
+            # through ``forget_derived``. A scratch folder that is not there is not an error.
+            exports = (
+                record.resources.export_root,
+                scratch_root() / 'projects',
+                str(record.lock_key),
+            )
     slug = record.slug
     return [
         exports,
