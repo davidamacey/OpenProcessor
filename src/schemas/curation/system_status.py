@@ -18,6 +18,8 @@ class SystemServiceRow(BaseModel):
                     'key': 'database',
                     'label': 'Database',
                     'ok': True,
+                    'level': 'ok',
+                    'level_label': 'OK',
                     'detail': 'ok',
                 }
             ]
@@ -33,6 +35,11 @@ class SystemServiceRow(BaseModel):
         description='False when the service is down. A service that only informs (faces) is '
         'always true.'
     )
+    level: Literal['ok', 'warning', 'error'] = Field(
+        description='How the row reads: `warning` is a problem that still leaves the service '
+        'usable (low disk space), `error` is down or critical.'
+    )
+    level_label: str = Field(description='The word for the level to show on the row.')
     detail: str = Field(description='What the probe said, in words.')
 
 

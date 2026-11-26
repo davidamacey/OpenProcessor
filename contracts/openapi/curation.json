@@ -46458,6 +46458,8 @@
             "detail": "ok",
             "key": "database",
             "label": "Database",
+            "level": "ok",
+            "level_label": "OK",
             "ok": true
           }
         ],
@@ -46477,6 +46479,21 @@
             "title": "Label",
             "type": "string"
           },
+          "level": {
+            "description": "How the row reads: `warning` is a problem that still leaves the service usable (low disk space), `error` is down or critical.",
+            "enum": [
+              "ok",
+              "warning",
+              "error"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "level_label": {
+            "description": "The word for the level to show on the row.",
+            "title": "Level Label",
+            "type": "string"
+          },
           "ok": {
             "description": "False when the service is down. A service that only informs (faces) is always true.",
             "title": "Ok",
@@ -46487,6 +46504,8 @@
           "key",
           "label",
           "ok",
+          "level",
+          "level_label",
           "detail"
         ],
         "title": "SystemServiceRow",

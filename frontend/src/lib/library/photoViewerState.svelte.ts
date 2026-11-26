@@ -19,7 +19,7 @@ import {
 } from '$lib/api_libraryMetadata';
 import { neighboursQuery, type ViewerContext } from '$lib/library/viewerContext';
 
-/** How many photos the filmstrip shows on each side of the open one. */
+/** How many photos the filmstrip shows on each side of the open one until the strip is measured. */
 export const STRIP_REACH = 3;
 
 export interface StripTile {
@@ -38,6 +38,9 @@ export class PhotoViewerState {
   strip = $state.raw<StripTile[]>([]);
   /** The photo asked for last: the filmstrip marks it at once, while its detail is on the way. */
   activeId = $state('');
+
+  /** The photos the strip holds each side of the open one: what its measured width fits. */
+  reach = $state(STRIP_REACH);
 
   #imageId = '';
   #ctx: ViewerContext | null = null;
@@ -123,6 +126,16 @@ export class PhotoViewerState {
     if (n) await this.#reach(imageId, ctx, ctrl.signal);
   }
 
+  /** Sets how many photos the strip holds each side and reads the neighbours it now lacks. The
+   *  strip already built keeps its tiles; the reads are those of the photo open now. */
+  setReach(reach: number): void {
+    if (reach === this.reach) return;
+    this.reach = reach;
+    if (!this.#ctx || !this.#known.has(this.#imageId)) return;
+    this.#rebuild(this.#imageId);
+    void this.#reach(this.#imageId, this.#ctx, this.#ctrl.signal);
+  }
+
   /** Reads the photo's detail again (after an edit); the context stays. */
   async refresh(): Promise<void> {
     if (!this.#ctx) return;
@@ -163,11 +176,11 @@ export class PhotoViewerState {
     }
   }
 
-  /** Reads the neighbours of the photos around until the strip reaches `STRIP_REACH` each way. */
+  /** Reads the neighbours of the photos around until the strip reaches `reach` each way. */
   async #reach(id: string, ctx: ViewerContext, signal: AbortSignal): Promise<void> {
     for (const side of ['previous_image_id', 'next_image_id'] as const) {
       let at = this.#known.get(id);
-      for (let i = 0; i < STRIP_REACH && at; i++) {
+      for (let i = 0; i < this.reach && at; i++) {
         const next = at[side];
         if (!next) break;
         at = (await this.#read(next, ctx, signal)) ?? undefined;
@@ -192,7 +205,7 @@ export class PhotoViewerState {
       ['next_image_id', (t: StripTile) => tiles.push(t)],
     ] as const) {
       let at = this.#known.get(id);
-      for (let i = 0; i < STRIP_REACH && at; i++) {
+      for (let i = 0; i < this.reach && at; i++) {
         const next = at[side];
         if (!next) break;
         add(tileOf(next));

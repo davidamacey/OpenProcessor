@@ -75,7 +75,8 @@ async def triton_status(triton: Any) -> dict[str, Any]:
 
 
 async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
-    """``{reachable, model?, last_error?, detail?}`` for a VLM endpoint: the
+    """``{reachable, configured?, model?, last_error?, detail?}`` for a VLM endpoint
+    (``configured`` false: none is set up, which is not an outage): the
     bound project's active one (``scoped``), or -- for the project-less
     global health -- the deployment's ``env`` built-in."""
     status: dict[str, Any] = {'reachable': False}
@@ -94,8 +95,10 @@ async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
             await get_global_config_store().ensure_fresh()
             endpoint = env_builtin()
         if endpoint is None:
+            status['configured'] = False
             status['detail'] = 'no VLM endpoint is configured'
             return status
+        status['configured'] = True
         from src.services.labeling.vlm_factory import assert_may_connect
 
         await assert_may_connect(endpoint)
