@@ -304,7 +304,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
             )
             await step(
                 'metadata clause',
-                'photos_pkey|ix_photos_project_photo',
+                'pk_photos|ix_photos_project_photo',
                 session.execute(
                     text(
                         'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
