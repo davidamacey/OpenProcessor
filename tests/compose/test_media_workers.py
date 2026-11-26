@@ -28,6 +28,8 @@ DEV = REPO_ROOT / 'docker-compose.dev.yml'
 # The only read-write mounts: the prepared versions go to the store, the state volume is the
 # library worker's own.
 WRITABLE_TARGETS = {'/data/store', '/var/lib/openprocessor'}
+CUDA_CACHE_PATH = '/home/appuser/.nv/ComputeCache'
+CUDA_CACHE_VOLUME = 'openprocessor-cuda-cache'
 
 
 def _command(service: dict[str, Any]) -> str:
@@ -87,6 +89,17 @@ def test_a_media_worker_parses_untrusted_files_without_the_env_file(name: str) -
     assert 'no-new-privileges:true' in svc['security_opt']
 
 
+def test_the_transcode_worker_keeps_the_cuda_jit_cache_in_a_named_volume() -> None:
+    """The cache path sits in the container's writable layer, so a create, recreate or upgrade
+    started cold and the first HDR clip after it paid the 4 s driver compile. A named volume at the
+    cache path survives the container (https://docs.docker.com/engine/storage/volumes/)."""
+    cache = env(_services()[TRANSCODE])['CUDA_CACHE_PATH']
+    found = mounts(_services()[TRANSCODE])
+    assert found[cache] == {'source': CUDA_CACHE_VOLUME, 'read_only': False, 'subpath': None}
+    assert CUDA_CACHE_VOLUME in _load_yaml(REPO_ROOT / 'docker-compose.yml')['volumes']
+    assert cache not in mounts(_services()[REMUX])  # the remux worker has no GPU and no kernels
+
+
 @pytest.mark.parametrize('name', sorted(WORKERS))
 def test_every_mount_but_the_store_and_the_state_is_read_only(name: str) -> None:
     found = mounts(_services()[name])
@@ -97,7 +110,8 @@ def test_every_mount_but_the_store_and_the_state_is_read_only(name: str) -> None
     }
     assert found['/data/source']['read_only']
     open_targets = {t for t, m in found.items() if not m['read_only']}
-    assert open_targets == WRITABLE_TARGETS
+    cache = {CUDA_CACHE_PATH} if name == TRANSCODE else set()
+    assert open_targets == WRITABLE_TARGETS | cache
 
 
 def test_the_remux_worker_has_no_gpu() -> None:
