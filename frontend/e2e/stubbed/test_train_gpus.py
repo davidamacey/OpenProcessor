@@ -126,7 +126,8 @@ def test_train_gpu_options(stub, page, app_url):
     page.goto(f'{app_url}/p/default/train')
     page.get_by_text('GPUs', exact=True).first.wait_for(timeout=ACTION_TIMEOUT_MS)
 
-    radios = page.get_by_role('radio')
+    # The top bar's space switch is a radio group too: count only the GPU control's radios.
+    radios = page.get_by_role('radiogroup', name='GPUs', exact=True).get_by_role('radio')
     expect(radios).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
     assert page.get_by_text('GPU 1 (RTX 3080 Ti)').count() > 0
     assert page.get_by_text('GPU 2 (RTX A6000)').count() > 0
@@ -155,7 +156,8 @@ def test_train_gpu_options_unrestricted(stub, page, app_url):
     assert page.locator("input[aria-label='CUDA visible devices']").count() == 1, (
         'an unrestricted backend should show the free-text CUDA-devices field'
     )
-    assert page.get_by_role('radio').count() == 0
+    assert page.get_by_role('radiogroup', name='GPUs', exact=True).count() == 0
+    assert page.locator("input[type='radio'][name='cuda-devices']").count() == 0
 
     errors = [c for c in stub.console_errors if c.startswith('pageerror')]
     assert not errors, f'no pageerror expected: {errors[:3]}'

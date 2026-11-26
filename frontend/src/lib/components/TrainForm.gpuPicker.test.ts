@@ -118,6 +118,9 @@ describe('TrainForm — GPU picker', () => {
     );
     expect(radios.map((r) => r.value)).toEqual(['0', '1', '2']);
     expect(target.textContent).toContain('GPU 1 (3080 Ti)');
+    const group = target.querySelector('[role="radiogroup"]');
+    expect(group?.getAttribute('aria-label')).toBe('GPUs');
+    expect(group?.querySelectorAll('input[name="cuda-devices"]').length).toBe(3);
 
     const checked = radios.find((r) => r.checked);
     expect(checked?.value).toBe('1');
