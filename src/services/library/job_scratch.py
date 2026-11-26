@@ -16,7 +16,8 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final
 
 from src.clients.storage.scratch import remove_inside
-from src.config.storage import scratch_root
+from src.config.storage import scratch_root, store_is_bucket
+from src.domain.storage_keys import STORE_ROOT, parse_key
 
 
 if TYPE_CHECKING:
@@ -25,6 +26,16 @@ if TYPE_CHECKING:
 
 #: A fetched original needs this many times its size free: the copy and ffmpeg's working files.
 ROOM_FACTOR: Final = 1.2
+
+
+def in_bucket(key: str) -> bool:
+    """Whether ``key`` is an object of a bucket store, which has no file path: a ``store/...`` key while
+    ``OP_STORAGE_URL`` is ``s3://...``. A ``source/...`` file is always a folder's.
+
+    Raises:
+        ValueError: ``key`` is not a storage key.
+    """
+    return store_is_bucket() and parse_key(key).root == STORE_ROOT
 
 
 @asynccontextmanager
