@@ -82,12 +82,14 @@ def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image
         monkeypatch,
     )
     assert client.get(f'{BASE}/images/{IMAGE_ID}/file').content == original
-    assert client.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 128}).content == (
-        b'\xff\xd8grid'
-    )
+    # A stored thumbnail is named, not sent: an empty 200 with ``x-op-store-key`` (the front sends it).
+    sized = client.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 128})
+    assert sized.content == b''
+    assert sized.headers['x-op-store-key'].endswith('/grid_360.jpg')
     thumb = client.get(f'{BASE}/images/{IMAGE_ID}/thumbnail', params={'size': 64})
     assert thumb.status_code == 200
-    assert thumb.content == b'\xff\xd8grid'
+    assert thumb.content == b''
+    assert thumb.headers['x-op-store-key'] == sized.headers['x-op-store-key']
     assert derived_engine.calls == []
 
 

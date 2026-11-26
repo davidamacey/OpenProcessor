@@ -94,6 +94,9 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'media-transcode-worker',
         'library-render',
         'flower',
+        's3-local',
+        's3-local-init',
+        's3-local-setup',
     }
 )
 
