@@ -20,8 +20,10 @@ from fastapi.responses import FileResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.store_response import content_disposition, store_response
 from src.db.queries.item_filter.scope import FilterScope
 from src.db.session import async_session_factory, project_tx
+from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
 from src.routers.curation._derived_send import send_derived, source_missing
 from src.schemas.curation.library_organise import (
@@ -32,7 +34,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
-from src.services.library.member_files import find_member_file
+from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
 from src.services.library.query import library_scope
 from src.services.library.scope import require_library
@@ -134,8 +136,16 @@ async def get_member_file(
         found = await find_photo(session, project, image_id)
         async with project_tx(session, project):
             member = await find_member_file(session, project, found.photo_key, role, n)
-    if not await asyncio.to_thread(member.path.is_file):
-        raise source_missing(str(member.path))
+    if not await asyncio.to_thread(member_present, member):
+        raise source_missing(member.key if member.path is None else str(member.path))
+    if member.path is None:
+        return store_response(
+            StoredFile(
+                member.key,
+                member.media_type,
+                {'Content-Disposition': content_disposition(member.display_name, 'inline')},
+            )
+        )
     return FileResponse(
         member.path,
         media_type=member.media_type,

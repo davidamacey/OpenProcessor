@@ -1,8 +1,9 @@
 """The other files of a photo's bundle (motion clip, edited copy, recipe, raw file, sidecar), opened.
 
-A file is a ``photo_files`` row; its path is the rooted store's local path of the row's storage key,
-so a key outside the configured roots is refused and never read. The caller reads the row inside a
-short session and sends the file after the session is closed.
+A file is a ``photo_files`` row. A key under the ``store`` root is named to the front by the route (no
+path, no read here); a key under a source folder gets the rooted store's local path, so a key outside
+the configured roots is refused and never read. The caller reads the row inside a short session and
+sends the file after the session is closed.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_photo_reads as reads
+from src.domain.storage_keys import STORE_ROOT, parse_key
 
 
 if TYPE_CHECKING:
@@ -27,11 +29,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class MemberFile:
-    """What a route needs to send one member file."""
+    """What a route needs to send one member file. ``path`` is set for a file read in place from a
+    source folder (the route sends it); a file of the store has none (the route names ``key`` to the
+    front, whether the store is a folder or a bucket)."""
 
-    path: Path
+    key: str
     display_name: str
     media_type: str
+    path: Path | None
 
 
 def media_type_of(name: str) -> str:
@@ -50,9 +55,22 @@ async def find_member_file(
     keys = await reads.role_file_keys(session, project, photo_key, role)
     if n >= len(keys):
         raise RequestRejectedError(status_code=404, detail=f'the photo has no {role} file {n}')
+    key = keys[n]
     try:
-        path = build_rooted_store(storage_root_paths()).local_path_for(keys[n])
+        in_store = parse_key(key).root == STORE_ROOT
+        path = None if in_store else build_rooted_store(storage_root_paths()).local_path_for(key)
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(status_code=404, detail=f'{role} file not reachable') from exc
-    name = posixpath.basename(keys[n])
-    return MemberFile(path, name, media_type_of(name))
+    name = posixpath.basename(key)
+    return MemberFile(key, name, media_type_of(name), path)
+
+
+def member_present(member: MemberFile) -> bool:
+    """Whether the file is there: the store holds the key, or the source folder holds the path.
+    Blocking (a bucket asks the network): callers off the loop use a thread."""
+    if member.path is not None:
+        return member.path.is_file()
+    try:
+        return build_rooted_store(storage_root_paths()).exists(member.key)
+    except RootNotConfiguredError:
+        return False
