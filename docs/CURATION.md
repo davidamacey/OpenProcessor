@@ -1131,8 +1131,8 @@ things. A thing with no threshold of its own for the model uses the encoder's ge
 served with `threshold: phrase_floor` (the screen can say it is not measured); with neither it is
 not scored. The labels and headings are served in the library's `language`, else English.
 
-`GET {L}/meanings` lists the things that hold photos (themes and settings unless `kind` says
-otherwise) with their counts, `GET {L}/meanings/{meaning_id}` is one of them,
+`GET {L}/meanings` lists the things that hold photos (themes, settings and utilities unless
+`kind` says otherwise) with their counts, `GET {L}/meanings/{meaning_id}` is one of them,
 `GET {L}/meanings/{meaning_id}/photos` lists its photos through the library's filter and views (a
 hidden photo never comes back through a thing), `GET {L}/photos/{photo_id}/meanings` lists what one
 photo was recognised as, and `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` takes a wrong

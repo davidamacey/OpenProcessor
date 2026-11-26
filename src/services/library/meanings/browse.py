@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from src.domain.meanings import Limits
 
 SORT_ID: Final = 'meanings'
-DEFAULT_KINDS: Final[tuple[MeaningKind, ...]] = ('theme', 'setting')
+DEFAULT_KINDS: Final[tuple[MeaningKind, ...]] = ('theme', 'setting', 'utility')
 ALL_KINDS: Final[tuple[MeaningKind, ...]] = ('theme', 'event_kind', 'utility', 'setting')
 
 

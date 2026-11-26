@@ -694,7 +694,7 @@ class MeaningsQuery(PageQuery):
     model_config = example(kind=['theme', 'setting'], limit=50)
 
     kind: list[MeaningKind] | None = Field(
-        default=None, description='`theme` and `setting` when left out.'
+        default=None, description='`theme`, `setting` and `utility` when left out.'
     )
 
 
