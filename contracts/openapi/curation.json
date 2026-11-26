@@ -14280,6 +14280,13 @@
             "minItems": 1,
             "title": "Files",
             "type": "array"
+          },
+          "source": {
+            "default": "upload",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
           }
         },
         "required": [

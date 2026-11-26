@@ -46,7 +46,7 @@ async def curation_finish_direct_upload(
     ``OP_UPLOAD_DIRECT`` is on and the store is a bucket; 422 past the served upload limits
     (``GET /ingest/config``) and for an ``upload_id`` that is not 32 lowercase hex digits."""
     service = await get_ingest_service(registry)
-    outcome = await finish_direct_upload(upload_id, body.files, service)
+    outcome = await finish_direct_upload(upload_id, body.files, service, body.source)
     return DirectUploadFinishResponse(
         ingest=object_outcome_response(outcome.ingest), rejected=outcome.rejected
     )

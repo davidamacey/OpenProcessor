@@ -89,8 +89,9 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
     return calls
 
 
-def _finish(*files: dict[str, Any]) -> Any:
-    return TestClient(curation_test_app(router)).post(FINISH_URL, json={'files': list(files)})
+def _finish(*files: dict[str, Any], **extra: Any) -> Any:
+    body = {'files': list(files), **extra}
+    return TestClient(curation_test_app(router)).post(FINISH_URL, json=body)
 
 
 def _post_file(index: int, name: str = 'a.jpg', identifier: str | None = None) -> dict[str, Any]:
@@ -436,15 +437,37 @@ def test_a_front_that_cannot_answer_keeps_the_objects(
     assert listed == [], 'the folder of the upload is not touched'
 
 
+def test_a_finish_without_a_source_records_upload(
+    store: Stubber, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources: list[str] = []
+
+    async def fake_ingest(
+        _service: object, _refs: list[ObjectRef], **kw: Any
+    ) -> ObjectIngestOutcome:
+        sources.append(kw['source'])
+        return ObjectIngestOutcome()
+
+    async def fake_service(_registry: object) -> object:
+        return object()
+
+    monkeypatch.setattr(service, 'ingest_objects', fake_ingest)
+    monkeypatch.setattr(route, 'get_ingest_service', fake_service)
+    _expect_head(store, 0, 1000)
+    _expect_delete(store, 0)
+    assert _answer(_finish(_post_file(0))) == []
+    assert sources == ['upload']
+
+
 def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
     store: Stubber, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[list[str], list[str | None] | None]] = []
+    seen: list[tuple[list[str], list[str | None] | None, str]] = []
 
     async def fake_ingest(
         _service: object, refs: list[ObjectRef], **kw: Any
     ) -> ObjectIngestOutcome:
-        seen.append(([r.key for r in refs], kw['identifiers']))
+        seen.append(([r.key for r in refs], kw['identifiers'], kw['source']))
         return ObjectIngestOutcome()
 
     async def fake_service(_registry: object) -> object:
@@ -460,9 +483,10 @@ def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
         _post_file(0, 'a.jpg', 'trip/day 1/a.jpg'),
         _post_file(1, 'b.jpg', 'trip/b.jpg'),
         _post_file(2, 'c.jpg', 'c.jpg'),
+        source='archive_2024',
     )
     assert _answer(resp) == [(1, 'not_found')]
-    assert seen == [([_key(0), _key(2)], ['trip/day 1/a.jpg', 'c.jpg'])]
+    assert seen == [([_key(0), _key(2)], ['trip/day 1/a.jpg', 'c.jpg'], 'archive_2024')]
 
 
 # --- the request --------------------------------------------------------------------------------
@@ -484,6 +508,8 @@ def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
         {'files': [{'index': 0, 'name': 'a.jpg'}]},
         {'files': [{**_post_file(0), 'identifier': ''}]},
         {'files': [{**_post_file(0), 'identifier': 'x' * 2049}]},
+        {'files': [_post_file(0)], 'source': ''},
+        {'files': [_post_file(0)], 'source': 'x' * 121},
     ],
     ids=[
         'no files',
@@ -499,6 +525,8 @@ def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
         'no identifier',
         'empty identifier',
         'long identifier',
+        'empty source',
+        'long source',
     ],
 )
 def test_a_malformed_request_is_422(store: Stubber, body: dict[str, Any]) -> None:

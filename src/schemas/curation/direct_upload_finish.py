@@ -60,6 +60,8 @@ class DirectUploadFinishRequest(BaseModel):
 
     # The served per-request count limit applies on top (GET /ingest/config ``upload``).
     files: list[DirectUploadFinishFile] = Field(min_length=1, max_length=10_000)
+    # The byte upload's ``source`` form field: what the library records as the photos' source.
+    source: str = Field(default='upload', min_length=1, max_length=120)
 
     @model_validator(mode='after')
     def _indexes_are_unique(self) -> Self:

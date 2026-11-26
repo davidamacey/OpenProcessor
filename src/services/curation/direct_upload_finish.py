@@ -51,9 +51,6 @@ if TYPE_CHECKING:
     from src.config.storage import S3StoreSettings
     from src.services.curation.ingest import CurationIngestService
 
-# The ingest source tag of a photo that came through a direct upload (the upload route's default).
-SOURCE = 'upload'
-
 logger = get_logger(__name__)
 
 
@@ -81,9 +78,13 @@ class _Checked:
 
 
 async def finish_direct_upload(
-    upload_id: str, files: Sequence[DirectUploadFinishFile], service: CurationIngestService
+    upload_id: str,
+    files: Sequence[DirectUploadFinishFile],
+    service: CurationIngestService,
+    source: str,
 ) -> FinishOutcome:
-    """Check, complete and ingest the files of ``upload_id`` for the bound project.
+    """Check, complete and ingest the files of ``upload_id`` for the bound project; ``source`` is
+    recorded as the photos' ingest source.
 
     Raises :class:`RequestRejectedError` (409 ``direct_upload_off`` while direct upload is off or
     the store is not a bucket; 422 for more files than ``upload_max_images_per_request``) and
@@ -125,7 +126,7 @@ async def finish_direct_upload(
             service,
             checked.landed,
             accepted_extensions=cfg.upload_accepted_extensions,
-            source=SOURCE,
+            source=source,
             run_id=None,
             identifiers=checked.identifiers,
         )
