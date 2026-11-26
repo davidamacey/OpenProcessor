@@ -82,3 +82,32 @@ def test_heal_leaves_a_matching_or_unbacked_config(
 ) -> None:
     text = _heal(tmp_path, bash, name, config, backup)
     assert f'max_batch_size: {config}\n' in text
+
+
+def _plant_damaged_det(inst: Path) -> Path:
+    model = inst / 'models' / 'paddleocr_det_trt_uint8'
+    model.mkdir(parents=True)
+    (model / 'config.pbtxt').write_text(CONFIG.format(name=model.name, batch=16))
+    (model / 'config.pbtxt.backup').write_text(CONFIG.format(name=model.name, batch=1))
+    return model / 'config.pbtxt'
+
+
+def test_upgrade_with_no_start_heals_a_damaged_det_config(shimmed) -> None:
+    from test_ownership_and_rerun import install
+
+    assert install(shimmed, '--no-start').returncode == 0
+    cfg = _plant_damaged_det(shimmed.root / 'inst')
+    again = install(shimmed, '--no-start', tiers=None)
+    assert again.returncode == 0, again.stderr[-2000:]
+    assert 'max_batch_size: 1\n' in cfg.read_text()
+
+
+def test_dry_run_prints_the_heal_and_writes_nothing(shimmed) -> None:
+    from test_ownership_and_rerun import install
+
+    assert install(shimmed, '--no-start').returncode == 0
+    cfg = _plant_damaged_det(shimmed.root / 'inst')
+    result = install(shimmed, '--dry-run', tiers=None)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert 'DRY: heal paddleocr_det_trt_uint8: max_batch_size 16 -> 1' in result.stdout
+    assert 'max_batch_size: 16\n' in cfg.read_text()

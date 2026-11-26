@@ -116,6 +116,7 @@ x-media-worker: &media-worker
 
 services:
   triton-server:
+    init: true
     image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     restart: always
@@ -297,6 +298,7 @@ services:
   # changes for a client or for the services that call http://api:8000. The Python API is not
   # published: only the front is.
   api:
+    init: true
     image: ${OP_SERVER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-server:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     restart: always
@@ -381,6 +383,7 @@ services:
   # The Python API, behind the front: the FastAPI app and its uvicorn workers. Reached by the front
   # on port 4613 of the compose network; it publishes no port.
   api-py:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     restart: always
@@ -690,6 +693,7 @@ services:
   # https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container
   # https://docs.docker.com/reference/compose-file/services/#depends_on
   volumes-init:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -710,6 +714,7 @@ services:
 
   # One-shot: Alembic. Every other Python service waits on it (completed).
   db-migrate:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -747,6 +752,7 @@ services:
   # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft-shutdown path; the grace period
   # outlasts the 30 s soft shutdown.
   jobs-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -837,6 +843,7 @@ services:
   # Label operations a person waits on (single label, cluster label, undo) have their own queue and
   # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
   interactive-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -904,6 +911,7 @@ services:
       - triton_net
 
   periodic-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -988,6 +996,7 @@ services:
       - triton_net
 
   open-vocab-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1054,6 +1063,7 @@ services:
 
   # Research clustering (profile curation): CPU only in 0.7.0; a fresh child per run releases memory.
   cluster-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1120,6 +1130,7 @@ services:
   # The library queue (every library job: trash expiry, erasure, source scan, people grouping, places):
   # CPU only, a fresh child per job releases memory.
   library-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1197,6 +1208,7 @@ services:
   # (a Celery worker's -c is one pool for every queue it consumes,
   # https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency).
   media-remux-worker:
+    init: true
     <<: *media-worker
     mem_reservation: 1g
     command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
@@ -1213,6 +1225,7 @@ services:
   # the reservation form is the one of the other GPU services
   # (https://docs.docker.com/compose/how-tos/gpu-support/).
   media-transcode-worker:
+    init: true
     <<: *media-worker
     command: celery -A src.tasks.app worker -Q media_transcode -c ${OP_MEDIA_TRANSCODE_CONCURRENCY:-1} --max-tasks-per-child=20 --hostname media_transcode@%h -E
     environment:
@@ -1263,6 +1276,7 @@ services:
   # `projects` root (`OP_PROJECTS_DATA_ROOT`, default /app/data/projects): the API writes the track
   # there, so this worker mounts the same ./data read-write (it writes the beats file and the mp4).
   library-render:
+    init: true
     <<: *media-worker
     image: ${OP_LIBRARY_RENDER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-library-render:${OP_IMAGE_TAG:-0.6.0}}
     profiles:
@@ -1298,6 +1312,7 @@ services:
                 - gpu
 
   jobs-beat:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1349,6 +1364,7 @@ services:
       - triton_net
 
   flower:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1397,6 +1413,7 @@ services:
   # `setup`). The API image carries none of this.
   # ===================================================================
   model-export:
+    init: true
     image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     profiles:
@@ -1435,6 +1452,7 @@ services:
   # `--profile export`; the routes answer 503 naming this service while it is down.
   # ===================================================================
   model-export-worker:
+    init: true
     image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1588,12 +1606,15 @@ services:
   # ===================================================================
 
   curation-detection-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     mem_reservation: 1g
     profiles:
       - curation
     restart: unless-stopped
+    # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env
         required: false
@@ -1680,12 +1701,15 @@ services:
       - triton_net
 
   curation-vlm-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     mem_reservation: 512m
     profiles:
       - curation
     restart: unless-stopped
+    # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
     env_file:
       - path: ./.env
         required: false
@@ -1745,6 +1769,7 @@ services:
       - triton_net
 
   curation-auto-label-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1823,6 +1848,7 @@ services:
       - triton_net
 
   curation-assist-loop-worker:
+    init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1904,6 +1930,7 @@ services:
   # The consumer of queue `gpu_eval`, in its own profile so `--profile curation up -d` does not
   # reserve a GPU for it: `docker compose --profile evaluator up -d curation-evaluator`.
   curation-evaluator:
+    init: true
     image: ${OP_EVALUATOR_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-evaluator:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -1980,6 +2007,7 @@ services:
   #   OP_SEGMENTER_URL=http://segmenter:8000 \
   #     docker compose --profile curation --profile segmenter up -d
   segmenter:
+    init: true
     image: ${OP_SEGMENTER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-segmenter:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     profiles:
@@ -2046,6 +2074,7 @@ services:
   # ===================================================================
 
   curation-trainer:
+    init: true
     image: ${OP_TRAINER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-trainer:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
@@ -2138,6 +2167,7 @@ services:
   # docker/trainer/mlflow_callbacks.py degrades to a warning when this is
   # unreachable, so a deployment that doesn't want it can leave it stopped.
   curation-mlflow:
+    init: true
     image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0}
     logging: *default-logging
     mem_reservation: 512m
@@ -2199,6 +2229,7 @@ services:
   # VLM_LIMIT_MM_IMAGES below defaults to the same 8 as
   # OP_VLM_MAX_IMAGES_PER_CALL's default.
   vlm:
+    init: true
     # Pinned by digest to the Gemma 4 build this stack is tested against
     # (the gemma4 chat template + reasoning parser below ship in it). An
     # untested vLLM bump can silently change chat-template / parser behavior.
@@ -2278,6 +2309,7 @@ services:
       - triton_net
 
   triton-sdk:
+    init: true
     image: nvcr.io/nvidia/tritonserver:26.10-py3-sdk
     logging: *default-logging
     mem_reservation: 256m
