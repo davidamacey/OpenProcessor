@@ -42,9 +42,10 @@ paths = [
 name = "ingest"
 contract = "curation"
 slice = "R1c"
-# upload, batch, objects, bulk, sources, path lookup, status
+# upload, direct upload, batch, objects, bulk, sources, path lookup, status
 paths = [
   "/curation/projects/{project}/ingest/*",
+  "/curation/projects/{project}/uploads/*",
   "/curation/projects/{project}/source_backfill/*",
 ]
 

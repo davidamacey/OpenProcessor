@@ -315,6 +315,7 @@ class Stub:
                     'max_bytes_per_request': 268435456,
                     'accepted_extensions': ['.jpg', '.jpeg', '.png'],
                     'persists_bytes': True,
+                    'direct': False,
                 },
                 'batch': {'enabled': True, 'max_items': 256, 'source_roots': []},
                 'region_drain': {'poll_interval_s': 10, 'stable_polls': 3},

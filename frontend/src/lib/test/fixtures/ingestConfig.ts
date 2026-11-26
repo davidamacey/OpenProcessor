@@ -9,6 +9,7 @@ export function servedIngestConfig(overrides: Partial<IngestConfig> = {}): Inges
       max_bytes_per_request: 500 * 1024 * 1024,
       accepted_extensions: ['.jpg', '.jpeg', '.png'],
       persists_bytes: true,
+      direct: false,
     },
     batch: { enabled: true, max_items: 256, source_roots: [] },
     region_drain: { poll_interval_s: 10, stable_polls: 3 },

@@ -141,6 +141,7 @@ describe('ingest contract', () => {
         'max_bytes_per_request',
         'accepted_extensions',
         'persists_bytes',
+        'direct',
       ].sort(),
     );
     expect(batchKeys).toEqual(['enabled', 'max_items', 'source_roots'].sort());

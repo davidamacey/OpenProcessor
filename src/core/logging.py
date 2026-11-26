@@ -202,6 +202,9 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(getattr(logging, log_level.upper()))
+    # At DEBUG botocore logs each canonical request and its signature, which together are a
+    # presigned URL (a bearer credential): its loggers never go below INFO.
+    logging.getLogger('botocore').setLevel(max(logging.INFO, root_logger.level))
 
     access = logging.getLogger(ACCESS_LOGGER)
     if not any(isinstance(f, StripQueryString) for f in access.filters):

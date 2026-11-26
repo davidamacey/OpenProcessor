@@ -9992,6 +9992,8 @@
               "bulk_ingest_invalid_source",
               "s3_not_configured",
               "s3_not_allowed",
+              "store_bucket_refused",
+              "direct_upload_off",
               "invalid_s3_event",
               "ingest_source_not_found",
               "ingest_source_exists",
@@ -14150,6 +14152,189 @@
           "n_boxes"
         ],
         "title": "DetectorView",
+        "type": "object"
+      },
+      "DirectUploadFileRequest": {
+        "additionalProperties": false,
+        "description": "One file the browser will send. ``name`` gives only the extension (lowercased); the key is\nthe server's.",
+        "properties": {
+          "content_type": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "description": "bytes; the signature fixes the upload to this size",
+            "minimum": 1.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "content_type"
+        ],
+        "title": "DirectUploadFileRequest",
+        "type": "object"
+      },
+      "DirectUploadMultipartFile": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "multipart_id": {
+            "title": "Multipart Id",
+            "type": "string"
+          },
+          "part_size": {
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/DirectUploadPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "key",
+          "multipart_id",
+          "part_size",
+          "parts"
+        ],
+        "title": "DirectUploadMultipartFile",
+        "type": "object"
+      },
+      "DirectUploadPart": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "title": "DirectUploadPart",
+        "type": "object"
+      },
+      "DirectUploadPost": {
+        "description": "A presigned POST: send ``fields`` then the file as ``multipart/form-data`` to ``url``.",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "fields"
+        ],
+        "title": "DirectUploadPost",
+        "type": "object"
+      },
+      "DirectUploadPostFile": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "post": {
+            "$ref": "#/components/schemas/DirectUploadPost"
+          }
+        },
+        "required": [
+          "index",
+          "key",
+          "post"
+        ],
+        "title": "DirectUploadPostFile",
+        "type": "object"
+      },
+      "DirectUploadSignRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DirectUploadFileRequest"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "DirectUploadSignRequest",
+        "type": "object"
+      },
+      "DirectUploadSignResponse": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DirectUploadPostFile"
+                },
+                {
+                  "$ref": "#/components/schemas/DirectUploadMultipartFile"
+                }
+              ]
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "upload_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "expires_at",
+          "files"
+        ],
+        "title": "DirectUploadSignResponse",
         "type": "object"
       },
       "DisagreementsWire": {
@@ -22412,6 +22597,10 @@
             "title": "Accepted Extensions",
             "type": "array"
           },
+          "direct": {
+            "title": "Direct",
+            "type": "boolean"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -22434,7 +22623,8 @@
         "required": [
           "max_images_per_request",
           "max_bytes_per_request",
-          "accepted_extensions"
+          "accepted_extensions",
+          "direct"
         ],
         "title": "IngestUploadConfig",
         "type": "object"
@@ -111287,6 +111477,59 @@
         "summary": "Unarchive Project",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/curation/projects/{project}/uploads/direct": {
+      "post": {
+        "description": "Presigned requests for each file: a POST form up to 64 MiB, else one ``PUT`` URL per\n16 MiB part of a multipart upload; all expire after 15 minutes. 409 ``direct_upload_off``\nunless ``OP_UPLOAD_DIRECT`` is on and the store is a bucket; 422 past the served upload\nlimits (``GET /ingest/config``).",
+        "operationId": "curation_sign_direct_upload_curation_projects__project__uploads_direct_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectUploadSignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectUploadSignResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Curation Sign Direct Upload",
+        "tags": [
+          "Curation"
         ]
       }
     },

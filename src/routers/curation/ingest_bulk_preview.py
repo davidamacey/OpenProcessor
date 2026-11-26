@@ -17,7 +17,7 @@ from fastapi import Request
 
 from src.routers._errors import server_error
 from src.routers._read_only import READ_ONLY_POST
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import router
 from src.routers.curation._ingest_bulk_preview_models import (
     BulkPreview,
@@ -173,7 +173,7 @@ async def preview_bulk_ingest(body: BulkPreviewRequest, request: Request) -> Bul
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc), project=slug()) from None
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc), project=slug()) from None
+        raise s3_refused(exc, project=slug()) from None
     except ObjectStoreError as exc:
         raise server_error(502, 'object store request failed', exc) from None
     finally:

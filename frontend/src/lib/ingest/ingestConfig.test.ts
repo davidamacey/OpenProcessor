@@ -12,6 +12,7 @@ describe('resolveIngestConfig', () => {
           max_bytes_per_request: 10 * 1024 * 1024,
           accepted_extensions: ['.tif'],
           persists_bytes: true,
+          direct: false,
         },
         batch: { enabled: true, max_items: 500, source_roots: ['/data'] },
         region_drain: { poll_interval_s: 5, stable_polls: 4 },
@@ -41,6 +42,7 @@ describe('resolveIngestConfig', () => {
           max_bytes_per_request: 10 * 1024 * 1024,
           accepted_extensions: ['.jpg'],
           persists_bytes: true,
+          direct: false,
         },
       }),
     );
@@ -56,6 +58,7 @@ describe('resolveIngestConfig', () => {
           max_bytes_per_request: 10 * 1024 * 1024 * 1024,
           accepted_extensions: ['.jpg'],
           persists_bytes: true,
+          direct: false,
         },
       }),
     );

@@ -27,6 +27,7 @@ from src.clients.s3_client import (
     make_s3_client,
 )
 from src.config.env import env_bool, env_int, env_str
+from src.config.storage import store_bucket
 
 
 if TYPE_CHECKING:
@@ -47,6 +48,7 @@ __all__ = [
     'S3Config',
     'S3NotAllowedError',
     'S3NotConfiguredError',
+    'StoreBucketRefusedError',
     'get_object_store',
 ]
 
@@ -60,6 +62,11 @@ class S3NotConfiguredError(Exception):
 
 class S3NotAllowedError(Exception):
     """The bucket or prefix is outside ``OP_S3_ALLOWED``."""
+
+
+class StoreBucketRefusedError(S3NotAllowedError):
+    """The bucket is the store's own (``OP_STORAGE_URL``): never a source, whatever
+    ``OP_S3_ALLOWED`` lists."""
 
 
 @dataclass(frozen=True)
@@ -129,16 +136,25 @@ class S3Config:
     region: str | None = None
     path_style: bool = False
     list_workers: int = DEFAULT_LIST_WORKERS
+    # The bucket of an ``s3://`` store. It holds every project's originals and pending direct
+    # uploads, so it is refused whole even when an operator lists it.
+    store_bucket: str | None = None
 
     @property
     def configured(self) -> bool:
         return bool(self.allowed)
 
     def check(self, bucket: str, key_or_prefix: str = '') -> None:
-        """Raise unless ``bucket`` and the key or prefix lie inside the allow-list."""
+        """Raise unless ``bucket`` and the key or prefix lie inside the allow-list and ``bucket``
+        is not the store's own (:class:`StoreBucketRefusedError`)."""
         if not self.configured:
             raise S3NotConfiguredError(
                 'S3 is not configured: set OP_S3_ALLOWED to bucket[/prefix] entries'
+            )
+        if bucket == self.store_bucket:
+            raise StoreBucketRefusedError(
+                f"s3://{bucket} is the store's own bucket: it holds every project's photos and "
+                'pending uploads, so it is never read as a source'
             )
         for allowed_bucket, allowed_prefix in self.allowed:
             if bucket == allowed_bucket and key_or_prefix.startswith(allowed_prefix):
@@ -160,6 +176,7 @@ class S3Config:
             region=env_str('OP_S3_REGION') or None,
             path_style=env_bool('OP_S3_PATH_STYLE'),
             list_workers=env_int('OP_S3_LIST_WORKERS', DEFAULT_LIST_WORKERS, minimum=1),
+            store_bucket=store_bucket(),
         )
 
 

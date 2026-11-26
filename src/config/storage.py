@@ -143,6 +143,20 @@ def scratch_root() -> Path:
     return Path(value)
 
 
+def store_bucket() -> str | None:
+    """The bucket of an ``s3://`` ``OP_STORAGE_URL``; ``None`` with a local or unset store.
+
+    Raises :class:`EnvError` naming the variable for an ``s3://`` URL that is not ``s3://<bucket>``.
+    """
+    if not store_is_bucket():
+        return None
+    url = env_optional_str(STORAGE_URL_VAR) or ''
+    bucket = url.removeprefix('s3://')
+    if not bucket or '/' in bucket:
+        raise EnvError(STORAGE_URL_VAR, url, 'expected s3://bucket with no path')
+    return bucket
+
+
 def store_s3_settings() -> S3StoreSettings:
     """The settings of a bucket ``store`` root, read from the variables the Rust side also reads.
 
@@ -150,9 +164,9 @@ def store_s3_settings() -> S3StoreSettings:
     ``http://`` endpoint without ``OP_STORAGE_S3_ALLOW_HTTP``, a half or unreadable credential
     pair, or a missing scratch root. A credential value is never part of an error.
     """
-    url = env_optional_str(STORAGE_URL_VAR) or ''
-    bucket = url.removeprefix('s3://')
-    if not store_is_bucket() or not bucket or '/' in bucket:
+    bucket = store_bucket()
+    if bucket is None:
+        url = env_optional_str(STORAGE_URL_VAR) or ''
         raise EnvError(STORAGE_URL_VAR, url, 'expected s3://bucket with no path')
     endpoint = env_optional_str(S3_ENDPOINT_VAR)
     if endpoint is not None and endpoint.startswith('http://') and not env_bool(S3_ALLOW_HTTP_VAR):

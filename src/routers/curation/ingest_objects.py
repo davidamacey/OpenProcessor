@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
 from src.routers._errors import server_error
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
@@ -60,7 +60,7 @@ def _check_allowed(config: S3Config, bucket: str, key: str) -> None:
     try:
         config.check(bucket, key)
     except S3NotAllowedError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc)) from None
+        raise s3_refused(exc) from None
     except S3NotConfiguredError as exc:
         raise api_error(503, 's3_not_configured', str(exc)) from None
 
