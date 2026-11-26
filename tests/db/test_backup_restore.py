@@ -6,6 +6,10 @@ asserts those). The vector tables belong to ``op_vector`` and ``txt`` to ``op_te
 the dumping ``op_owner``: a restore must give every object back to its own owner, and must be one
 transaction so a failed restore changes nothing
 (https://www.postgresql.org/docs/current/app-pgrestore.html).
+
+Each test runs on its own database (``pg_own``): the marker tables have fixed names, and a restore
+rewrites the whole database, so the module's shared ``pg`` would hand the second test the first
+one's tables (``DuplicateTable``).
 """
 
 from __future__ import annotations
@@ -113,7 +117,8 @@ def _state(pg: PgDatabase) -> dict[str, object]:
         }
 
 
-def test_a_restore_gives_every_object_back_to_its_own_owner(pg: PgDatabase) -> None:
+def test_a_restore_gives_every_object_back_to_its_own_owner(pg_own: PgDatabase) -> None:
+    pg = pg_own
     _make_marker_tables(pg)
     before = _state(pg)
     owners = {(schema, name): owner for schema, name, owner in before['owners']}  # type: ignore[attr-defined]
@@ -128,9 +133,10 @@ def test_a_restore_gives_every_object_back_to_its_own_owner(pg: PgDatabase) -> N
     assert _state(pg) == before
 
 
-def test_a_failed_restore_leaves_the_database_as_it_was(pg: PgDatabase) -> None:
+def test_a_failed_restore_leaves_the_database_as_it_was(pg_own: PgDatabase) -> None:
     """A view the dump does not know depends on a table the restore drops: the drop fails, and with
     ``--single-transaction`` nothing else the restore did (the copies, the recreated tables) stays."""
+    pg = pg_own
     _make_marker_tables(pg)
     dump = _dump(pg)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
