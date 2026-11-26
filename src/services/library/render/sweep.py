@@ -18,11 +18,14 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.db.repos import renders
 from src.db.session import async_session_factory
+from src.services.jobs.bound import bound_job_project
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.render import stale
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.tasks.runtime.context import JobContext
 
 PAGE: Final = 100
@@ -32,17 +35,22 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     """Sweep the job's project."""
     if ctx.project_id is None:
         raise ValueError('renders belong to a project')
+    async with bound_job_project(ctx):
+        return await _sweep(ctx, ctx.project_id)
+
+
+async def _sweep(ctx: JobContext, project: uuid.UUID) -> dict[str, Any]:
     store = build_rooted_store(storage_root_paths())
     after = int((ctx.resume_from or {}).get('after', 0))
     scanned = swept = 0
     while not ctx.cancelled():
         async with async_session_factory()() as session:
-            e = await eligibility(session, ctx.project_id)
+            e = await eligibility(session, project)
         async with ctx.session() as session:
-            page = await renders.files_page(session, ctx.project_id, after, PAGE)
+            page = await renders.files_page(session, project, after, PAGE)
             if not page:
                 break
-            doomed = await stale.stale_render_keys(session, ctx.project_id, e, page)
+            doomed = await stale.stale_render_keys(session, project, e, page)
         for render in page:
             if render.render_key in doomed:
                 await asyncio.to_thread(store.delete_prefix, render.output_key)
