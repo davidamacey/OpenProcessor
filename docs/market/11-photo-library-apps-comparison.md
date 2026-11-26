@@ -33,12 +33,15 @@ OpenProcessor has, plans or lacks.
 
 ## Counts
 
-133 features in 17 areas. OpenProcessor column: **50 Have** (36 of them built for chapter 4 and
-not yet through its gate), **26 Planned** (all in chapter 5 except one in chapter 6), **16 Part**
-(some of the row is built or planned) and **41 Missing**. Of the 41, 26 are the plumbing the
+160 features in 18 areas. OpenProcessor column: **50 Have** (36 of them built for chapter 4 and
+not yet through its gate), **50 Planned** (26 in chapters 5 and 6, and 24 "Planned later": on the
+list and ordered after the current chapters, no chapter plan yet), **18 Part** (some of the row is
+built or planned) and **42 Missing**. Of the 42, 26 are the plumbing the
 other apps share (editing, sharing and accounts, phone apps, encryption, print, a lock, multilingual
 search) and 15 are features where a self-hosted curation product could do better (a calendar album,
-a clean-up hub, a memory that follows late photos, conversational search, a folder view and others).
+a clean-up hub, a memory that follows late photos, conversational search, a folder view and others)
+and one is model hardware beyond NVIDIA, which is not planned. Twenty-seven rows for features the
+latest Immich release (v3.4.2) has and the first 133 rows lacked were added on 2026-11-26.
 
 ## How to read the tables
 
@@ -53,6 +56,7 @@ a clean-up hub, a memory that follows late photos, conversational search, a fold
 |---|---|
 | **Have** | Works in the product and passed its chapter gate (chapters 1 to 3: engine, storage, research) |
 | **Have ch4\*** | Built and merged on the integration branch for chapter 4 (the gallery); the chapter 4 gate (live tests on real data, UX audit) had not finished on the date read. Treat as "built, not yet proven" |
+| **Planned later** | On the list and ordered after the current chapters; not in a chapter plan yet. Phone, account and sharing items wait for those chapters |
 | **Planned chN** | In the plan of chapter N, not built. Chapter 5 is advanced gallery features (exclusions, stacks, memories, calendar, plate text); chapter 6 is the deployable package; chapter 7 is the label-and-train acceptance |
 | **Part** | Part of the row is built or planned; the cell says which part |
 | **Missing** | Neither built nor in the plan. Each one is listed in the gap section |
@@ -92,13 +96,14 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor |
 |---|---|---|---|---|---|---|---|---|---|
 | A1 | RAW files viewed and indexed | ? | Y | Y | P | Y | Y | Sy Y, NC Y, dK Y, Am Y | Have ch4\* (the embedded preview is decoded; no RAW development) |
-| A2 | HEIC/HEIF, AVIF, JPEG XL | ? | Y (no JXL) | Y | Y | Y | Y | Am Y, NC P | Part: HEIC and HEIF built (ch4\*); no AVIF or JPEG XL in the accepted list |
+| A2 | HEIC/HEIF, AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG | ? | Y (no JXL) | Y (also MPO, TIFF, PSD, JPEG 2000, SVG; JPEG XL as a conversion target since v3.4) | Y | Y | Y | Am Y, NC P | Part: HEIC and HEIF built (ch4\*); no AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000 or SVG in the accepted list; one shared table of accepted formats is Planned later |
 | A3 | Live and motion photos kept as one item | ? | P | Y | Y | Y | Y | Sy Y, QN Y, NC Y | Have ch4\* |
 | A4 | Video playback of any codec (remux, transcode) | ? | P | Y | Y | Y | Y | NC Y | Have ch4\* (direct play, remux, GPU transcode to HLS, per video page) |
 | A5 | Index existing folders in place, originals never moved or changed | P | N | Y | N | Y | Y | My Y, QN Y, dK Y, NC Y | Have |
 | A6 | Network or NAS folders, watched or scheduled scans | ? | P | P | P | P | Y | QN Y, My Y | Have (poll, cron and S3 event sources) |
 | A7 | RAW + JPEG and sidecar files grouped as one photo | ? | ? | ? | ? | Y | Y | dK Y | Have ch4\* |
 | A8 | Moved, renamed or deleted files recognised | ? | ? | P | ? | P | Y | NC P | Have ch4\* (by content) |
+| A9 | Panorama and 360 photos in a 360 viewer | ? | ? | Y (web; Insta360 `.insp` accepted) | ? | ? | ? | not checked | Planned later: detect by the panorama projection tag, viewer in the gallery |
 
 ### B. Library and timeline
 
@@ -118,6 +123,8 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | B12 | Folder view of the originals | N | P | Y | P | Y | Y | NC Y, dK Y, Sy Y, My Y | Missing (a search by path is the only route; a folder tree was deferred) |
 | B13 | Filters by media type (screenshots, panoramas, videos, Live Photos) | Y | P | P | P | Y | Y | QN Y, Sy Y | Part: kind and class filters built; screenshots as a meaning is Planned ch5 |
 | B14 | Camera, lens and EXIF facets and filters | ? | P | Y | P | Y | Y | dK Y, Sy Y, Lr Y | Have ch4\* |
+| B15 | Storage template: a readable folder tree for uploaded originals | N | N | Y (off by default; template such as year/date/file name) | ? | ? | ? | not checked | Planned later: an optional readable copy or link tree written by a job; content-addressed uploads are never renamed |
+| B16 | Command palette and keyboard shortcuts across the gallery | ? | ? | Y (command palette since v2.4) | ? | ? | ? | not checked | Planned later |
 
 ### C. Search
 
@@ -132,7 +139,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | C7 | Search the text inside photos (OCR) | Y | Y | Y | P | N | Y | My Y, Pw Y, dK P | Have ch4\* (plate-style fragments and fuzzy match Planned ch5) |
 | C8 | Search by colour | ? | P | N | Y | Y | N | dK N | Missing |
 | C9 | Saved searches | N | N | N | ? | P | ? | Lr cloud Y, dK Y | Part: a smart album saves a rule, including a text term |
-| C10 | Multilingual search | P | P | Y | ? | ? | ? | Lr cloud Y, QN P | Missing (phrases and encoders are English; per-language title files are Planned ch5) |
+| C10 | Multilingual search | P | P | Y (multilingual and SigLIP2 encoders selectable; changing the encoder re-embeds the library) | ? | ? | ? | Lr cloud Y, QN P | Missing (phrases and encoders are English; per-language title files are Planned ch5) |
 
 ### D. People and pets
 
@@ -147,8 +154,12 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | D7 | Feature a person less, or never, in memories | Y | Y | N | P | P | N | NC N, dK N | Planned ch5 |
 | D8 | Exclude a person, class, text, date, place or album from every view and every created output, inherited by new photos | P | P | N | P | P | N | none found | Planned ch5 |
 | D9 | Forget a person: delete the face data | ? | Y | ? | P | P | ? | none found | Have ch4\* |
-| D10 | A person's birthday, age or relationship | N | N | Y | Y | N | ? | none found | Part: a calendar birthday linked to a person is Planned ch5; a birth date on the person is Missing |
+| D10 | A person's birthday, age or relationship | N | N | Y (birth date per person, birthday memories since v3.3) | Y | N | ? | none found | Part: a calendar birthday linked to a person is Planned ch5; a birth date on the person is Missing |
 | D11 | Face recognition runs locally | ? | ? | Y (your server) | Y (on the phone) | Y (your server) | Y (your server) | My Y, dK Y | Have |
+| D12 | Draw a box for a face the detector missed and make a person from it | Y | Y | Y (manual face tagging, v1.127) | ? | ? | ? | not checked | Planned later: a human-confirmed face that automated clustering never overwrites |
+| D13 | Import face regions and names from files; write them back | ? | ? | Y (import, v1.114; option off by default) | ? | ? | ? | dK Y | Planned later: read regions in the metadata pass; the sidecar writer exports them |
+| D14 | People shared between users, so a family sees one person across libraries | ? | Y | Y (shared people, v3.3; joining resets face recognition) | ? | ? | ? | not checked | Planned later (needs accounts): non-destructive and reversible by design |
+| D15 | Pin favourite people to the top of the People list | Y | ? | Y | ? | ? | ? | not checked | Planned later |
 
 ### E. Places, maps and trips
 
@@ -161,6 +172,8 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | E5 | GPS tracks (video, GPX) drawn on the map | N | P | N | ? | N | N | dK P, Lr Classic P | Have ch4\* |
 | E6 | A video played beside a moving map marker | N | N | ? | ? | ? | ? | none found | Have ch4\* |
 | E7 | Home place detected | ? | ? | ? | ? | ? | ? | none found | Planned ch5 |
+| E8 | Place names to house number and point of interest, offline | Y | Y | P (planned on its roadmap; today GeoNames city level) | ? | ? | ? | not checked | Planned later: needs a licensed offline places dataset, researched first |
+| E9 | Map side list and timeline follow the visible map area, with a date range | ? | Y | Y (map viewport timeline, v3.2; date range) | ? | ? | ? | not checked | Part: map cells and a timeline exist; a map-area filter on the timeline is Planned later |
 
 ### F. Events and calendar
 
@@ -192,6 +205,8 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | G12 | Generated memory titles | ? | P | ? | ? | ? | ? | none found | Planned ch5 (from a template table, no model) |
 | G13 | Widgets and notifications that surface memories | Y | P | ? | Y | ? | ? | Am Y, Sy P | Missing |
 | G14 | A memory that is rebuilt when late photos arrive | ? | ? | ? | ? | ? | ? | none found | Missing |
+| G15 | Resurface forgotten photos: a memory ranked by how long a photo has gone unseen | ? | ? | N (its blog says one developer is exploring it; not shipped) | ? | ? | ? | none found | Planned later |
+| G16 | Saved memories are never cleaned up | ? | ? | Y (memories page, v3.2) | ? | ? | ? | not checked | Planned later: with a test that clean-up keeps every saved memory |
 
 ### H. Albums and smart albums
 
@@ -209,18 +224,20 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor |
 |---|---|---|---|---|---|---|---|---|---|
-| I1 | Exact-duplicate detection and resolution | Y | N | Y | Y | P | Y | dK Y, My Y, QN Y | Part: groups of the same picture and a same/different decision built (ch4\*); a "keep one, trash the rest" resolution is Planned ch5 only for stacks |
+| I1 | Exact-duplicate detection and resolution | Y | N | Y | Y | P | Y | dK Y, My Y, QN Y | Part: groups of the same picture and a same/different decision built (ch4\*); a "keep one, trash the rest" resolution is Planned ch5 only for stacks; the merge of albums, favourite and tags into the kept photo is row I7 |
 | I2 | Near-duplicate detection | ? | P | Y | ? | N | Y | dK Y, My Y, QN Y | Planned ch5 (near-copy stacks) |
 | I3 | Stacks with a suggested best photo | ? | Y | P | ? | N | ? | Lr Classic Y, My Y, QN Y | Planned ch5 (best pick and the reason; no burst tier) |
 | I4 | Culling aids: blur, exposure, closed eyes | N | P | N | ? | P | N | Lr Classic Y, dK Y | Part: sharpness and exposure signals Planned ch5; closed eyes and smiles not built |
 | I5 | Screenshots, receipts and documents kept apart | Y | P | N | ? | P | Y | QN Y | Planned ch5 |
 | I6 | Clean-up suggestions to free storage | P | Y | P | Y | ? | P | QN Y, Am P | Missing (no review hub for duplicates, stacks, utility photos and large videos) |
+| I7 | Duplicate resolution that merges albums, favourite, description, location and tags into the kept photo, with a suggested keeper | ? | ? | Y (v2.7; keeper suggested by file size and amount of EXIF) | ? | ? | ? | not checked | Planned later: one undoable transaction; never trashes a photo a trained model used or a lock holds |
+| I8 | An edited copy of a photo stacked with its original | ? | ? | Y (phone edits at upload, v3.3; automatic stacking is on its roadmap) | ? | ? | ? | not checked | Planned later: a stack reason from capture time, camera, software tag and a near-copy vector |
 
 ### J. Text and understanding
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor |
 |---|---|---|---|---|---|---|---|---|---|
-| J1 | Copy text from a photo | Y | Y | Y | Y (phone) | N | Y | dK P | Missing (OCR text is searched, not overlaid in the viewer) |
+| J1 | Copy text from a photo | Y | Y | Y (overlay on web v2.7, mobile v3.0) | Y (phone) | N | Y | dK P | Missing (OCR text is searched, not overlaid in the viewer) |
 | J2 | Visual look-up: plants, animals, landmarks | Y | Y | ? | ? | ? | ? | none found | Missing |
 | J3 | Plate or vehicle text read and searched | N | N | ? | ? | ? | ? | none found | Planned ch5 |
 | J4 | Translate text in a photo | Y | Y | ? | ? | ? | ? | none found | Missing |
@@ -249,6 +266,11 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | L7 | Single sign-on (OIDC) | N | ? | Y | ? | Y | Y | Pw Y | Missing |
 | L8 | Comments and likes on shared items | ? | Y | ? | Y | ? | ? | Lr Y, Pw Y | Missing |
 | L9 | Guest uploads to an album | ? | Y | Y | Y | N | N | Sy Y | Missing |
+| L10 | API keys with scoped permissions | N | ? | Y (fine-grained permissions, v1.135) | ? | ? | ? | not checked | Planned later (accounts) |
+| L11 | Per-user storage quota | ? | Y | Y (quota also synced from the sign-in provider, v3.3) | ? | ? | ? | not checked | Planned later (accounts) |
+| L12 | Passkeys and a list of signed-in sessions | Y | Y | Y (passkeys, v3.4) | ? | ? | ? | not checked | Planned later (accounts) |
+| L13 | Email notifications for album invites and new items | ? | Y | Y | ? | ? | ? | not checked | Planned later (sharing) |
+| L14 | User groups for sharing | ? | ? | P (planned on its roadmap) | ? | ? | ? | not checked | Planned later (sharing) |
 
 ### M. Mobile, backup and devices
 
@@ -261,8 +283,10 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | M5 | Desktop app | Y | N | N | Y | N | N | dK Y, Lr Y, My Y, Am Y | Missing (an end goal, not now) |
 | M6 | Web app | Y | Y | Y | P | Y | Y | Sy Y | Have (Cropwright; checked at desktop width and 430 px) |
 | M7 | TV and cast apps | ? | Y | P | Y | P | N | Sy Y, Am Y | Missing |
-| M8 | Backup and restore of the library itself | ? | P | Y | P | Y | Y | My Y, dK P | Part: `openprocessor db backup` and `db restore` for the database; no scheduled whole-library backup with a restore drill |
+| M8 | Backup and restore of the library itself | ? | P | Y | P | Y | Y | My Y, dK P | Part: `openprocessor db backup` and `db restore` for the database; no scheduled whole-library backup with a restore drill; maintenance mode is row R3 |
 | M9 | Free up space on the phone | Y | Y | ? | Y | ? | ? | Sy Y, QN Y, Am Y, My Y | Missing (needs a phone app) |
+| M10 | Resumable or chunked uploads | ? | ? | P (planned on its roadmap) | ? | ? | ? | not checked | Planned later (with the phone app; follows the IETF resumable-upload draft) |
+| M11 | A change feed for phone clients (streamed rows, acknowledgements, delete records) | ? | ? | Y (sync v2: JSON lines with acks, UUIDv7 cursors, audit tables for deletes) | ? | ? | ? | not checked | Planned later (with the phone app; an interrupted-stream test) |
 
 ### N. Privacy, local and encryption
 
@@ -284,9 +308,9 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | O3 | Bulk export of originals with their metadata | Y | Y | P | Y | P | P | dK Y, NC Y, QN Y | Part: each original downloads as stored; no zip of a selection |
 | O4 | Originals stay plain files on disk | N | N | P | N | Y | Y | NC Y, dK Y, My Y | Have |
 | O5 | A documented public API | N | ? | Y | P | Y | Y | Pw Y | Have (OpenAPI generated from the code) |
-| O6 | Workflows, rules or webhooks for automation | N | ? | Y | ? | N | N | dK P | Part: smart-album rules and S3 event sources; no user-defined workflows |
+| O6 | Workflows, rules or webhooks for automation | N | ? | Y (triggers: asset created, metadata read, text read, tagged; filters; actions; webhook; WASM plugins) | ? | N | N | dK P | Part: smart-album rules and S3 event sources; no user-defined workflows. Planned later: declarative rules with a closed action list, every action undoable and subject to exclusions, a webhook behind an allow-list |
 | O7 | Print orders or photo books | ? | P | ? | ? | ? | ? | Am Y, dK P, My P | Missing |
-| O8 | Import from other services | Y | P | P | Y | Y | Y | Sy Y, NC Y | Part: reads sidecars and XMP; no Takeout or Immich import |
+| O8 | Import from other services | Y | P | P (iCloud import is on its roadmap) | Y | Y | Y | Sy Y, NC Y | Part: reads sidecars and XMP; no Takeout or Immich import |
 
 ### P. Performance and scale
 
@@ -295,6 +319,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | P1 | Documented scale: 100,000 and 1 million photos or more | ? | N | P | ? | ? | P | NC Y | Planned ch6 (ingest at 2,000, 100,000 and 500,000; reads at 1 and 5 million rows) |
 | P2 | GPU acceleration for the models | N | ? | Y | ? | Y | Y | QN Y, dK Y | Have (CUDA and TensorRT through Triton, and the Rust engine) |
 | P3 | New photos processed incrementally | Y | ? | Y | ? | Y | Y | NC Y | Have |
+| P4 | Model hardware beyond NVIDIA: AMD, Intel, Arm, Rockchip, Apple | ? | ? | Y (CUDA, TensorRT-RTX, ROCm, OpenVINO, Arm NN, RKNN, CoreML) | ? | P | Y | not checked | Missing (not planned; NVIDIA first, a CPU fallback is a packaging question) |
 
 ### Q. AI model training and curation (what the photo apps do not do)
 
@@ -304,6 +329,17 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | Q2 | Train a custom model from library photos | N | N | N | N | N | N | all N | Have |
 | Q3 | Export a dataset (YOLO, COCO) | N | N | N | N | N | N | all N | Have |
 | Q4 | Serve and promote the trained model | N | N | N | N | N | N | all N | Have |
+
+### R. Operations and administration
+
+| # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor |
+|---|---|---|---|---|---|---|---|---|---|
+| R1 | Library health report: files unknown to the app, records whose file is gone, checksum mismatches, nightly | N | N | Y (v3.0; checksum pass has a time limit so it finishes over days) | ? | ? | ? | not checked | Planned later: originals are read-only and hash-addressed, so this is a sampled compare |
+| R2 | Jobs page: per-queue pause, resume, clear failed, run for all or only missing | N | N | Y (per-queue concurrency settings too) | ? | ? | ? | not checked | Planned later: status first, then pause and retry through the queue's own controls |
+| R3 | Maintenance mode that refuses writes while a restore runs, with a restore screen | N | N | Y (restore from the web, v2.5) | ? | ? | ? | not checked | Planned later: fail closed during restore |
+| R4 | Server statistics: photo counts, storage, upload heatmap | N | N | Y (v3.0) | ? | ? | ? | not checked | Planned later: a facts card and a health page |
+| R5 | One-click installs: NAS platforms, Helm, a compose builder | N | N | Y | ? | ? | ? | not checked | Part: a one-line installer and compose files; no NAS app templates |
+| R6 | Content security policy and referrer policy shipped in the front proxy | N | N | Y (configurable since v2.7) | ? | ? | ? | not checked | Planned later |
 
 ## Questions the comparison raises
 
@@ -433,13 +469,19 @@ need no provider at all and come first.
 | M5 | Desktop app | An end goal of the project, not scheduled |
 | N2 | End-to-end encryption | Only Ente has it; it conflicts with server-side search |
 | O7 | Print and photo books | A common output of a photo library |
+| P4 | Model hardware beyond NVIDIA | Users of AMD, Intel, Arm or Apple hardware; not planned |
 
 Partly covered rows (Part) are listed with what is missing in the table above: A2, B2, B7, B13, C5,
-C9, D4, D10, I1, I4, M8, N3, N5, O3, O6, O8.
+C9, D4, D10, E9, I1, I4, M8, N3, N5, O3, O6, O8, R5.
 
-Totals: 50 Have, 26 Planned, 16 Part, 41 Missing, 133 rows. The 26 plumbing rows are B5, C10,
+Totals: 50 Have, 50 Planned (26 in chapters 5 and 6, 24 Planned later), 18 Part, 42 Missing, 160 rows. The 26 plumbing rows are B5, C10,
 K1 to K6, L1 to L9, M1 to M5, M7, M9, N2 and O7; the other 15 are B12, C3, C8, F5, G6, G9, G11,
-G13, G14, H5, H6, I6, J1, J2 and J4.
+G13, G14, H5, H6, I6, J1, J2 and J4; the 42nd is P4.
+
+The 24 Planned later rows are A9, B15, B16, D12 to D15, E8, G15, G16, I7, I8, L10 to L14, M10, M11
+and R1 to R4 and R6 (R5 is Part; E9 is Part). They are the Immich v3.4.2 features the first list
+lacked. Those that need accounts or sharing (D14, L10 to L14) wait for those chapters; M10 and M11
+wait for the phone app.
 
 ## Method and limits
 
@@ -508,7 +550,12 @@ Pages marked (snippet) were known only from a search result and not fetched.
 [Sharing](https://docs.immich.app/features/sharing) |
 [Partner sharing](https://docs.immich.app/features/partner-sharing) |
 [OAuth](https://docs.immich.app/administration/oauth) |
-[Hardware acceleration](https://docs.immich.app/features/ml-hardware-acceleration).
+[Hardware acceleration](https://docs.immich.app/features/ml-hardware-acceleration) |
+[Roadmap](https://immich.app/roadmap) |
+[Releases](https://github.com/immich-app/immich/releases) |
+[Smart search](https://docs.immich.app/features/smart-search) |
+[Reverse geocoding](https://docs.immich.app/features/reverse-geocoding) |
+[Jobs and workers](https://docs.immich.app/administration/jobs-workers).
 
 **Ente.** [Repository](https://github.com/ente-io/ente) |
 [Photos changelog](https://ente.com/help/photos/changelog) |
