@@ -220,11 +220,15 @@ def test_a_missed_photo_fails_the_recall_bar(small_bars: None) -> None:
     assert {r['bar']: r['verdict'] for r in result['bars']}['recall_face_side_40px'] == 'fail'
 
 
-def test_an_identity_with_no_person_counts_as_missed_and_apart(small_bars: None) -> None:
+def test_an_identity_with_no_person_refuses_before_any_rule_is_written(
+    small_bars: None,
+) -> None:
     photos = _photos()
-    result, code = ev.score(FakeApi(photos, unknown={'id0'}), photos, 5.0)
-    assert result['identities_without_person'] == 1
-    assert code == ea.EXIT_BARS_MISSED
+    api = FakeApi(photos, unknown={'id0'})
+    with pytest.raises(SystemExit) as stopped:
+        ev.score(api, photos, 5.0)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.rules == []
 
 
 def test_a_photo_of_a_kept_identity_that_is_excluded_is_a_false_exclusion(small_bars: None) -> None:

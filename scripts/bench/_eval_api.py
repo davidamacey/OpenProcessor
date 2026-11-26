@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 import httpx
 
@@ -20,7 +21,12 @@ if TYPE_CHECKING:
 API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
+EXIT_PRECONDITION = (
+    8  # a state the test needs is missing: distinct from every bar and route exit of the tools
+)
 JOB_POLL_SECONDS = 2.0
+HTTP_CONFLICT = 409
+BUSY_RETRY_SECONDS = 5.0
 MAX_PAGES = 500  # a list longer than this many pages stops the run
 HTTP_UNAVAILABLE = 503
 RETRIES_503 = 5  # sends again after a 503 with Retry-After
@@ -222,6 +228,43 @@ def wait_job(api: Api, job_id: str, timeout: float) -> str:
             return str(status)
         time.sleep(JOB_POLL_SECONDS)
     raise SystemExit(f'job did not finish within {timeout:.0f} s')
+
+
+def refuse(message: str) -> NoReturn:
+    """Stop the run: the missing precondition in one sentence on stderr, exit ``EXIT_PRECONDITION``."""
+    print(message, file=sys.stderr)
+    raise SystemExit(EXIT_PRECONDITION)
+
+
+def group_people(api: Api, timeout: float) -> None:
+    """Run a full people-grouping run of the library and wait for it (``POST {L}/people/grouping/runs``).
+
+    The product groups faces into people by itself only after a bulk photo run or once 2,000 faces wait
+    (``src/services/library/people/chain.py``); a test that looks a person up straight after ingesting
+    one photo at a time must group first. A ``409 job_busy`` (a grouping or assignment job runs) is
+    waited out, then the run is started; the whole wait is bounded by ``timeout``.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            ref = api.post('/library/people/grouping/runs', {'mode': 'full'})
+            break
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != HTTP_CONFLICT or time.monotonic() >= deadline:
+                raise
+            time.sleep(BUSY_RETRY_SECONDS)
+    status = wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
+    if status != 'completed':
+        refuse(f'the full people-grouping run ended {status}: no person can be looked up')
+
+
+def require_persons(missing: int) -> None:
+    """Refuse when ``missing`` excluded identities have no person: their exclusion would be void."""
+    if missing:
+        refuse(
+            f'{missing} excluded identities have no person in the library after a full grouping run: '
+            'the exclusion would be void, so nothing is scored'
+        )
 
 
 def paged(
