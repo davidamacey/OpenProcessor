@@ -6,6 +6,7 @@ that change it, and pictures to look at. Shaped like the wire models of
 
 from __future__ import annotations
 
+import calendar
 import copy
 import re
 import sys
@@ -127,7 +128,9 @@ class Viewer:
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
-        label = self.lib.month(key).label
+        # A search result or a track photo may be from a month the timeline library lacks.
+        month = next((m for m in self.lib.months if m.key == key), None)
+        label = month.label if month else f'{calendar.month_name[int(key[5:])]} {key[:4]}'
         t = tile(key, i, label)
         place = PLACES[i % len(PLACES)]
         faces = self.faces.get(image_id, [])

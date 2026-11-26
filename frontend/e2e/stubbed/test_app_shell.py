@@ -78,7 +78,7 @@ def test_below_768px_the_nav_is_a_drawer(stub, page, app_url):
     open_btn.click()
     drawer = page.get_by_test_id('drawer')
     expect(drawer).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(drawer.get_by_role('link')).to_have_count(10)
+    expect(drawer.get_by_role('link')).to_have_count(11)
     expect(drawer.get_by_role('link', name='Classes')).to_have_attribute('aria-current', 'page')
     page.keyboard.press('Escape')
     expect(drawer).to_be_hidden()

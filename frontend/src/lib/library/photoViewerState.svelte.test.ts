@@ -163,6 +163,36 @@ describe('PhotoViewerState', () => {
     expect(reads()).toHaveLength(1);
   });
 
+  it("a step past the end of the window it holds waits for that photo's read, never drops the key", async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p5', CTX);
+    // p8 is the last photo of the window read for p5: its own neighbours are not known yet.
+    const opening = s.show('p8', CTX);
+    expect(s.nextId).toBeNull();
+    expect(await s.neighbourToStep('after')).toBe('p9');
+    await opening;
+    expect(s.nextId).toBe('p9');
+  });
+
+  it('a step to a side the window already knows answers at once, without waiting for a read', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p5', CTX);
+    vi.mocked(getPhotoNeighbours).mockImplementation(() => new Promise(() => {}));
+    void s.show('p6', CTX);
+    expect(await s.neighbourToStep('before')).toBe('p5');
+    expect(await s.neighbourToStep('after')).toBe('p7');
+  });
+
+  it('a step at the true end of the list answers null instead of waiting', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p9', CTX);
+    expect(await s.neighbourToStep('after')).toBeNull();
+    expect(await s.neighbourToStep('before')).toBe('p8');
+  });
+
   it('has no previous at the start of the context and says so', async () => {
     serveContext(IDS);
     const s = new PhotoViewerState();

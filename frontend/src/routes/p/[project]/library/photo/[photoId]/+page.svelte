@@ -74,6 +74,12 @@
     });
   }
 
+  // Presses queue, so each one steps on from the photo the one before it opened.
+  let stepping: Promise<void> = Promise.resolve();
+  function stepToward(side: 'before' | 'after'): void {
+    stepping = stepping.then(async () => step(await viewer.neighbourToStep(side)));
+  }
+
   async function act(id: PhotoAct): Promise<void> {
     const photo = viewer.detail;
     if (busy || !photo) return;
@@ -105,22 +111,22 @@
     const offs = [
       keyboardStore.registerAction(
         'library.move_left',
-        whenFree(() => step(viewer.previousId)),
+        whenFree(() => stepToward('before')),
         'library',
       ),
       keyboardStore.registerAction(
         'library.move_right',
-        whenFree(() => step(viewer.nextId)),
+        whenFree(() => stepToward('after')),
         'library',
       ),
       keyboardStore.registerAction(
         'library.viewer_previous',
-        whenFree(() => step(viewer.previousId)),
+        whenFree(() => stepToward('before')),
         'library',
       ),
       keyboardStore.registerAction(
         'library.viewer_next',
-        whenFree(() => step(viewer.nextId)),
+        whenFree(() => stepToward('after')),
         'library',
       ),
       ...(['favourite', 'trash', 'pick', 'reject', 'unflag'] as const).map((id) =>
