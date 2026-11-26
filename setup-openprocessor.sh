@@ -2671,9 +2671,38 @@ print_gpu_plan() {
     for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER GPU_PROFILE SEGMENTER_INSTANCES VLM_CATALOG_ID vlm_available_gb; do
         printf '  %-22s %s\n' "$key" "$(plan_get "$plan" "$key")"
     done
+    gpu_plan_off_line "$plan"
     while IFS= read -r key; do
         log_warn "${key#warn=}"
     done < <(printf '%s\n' "$plan" | grep '^warn=' || true)
+}
+
+# gpu_plan_off_line PLAN: one "  OFF  a (why), b (why)" line naming what the plan leaves out, read
+# from the plan's own values (its tiers, SEGMENTER_GPU_ID, VLM_CATALOG_ID, GPU_PROFILE); a refused
+# plan has no tiers and prints nothing. The minimal profile has no OCR model
+# (config_templates/profiles/minimal.json; tests/installer/test_gpu_plan.py reads it).
+gpu_plan_off_line() {
+    local plan="$1" tiers off=()
+    tiers="$(plan_get "$plan" tiers)"
+    [[ -n "$tiers" ]] || return 0
+    # shellcheck disable=SC2034  # read by _has_tier
+    local SELECTED_TIERS="${tiers//,/ }"
+    [[ "$(plan_get "$plan" GPU_PROFILE)" == minimal ]] && off+=("ocr (profile minimal)")
+    _has_tier curation || off+=("curation (tier off)")
+    if ! _has_tier segmenter; then
+        off+=("segmenter (tier off)")
+    elif [[ -z "$(plan_get "$plan" SEGMENTER_GPU_ID)" ]]; then
+        off+=("segmenter (no room)")
+    fi
+    if ! _has_tier vlm; then
+        off+=("vlm (tier off)")
+    elif [[ -z "$(plan_get "$plan" VLM_CATALOG_ID)" ]]; then
+        off+=("local VLM (no room)")
+    fi
+    _has_tier trainer || off+=("trainer (tier off)")
+    local joined="" item
+    for item in "${off[@]}"; do joined+="${joined:+, }${item}"; done
+    printf '  OFF  %s\n' "${joined:-nothing}"
 }
 
 # _df_row <path> -> "<filesystem>|<mount point>|<free KiB>" of the filesystem that holds <path>

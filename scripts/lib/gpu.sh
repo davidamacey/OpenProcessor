@@ -36,6 +36,8 @@ detect_gpu() {
 
     GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader -i "$gpu_id" 2>/dev/null)
     GPU_VRAM_MB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits -i "$gpu_id" 2>/dev/null)
+    GPU_VRAM_USED_MB=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i "$gpu_id" 2>/dev/null)
+    GPU_VRAM_USED_MB="${GPU_VRAM_USED_MB:-0}"
 
     # Get compute capability
     local compute_cap
@@ -49,7 +51,7 @@ detect_gpu() {
     # Convert to GB for display
     GPU_VRAM_GB=$((GPU_VRAM_MB / 1024))
 
-    export GPU_NAME GPU_VRAM_MB GPU_VRAM_GB GPU_COMPUTE_CAP GPU_COUNT
+    export GPU_NAME GPU_VRAM_MB GPU_VRAM_USED_MB GPU_VRAM_GB GPU_COMPUTE_CAP GPU_COUNT
 
     log_debug "Detected GPU: $GPU_NAME ($GPU_VRAM_GB GB, compute $GPU_COMPUTE_CAP)"
     return 0
@@ -86,29 +88,32 @@ check_gpu_memory() {
 # Profile Selection
 # =============================================================================
 
-# Profiles based on VRAM
-# minimal:  <10GB  (6-8GB GPUs like RTX 3060, RTX 4060)
-# small:    10-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
+# Profiles based on the card's FREE VRAM in whole GB (the same thresholds as
+# _profile_for_free_gb in setup-openprocessor.sh; tests/installer/test_profile_rules_agree.py
+# keeps the two equal)
+# minimal:  <12GB  (6-8GB GPUs like RTX 3060, RTX 4060; a 12GB card with other users)
+# small:    12-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
 #           each, engines built with the small TensorRT target (2 GB workspace, half max batch)
 # standard: 16-40GB (16-24GB GPUs like RTX 4080, RTX 4090)
 # full:     >=40GB (A6000, A100, etc.)
 
-# Auto-select profile based on detected GPU VRAM
+# Auto-select profile based on the detected GPU's free VRAM
 select_profile() {
     detect_gpu || return 1
 
-    if [[ "$GPU_VRAM_MB" -lt 10000 ]]; then
+    local free_gb=$(( (GPU_VRAM_MB - GPU_VRAM_USED_MB) / 1024 ))
+    if (( free_gb < 12 )); then
         SELECTED_PROFILE="minimal"
-    elif [[ "$GPU_VRAM_MB" -lt 16000 ]]; then
+    elif (( free_gb < 16 )); then
         SELECTED_PROFILE="small"
-    elif [[ "$GPU_VRAM_MB" -lt 40000 ]]; then
+    elif (( free_gb < 40 )); then
         SELECTED_PROFILE="standard"
     else
         SELECTED_PROFILE="full"
     fi
 
     export SELECTED_PROFILE
-    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${GPU_VRAM_GB}GB VRAM)"
+    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${free_gb}GB free VRAM)"
 }
 
 # Get profile description
