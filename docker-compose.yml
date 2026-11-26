@@ -271,10 +271,10 @@ services:
       volumes-init:
         condition: service_completed_successfully
       triton-server:
-        condition: service_started
+        condition: service_healthy
       # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
       api-py:
-        condition: service_started
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -1466,7 +1466,7 @@ services:
       volumes-init:
         condition: service_completed_successfully
       api:
-        condition: service_started
+        condition: service_healthy
     networks:
       - triton_net
 
@@ -2149,6 +2149,15 @@ services:
     pid: host
     volumes:
       - '/:/host:ro,rslave'
+    healthcheck:
+      # The exporter documents no health endpoint; /metrics answering is its liveness. The image
+      # is busybox-based and ships wget, not curl.
+      # https://github.com/prometheus/node_exporter#readme
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9100/metrics || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
     networks:
       - triton_net
 
@@ -2227,11 +2236,23 @@ services:
       - '--storage.tsdb.path=/prometheus'
       - '--web.console.libraries=/usr/share/prometheus/console_libraries'
       - '--web.console.templates=/usr/share/prometheus/consoles'
+    healthcheck:
+      # /-/healthy is Prometheus's liveness endpoint. Behind the gateway the entrypoint sets
+      # --web.route-prefix=/prometheus/, which moves it under that prefix, so both are tried. The
+      # image ships busybox wget, not curl.
+      # https://prometheus.io/docs/prometheus/latest/management_api/#health-check
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || wget -q --spider http://127.0.0.1:9090/prometheus/-/healthy || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     networks:
       - triton_net
     depends_on:
-      - triton-server
-      - node-exporter
+      triton-server:
+        condition: service_healthy
+      node-exporter:
+        condition: service_healthy
 
   grafana:
     image: ${GRAFANA_IMAGE:-grafana/grafana:13.1.0}
@@ -2258,11 +2279,24 @@ services:
       - GF_ALERTING_ENABLED=false
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
       - OP_UI_PUBLISH_ADDRESS=${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}
+    healthcheck:
+      # /api/health answers 200 when the server and its database are up. Behind the gateway Grafana
+      # serves from /grafana/, so that path is tried too.
+      # https://grafana.com/docs/grafana/latest/developers/http_api/other/#health-api
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || wget -q --spider http://127.0.0.1:3000/grafana/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     networks:
       - triton_net
     depends_on:
-      - prometheus
-      - loki
+      prometheus:
+        condition: service_healthy
+      # The Loki image holds only the loki binary: no shell and no HTTP client, so it has no
+      # healthcheck and nothing can wait on its health (tests/compose, _UNGATED_EDGES).
+      loki:
+        condition: service_started
 
   loki:
     # Runs as the image's builtin non-root user (uid 10001). Existing
@@ -2305,7 +2339,9 @@ services:
     networks:
       - triton_net
     depends_on:
-      - loki
+      # No healthcheck on Loki to wait for: its image has no shell or HTTP client.
+      loki:
+        condition: service_started
 
 networks:
   triton_net:

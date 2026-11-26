@@ -211,24 +211,19 @@ _WITHOUT_HEALTHCHECK = {
     'curation-trainer': 'training profile job runner started on demand; nothing waits on it',
     'dcgm-exporter': 'monitoring profile exporter; nothing waits on it',
     'valkey-exporter': 'monitoring profile exporter; nothing waits on it',
-    'node-exporter': 'monitoring profile exporter; prometheus starts after it (see the edge list)',
-    'prometheus': 'monitoring profile; grafana starts after it (see the edge list)',
-    'grafana': 'monitoring profile; the last service of its chain, nothing waits on it',
-    'loki': 'monitoring profile; grafana and alloy start after it (see the edge list)',
-    'alloy': 'monitoring profile; nothing waits on it',
+    'loki': 'the image holds only the loki binary: no shell, no HTTP client; grafana and alloy '
+    'wait for it started (see the edge list)',
+    'alloy': 'the image (ubuntu) ships no wget, curl or nc; nothing waits on it',
 }
 
-# depends_on edges (dependent, target) that still break the rule. docker-compose.yml is outside
-# lane P2's files, so the fix goes to the lane that owns it; the list only shrinks.
+# depends_on edges (dependent, target) that cannot follow the rule, each with the reason. The
+# list only shrinks: a fixed edge must leave it.
 _UNGATED_EDGES = {
-    ('frame-engine', 'triton-server'): 'waits for service_started on a service with a healthcheck',
-    ('frame-engine', 'api-py'): 'waits for service_started on a service with a healthcheck',
-    ('cropwright', 'api'): 'waits for service_started on a service with a healthcheck',
-    ('prometheus', 'triton-server'): 'waits for service_started on a service with a healthcheck',
-    ('prometheus', 'node-exporter'): 'waits on a service without a healthcheck',
-    ('grafana', 'prometheus'): 'waits on a service without a healthcheck',
-    ('grafana', 'loki'): 'waits on a service without a healthcheck',
-    ('alloy', 'loki'): 'waits on a service without a healthcheck',
+    (
+        'grafana',
+        'loki',
+    ): 'grafana/loki has no shell or HTTP client, so it cannot carry a healthcheck',
+    ('alloy', 'loki'): 'grafana/loki has no shell or HTTP client, so it cannot carry a healthcheck',
 }
 
 

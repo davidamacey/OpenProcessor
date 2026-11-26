@@ -164,5 +164,5 @@ def test_the_api_image_owns_the_store_and_the_projects_folder_for_a_first_mount(
 
 def test_the_engine_starts_after_python_has_populated_the_state_volume() -> None:
     depends = _services()['frame-engine']['depends_on']
-    assert depends['api-py'] == {'condition': 'service_started'}
-    assert depends['triton-server'] == {'condition': 'service_started'}
+    assert depends['api-py'] == {'condition': 'service_healthy'}
+    assert depends['triton-server'] == {'condition': 'service_healthy'}
