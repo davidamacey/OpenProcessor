@@ -331,3 +331,18 @@ def test_a_job_whose_export_is_missing_from_the_bucket_ends_in_an_error_status(
     assert status['state'] == 'error'
     assert 'could not fetch the exports from the store' in status['error']
     assert files_under(scratch) == []
+
+
+def test_a_label_only_export_counts_its_test_images_from_the_label_files(tmp_path: Path) -> None:
+    """An export written without image copies keeps an empty ``images/test`` folder; its test
+    images are the label files (a background image has an empty one), never zero."""
+    labels = tmp_path / 'labels' / 'test'
+    labels.mkdir(parents=True)
+    (labels / 'a.txt').write_text('0 0.5 0.5 0.2 0.2\n', encoding='utf-8')
+    (labels / 'b.txt').write_text('1 0.5 0.5 0.2 0.2\n', encoding='utf-8')
+    (labels / 'bg.txt').write_text('', encoding='utf-8')
+    (tmp_path / 'images' / 'test').mkdir(parents=True)
+
+    tally = tally_test_split(tmp_path)
+
+    assert (tally.n_images, tally.n_background) == (3, 1)

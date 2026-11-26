@@ -64,6 +64,33 @@
         "dropped_unregistered_class_ids": {
           "2": 2
         },
+        "eval_summary": {
+          "class_names": [
+            "car",
+            "truck"
+          ],
+          "export_id_map": {
+            "0": 0,
+            "1": 1
+          },
+          "test": {
+            "background_images": 0,
+            "classes": [
+              {
+                "export_id": 0,
+                "images": 1,
+                "objects": 1
+              },
+              {
+                "export_id": 1,
+                "images": 1,
+                "objects": 1
+              }
+            ],
+            "images": 2,
+            "objects": 2
+          }
+        },
         "excluded_detectors": [],
         "exported_at": "<time>",
         "finished_at": "<time>",
@@ -220,6 +247,33 @@
         },
         "dropped_unregistered_class_ids": {
           "2": 2
+        },
+        "eval_summary": {
+          "class_names": [
+            "car",
+            "truck"
+          ],
+          "export_id_map": {
+            "0": 0,
+            "1": 1
+          },
+          "test": {
+            "background_images": 0,
+            "classes": [
+              {
+                "export_id": 0,
+                "images": 1,
+                "objects": 1
+              },
+              {
+                "export_id": 1,
+                "images": 1,
+                "objects": 1
+              }
+            ],
+            "images": 2,
+            "objects": 2
+          }
         },
         "excluded_detectors": [],
         "exported_at": "<time>",

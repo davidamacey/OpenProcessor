@@ -72,12 +72,12 @@ def tally_test_split(export_dir: Path) -> SplitTally:
             positive_stems.add(f.stem)
         for cid in seen:
             images_per_class[cid] += 1
+    # every image has a label file (a background image an empty one); an export written without
+    # image copies leaves images/test empty, so the copied files only ever add to the label stems
     images_dir = export_dir / 'images' / 'test'
-    image_stems = (
-        {p.stem for p in images_dir.rglob('*') if p.suffix.lower() in IMAGE_SUFFIXES}
-        if images_dir.is_dir()
-        else set(stems)
-    )
+    image_stems = set(stems)
+    if images_dir.is_dir():
+        image_stems |= {p.stem for p in images_dir.rglob('*') if p.suffix.lower() in IMAGE_SUFFIXES}
     n_images = len(image_stems)
     return SplitTally(
         objects, images_per_class, n_images, n_images - len(image_stems & positive_stems)
