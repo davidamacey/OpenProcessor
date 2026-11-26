@@ -1,4 +1,4 @@
--- alembic revision: 0019i_item_read_indexes
+-- alembic revision: 0020_library_advanced
 --
 -- PostgreSQL database dump
 --
@@ -654,7 +654,7 @@ CREATE TABLE public.analysers (
     config_sha256 text NOT NULL,
     config_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text, 'face_grouping'::text, 'geocoder'::text])))
+    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text, 'face_grouping'::text, 'geocoder'::text, 'events'::text, 'memories'::text, 'exclusion_sweep'::text, 'text_vote'::text, 'meanings'::text, 'signals'::text])))
 );
 
 
@@ -972,7 +972,16 @@ CREATE TABLE public.box_state (
     text_disagreement boolean,
     text_fold text,
     ordinal smallint NOT NULL,
-    detected_at timestamp with time zone
+    detected_at timestamp with time zone,
+    text_frame text,
+    text_tier text,
+    text_reader text,
+    text_reader_version text,
+    text_conf_char_min real,
+    text_frames smallint,
+    text_frames_agree smallint,
+    text_vote_id uuid,
+    CONSTRAINT ck_box_state_text_tier CHECK (((text_tier IS NULL) OR (text_tier = ANY (ARRAY['confident'::text, 'partial'::text, 'none'::text]))))
 )
 WITH (autovacuum_vacuum_scale_factor='0.01', autovacuum_vacuum_threshold='1000', autovacuum_vacuum_cost_limit='2000', fillfactor='90');
 
@@ -1010,10 +1019,170 @@ CREATE TABLE public.box_texts (
     conf_char_min real,
     jurisdiction text,
     jurisdiction_conf real,
-    CONSTRAINT ck_box_texts_reader CHECK ((reader = ANY (ARRAY['ocr'::text, 'vlm'::text])))
+    tier text,
+    run_id uuid,
+    vote_id uuid,
+    n_frames smallint,
+    n_agree smallint,
+    CONSTRAINT ck_box_texts_reader CHECK ((reader = ANY (ARRAY['ocr'::text, 'vlm'::text, 'vote'::text]))),
+    CONSTRAINT ck_box_texts_tier CHECK (((tier IS NULL) OR (tier = ANY (ARRAY['confident'::text, 'partial'::text, 'none'::text]))))
 );
 
 ALTER TABLE ONLY public.box_texts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: calendar_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.calendar_accounts (
+    account_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    account_id uuid DEFAULT uuidv7() NOT NULL,
+    provider text NOT NULL,
+    display_name text NOT NULL,
+    provider_subject text,
+    status text NOT NULL,
+    secret_ciphertext bytea,
+    secret_key_id text,
+    scopes text[] DEFAULT '{}'::text[] NOT NULL,
+    last_sync_at timestamp with time zone,
+    last_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_calendar_accounts_provider CHECK ((provider = ANY (ARRAY['google'::text, 'ics_file'::text, 'ics_url'::text, 'caldav'::text]))),
+    CONSTRAINT ck_calendar_accounts_status CHECK ((status = ANY (ARRAY['active'::text, 'needs_reauth'::text, 'disabled'::text])))
+);
+
+ALTER TABLE ONLY public.calendar_accounts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: calendar_accounts_account_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_accounts ALTER COLUMN account_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.calendar_accounts_account_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: calendar_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.calendar_events (
+    calendar_event_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    calendar_event_id uuid DEFAULT uuidv7() NOT NULL,
+    source_key bigint NOT NULL,
+    external_id text NOT NULL,
+    recurring_event_id text,
+    original_start timestamp with time zone,
+    recurrence text[],
+    summary text NOT NULL,
+    description text,
+    location_text text,
+    start_at timestamp with time zone,
+    end_at timestamp with time zone,
+    start_date date,
+    end_date date,
+    time_zone text NOT NULL,
+    event_type text NOT NULL,
+    status text NOT NULL,
+    visibility text NOT NULL,
+    person_entity_key bigint,
+    updated_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.calendar_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: calendar_events_calendar_event_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_events ALTER COLUMN calendar_event_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.calendar_events_calendar_event_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: calendar_matches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.calendar_matches (
+    match_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    match_id uuid DEFAULT uuidv7() NOT NULL,
+    calendar_event_key bigint NOT NULL,
+    event_entity_key bigint NOT NULL,
+    score real NOT NULL,
+    reasons jsonb NOT NULL,
+    state text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_calendar_matches_state CHECK ((state = ANY (ARRAY['suggested'::text, 'accepted'::text, 'rejected'::text])))
+);
+
+ALTER TABLE ONLY public.calendar_matches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: calendar_matches_match_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_matches ALTER COLUMN match_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.calendar_matches_match_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: calendar_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.calendar_sources (
+    source_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    source_id uuid DEFAULT uuidv7() NOT NULL,
+    account_key bigint NOT NULL,
+    external_id text NOT NULL,
+    title text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    time_zone text NOT NULL,
+    sync_token text,
+    full_synced_at timestamp with time zone,
+    instances_from timestamp with time zone,
+    instances_to timestamp with time zone
+);
+
+ALTER TABLE ONLY public.calendar_sources FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: calendar_sources_source_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_sources ALTER COLUMN source_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.calendar_sources_source_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -1413,7 +1582,7 @@ CREATE TABLE public.config_activations (
     activated_at timestamp with time zone DEFAULT now() NOT NULL,
     activated_by text NOT NULL,
     CONSTRAINT ck_config_activations_axis CHECK ((axis = ANY (ARRAY['prompt_pack'::text, 'detection_profile'::text, 'vlm'::text, 'open_vocab'::text, 'ingest_profile'::text, 'clustering_item'::text, 'clustering_region_box'::text, 'assist_loop_preset'::text, 'near_dup'::text]))),
-    CONSTRAINT ck_config_activations_axis_kind CHECK (((((((((((axis = 'prompt_pack'::text) AND (kind = 'prompt_pack'::text)) OR ((axis = 'detection_profile'::text) AND (kind = 'region_profile'::text))) OR ((axis = 'vlm'::text) AND (kind = 'vlm_endpoint'::text))) OR ((axis = 'open_vocab'::text) AND (kind = 'open_vocab_set'::text))) OR ((axis = 'ingest_profile'::text) AND (kind = 'ingest_profile'::text))) OR ((axis = 'clustering_item'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'clustering_region_box'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'assist_loop_preset'::text) AND (kind = 'assist_loop_preset'::text))) OR ((axis = 'near_dup'::text) AND (kind = 'near_dup_profile'::text))))
+    CONSTRAINT ck_config_activations_axis_kind CHECK ((((axis = 'prompt_pack'::text) AND (kind = 'prompt_pack'::text)) OR ((axis = 'detection_profile'::text) AND (kind = 'region_profile'::text)) OR ((axis = 'vlm'::text) AND (kind = 'vlm_endpoint'::text)) OR ((axis = 'open_vocab'::text) AND (kind = 'open_vocab_set'::text)) OR ((axis = 'ingest_profile'::text) AND (kind = 'ingest_profile'::text)) OR ((axis = 'clustering_item'::text) AND (kind = 'cluster_profile'::text)) OR ((axis = 'clustering_region_box'::text) AND (kind = 'cluster_profile'::text)) OR ((axis = 'assist_loop_preset'::text) AND (kind = 'assist_loop_preset'::text)) OR ((axis = 'near_dup'::text) AND (kind = 'near_dup_profile'::text))))
 );
 
 ALTER TABLE ONLY public.config_activations FORCE ROW LEVEL SECURITY;
@@ -1437,7 +1606,7 @@ CREATE TABLE public.config_documents (
     updated_by text NOT NULL,
     updated_by_user_id uuid,
     CONSTRAINT ck_config_documents_current_revision CHECK ((current_revision >= 1)),
-    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text]))),
+    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text, 'culling_profile'::text, 'memories_profile'::text, 'meaning_set'::text]))),
     CONSTRAINT ck_config_documents_name CHECK ((name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text)),
     CONSTRAINT ck_config_documents_scope CHECK (((kind = ANY (ARRAY['vlm_endpoint'::text, 'serving_profile'::text])) = (project_id IS NULL)))
 );
@@ -1773,7 +1942,7 @@ CREATE TABLE public.entities (
     geonames_id integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     machine_name text,
-    CONSTRAINT ck_entities_kind CHECK ((kind = ANY (ARRAY['person'::text, 'place'::text, 'event'::text, 'trip'::text, 'album'::text, 'keyword'::text, 'memory'::text])))
+    CONSTRAINT ck_entities_kind CHECK ((kind = ANY (ARRAY['person'::text, 'place'::text, 'event'::text, 'trip'::text, 'album'::text, 'keyword'::text, 'memory'::text, 'meaning'::text])))
 );
 
 ALTER TABLE ONLY public.entities FORCE ROW LEVEL SECURITY;
@@ -1875,6 +2044,44 @@ ALTER TABLE ONLY public.erasure_jobs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: event_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    start_local timestamp without time zone NOT NULL,
+    end_local timestamp without time zone NOT NULL,
+    photo_count integer NOT NULL,
+    centre_lat real,
+    centre_lon real,
+    place_label text,
+    away_from_home boolean NOT NULL,
+    parent_trip_key bigint,
+    segmenter_version text NOT NULL,
+    analyser_id integer NOT NULL
+);
+
+ALTER TABLE ONLY public.event_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: event_meanings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_meanings (
+    entity_key bigint NOT NULL,
+    meaning_entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    score real NOT NULL,
+    share real,
+    analyser_id integer NOT NULL
+);
+
+ALTER TABLE ONLY public.event_meanings FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1899,6 +2106,112 @@ ALTER TABLE ONLY public.events FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE public.events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: exclusion_audit; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exclusion_audit (
+    audit_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    rule_key bigint NOT NULL,
+    run_at timestamp with time zone DEFAULT now() NOT NULL,
+    n_photos_excluded integer NOT NULL,
+    n_candidates integer NOT NULL,
+    n_reviewed integer NOT NULL,
+    n_pending_faces integer NOT NULL,
+    thresholds jsonb NOT NULL,
+    face_model text,
+    sweep_state text NOT NULL,
+    CONSTRAINT ck_exclusion_audit_sweep_state CHECK ((sweep_state = ANY (ARRAY['done'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.exclusion_audit FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: exclusion_audit_audit_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_audit ALTER COLUMN audit_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.exclusion_audit_audit_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: exclusion_candidates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exclusion_candidates (
+    candidate_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    rule_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    face_key bigint,
+    evidence text NOT NULL,
+    score real NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_exclusion_candidates_evidence CHECK ((evidence = ANY (ARRAY['face'::text, 'context'::text, 'body'::text])))
+);
+
+ALTER TABLE ONLY public.exclusion_candidates FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: exclusion_candidates_candidate_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_candidates ALTER COLUMN candidate_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.exclusion_candidates_candidate_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: exclusion_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exclusion_rules (
+    rule_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    rule_id uuid DEFAULT uuidv7() NOT NULL,
+    subject_kind text NOT NULL,
+    subject jsonb NOT NULL,
+    level text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    note text,
+    revision bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_exclusion_rules_level CHECK ((level = ANY (ARRAY['show_less'::text, 'block'::text, 'hide'::text]))),
+    CONSTRAINT ck_exclusion_rules_subject_kind CHECK ((subject_kind = ANY (ARRAY['person'::text, 'class'::text, 'text'::text, 'date_range'::text, 'annual_date'::text, 'place'::text, 'album'::text])))
+);
+
+ALTER TABLE ONLY public.exclusion_rules FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: exclusion_rules_rule_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_rules ALTER COLUMN rule_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.exclusion_rules_rule_key_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1942,6 +2255,7 @@ CREATE TABLE public.faces (
     yaw_deg real,
     eyes_open boolean,
     side_px integer,
+    sharpness real,
     CONSTRAINT ck_faces_landmarks CHECK ((cardinality(landmarks) = 10))
 );
 
@@ -1959,6 +2273,33 @@ ALTER TABLE public.faces ALTER COLUMN face_key ADD GENERATED ALWAYS AS IDENTITY 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+--
+-- Name: featured_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.featured_log (
+    project_id uuid NOT NULL,
+    featured_on date NOT NULL,
+    photo_key bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.featured_log FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: geo_country_shapes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geo_country_shapes (
+    country_geonames_id integer NOT NULL,
+    country_code character(2) NOT NULL,
+    part integer NOT NULL,
+    ring integer NOT NULL,
+    outline polygon NOT NULL,
+    dataset_version text NOT NULL
 );
 
 
@@ -2071,6 +2412,25 @@ ALTER TABLE public.holdout_near_dup_moves ALTER COLUMN id ADD GENERATED ALWAYS A
 
 
 --
+-- Name: identity_text_policies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.identity_text_policies (
+    project_id uuid NOT NULL,
+    mode text NOT NULL,
+    raw_retention_days integer,
+    revision bigint DEFAULT 1 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by text NOT NULL,
+    updated_by_user_id uuid,
+    CONSTRAINT ck_identity_text_policies_mode CHECK ((mode = ANY (ARRAY['off'::text, 'raw'::text]))),
+    CONSTRAINT ck_identity_text_policies_raw_retention_days CHECK (((raw_retention_days IS NULL) OR (raw_retention_days >= 1)))
+);
+
+ALTER TABLE ONLY public.identity_text_policies FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: ingest_source_files; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2085,6 +2445,7 @@ CREATE TABLE public.ingest_source_files (
     enqueued_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     retry_at timestamp with time zone,
+    transient_attempts integer DEFAULT 0 NOT NULL,
     CONSTRAINT ck_ingest_source_files_status CHECK ((status = ANY (ARRAY['pending'::text, 'claimed'::text, 'done'::text, 'failed'::text, 'skipped'::text])))
 );
 
@@ -2446,6 +2807,7 @@ CREATE TABLE public.library_videos (
     frame_rate real,
     rotation_deg smallint,
     trashed_at timestamp with time zone,
+    tracks_reader text,
     CONSTRAINT ck_library_videos_rotation_deg CHECK (((rotation_deg IS NULL) OR (rotation_deg = ANY (ARRAY[0, 90, 180, 270])))),
     CONSTRAINT ck_library_videos_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text]))),
     CONSTRAINT ck_library_videos_transfer CHECK (((transfer IS NULL) OR (transfer = ANY (ARRAY['sdr'::text, 'hlg'::text, 'pq'::text]))))
@@ -2466,6 +2828,25 @@ ALTER TABLE public.library_videos ALTER COLUMN video_key ADD GENERATED ALWAYS AS
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: meaning_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meaning_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    meaning_kind text NOT NULL,
+    mode text NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    document_revision bigint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_meaning_details_meaning_kind CHECK ((meaning_kind = ANY (ARRAY['theme'::text, 'event_kind'::text, 'utility'::text, 'setting'::text]))),
+    CONSTRAINT ck_meaning_details_mode CHECK ((mode = ANY (ARRAY['photo'::text, 'group'::text])))
+);
+
+ALTER TABLE ONLY public.meaning_details FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2552,6 +2933,80 @@ ALTER TABLE ONLY public.membership_state FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: memory_chapters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_chapters (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    idx smallint NOT NULL,
+    title text NOT NULL,
+    caption text
+);
+
+ALTER TABLE ONLY public.memory_chapters FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memory_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    kind text NOT NULL,
+    period_start date NOT NULL,
+    period_end date NOT NULL,
+    score real NOT NULL,
+    mood text,
+    title_source text NOT NULL,
+    subtitle text,
+    reasons jsonb NOT NULL,
+    generator_version text NOT NULL,
+    seen_at timestamp with time zone,
+    analyser_id integer NOT NULL,
+    CONSTRAINT ck_memory_details_kind CHECK ((kind = ANY (ARRAY['on_this_day'::text, 'trip'::text, 'event'::text, 'person'::text, 'holiday'::text, 'birthday'::text, 'calendar'::text, 'theme'::text, 'prompt'::text, 'period'::text]))),
+    CONSTRAINT ck_memory_details_mood CHECK (((mood IS NULL) OR (mood = ANY (ARRAY['calm'::text, 'warm'::text, 'upbeat'::text])))),
+    CONSTRAINT ck_memory_details_title_source CHECK ((title_source = ANY (ARRAY['calendar'::text, 'holiday'::text, 'birthday'::text, 'vlm'::text, 'template'::text])))
+);
+
+ALTER TABLE ONLY public.memory_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memory_member_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_member_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    chapter_idx smallint NOT NULL,
+    "position" integer NOT NULL,
+    role text NOT NULL,
+    caption text,
+    reasons jsonb NOT NULL,
+    CONSTRAINT ck_memory_member_details_role CHECK ((role = ANY (ARRAY['cover'::text, 'key'::text, 'member'::text])))
+);
+
+ALTER TABLE ONLY public.memory_member_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memory_timelines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_timelines (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    timeline jsonb NOT NULL,
+    revision bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.memory_timelines FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: model_engines; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2629,6 +3084,46 @@ ALTER TABLE ONLY public.models FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: music_tracks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.music_tracks (
+    music_track_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    track_id uuid DEFAULT uuidv7() NOT NULL,
+    title text NOT NULL,
+    artist text NOT NULL,
+    mood text,
+    licence text NOT NULL,
+    licence_url text NOT NULL,
+    attribution text,
+    storage_key text NOT NULL,
+    duration_s real NOT NULL,
+    bpm real,
+    beats_key text,
+    analysed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_music_tracks_mood CHECK (((mood IS NULL) OR (mood = ANY (ARRAY['calm'::text, 'warm'::text, 'upbeat'::text]))))
+);
+
+ALTER TABLE ONLY public.music_tracks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: music_tracks_music_track_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.music_tracks ALTER COLUMN music_track_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.music_tracks_music_track_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: near_dup_edges; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2679,6 +3174,7 @@ CREATE TABLE public.near_dup_groups (
     has_holdout boolean DEFAULT false NOT NULL,
     run_id uuid NOT NULL,
     project_id uuid NOT NULL,
+    auto_top_key bigint,
     CONSTRAINT ck_near_dup_groups_purpose CHECK ((purpose = ANY (ARRAY['dedup'::text, 'leak'::text]))),
     CONSTRAINT ck_near_dup_groups_size CHECK ((member_count >= 2))
 );
@@ -2974,6 +3470,21 @@ ALTER TABLE ONLY public.photo_derivatives FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: photo_exclusions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.photo_exclusions (
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    rule_key bigint NOT NULL,
+    decision text NOT NULL,
+    CONSTRAINT ck_photo_exclusions_decision CHECK ((decision = ANY (ARRAY['forced'::text, 'released'::text])))
+);
+
+ALTER TABLE ONLY public.photo_exclusions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: photo_files; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3075,9 +3586,7 @@ CREATE TABLE public.photo_signals (
     project_id uuid NOT NULL,
     analyser_id integer NOT NULL,
     sharpness real,
-    exposure real,
-    aesthetic real,
-    utility_class text
+    exposure real
 );
 
 ALTER TABLE ONLY public.photo_signals FORCE ROW LEVEL SECURITY;
@@ -3217,7 +3726,7 @@ CREATE TABLE public.project_classes (
     CONSTRAINT ck_project_classes_hotkey_letter CHECK ((hotkey_letter ~ '^[a-z0-9]$'::text)),
     CONSTRAINT ck_project_classes_merged_into_deprecated CHECK (((merged_into IS NULL) OR deprecated)),
     CONSTRAINT ck_project_classes_merged_into_other CHECK (((merged_into IS NULL) OR (merged_into <> class_id))),
-    CONSTRAINT ck_project_classes_name CHECK ((((length(name) >= 1) AND (length(name) <= 200)) AND (name = btrim(name)))),
+    CONSTRAINT ck_project_classes_name CHECK (((length(name) >= 1) AND (length(name) <= 200) AND (name = btrim(name)))),
     CONSTRAINT ck_project_classes_name_key CHECK ((name_key ~ '^[a-z0-9_]+$'::text))
 );
 
@@ -3271,6 +3780,7 @@ CREATE TABLE public.project_settings (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
     training_set jsonb,
+    library jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT ck_project_settings_location_policy CHECK ((location_policy = ANY (ARRAY['drop'::text, 'store_coarse'::text, 'store'::text])))
 );
 
@@ -3299,7 +3809,7 @@ CREATE TABLE public.project_state (
     value jsonb NOT NULL,
     revision bigint DEFAULT '1'::bigint NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_project_state_key CHECK ((key = ANY (ARRAY['cluster_refresh'::text, 'region_drain'::text, 'region_dependency_health'::text, 'vlm_external_ack'::text, 'open_vocab_gate'::text, 'region_text_consensus_marker'::text])))
+    CONSTRAINT ck_project_state_key CHECK ((key = ANY (ARRAY['cluster_refresh'::text, 'region_drain'::text, 'region_dependency_health'::text, 'vlm_external_ack'::text, 'open_vocab_gate'::text, 'region_text_vote_marker'::text])))
 );
 
 ALTER TABLE ONLY public.project_state FORCE ROW LEVEL SECURITY;
@@ -3452,50 +3962,6 @@ ALTER TABLE public.region_boxes ALTER COLUMN box_key ADD GENERATED ALWAYS AS IDE
 
 
 --
--- Name: region_text_consensus_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.region_text_consensus_groups (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid NOT NULL,
-    run_id uuid NOT NULL,
-    basis text NOT NULL,
-    method text NOT NULL,
-    n_frames integer NOT NULL,
-    n_agree integer NOT NULL,
-    confidence real,
-    tier text NOT NULL,
-    jurisdiction text,
-    jurisdiction_conf real,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_region_text_consensus_groups_basis CHECK ((basis = ANY (ARRAY['near_dup'::text, 'capture_window'::text, 'human'::text]))),
-    CONSTRAINT ck_region_text_consensus_groups_jurisdiction_conf CHECK (((jurisdiction_conf >= (0)::double precision) AND (jurisdiction_conf <= (1)::double precision))),
-    CONSTRAINT ck_region_text_consensus_groups_method CHECK ((method = ANY (ARRAY['best_frame'::text, 'position_vote'::text, 'aligned_vote'::text]))),
-    CONSTRAINT ck_region_text_consensus_groups_n_agree CHECK (((n_agree >= 0) AND (n_agree <= n_frames))),
-    CONSTRAINT ck_region_text_consensus_groups_n_frames CHECK ((n_frames >= 1)),
-    CONSTRAINT ck_region_text_consensus_groups_tier CHECK ((tier = ANY (ARRAY['confident'::text, 'partial'::text, 'none'::text])))
-);
-
-ALTER TABLE ONLY public.region_text_consensus_groups FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: region_text_consensus_members; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.region_text_consensus_members (
-    group_id uuid NOT NULL,
-    item_id text NOT NULL,
-    box_id text NOT NULL,
-    project_id uuid NOT NULL,
-    weight real NOT NULL,
-    agrees boolean NOT NULL
-);
-
-ALTER TABLE ONLY public.region_text_consensus_members FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: region_text_runs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3514,10 +3980,65 @@ CREATE TABLE public.region_text_runs (
     finished_at timestamp with time zone,
     created_by text NOT NULL,
     CONSTRAINT ck_region_text_runs_profile_pair CHECK (((profile_config_id IS NULL) = (profile_revision IS NULL))),
-    CONSTRAINT ck_region_text_runs_trigger CHECK ((trigger = ANY (ARRAY['region_pass'::text, 'reread'::text, 'consensus'::text])))
+    CONSTRAINT ck_region_text_runs_trigger CHECK ((trigger = ANY (ARRAY['region_pass'::text, 'reread'::text, 'vote'::text])))
 );
 
 ALTER TABLE ONLY public.region_text_runs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: render_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.render_members (
+    render_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL
+);
+
+ALTER TABLE ONLY public.render_members FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: renders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.renders (
+    render_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    render_id uuid DEFAULT uuidv7() NOT NULL,
+    memory_entity_key bigint NOT NULL,
+    timeline jsonb NOT NULL,
+    preset text NOT NULL,
+    music_track_key bigint,
+    n_photos integer NOT NULL,
+    status text NOT NULL,
+    job_id uuid,
+    output_key text,
+    duration_s real,
+    size_bytes bigint,
+    stale_at timestamp with time zone,
+    file_deleted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_renders_preset CHECK ((preset = ANY (ARRAY['landscape_1080p'::text, 'portrait_1080p'::text, 'square_1080p'::text]))),
+    CONSTRAINT ck_renders_status CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'stale'::text])))
+);
+
+ALTER TABLE ONLY public.renders FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: renders_render_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.renders ALTER COLUMN render_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.renders_render_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -4362,6 +4883,38 @@ ALTER TABLE ONLY public.box_texts
 
 
 --
+-- Name: calendar_accounts pk_calendar_accounts; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_accounts
+    ADD CONSTRAINT pk_calendar_accounts PRIMARY KEY (account_key);
+
+
+--
+-- Name: calendar_events pk_calendar_events; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT pk_calendar_events PRIMARY KEY (calendar_event_key);
+
+
+--
+-- Name: calendar_matches pk_calendar_matches; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT pk_calendar_matches PRIMARY KEY (match_key);
+
+
+--
+-- Name: calendar_sources pk_calendar_sources; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_sources
+    ADD CONSTRAINT pk_calendar_sources PRIMARY KEY (source_key);
+
+
+--
 -- Name: claim_kinds pk_claim_kinds; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4642,11 +5195,51 @@ ALTER TABLE ONLY public.erasure_jobs
 
 
 --
+-- Name: event_details pk_event_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_details
+    ADD CONSTRAINT pk_event_details PRIMARY KEY (entity_key);
+
+
+--
+-- Name: event_meanings pk_event_meanings; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_meanings
+    ADD CONSTRAINT pk_event_meanings PRIMARY KEY (entity_key, meaning_entity_key);
+
+
+--
 -- Name: events pk_events; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.events
     ADD CONSTRAINT pk_events PRIMARY KEY (id);
+
+
+--
+-- Name: exclusion_audit pk_exclusion_audit; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_audit
+    ADD CONSTRAINT pk_exclusion_audit PRIMARY KEY (audit_key);
+
+
+--
+-- Name: exclusion_candidates pk_exclusion_candidates; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_candidates
+    ADD CONSTRAINT pk_exclusion_candidates PRIMARY KEY (candidate_key);
+
+
+--
+-- Name: exclusion_rules pk_exclusion_rules; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_rules
+    ADD CONSTRAINT pk_exclusion_rules PRIMARY KEY (rule_key);
 
 
 --
@@ -4663,6 +5256,22 @@ ALTER TABLE ONLY public.face_state
 
 ALTER TABLE ONLY public.faces
     ADD CONSTRAINT pk_faces PRIMARY KEY (face_key);
+
+
+--
+-- Name: featured_log pk_featured_log; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.featured_log
+    ADD CONSTRAINT pk_featured_log PRIMARY KEY (project_id, featured_on, photo_key);
+
+
+--
+-- Name: geo_country_shapes pk_geo_country_shapes; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geo_country_shapes
+    ADD CONSTRAINT pk_geo_country_shapes PRIMARY KEY (country_geonames_id, part, ring);
 
 
 --
@@ -4703,6 +5312,14 @@ ALTER TABLE ONLY public.holdout_freezes
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT pk_holdout_near_dup_moves PRIMARY KEY (id);
+
+
+--
+-- Name: identity_text_policies pk_identity_text_policies; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.identity_text_policies
+    ADD CONSTRAINT pk_identity_text_policies PRIMARY KEY (project_id);
 
 
 --
@@ -4810,6 +5427,14 @@ ALTER TABLE ONLY public.library_videos
 
 
 --
+-- Name: meaning_details pk_meaning_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_details
+    ADD CONSTRAINT pk_meaning_details PRIMARY KEY (entity_key);
+
+
+--
 -- Name: media_track_points pk_media_track_points; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4834,6 +5459,38 @@ ALTER TABLE ONLY public.membership_state
 
 
 --
+-- Name: memory_chapters pk_memory_chapters; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_chapters
+    ADD CONSTRAINT pk_memory_chapters PRIMARY KEY (entity_key, idx);
+
+
+--
+-- Name: memory_details pk_memory_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_details
+    ADD CONSTRAINT pk_memory_details PRIMARY KEY (entity_key);
+
+
+--
+-- Name: memory_member_details pk_memory_member_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_member_details
+    ADD CONSTRAINT pk_memory_member_details PRIMARY KEY (entity_key, photo_key);
+
+
+--
+-- Name: memory_timelines pk_memory_timelines; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_timelines
+    ADD CONSTRAINT pk_memory_timelines PRIMARY KEY (entity_key);
+
+
+--
 -- Name: model_engines pk_model_engines; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4855,6 +5512,14 @@ ALTER TABLE ONLY public.model_shares
 
 ALTER TABLE ONLY public.models
     ADD CONSTRAINT pk_models PRIMARY KEY (id);
+
+
+--
+-- Name: music_tracks pk_music_tracks; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.music_tracks
+    ADD CONSTRAINT pk_music_tracks PRIMARY KEY (music_track_key);
 
 
 --
@@ -4935,6 +5600,14 @@ ALTER TABLE ONLY public.photo_counts
 
 ALTER TABLE ONLY public.photo_derivatives
     ADD CONSTRAINT pk_photo_derivatives PRIMARY KEY (photo_key);
+
+
+--
+-- Name: photo_exclusions pk_photo_exclusions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exclusions
+    ADD CONSTRAINT pk_photo_exclusions PRIMARY KEY (photo_key, rule_key);
 
 
 --
@@ -5098,27 +5771,27 @@ ALTER TABLE ONLY public.region_boxes
 
 
 --
--- Name: region_text_consensus_groups pk_region_text_consensus_groups; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_groups
-    ADD CONSTRAINT pk_region_text_consensus_groups PRIMARY KEY (id);
-
-
---
--- Name: region_text_consensus_members pk_region_text_consensus_members; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_members
-    ADD CONSTRAINT pk_region_text_consensus_members PRIMARY KEY (group_id, item_id, box_id);
-
-
---
 -- Name: region_text_runs pk_region_text_runs; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.region_text_runs
     ADD CONSTRAINT pk_region_text_runs PRIMARY KEY (id);
+
+
+--
+-- Name: render_members pk_render_members; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.render_members
+    ADD CONSTRAINT pk_render_members PRIMARY KEY (render_key, photo_key);
+
+
+--
+-- Name: renders pk_renders; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT pk_renders PRIMARY KEY (render_key);
 
 
 --
@@ -5338,6 +6011,62 @@ ALTER TABLE ONLY public.box_state
 
 
 --
+-- Name: calendar_accounts uq_calendar_accounts_account_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_accounts
+    ADD CONSTRAINT uq_calendar_accounts_account_id UNIQUE (project_id, account_id);
+
+
+--
+-- Name: calendar_events uq_calendar_events_event_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT uq_calendar_events_event_id UNIQUE (project_id, calendar_event_id);
+
+
+--
+-- Name: calendar_events uq_calendar_events_source_external; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT uq_calendar_events_source_external UNIQUE (source_key, external_id);
+
+
+--
+-- Name: calendar_matches uq_calendar_matches_match_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT uq_calendar_matches_match_id UNIQUE (project_id, match_id);
+
+
+--
+-- Name: calendar_matches uq_calendar_matches_pair; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT uq_calendar_matches_pair UNIQUE (calendar_event_key, event_entity_key);
+
+
+--
+-- Name: calendar_sources uq_calendar_sources_account_external; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_sources
+    ADD CONSTRAINT uq_calendar_sources_account_external UNIQUE (account_key, external_id);
+
+
+--
+-- Name: calendar_sources uq_calendar_sources_source_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_sources
+    ADD CONSTRAINT uq_calendar_sources_source_id UNIQUE (project_id, source_id);
+
+
+--
 -- Name: claim_kinds uq_claim_kinds_kind_subject_kind; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5450,6 +6179,14 @@ ALTER TABLE ONLY public.entities
 
 
 --
+-- Name: exclusion_rules uq_exclusion_rules_rule_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_rules
+    ADD CONSTRAINT uq_exclusion_rules_rule_id UNIQUE (project_id, rule_id);
+
+
+--
 -- Name: faces uq_faces_face_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5527,6 +6264,14 @@ ALTER TABLE ONLY public.model_engines
 
 ALTER TABLE ONLY public.models
     ADD CONSTRAINT uq_models_project_id_name_version UNIQUE NULLS NOT DISTINCT (project_id, name, version);
+
+
+--
+-- Name: music_tracks uq_music_tracks_track_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.music_tracks
+    ADD CONSTRAINT uq_music_tracks_track_id UNIQUE (project_id, track_id);
 
 
 --
@@ -5610,27 +6355,19 @@ ALTER TABLE ONLY public.region_boxes
 
 
 --
--- Name: region_text_consensus_groups uq_region_text_consensus_groups_id_project_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_groups
-    ADD CONSTRAINT uq_region_text_consensus_groups_id_project_id UNIQUE (id, project_id);
-
-
---
--- Name: region_text_consensus_members uq_region_text_consensus_members_box; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_members
-    ADD CONSTRAINT uq_region_text_consensus_members_box UNIQUE (project_id, item_id, box_id);
-
-
---
 -- Name: region_text_runs uq_region_text_runs_id_project_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.region_text_runs
     ADD CONSTRAINT uq_region_text_runs_id_project_id UNIQUE (id, project_id);
+
+
+--
+-- Name: renders uq_renders_render_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT uq_renders_render_id UNIQUE (project_id, render_id);
 
 
 --
@@ -5779,6 +6516,62 @@ CREATE INDEX ix_box_texts_project_id ON public.box_texts USING btree (project_id
 
 
 --
+-- Name: ix_box_texts_readings; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_box_texts_readings ON public.box_texts USING btree (project_id, box_key) WHERE (reader <> 'vote'::text);
+
+
+--
+-- Name: ix_box_texts_vote; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_box_texts_vote ON public.box_texts USING btree (project_id, vote_id) WHERE (vote_id IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_date ON public.calendar_events USING btree (project_id, start_date) WHERE (start_date IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_instances; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_instances ON public.calendar_events USING btree (source_key, recurring_event_id) WHERE (recurring_event_id IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_person_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_person_entity_key ON public.calendar_events USING btree (person_entity_key) WHERE (person_entity_key IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_recurring; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_recurring ON public.calendar_events USING btree (project_id, calendar_event_key) WHERE (recurrence IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_start ON public.calendar_events USING btree (project_id, start_at);
+
+
+--
+-- Name: ix_calendar_matches_event_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_matches_event_entity_key ON public.calendar_matches USING btree (event_entity_key);
+
+
+--
 -- Name: ix_claims_dup_verdict; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5797,6 +6590,13 @@ CREATE INDEX ix_claims_entity ON public.claims USING btree (subject_entity_key, 
 --
 
 CREATE INDEX ix_claims_entity_fields ON public.claims USING btree (subject_entity_key, claim_id) WHERE ((subject_kind = 'entity'::text) AND (kind <> ALL (ARRAY['member_added'::text, 'member_removed'::text])));
+
+
+--
+-- Name: ix_claims_exclusion_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_claims_exclusion_rule ON public.claims USING btree (((payload ->> 'rule_id'::text))) WHERE (kind = ANY (ARRAY['exclusion_forced'::text, 'exclusion_released'::text]));
 
 
 --
@@ -5996,6 +6796,34 @@ CREATE INDEX ix_erasure_jobs_project_id ON public.erasure_jobs USING btree (proj
 
 
 --
+-- Name: ix_event_details_parent_trip_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_event_details_parent_trip_key ON public.event_details USING btree (parent_trip_key) WHERE (parent_trip_key IS NOT NULL);
+
+
+--
+-- Name: ix_event_details_range; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_event_details_range ON public.event_details USING btree (project_id, start_local DESC, entity_key DESC);
+
+
+--
+-- Name: ix_event_meanings_meaning; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_event_meanings_meaning ON public.event_meanings USING btree (meaning_entity_key);
+
+
+--
+-- Name: ix_event_meanings_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_event_meanings_project_id ON public.event_meanings USING btree (project_id);
+
+
+--
 -- Name: ix_events_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6014,6 +6842,48 @@ CREATE INDEX ix_events_cursor ON public.events USING btree (project_id, xid, id)
 --
 
 CREATE INDEX ix_events_cursor_global ON public.events USING btree (xid, id) WHERE (project_id IS NULL);
+
+
+--
+-- Name: ix_exclusion_audit_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_audit_project_id ON public.exclusion_audit USING btree (project_id);
+
+
+--
+-- Name: ix_exclusion_audit_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_audit_rule ON public.exclusion_audit USING btree (rule_key, run_at DESC, audit_key DESC);
+
+
+--
+-- Name: ix_exclusion_candidates_face_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_candidates_face_key ON public.exclusion_candidates USING btree (face_key) WHERE (face_key IS NOT NULL);
+
+
+--
+-- Name: ix_exclusion_candidates_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_candidates_photo ON public.exclusion_candidates USING btree (photo_key);
+
+
+--
+-- Name: ix_exclusion_candidates_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_candidates_project_id ON public.exclusion_candidates USING btree (project_id);
+
+
+--
+-- Name: ix_exclusion_candidates_review; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exclusion_candidates_review ON public.exclusion_candidates USING btree (rule_key, score DESC, candidate_key);
 
 
 --
@@ -6042,6 +6912,20 @@ CREATE INDEX ix_faces_person_item_key ON public.faces USING btree (person_item_k
 --
 
 CREATE INDEX ix_faces_photo_key ON public.faces USING btree (photo_key);
+
+
+--
+-- Name: ix_featured_log_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_featured_log_photo ON public.featured_log USING btree (photo_key);
+
+
+--
+-- Name: ix_geo_country_shapes_box; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_geo_country_shapes_box ON public.geo_country_shapes USING gist (box(outline));
 
 
 --
@@ -6346,6 +7230,13 @@ CREATE INDEX ix_library_videos_trashed ON public.library_videos USING btree (pro
 
 
 --
+-- Name: ix_meaning_details_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_meaning_details_project_id ON public.meaning_details USING btree (project_id);
+
+
+--
 -- Name: ix_media_track_points_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6402,6 +7293,48 @@ CREATE INDEX ix_membership_state_subject ON public.membership_state USING btree 
 
 
 --
+-- Name: ix_membership_state_weight; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_membership_state_weight ON public.membership_state USING btree (entity_key, weight DESC, subject_key) WHERE (subject_kind = 'photo'::text);
+
+
+--
+-- Name: ix_memory_chapters_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_chapters_project_id ON public.memory_chapters USING btree (project_id);
+
+
+--
+-- Name: ix_memory_details_period; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_details_period ON public.memory_details USING btree (project_id, period_start DESC, entity_key DESC);
+
+
+--
+-- Name: ix_memory_member_details_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_member_details_photo ON public.memory_member_details USING btree (photo_key);
+
+
+--
+-- Name: ix_memory_member_details_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_member_details_project_id ON public.memory_member_details USING btree (project_id);
+
+
+--
+-- Name: ix_memory_timelines_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_timelines_project_id ON public.memory_timelines USING btree (project_id);
+
+
+--
 -- Name: ix_models_training_run_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6413,6 +7346,13 @@ CREATE INDEX ix_models_training_run_id ON public.models USING btree (training_ru
 --
 
 CREATE INDEX ix_near_dup_edges_b ON public.near_dup_edges USING btree (project_id, level, space, b_id);
+
+
+--
+-- Name: ix_near_dup_groups_auto_top_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_near_dup_groups_auto_top_key ON public.near_dup_groups USING btree (auto_top_key) WHERE (auto_top_key IS NOT NULL);
 
 
 --
@@ -6493,6 +7433,20 @@ CREATE INDEX ix_photo_derivatives_project_id ON public.photo_derivatives USING b
 
 
 --
+-- Name: ix_photo_exclusions_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_exclusions_project_id ON public.photo_exclusions USING btree (project_id);
+
+
+--
+-- Name: ix_photo_exclusions_rule; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_exclusions_rule ON public.photo_exclusions USING btree (rule_key, decision);
+
+
+--
 -- Name: ix_photo_files_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6567,6 +7521,13 @@ CREATE INDEX ix_photo_search_doc ON public.photo_search USING gin (doc);
 --
 
 CREATE INDEX ix_photo_search_project_id ON public.photo_search USING btree (project_id);
+
+
+--
+-- Name: ix_photo_signals_blur; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_signals_blur ON public.photo_signals USING btree (project_id, sharpness) WHERE (sharpness IS NOT NULL);
 
 
 --
@@ -6703,17 +7664,52 @@ CREATE INDEX ix_region_boxes_project_id ON public.region_boxes USING btree (proj
 
 
 --
--- Name: ix_region_text_consensus_groups_run; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_region_text_consensus_groups_run ON public.region_text_consensus_groups USING btree (run_id, project_id);
-
-
---
 -- Name: ix_region_text_runs_project; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_region_text_runs_project ON public.region_text_runs USING btree (project_id, started_at DESC);
+
+
+--
+-- Name: ix_render_members_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_render_members_photo ON public.render_members USING btree (photo_key);
+
+
+--
+-- Name: ix_render_members_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_render_members_project_id ON public.render_members USING btree (project_id);
+
+
+--
+-- Name: ix_renders_file; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_renders_file ON public.renders USING btree (project_id, render_key) WHERE ((status = 'done'::text) AND (file_deleted_at IS NULL));
+
+
+--
+-- Name: ix_renders_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_renders_job_id ON public.renders USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_renders_memory; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_renders_memory ON public.renders USING btree (memory_entity_key, render_key DESC);
+
+
+--
+-- Name: ix_renders_music_track_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_renders_music_track_key ON public.renders USING btree (music_track_key) WHERE (music_track_key IS NOT NULL);
 
 
 --
@@ -6829,6 +7825,13 @@ CREATE INDEX ix_video_playables_video_key ON public.video_playables USING btree 
 
 
 --
+-- Name: uq_calendar_accounts_google_identity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_calendar_accounts_google_identity ON public.calendar_accounts USING btree (provider_subject, project_id) WHERE (provider = 'google'::text);
+
+
+--
 -- Name: uq_claims_op_subject; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6854,6 +7857,13 @@ CREATE UNIQUE INDEX uq_embedding_spaces_one_primary ON public.embedding_spaces U
 --
 
 CREATE UNIQUE INDEX uq_entity_state_keyword ON public.entity_state USING btree (project_id, parent_key, name_key) NULLS NOT DISTINCT WHERE (kind = 'keyword'::text);
+
+
+--
+-- Name: uq_exclusion_candidates_rule_photo_evidence_face; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_exclusion_candidates_rule_photo_evidence_face ON public.exclusion_candidates USING btree (rule_key, photo_key, evidence, face_key) NULLS NOT DISTINCT;
 
 
 --
@@ -7344,6 +8354,78 @@ ALTER TABLE ONLY public.box_texts
 
 ALTER TABLE ONLY public.box_texts
     ADD CONSTRAINT fk_box_texts_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_accounts fk_calendar_accounts_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_accounts
+    ADD CONSTRAINT fk_calendar_accounts_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_events fk_calendar_events_person_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT fk_calendar_events_person_entity_key_entities FOREIGN KEY (person_entity_key) REFERENCES public.entities(entity_key) ON DELETE SET NULL;
+
+
+--
+-- Name: calendar_events fk_calendar_events_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT fk_calendar_events_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_events fk_calendar_events_source_key_calendar_sources; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT fk_calendar_events_source_key_calendar_sources FOREIGN KEY (source_key) REFERENCES public.calendar_sources(source_key) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_matches fk_calendar_matches_calendar_event_key_calendar_events; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT fk_calendar_matches_calendar_event_key_calendar_events FOREIGN KEY (calendar_event_key) REFERENCES public.calendar_events(calendar_event_key) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_matches fk_calendar_matches_event_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT fk_calendar_matches_event_entity_key_entities FOREIGN KEY (event_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_matches fk_calendar_matches_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_matches
+    ADD CONSTRAINT fk_calendar_matches_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_sources fk_calendar_sources_account_key_calendar_accounts; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_sources
+    ADD CONSTRAINT fk_calendar_sources_account_key_calendar_accounts FOREIGN KEY (account_key) REFERENCES public.calendar_accounts(account_key) ON DELETE CASCADE;
+
+
+--
+-- Name: calendar_sources fk_calendar_sources_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_sources
+    ADD CONSTRAINT fk_calendar_sources_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -7979,6 +9061,70 @@ ALTER TABLE ONLY public.erasure_jobs
 
 
 --
+-- Name: event_details fk_event_details_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_details
+    ADD CONSTRAINT fk_event_details_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: event_details fk_event_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_details
+    ADD CONSTRAINT fk_event_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: event_details fk_event_details_parent_trip_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_details
+    ADD CONSTRAINT fk_event_details_parent_trip_key_entities FOREIGN KEY (parent_trip_key) REFERENCES public.entities(entity_key) ON DELETE SET NULL;
+
+
+--
+-- Name: event_details fk_event_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_details
+    ADD CONSTRAINT fk_event_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: event_meanings fk_event_meanings_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_meanings
+    ADD CONSTRAINT fk_event_meanings_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: event_meanings fk_event_meanings_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_meanings
+    ADD CONSTRAINT fk_event_meanings_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: event_meanings fk_event_meanings_meaning_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_meanings
+    ADD CONSTRAINT fk_event_meanings_meaning_entity_key_entities FOREIGN KEY (meaning_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: event_meanings fk_event_meanings_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_meanings
+    ADD CONSTRAINT fk_event_meanings_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: events fk_events_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7992,6 +9138,62 @@ ALTER TABLE ONLY public.events
 
 ALTER TABLE ONLY public.events
     ADD CONSTRAINT fk_events_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_audit fk_exclusion_audit_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_audit
+    ADD CONSTRAINT fk_exclusion_audit_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_audit fk_exclusion_audit_rule_key_exclusion_rules; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_audit
+    ADD CONSTRAINT fk_exclusion_audit_rule_key_exclusion_rules FOREIGN KEY (rule_key) REFERENCES public.exclusion_rules(rule_key) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_candidates fk_exclusion_candidates_face_key_faces; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_candidates
+    ADD CONSTRAINT fk_exclusion_candidates_face_key_faces FOREIGN KEY (face_key) REFERENCES public.faces(face_key) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_candidates fk_exclusion_candidates_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_candidates
+    ADD CONSTRAINT fk_exclusion_candidates_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_candidates fk_exclusion_candidates_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_candidates
+    ADD CONSTRAINT fk_exclusion_candidates_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_candidates fk_exclusion_candidates_rule_key_exclusion_rules; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_candidates
+    ADD CONSTRAINT fk_exclusion_candidates_rule_key_exclusion_rules FOREIGN KEY (rule_key) REFERENCES public.exclusion_rules(rule_key) ON DELETE CASCADE;
+
+
+--
+-- Name: exclusion_rules fk_exclusion_rules_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exclusion_rules
+    ADD CONSTRAINT fk_exclusion_rules_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8048,6 +9250,22 @@ ALTER TABLE ONLY public.faces
 
 ALTER TABLE ONLY public.faces
     ADD CONSTRAINT fk_faces_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: featured_log fk_featured_log_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.featured_log
+    ADD CONSTRAINT fk_featured_log_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: featured_log fk_featured_log_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.featured_log
+    ADD CONSTRAINT fk_featured_log_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8112,6 +9330,14 @@ ALTER TABLE ONLY public.holdout_near_dup_moves
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT fk_holdout_near_dup_moves_run_id_near_dup_runs FOREIGN KEY (run_id) REFERENCES public.near_dup_runs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: identity_text_policies fk_identity_text_policies_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.identity_text_policies
+    ADD CONSTRAINT fk_identity_text_policies_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8347,6 +9573,22 @@ ALTER TABLE ONLY public.library_videos
 
 
 --
+-- Name: meaning_details fk_meaning_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_details
+    ADD CONSTRAINT fk_meaning_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: meaning_details fk_meaning_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meaning_details
+    ADD CONSTRAINT fk_meaning_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: media_track_points fk_media_track_points_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8392,6 +9634,86 @@ ALTER TABLE ONLY public.membership_state
 
 ALTER TABLE ONLY public.membership_state
     ADD CONSTRAINT fk_membership_state_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_chapters fk_memory_chapters_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_chapters
+    ADD CONSTRAINT fk_memory_chapters_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_chapters fk_memory_chapters_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_chapters
+    ADD CONSTRAINT fk_memory_chapters_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_details fk_memory_details_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_details
+    ADD CONSTRAINT fk_memory_details_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: memory_details fk_memory_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_details
+    ADD CONSTRAINT fk_memory_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_details fk_memory_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_details
+    ADD CONSTRAINT fk_memory_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_member_details fk_memory_member_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_member_details
+    ADD CONSTRAINT fk_memory_member_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_member_details fk_memory_member_details_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_member_details
+    ADD CONSTRAINT fk_memory_member_details_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_member_details fk_memory_member_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_member_details
+    ADD CONSTRAINT fk_memory_member_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_timelines fk_memory_timelines_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_timelines
+    ADD CONSTRAINT fk_memory_timelines_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_timelines fk_memory_timelines_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_timelines
+    ADD CONSTRAINT fk_memory_timelines_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8443,11 +9765,27 @@ ALTER TABLE ONLY public.models
 
 
 --
+-- Name: music_tracks fk_music_tracks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.music_tracks
+    ADD CONSTRAINT fk_music_tracks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: near_dup_edges fk_near_dup_edges_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.near_dup_edges
     ADD CONSTRAINT fk_near_dup_edges_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: near_dup_groups fk_near_dup_groups_auto_top_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.near_dup_groups
+    ADD CONSTRAINT fk_near_dup_groups_auto_top_key_photos FOREIGN KEY (auto_top_key) REFERENCES public.photos(photo_key) ON DELETE SET NULL;
 
 
 --
@@ -8632,6 +9970,30 @@ ALTER TABLE ONLY public.photo_derivatives
 
 ALTER TABLE ONLY public.photo_derivatives
     ADD CONSTRAINT fk_photo_derivatives_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_exclusions fk_photo_exclusions_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exclusions
+    ADD CONSTRAINT fk_photo_exclusions_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_exclusions fk_photo_exclusions_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exclusions
+    ADD CONSTRAINT fk_photo_exclusions_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_exclusions fk_photo_exclusions_rule_key_exclusion_rules; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_exclusions
+    ADD CONSTRAINT fk_photo_exclusions_rule_key_exclusion_rules FOREIGN KEY (rule_key) REFERENCES public.exclusion_rules(rule_key) ON DELETE CASCADE;
 
 
 --
@@ -8947,38 +10309,6 @@ ALTER TABLE ONLY public.region_boxes
 
 
 --
--- Name: region_text_consensus_groups fk_region_text_consensus_groups_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_groups
-    ADD CONSTRAINT fk_region_text_consensus_groups_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: region_text_consensus_groups fk_region_text_consensus_groups_run_project; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_groups
-    ADD CONSTRAINT fk_region_text_consensus_groups_run_project FOREIGN KEY (run_id, project_id) REFERENCES public.region_text_runs(id, project_id) ON DELETE CASCADE;
-
-
---
--- Name: region_text_consensus_members fk_region_text_consensus_members_group_project; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_members
-    ADD CONSTRAINT fk_region_text_consensus_members_group_project FOREIGN KEY (group_id, project_id) REFERENCES public.region_text_consensus_groups(id, project_id) ON DELETE CASCADE;
-
-
---
--- Name: region_text_consensus_members fk_region_text_consensus_members_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.region_text_consensus_members
-    ADD CONSTRAINT fk_region_text_consensus_members_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
 -- Name: region_text_runs fk_region_text_runs_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9000,6 +10330,62 @@ ALTER TABLE ONLY public.region_text_runs
 
 ALTER TABLE ONLY public.region_text_runs
     ADD CONSTRAINT fk_region_text_runs_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: render_members fk_render_members_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.render_members
+    ADD CONSTRAINT fk_render_members_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: render_members fk_render_members_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.render_members
+    ADD CONSTRAINT fk_render_members_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: render_members fk_render_members_render_key_renders; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.render_members
+    ADD CONSTRAINT fk_render_members_render_key_renders FOREIGN KEY (render_key) REFERENCES public.renders(render_key) ON DELETE CASCADE;
+
+
+--
+-- Name: renders fk_renders_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT fk_renders_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: renders fk_renders_memory_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT fk_renders_memory_entity_key_entities FOREIGN KEY (memory_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: renders fk_renders_music_track_key_music_tracks; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT fk_renders_music_track_key_music_tracks FOREIGN KEY (music_track_key) REFERENCES public.music_tracks(music_track_key) ON DELETE SET NULL;
+
+
+--
+-- Name: renders fk_renders_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.renders
+    ADD CONSTRAINT fk_renders_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -9409,6 +10795,30 @@ ALTER TABLE public.box_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.box_texts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: calendar_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_accounts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: calendar_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: calendar_matches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_matches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: calendar_sources; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.calendar_sources ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: claims; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9589,10 +10999,40 @@ ALTER TABLE public.erased_originals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erasure_jobs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: event_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_details ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: event_meanings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_meanings ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: exclusion_audit; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_audit ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: exclusion_candidates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_candidates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: exclusion_rules; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exclusion_rules ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: face_state; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9605,6 +11045,12 @@ ALTER TABLE public.face_state ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.faces ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: featured_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.featured_log ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: gpu_reservations; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9623,6 +11069,12 @@ ALTER TABLE public.holdout_freezes ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.holdout_near_dup_moves ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: identity_text_policies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.identity_text_policies ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: ingest_source_files; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9703,6 +11155,12 @@ ALTER TABLE public.label_operations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.library_videos ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: meaning_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meaning_details ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: media_track_points; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9721,6 +11179,30 @@ ALTER TABLE public.media_tracks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.membership_state ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: memory_chapters; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_chapters ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: memory_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_details ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: memory_member_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_member_details ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: memory_timelines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_timelines ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: model_engines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9737,6 +11219,12 @@ ALTER TABLE public.model_shares ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.models ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: music_tracks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.music_tracks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: near_dup_edges; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9891,6 +11379,34 @@ CREATE POLICY p_box_state_project ON public.box_state USING ((( SELECT public.op
 --
 
 CREATE POLICY p_box_texts_project ON public.box_texts USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: calendar_accounts p_calendar_accounts_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_calendar_accounts_project ON public.calendar_accounts USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: calendar_events p_calendar_events_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_calendar_events_project ON public.calendar_events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: calendar_matches p_calendar_matches_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_calendar_matches_project ON public.calendar_matches USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: calendar_sources p_calendar_sources_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_calendar_sources_project ON public.calendar_sources USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10116,10 +11632,45 @@ CREATE POLICY p_erasure_jobs_project ON public.erasure_jobs USING ((( SELECT pub
 
 
 --
+-- Name: event_details p_event_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_event_details_project ON public.event_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: event_meanings p_event_meanings_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_event_meanings_project ON public.event_meanings USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: events p_events_project; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY p_events_project ON public.events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: exclusion_audit p_exclusion_audit_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_exclusion_audit_project ON public.exclusion_audit USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: exclusion_candidates p_exclusion_candidates_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_exclusion_candidates_project ON public.exclusion_candidates USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: exclusion_rules p_exclusion_rules_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_exclusion_rules_project ON public.exclusion_rules USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10134,6 +11685,13 @@ CREATE POLICY p_face_state_project ON public.face_state USING ((( SELECT public.
 --
 
 CREATE POLICY p_faces_project ON public.faces USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: featured_log p_featured_log_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_featured_log_project ON public.featured_log USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10159,6 +11717,13 @@ CREATE POLICY p_holdout_freezes_project ON public.holdout_freezes USING ((( SELE
 --
 
 CREATE POLICY p_holdout_near_dup_moves_project ON public.holdout_near_dup_moves USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: identity_text_policies p_identity_text_policies_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_identity_text_policies_project ON public.identity_text_policies USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10265,6 +11830,13 @@ CREATE POLICY p_library_videos_project ON public.library_videos USING ((( SELECT
 
 
 --
+-- Name: meaning_details p_meaning_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_meaning_details_project ON public.meaning_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: media_track_points p_media_track_points_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -10283,6 +11855,34 @@ CREATE POLICY p_media_tracks_project ON public.media_tracks USING ((( SELECT pub
 --
 
 CREATE POLICY p_membership_state_project ON public.membership_state USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: memory_chapters p_memory_chapters_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_chapters_project ON public.memory_chapters USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: memory_details p_memory_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_details_project ON public.memory_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: memory_member_details p_memory_member_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_member_details_project ON public.memory_member_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: memory_timelines p_memory_timelines_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_timelines_project ON public.memory_timelines USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10329,6 +11929,13 @@ CREATE POLICY p_models_project ON public.models USING ((( SELECT public.op_scope
 CREATE POLICY p_models_shared ON public.models FOR SELECT USING ((EXISTS ( SELECT 1
    FROM public.model_shares s
   WHERE ((s.model_id = models.id) AND public.op_scope_allows(s.consumer_project_id)))));
+
+
+--
+-- Name: music_tracks p_music_tracks_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_music_tracks_project ON public.music_tracks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10399,6 +12006,13 @@ CREATE POLICY p_photo_counts_project ON public.photo_counts USING ((( SELECT pub
 --
 
 CREATE POLICY p_photo_derivatives_project ON public.photo_derivatives USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: photo_exclusions p_photo_exclusions_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_photo_exclusions_project ON public.photo_exclusions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10521,24 +12135,24 @@ CREATE POLICY p_region_boxes_project ON public.region_boxes USING ((( SELECT pub
 
 
 --
--- Name: region_text_consensus_groups p_region_text_consensus_groups_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_region_text_consensus_groups_project ON public.region_text_consensus_groups USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
--- Name: region_text_consensus_members p_region_text_consensus_members_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_region_text_consensus_members_project ON public.region_text_consensus_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
 -- Name: region_text_runs p_region_text_runs_project; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY p_region_text_runs_project ON public.region_text_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: render_members p_render_members_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_render_members_project ON public.render_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: renders p_renders_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_renders_project ON public.renders USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10710,6 +12324,12 @@ ALTER TABLE public.photo_counts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.photo_derivatives ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: photo_exclusions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.photo_exclusions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: photo_files; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -10812,22 +12432,22 @@ ALTER TABLE public.raw_label_clusters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.region_boxes ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: region_text_consensus_groups; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.region_text_consensus_groups ENABLE ROW LEVEL SECURITY;
-
---
--- Name: region_text_consensus_members; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.region_text_consensus_members ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: region_text_runs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.region_text_runs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: render_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.render_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: renders; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.renders ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: smart_albums; Type: ROW SECURITY; Schema: public; Owner: -
