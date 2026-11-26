@@ -23,6 +23,10 @@ HARNESS = 'docker/test/compose.yml'
 BUILT = 'docker/test/compose.built.yml'
 SECRETS = '/run/secrets'
 SECRET_DIR = '/run/secrets/op_pg'
+# The deploy file mounts the (empty) bucket credential folder in every store service. The harness
+# reaches the same files under /verify-data/secrets/storage_s3 (every Python process mounts the whole
+# data folder; the front mounts the folder itself), so this one folder is left out of the comparison.
+BUCKET_SECRETS = {'/run/secrets/op_s3'}
 
 # Harness services whose deploy twin has another name.
 TWIN = {
@@ -90,10 +94,13 @@ def test_each_harness_service_mounts_the_secrets_of_its_deploy_twin(view: str) -
         if twin not in deploy:
             problems.append(f'{name}: no deploy service {twin}; map it in TWIN or HARNESS_ONLY')
             continue
-        if _targets(service) != _targets(deploy[twin]):
+        mounted, expected = (
+            _targets(service) - BUCKET_SECRETS,
+            _targets(deploy[twin]) - BUCKET_SECRETS,
+        )
+        if mounted != expected:
             problems.append(
-                f'{name}: mounts {sorted(_targets(service))}, but {twin} in {DEPLOY} mounts '
-                f'{sorted(_targets(deploy[twin]))}'
+                f'{name}: mounts {sorted(mounted)}, but {twin} in {DEPLOY} mounts {sorted(expected)}'
             )
     assert not problems, f'{view}:\n' + '\n'.join(problems)
 
