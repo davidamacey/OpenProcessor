@@ -28,6 +28,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
+from src.clients.pe_encoder import _l2_normalize
 from src.config.project_context import current_project_id, run_in_executor_bound
 from src.core.logging import get_logger
 from src.db.queries.item_filter import (
@@ -43,7 +46,7 @@ from src.db.repos import vector_search
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.vectors import vector_literal
 from src.db.session import project_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
+from src.domain.embedding_spaces import ResolvedSpace, Target
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.search_target import SearchTarget
@@ -54,6 +57,7 @@ from src.services.curation.semantic_search_run import (
     run_search,
 )
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.rejections import rejection
 from src.utils.search_timing import search_span
 
@@ -183,22 +187,22 @@ async def search_where(
 async def text_vectors(
     pe_encoder: Any, executor: Any, query: str, spaces: Sequence[ResolvedSpace]
 ) -> dict[str, QueryVector]:
-    """Encode ``query`` once per text model the spaces need, refusing (422) a space whose text
-    model this API does not serve (only the PE text tower is encodable here)."""
+    """Encode ``query`` once per text model the spaces need, each with the tower of its own model
+    (``pe_encoder`` for PE-Core's, the process's CLIP text tower for the CLIP model's), refusing (422) a space
+    whose text model this API does not serve."""
+    by_model: dict[str, tuple[Any, list[ResolvedSpace]]] = {}
     for space in spaces:
-        if space.triton_text_model != pe_encoder.text_model:
-            raise EmbeddingSpaceError(
-                'embedding_model_unavailable',
-                f'space {space.space_key} needs the text model {space.triton_text_model!r}; '
-                f'this API encodes text with {pe_encoder.text_model!r}',
-                status=422,
-            )
+        tower = text_tower_for(space, pe_encoder)
+        by_model.setdefault(tower.text_model, (tower, []))[1].append(space)
 
     loop = asyncio.get_running_loop()
+    vectors: dict[str, QueryVector] = {}
     with search_span('encode'):
-        vectors = await run_in_executor_bound(loop, executor, pe_encoder.encode_text, [query])
-    literal = vector_literal(vectors[0].tolist())
-    return {s.space_key: QueryVector(literal, s.space_key) for s in spaces}
+        for tower, group in by_model.values():
+            rows = await run_in_executor_bound(loop, executor, tower.encode_text, [query])
+            literal = vector_literal(_l2_normalize(np.asarray(rows, np.float32))[0].tolist())
+            vectors.update({s.space_key: QueryVector(literal, s.space_key) for s in group})
+    return vectors
 
 
 def _empty_page(page: int, page_size: int, spaces: Sequence[ResolvedSpace]) -> dict[str, Any]:

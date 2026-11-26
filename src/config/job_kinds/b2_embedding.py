@@ -7,7 +7,8 @@ from src.config.queue import TaskQueues
 
 
 KINDS: tuple[JobKind, ...] = (
-    # One build per space: the exclusive scope is the space key. slice_s keeps the job from
+    # One build per space and target: the exclusive scope is ``<target>:<space_key>`` (the job start
+    # gives it; a MobileCLIP library's frame, item and box spaces share one key). slice_s keeps the job from
     # holding a `jobs` slot for hours (review RR-20): it yields every 10 minutes.
     JobKind(
         name='embedding_reindex',

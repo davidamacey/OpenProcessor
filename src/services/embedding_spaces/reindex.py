@@ -49,7 +49,8 @@ class ReindexMode(StrEnum):
 
 
 class EmbeddingReindexParams(BaseModel):
-    """The job's ``params`` (``space_key`` is also the exclusive scope)."""
+    """The job's ``params`` (the exclusive scope is ``<target>:<space_key>``: a MobileCLIP library's
+    frame, item and box spaces share one key)."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -58,6 +59,10 @@ class EmbeddingReindexParams(BaseModel):
     mode: ReindexMode = ReindexMode.BUILD
     batch_size: int = Field(default=64, ge=1, le=512)
     scope: dict[str, Any] | None = None
+    switch: bool = Field(
+        default=False,
+        description="The build is one of a library's encoder switch: when the last is ready, the new spaces become primary.",
+    )
 
 
 class ReindexVerifyError(Exception):
@@ -218,6 +223,15 @@ async def _begin(
 
 
 async def _record(ctx: JobContext, cursor: Cursor) -> None:
+    await _record_counts(ctx, cursor)
+    await ctx.progress(cursor.done, cursor.total, 'encode', cursor.counters())
+    await ctx.checkpoint(cursor.dump())
+
+
+async def _record_counts(ctx: JobContext, cursor: Cursor) -> None:
+    """The run's counts as they stand (absolute, so a repeat writes the same numbers). Also called
+    when the fill ends: a run over no subjects records no batch, and the switch reads these counts
+    to know the build is complete."""
     async with ctx.session() as session:
         await reindex_runs.record_counts(
             session,
@@ -227,8 +241,6 @@ async def _record(ctx: JobContext, cursor: Cursor) -> None:
             failed=cursor.failed,
             skipped=cursor.skipped,
         )
-    await ctx.progress(cursor.done, cursor.total, 'encode', cursor.counters())
-    await ctx.checkpoint(cursor.dump())
 
 
 async def _batch(
@@ -360,6 +372,7 @@ async def _finish(
     cursor: Cursor,
 ) -> None:
     assert ctx.project_id is not None
+    await _record_counts(ctx, cursor)
     try:
         await _verify(ctx, space, index, encoder, cursor)
         await index.finish(space)
@@ -376,6 +389,11 @@ async def _finish(
             )
     async with ctx.session() as session:
         await reindex_runs.finish_run(session, ctx.job_id)
+    if params.switch:
+        # imported here: switch.py starts these jobs, so it imports this module
+        from src.services.embedding_spaces.switch import promote_when_built
+
+        await promote_when_built(ctx.project_id)
 
 
 __all__ = [

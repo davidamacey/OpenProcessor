@@ -373,6 +373,11 @@ export interface DateRangeSubject {
   to: string;
 }
 
+export interface EncoderProgress {
+  done: number;
+  total: number;
+}
+
 export interface Event {
   event_id: string;
   kind: string;
@@ -902,6 +907,18 @@ export interface LevelWord {
   value: string;
   label: string;
   help: string;
+}
+
+export interface LibraryEncoder {
+  encoder: string;
+  label: string;
+  model: string;
+  install_encoder: string;
+  install_label: string;
+  state: string;
+  reason: string;
+  progress: EncoderProgress | null;
+  job_ids: string[];
 }
 
 export interface LibraryFilter {

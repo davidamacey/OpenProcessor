@@ -18,7 +18,7 @@ from src.services.vector_index.search import SpaceHits
 
 
 PROJECT = uuid.uuid4()
-_ENCODER = search.TextEncoder(lambda: None, None)
+_ENCODER = search.TextEncoder(lambda _space: None, None)
 PE = SimpleNamespace(model_key='pe_core_l14_336', model_version=1, vector_table='vec.v1_f_x')
 UNKNOWN = SimpleNamespace(model_key='other', model_version=3, vector_table='vec.v1_f_y')
 

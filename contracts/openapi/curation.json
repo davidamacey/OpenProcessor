@@ -15378,6 +15378,33 @@
         "title": "EncoderMismatchSpace",
         "type": "object"
       },
+      "EncoderProgress": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "done": 18200,
+            "total": 63400
+          }
+        ],
+        "properties": {
+          "done": {
+            "description": "Photos, boxes and objects embedded so far, over the three runs.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos, boxes and objects to embed, over the three runs.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "EncoderProgress",
+        "type": "object"
+      },
       "EvalClassGt": {
         "properties": {
           "eval_class_id": {
@@ -26960,6 +26987,95 @@
           "help"
         ],
         "title": "LevelWord",
+        "type": "object"
+      },
+      "LibraryEncoder": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "encoder": "pe",
+            "install_encoder": "mobileclip",
+            "install_label": "MobileCLIP2-S2",
+            "job_ids": [],
+            "label": "PE-Core L/14-336",
+            "model": "pe_core_l14_336@1",
+            "reason": "This library's photos were embedded with PE-Core L/14-336; this install serves MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "state": "switch_needed"
+          }
+        ],
+        "properties": {
+          "encoder": {
+            "description": "The library's encoder: `pe` or `mobileclip`.",
+            "title": "Encoder",
+            "type": "string"
+          },
+          "install_encoder": {
+            "description": "The install's library encoder: `pe` or `mobileclip`.",
+            "title": "Install Encoder",
+            "type": "string"
+          },
+          "install_label": {
+            "description": "The same, as a person reads it.",
+            "title": "Install Label",
+            "type": "string"
+          },
+          "job_ids": {
+            "description": "The re-embed jobs running or waiting; empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "label": {
+            "description": "The same, as a person reads it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "description": "`key@version` of the library's frame space model.",
+            "title": "Model",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncoderProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only while `state` is `re_embedding`; otherwise null."
+          },
+          "reason": {
+            "description": "A served sentence for the state.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "switch_needed",
+              "re_embedding",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encoder",
+          "label",
+          "model",
+          "install_encoder",
+          "install_label",
+          "state",
+          "reason",
+          "progress",
+          "job_ids"
+        ],
+        "title": "LibraryEncoder",
         "type": "object"
       },
       "LibraryFilter": {
@@ -80523,6 +80639,114 @@
         "tags": [
           "Curation",
           "Library culling"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/encoder": {
+      "get": {
+        "description": "The model this library's photos were embedded with, the model this install serves, and the\nstate of the re-embed between them.",
+        "operationId": "get_library_encoder_curation_projects__project__library_encoder_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEncoder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Encoder",
+        "tags": [
+          "Curation",
+          "Library encoder"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/encoder/re_embed": {
+      "post": {
+        "description": "Re-embed this library's photos, boxes and objects with the encoder of this install: no\nre-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is\nnothing to queue. A space of the encoder that the library held and retired is built again from\nnothing. 409 `embedding_capacity_unknown` when the counts cannot be read, 409\n`embedding_space_state` while the old vectors of a wanted space are still being cleared (start\nthe re-embed again when that finishes).",
+        "operationId": "re_embed_library_curation_projects__project__library_encoder_re_embed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the same jobs.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the same jobs.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEncoder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Re Embed Library",
+        "tags": [
+          "Curation",
+          "Library encoder"
         ]
       }
     },

@@ -71,7 +71,14 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, fit_batches, ocr_spec
+from src.services.engine_inference import (
+    FACE_CONFIDENCE,
+    crop_embed_spec as library_crop_embed_spec,
+    face_spec,
+    fit_batches,
+    frame_embed_spec,
+    ocr_spec,
+)
 from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import TRITON_CALL_ERRORS
@@ -242,14 +249,20 @@ class LaterDetectorFillError(ValueError):
 
 
 def embed_spec() -> wire.EmbedSpec:
-    """The frame encoder: PE at its own 336 input, the centre square of the photo."""
+    """The frame encoder of the bound project: a library's is the deployment's library encoder
+    (``OP_CORE_ENCODER``); a workspace's is PE at its own 336 input, the centre square of the
+    photo."""
+    if is_library():
+        return frame_embed_spec()
     return wire.EmbedSpec(model=PE_IMAGE_MODEL, size=PE_SIZE)
 
 
 def crop_embed_spec() -> wire.CropEmbedSpec:
-    """The crop encoder: a model of its own (:data:`~src.clients.pe_encoder.PE_CROP_MODEL`) at
-    its own input size, each box letterboxed whole. The crop vector space is its space, not the
-    frame's."""
+    """The crop encoder of the bound project: a library's is the deployment's library encoder; a
+    workspace's is a model of its own (:data:`~src.clients.pe_encoder.PE_CROP_MODEL`) at its own
+    input size, each box letterboxed whole. The crop vector space is its space, not the frame's."""
+    if is_library():
+        return library_crop_embed_spec()
     return wire.CropEmbedSpec(model=PE_CROP_MODEL, size=PE_CROP_SIZE, batch=PE_BATCH)
 
 

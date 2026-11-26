@@ -17,6 +17,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Targe
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,42 +45,94 @@ async def promote(
     nothing would change, so no epoch is bumped.
     """
     async with project_tx(session, project_id):
-        candidate = await repo.get_space(session, project_id, target, key)
-        if candidate is None:
-            raise EmbeddingSpaceError(
-                'embedding_space_not_found', f'no {target.value} space {key}', status=404
+        promoted, demoted = await _flip_one(session, project_id, target, key, force=force)
+        epoch = await repo.bump_config_epoch(session, project_id)
+        return FlipResult(primary=promoted, previous=demoted, config_epoch=epoch)
+
+
+async def promote_all(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    keys: Sequence[tuple[Target, str]],
+    *,
+    force: bool = False,
+    retire_previous: bool = False,
+) -> list[FlipResult]:
+    """Make each ``(target, key)`` the primary space of its target in ONE transaction.
+
+    Every flip is fenced like :func:`promote`, any refusal rolls all of them back, and
+    ``config_epoch`` is bumped once (every result carries it). A library's encoder switch flips its
+    frame, item and box spaces together this way, so a reader never sees half of them. With
+    ``retire_previous`` each demoted primary also moves ``ready -> retiring`` in the same
+    transaction (its ``previous`` is that retiring row), so demoting and retiring succeed or fail
+    together and the caller only has to queue the clear runs.
+    """
+    async with project_tx(session, project_id):
+        flipped = [
+            await _flip_one(
+                session, project_id, target, key, force=force, retire_previous=retire_previous
             )
-        if candidate.role is Role.PRIMARY:
+            for target, key in keys
+        ]
+        epoch = await repo.bump_config_epoch(session, project_id)
+        return [FlipResult(primary=p, previous=d, config_epoch=epoch) for p, d in flipped]
+
+
+async def _flip_one(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    target: Target,
+    key: str,
+    *,
+    force: bool,
+    retire_previous: bool = False,
+) -> tuple[repo.SpaceRow, repo.SpaceRow | None]:
+    """The fenced demote-and-promote of one target, inside the caller's ``project_tx``: the new
+    primary and the old one (now optional, or retiring), or ``None`` when the target had no
+    primary."""
+    candidate = await repo.get_space(session, project_id, target, key)
+    if candidate is None:
+        raise EmbeddingSpaceError(
+            'embedding_space_not_found', f'no {target.value} space {key}', status=404
+        )
+    if candidate.role is Role.PRIMARY:
+        raise EmbeddingSpaceError(
+            'embedding_space_already_primary', f'{key} is already the primary'
+        )
+    if candidate.status is not Status.READY:
+        raise EmbeddingSpaceError(
+            'embedding_space_not_ready', f'{key} is {candidate.status.value}, not ready'
+        )
+    old = await repo.get_primary_space(session, project_id, target)
+    if (
+        old is not None
+        and not force
+        and not await repo.has_evaluation(session, project_id, old.id, candidate.id)
+    ):
+        raise EmbeddingSpaceError(
+            'embedding_evaluation_missing',
+            f'no evaluation of {key} against {old.space_key}; run one or pass force',
+        )
+    demoted = None
+    if old is not None:
+        demoted = await repo.set_role(
+            session, old.id, expected_revision=old.revision, role=Role.OPTIONAL
+        )
+        if demoted is None:
             raise EmbeddingSpaceError(
-                'embedding_space_already_primary', f'{key} is already the primary'
+                'embedding_space_changed', f'{old.space_key} changed during the flip'
             )
-        if candidate.status is not Status.READY:
-            raise EmbeddingSpaceError(
-                'embedding_space_not_ready', f'{key} is {candidate.status.value}, not ready'
-            )
-        old = await repo.get_primary_space(session, project_id, target)
-        if (
-            old is not None
-            and not force
-            and not await repo.has_evaluation(session, project_id, old.id, candidate.id)
-        ):
-            raise EmbeddingSpaceError(
-                'embedding_evaluation_missing',
-                f'no evaluation of {key} against {old.space_key}; run one or pass force',
-            )
-        demoted = None
-        if old is not None:
-            demoted = await repo.set_role(
-                session, old.id, expected_revision=old.revision, role=Role.OPTIONAL
+        if retire_previous:
+            demoted = await repo.move_status(
+                session, old.id, expected=Status.READY, to=Status.RETIRING
             )
             if demoted is None:
                 raise EmbeddingSpaceError(
                     'embedding_space_changed', f'{old.space_key} changed during the flip'
                 )
-        promoted = await repo.set_role(
-            session, candidate.id, expected_revision=candidate.revision, role=Role.PRIMARY
-        )
-        if promoted is None:
-            raise EmbeddingSpaceError('embedding_space_changed', f'{key} changed during the flip')
-        epoch = await repo.bump_config_epoch(session, project_id)
-        return FlipResult(primary=promoted, previous=demoted, config_epoch=epoch)
+    promoted = await repo.set_role(
+        session, candidate.id, expected_revision=candidate.revision, role=Role.PRIMARY
+    )
+    if promoted is None:
+        raise EmbeddingSpaceError('embedding_space_changed', f'{key} changed during the flip')
+    return promoted, demoted

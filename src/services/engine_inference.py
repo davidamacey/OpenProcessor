@@ -175,18 +175,26 @@ def _use(target: Target) -> EncoderUse:
     return enc.frame if target == 'frame' else enc.crop
 
 
+def embed_spec_of(use: EncoderUse) -> wire.EmbedSpec:
+    """The whole-frame encoder spec of an encoder use."""
+    return wire.EmbedSpec(model=use.model, size=use.size, frame_recipe=use.recipe)
+
+
+def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
+    """The crop encoder spec of an encoder use."""
+    return wire.CropEmbedSpec(
+        model=use.model, size=use.size, batch=CROP_BATCH, crop_recipe=use.recipe, fill=use.fill
+    )
+
+
 def frame_embed_spec() -> wire.EmbedSpec:
     """The whole-frame encoder of the deployment's ``OP_CORE_ENCODER``."""
-    use = _use('frame')
-    return wire.EmbedSpec(model=use.model, size=use.size, frame_recipe=use.recipe)
+    return embed_spec_of(_use('frame'))
 
 
 def crop_embed_spec() -> wire.CropEmbedSpec:
     """The crop encoder of the deployment's ``OP_CORE_ENCODER``."""
-    use = _use('crop')
-    return wire.CropEmbedSpec(
-        model=use.model, size=use.size, batch=CROP_BATCH, crop_recipe=use.recipe, fill=use.fill
-    )
+    return crop_spec_of(_use('crop'))
 
 
 def face_spec(confidence: float) -> wire.FaceSpec:

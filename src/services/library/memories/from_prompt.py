@@ -28,6 +28,7 @@ from src.db.repos import library_memory_views as views
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood
+from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import RuleError, validate_rule
 from src.domain.memory_selection import select
@@ -116,26 +117,40 @@ class TextTower:
 
 
 async def open_text_tower() -> TextTower:
-    """The text tower of this worker (the wrapper closes it when the job ends).
+    """The text tower of this worker (the wrapper closes it when the job ends). Readiness is checked
+    on the tower of the library's own frame space, the one :func:`make_memory` encodes with (a
+    library that still needs the switch is read through its old encoder's tower);
+    ``pe_encoder`` holds the PE tower either way.
 
     Raises:
         TextTowerError: Triton's text model is not ready (the job fails with the sentence).
+        EmbeddingSpaceError: the frame space needs a text model this API does not serve.
     """
     from src.clients.pe_encoder import PEEncoder
+    from src.services.embedding_spaces.text_towers import text_tower_for
     from src.services.serving_router import open_routed_pool
 
+    space = await search.frame_space()
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     tower = TextTower(
         pool,
         PEEncoder(triton_pool=pool),
         ThreadPoolExecutor(max_workers=1, thread_name_prefix='prompt-text-'),
     )
+    try:
+        encoder = text_tower_for(space, tower.pe_encoder)
+    except EmbeddingSpaceError:
+        await tower.aclose()
+        raise
     ready = await asyncio.get_running_loop().run_in_executor(
-        tower.executor, tower.pe_encoder.ensure_text_ready
+        tower.executor, encoder.ensure_text_ready
     )
     if not ready:
         await tower.aclose()
-        msg = 'the text model is not ready: install it with ./openprocessor models install'
+        msg = (
+            f'the text model {encoder.text_model} is not ready: '
+            'install it with ./openprocessor models install'
+        )
         raise TextTowerError(msg)
     return tower
 

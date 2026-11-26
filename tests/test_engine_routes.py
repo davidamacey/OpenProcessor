@@ -228,13 +228,12 @@ def test_text_uses_the_text_path_of_the_family(
             return unit(1024, len(queries))
 
     class Clip:
-        def encode_text(self, _tokens: Any) -> np.ndarray:
+        def encode_text(self, queries: list[str]) -> np.ndarray:
             seen.append('mobileclip')
-            return unit(512)[0]
+            return unit(512, len(queries))
 
     monkeypatch.setattr('src.services.inference._pe_text_encoder', lambda: PE())
-    monkeypatch.setattr('src.services.inference.routed_triton_client', lambda *_a, **_k: Clip())
-    monkeypatch.setattr('src.services.inference.clip_text_tokens', lambda _t: None)
+    monkeypatch.setattr('src.services.inference.clip_text_encoder', lambda: Clip())
     body = client.post(
         '/embed/text', json={'text': f'a cat {key}'}, params={'use_cache': False}
     ).json()

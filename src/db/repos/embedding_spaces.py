@@ -350,14 +350,18 @@ async def move_status(
 ) -> SpaceRow | None:
     """Compare-and-set the status; ``None`` when the space is not in ``expected`` any more.
 
-    ``ready_at`` and ``retired_at`` are stamped by the move into those states, and every move
-    bumps ``revision`` so a concurrent flip that read the old row fails its own fence.
+    ``ready_at`` and ``retired_at`` are stamped by the move into those states, a move to
+    ``pending`` (a revive) clears both, and every move bumps ``revision`` so a concurrent flip
+    that read the old row fails its own fence.
     """
     values: dict[str, Any] = {'status': to.value, 'revision': EmbeddingSpace.revision + 1}
     if to is Status.READY:
         values['ready_at'] = func.now()
     if to is Status.RETIRED:
         values['retired_at'] = func.now()
+    if to is Status.PENDING:
+        values['ready_at'] = None
+        values['retired_at'] = None
     if job_id is not None:
         values['built_by_job_id'] = job_id
     row = (

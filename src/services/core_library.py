@@ -31,12 +31,12 @@ from src.db.repos import (
     projects as repo,
 )
 from src.db.session import async_session_factory, deployment_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
 from src.services.core_encoder import CoreEncoder, core_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
 from src.services.projects.records import new_project_for, record_from_row
-from src.services.projects.store import create_with_default_spaces
+from src.services.projects.store import create_with_default_spaces, versions_of_encoder
 
 
 if TYPE_CHECKING:
@@ -55,32 +55,12 @@ class CoreSlugTakenError(RuntimeError):
     """A project that is not the built-in library already holds the slug ``core``."""
 
 
-async def _versions_of(
-    session: AsyncSession, encoder: CoreEncoder
-) -> dict[str, spaces_repo.ModelVersionRow]:
-    """The stored catalogue version of the frame and of the crop encoder, by use."""
-    stored = await session.run_sync(spaces_repo.list_model_versions)
-    by_space = {space_key(v.model_key, v.version): v for v in stored}
-    found: dict[str, spaces_repo.ModelVersionRow] = {}
-    for name, use in (('frame', encoder.frame), ('crop', encoder.crop)):
-        version = by_space.get(use.space)
-        if version is None:
-            msg = (
-                f'the embedding catalogue stored in the database has no version {use.space}, '
-                f'which OP_CORE_ENCODER={encoder.key} needs for the {name} encoder: run the '
-                'catalogue sync (db-migrate) first'
-            )
-            raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503)
-        found[name] = version
-    return found
-
-
 async def _create_or_read(encoder: CoreEncoder) -> repo.ProjectRow:
     """The ``core`` row: created here, or read when another process made it first."""
     async with async_session_factory()() as session:
         try:
             async with deployment_tx(session, 'create the core library'):
-                versions = await _versions_of(session, encoder)
+                versions = await versions_of_encoder(session, encoder)
                 row = await create_with_default_spaces(
                     session,
                     new_project_for(
@@ -222,7 +202,7 @@ async def ensure_core_library() -> ProjectRecord:
         deployment_tx(session, 'align the core library'),
     ):
         await core_repo.lock_core_ensure(session)
-        versions = await _versions_of(session, encoder)
+        versions = await versions_of_encoder(session, encoder)
         await _align_spaces(session, record, encoder, versions)
     # A second transaction, after the swap committed: the swap's ``UPDATE projects`` holds
     # ROW EXCLUSIVE on ``projects`` until then, and the vector table's foreign key needs SHARE ROW

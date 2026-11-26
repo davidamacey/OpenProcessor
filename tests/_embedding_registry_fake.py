@@ -6,10 +6,11 @@ real one). A test that needs another space calls ``add``; ``reset`` returns to t
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 from src.domain.embedding_spaces import ResolvedSpace, Target, space_key
-from src.services.embedding_spaces import resolve
+from src.services.embedding_spaces import encoder_guard, resolve
 from tests._legacy_space_names import legacy_vector_field, physical_vector_field
 
 
@@ -61,6 +62,7 @@ def new_space(
 
 class EmbeddingRegistryFake:
     def __init__(self) -> None:
+        self.kind = 'workspace'  # what the record's project row says (the guard words its remedy)
         self.reset()
 
     def reset(self) -> None:
@@ -99,7 +101,11 @@ class EmbeddingRegistryFake:
         async def epoch(_slug: str) -> int:
             return 0
 
+        async def find_row(_slug: str) -> Any:
+            return SimpleNamespace(kind=self.kind)
+
         resolve.clear_cache()
         monkeypatch.setattr(resolve, '_load', load)
         monkeypatch.setattr(resolve, '_current_epoch', epoch)
+        monkeypatch.setattr(encoder_guard, 'find_row', find_row)
         return self

@@ -3,8 +3,9 @@ frame space, before any database session opens.
 
 The tower is the one library search uses (:func:`src.services.library.search.encode_query_text`), so a
 space whose text model this deployment cannot encode is refused the same way (``EmbeddingSpaceError``),
-and the build then writes nothing. The encoder is a worker-side :class:`~src.clients.pe_encoder.PEEncoder`
-over a routed Triton pool that lives for the encoding only.
+and the build then writes nothing. The tower of a PE space is a worker-side
+:class:`~src.clients.pe_encoder.PEEncoder` over a routed Triton pool that lives for the encoding only;
+that of a MobileCLIP space is the process's :class:`~src.services.clip_text_encoder.ClipTextEncoder`.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.clients.pe_encoder import PEEncoder
+from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library.search import encode_query_text
 from src.services.serving_router import open_routed_pool
 
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
 
     from src.domain.embedding_spaces import ResolvedSpace
     from src.schemas.curation.meaning_set import MeaningSetBody
+    from src.services.embedding_spaces.text_towers import TextEncoding
 
 
 class TextModelNotReadyError(RuntimeError):
@@ -46,13 +49,19 @@ def phrases_of(body: MeaningSetBody) -> list[str]:
 
 
 @asynccontextmanager
-async def text_encoder() -> AsyncIterator[PEEncoder]:
-    """A text encoder over a pool of its own (one connection: a few hundred short phrases)."""
+async def text_encoder(space: ResolvedSpace) -> AsyncIterator[TextEncoding]:
+    """The ready text tower of the model behind ``space``, over a pool of its own for PE (one
+    connection: a few hundred short phrases).
+
+    Raises:
+        EmbeddingSpaceError: the space needs a text model this deployment cannot encode.
+        TextModelNotReadyError: Triton's text model does not answer yet.
+    """
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     try:
-        encoder = PEEncoder(triton_pool=pool)
+        encoder = text_tower_for(space, PEEncoder(triton_pool=pool))
         if not await asyncio.to_thread(encoder.ensure_text_ready):
-            msg = 'the text model is not ready'
+            msg = f'the text model {encoder.text_model} is not ready'
             raise TextModelNotReadyError(msg)
         yield encoder
     finally:
@@ -60,7 +69,7 @@ async def text_encoder() -> AsyncIterator[PEEncoder]:
 
 
 async def encode(
-    encoder: PEEncoder, texts: Iterable[str], space: ResolvedSpace
+    encoder: TextEncoding, texts: Iterable[str], space: ResolvedSpace
 ) -> dict[str, np.ndarray]:
     """The unit vector of each text in ``space``, one encoder call each (the encoder keeps its own
     cache). Call it before a session opens."""

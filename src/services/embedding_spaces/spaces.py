@@ -258,6 +258,44 @@ async def finish_retire(
         return await _move(session, await _get(session, project_id, target, key), Status.RETIRED)
 
 
+async def revive_space(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    target: Target,
+    key: str,
+    empty: Prepare,
+) -> repo.SpaceRow:
+    """``retired -> pending`` as a candidate, its table made and empty: a fresh build of the same row.
+
+    The old vectors are never reused (photos and boxes changed since the space was demoted), so
+    ``empty`` (the caller's table prepare followed by its clear) runs first, outside any
+    transaction. Two revivers both empty the table; the status fence lets one win and the other
+    gets 409 ``embedding_space_state``. Refused with ``embedding_space_limit`` when the target
+    already holds the live maximum.
+    """
+    async with project_tx(session, project_id):
+        row = await _get(session, project_id, target, key)
+    if row.status is not Status.RETIRED:
+        raise EmbeddingSpaceError(
+            'embedding_space_state', f'{key} is {row.status.value}; only a retired space is revived'
+        )
+    await empty(row)
+    async with project_tx(session, project_id):
+        if await repo.count_live_spaces(session, project_id, target) >= MAX_LIVE_SPACES_PER_TARGET:
+            raise EmbeddingSpaceError(
+                'embedding_space_limit',
+                f'at most {MAX_LIVE_SPACES_PER_TARGET} live spaces per target',
+            )
+        moved = await _move(session, row, Status.PENDING)
+        candidate = await repo.set_role(
+            session, moved.id, expected_revision=moved.revision, role=Role.CANDIDATE
+        )
+        if candidate is None:
+            raise EmbeddingSpaceError('embedding_space_changed', f'{key} changed while it revived')
+        return candidate
+
+
 async def list_project_spaces(
     session: AsyncSession, project_id: uuid.UUID, target: Target | None = None
 ) -> list[repo.SpaceRow]:
