@@ -16,11 +16,15 @@ The truth is the COCO categories of each photo; no model of ours makes it.
   information (``GET /``, ``models.core_encoder``) names ``--encoder``, that both embed answers
   have that encoder's width and carry the same ``encoder`` value, then prints the precision and,
   with ``--baseline``, the difference. Exit 1 when a check fails.
-* ``switch`` ingests 20 photos, recreates ``api-py`` under ``docker compose -p NAME`` with the other
-  value of ``OP_CORE_ENCODER`` and expects the refused start (``core`` holds photos of the other
-  encoder), starts it again with the old value, erases those photos through
-  ``DELETE /query/image/{image_id}``, starts it with the new value, ingests the 20 photos and
-  checks ``GET /`` names the new encoder. Every wait has a deadline.
+* ``switch`` ingests 20 photos, runs the ``db-migrate`` one-shot under ``docker compose -p NAME``
+  with the new value of ``OP_CORE_ENCODER`` and expects it to refuse (``core`` holds photos of the
+  other encoder; ``api-py`` itself never exits on that, it serves ``/ready`` 503), erases those
+  photos through ``DELETE /query/image/{image_id}``, runs ``db-migrate`` again (now it aligns the
+  empty core), recreates ``api-py``, ``jobs-worker`` and ``periodic-worker`` with
+  ``up --wait --wait-timeout`` (the services that read the setting), ingests the 20 photos and
+  checks ``GET /`` names the new encoder. Every wait has a deadline (``--step-timeout``, default
+  600 s). When a step fails or times out the script prints one ``STATE`` line per service (container
+  state and the encoder it runs with), leaves the stack as it is and exits 1.
 
 The script talks HTTP and the docker command line only and imports nothing from ``src/``.
 """
@@ -44,6 +48,9 @@ import httpx
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    Run = Callable[[Sequence[str], Mapping[str, str], float], subprocess.CompletedProcess[str]]
+    # A docker command: its argv, the environment it adds and its time limit in seconds.
+
 TIMEOUT_S = 600.0
 BATCH = 16
 MIN_PHOTOS_PER_CATEGORY = 20
@@ -52,7 +59,14 @@ SWITCH_PHOTOS = 20
 WIDTHS = {'pe': 1024, 'mobileclip': 512}
 REFUSAL = 'holds vectors of'
 READY_DEADLINE_S = 300.0
-COMPOSE_STEP_TIMEOUT_S = 900
+STEP_TIMEOUT_S = 600.0
+"""Per docker step: the ``db-migrate`` run, and compose's own ``--wait-timeout`` for the recreate."""
+GRACE_S = 60.0
+"""Added to the recreate's own limit before this script gives up on the command."""
+STATE_TIMEOUT_S = 60.0
+MIGRATE_SERVICE = 'db-migrate'
+ENCODER_SERVICES = ('api-py', 'jobs-worker', 'periodic-worker')
+"""The services whose environment reads ``OP_CORE_ENCODER`` besides ``db-migrate`` (docker-compose.yml)."""
 
 
 class CheckError(Exception):
@@ -229,15 +243,72 @@ def diff_report(result: Mapping[str, Any], baseline: Mapping[str, Any]) -> str:
     )
 
 
-def _docker(args: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # nosec B603 - a docker argv built from this script's own arguments
-        list(args),
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        timeout=COMPOSE_STEP_TIMEOUT_S,
-        check=False,
-    )
+class StepTimeoutError(CheckError):
+    """A docker command did not finish in time; the stack may be half-switched."""
+
+
+def _docker(
+    args: Sequence[str], env: Mapping[str, str], timeout_s: float
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(  # nosec B603 - a docker argv built from this script's own arguments
+            list(args),
+            env={**os.environ, **env},
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        msg = f'`{" ".join(args)}` did not finish within {timeout_s:.0f} s'
+        raise StepTimeoutError(msg) from exc
+
+
+def migrate_argv(compose: Sequence[str]) -> list[str]:
+    """The ``db-migrate`` one-shot: it aligns the spaces of ``core`` with ``OP_CORE_ENCODER`` and
+    refuses (exit 1, ``REFUSAL`` in its output) while ``core`` holds photos of the other encoder.
+    ``api-py`` never refuses: its start only logs the problem and ``/ready`` answers 503, so a
+    restart loop cannot hide it (``src/app/lifespan.py``)."""
+    return [*compose, 'run', '--rm', '--no-deps', '-T', MIGRATE_SERVICE]
+
+
+def recreate_argv(compose: Sequence[str], wait_timeout_s: float) -> list[str]:
+    """Recreate the services that read ``OP_CORE_ENCODER`` and wait for them to be running and
+    healthy, bounded by compose itself (``up --wait --wait-timeout``, which implies ``-d``)."""
+    return [
+        *compose,
+        'up',
+        '--no-deps',
+        '--force-recreate',
+        '--wait',
+        '--wait-timeout',
+        str(round(wait_timeout_s)),
+        *ENCODER_SERVICES,
+    ]
+
+
+def _probe(run: Run, argv: Sequence[str]) -> str | None:
+    """The trimmed output of a read-only docker command, ``None`` when it fails or is too slow."""
+    try:
+        done = run(argv, {}, STATE_TIMEOUT_S)
+    except StepTimeoutError:
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def stack_state(run: Run, compose: Sequence[str]) -> list[str]:
+    """One line per service that reads ``OP_CORE_ENCODER``: its container state and the encoder it
+    runs with, so a half-switched stack is named, not guessed."""
+    lines = []
+    for service in ENCODER_SERVICES:
+        state = _probe(run, [*compose, 'ps', '-a', '--format', '{{.State}} ({{.Status}})', service])
+        encoder = _probe(run, [*compose, 'exec', '-T', service, 'printenv', 'OP_CORE_ENCODER'])
+        if encoder is None:
+            shown = 'unknown (no running container answered)'
+        else:
+            shown = encoder or 'unset (pe)'
+        lines.append(f'{service}: {state or "no container"}, OP_CORE_ENCODER={shown}')
+    return lines
 
 
 def switch(
@@ -246,32 +317,53 @@ def switch(
     *,
     to: str,
     compose: Sequence[str],
-    run: Callable[[Sequence[str], Mapping[str, str]], subprocess.CompletedProcess[str]] = _docker,
+    step_timeout_s: float = STEP_TIMEOUT_S,
+    run: Run = _docker,
     wait_ready: Callable[[httpx.Client], None] | None = None,
+    report: Callable[[str], None] = print,
 ) -> list[str]:
-    """Switch the stack to ``to``; returns the failed checks (empty = the switch behaved)."""
-    current = next(name for name in WIDTHS if name != to)
+    """Switch the stack to ``to``; returns the failed checks (empty = the switch behaved).
+
+    Order: ``db-migrate`` with the new value must refuse (core holds the other encoder's photos);
+    the photos are erased through the API; ``db-migrate`` aligns the empty core; ``api-py`` and the
+    two workers that read the setting are recreated together. When a step after the first fails or
+    times out, ``report`` gets one line per service with its state and encoder: the stack is left
+    as it is and the caller sees exactly what runs what."""
     wait = wait_ready or _wait_ready
     failed: list[str] = []
     names = sorted(load_truth(dataset / 'coco_gt.json'))[:SWITCH_PHOTOS]
     ids: list[str] = []
     ingest(client, dataset, names, ids)
-    start = [*compose, 'up', '--no-deps', '--force-recreate']
-    refused = run([*start, '--abort-on-container-exit', 'api-py'], {'OP_CORE_ENCODER': to})
-    if refused.returncode == 0 or REFUSAL not in refused.stdout + refused.stderr:
-        failed.append('api-py did not refuse to start with photos of the other encoder')
-    back = run([*start, '-d', 'api-py'], {'OP_CORE_ENCODER': current})
-    if back.returncode != 0:
-        failed.append(f'api-py did not start again: {back.stderr.strip()[-300:]}')
+    env = {'OP_CORE_ENCODER': to}
+    migrate = migrate_argv(compose)
+
+    def stopped(reason: str) -> list[str]:
+        failed.append(reason)
+        for line in stack_state(run, compose):
+            report(line)
         return failed
-    wait(client)
-    for image_id in ids:
-        client.delete(f'/query/image/{image_id}').raise_for_status()
-    up = run([*start, '-d', 'api-py'], {'OP_CORE_ENCODER': to})
-    if up.returncode != 0:
-        failed.append(f'api-py did not start: {up.stderr.strip()[-300:]}')
-        return failed
-    wait(client)
+
+    try:
+        refused = run(migrate, env, step_timeout_s)
+        if refused.returncode == 0 or REFUSAL not in refused.stdout + refused.stderr:
+            failed.append(
+                'db-migrate did not refuse to align core with photos of the other encoder'
+            )
+        for image_id in ids:
+            client.delete(f'/query/image/{image_id}').raise_for_status()
+        aligned = run(migrate, env, step_timeout_s)
+        if aligned.returncode != 0:
+            return stopped(
+                f'db-migrate did not align core with {to}: {aligned.stderr.strip()[-300:]}'
+            )
+        up = run(recreate_argv(compose, step_timeout_s), env, step_timeout_s + GRACE_S)
+        if up.returncode != 0:
+            return stopped(
+                f'{", ".join(ENCODER_SERVICES)} did not start: {up.stderr.strip()[-300:]}'
+            )
+        wait(client)
+    except CheckError as exc:  # a step timed out, or /ready never answered
+        return stopped(str(exc))
     ingest(client, dataset, names)
     named = core_encoder_named(client)
     if named != to:
@@ -305,6 +397,13 @@ def _parser() -> argparse.ArgumentParser:
     sub.choices['switch'].add_argument('--to', choices=sorted(WIDTHS), required=True)
     sub.choices['switch'].add_argument('--compose-project', required=True)
     sub.choices['switch'].add_argument('--compose-file', action='append', default=[])
+    sub.choices['switch'].add_argument(
+        '--step-timeout',
+        type=float,
+        default=STEP_TIMEOUT_S,
+        help='seconds a docker step may take: the db-migrate run, and the recreate (compose '
+        '--wait-timeout; this script allows 60 s more before it gives up). Default %(default)s',
+    )
     return p
 
 
@@ -335,7 +434,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             compose = ['docker', 'compose', '-p', args.compose_project]
             for f in args.compose_file:
                 compose += ['-f', f]
-            failed = switch(client, args.dataset, to=args.to, compose=compose)
+            failed = switch(
+                client,
+                args.dataset,
+                to=args.to,
+                compose=compose,
+                step_timeout_s=args.step_timeout,
+                report=lambda line: print(f'STATE {line}'),
+            )
     for line in failed:
         print(f'FAIL {line}')
     return 1 if failed else 0

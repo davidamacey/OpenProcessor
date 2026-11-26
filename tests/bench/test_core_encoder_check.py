@@ -153,21 +153,49 @@ def test_diff_report_prints_the_signed_difference() -> None:
 
 
 class FakeDocker:
-    def __init__(self, *, refuses: bool = True) -> None:
+    """The docker side of a switch: ``db-migrate`` refuses once (or never), the other steps pass.
+
+    ``timeout_on`` is a word of the argv whose command times out; ``encoders`` is what ``exec ...
+    printenv`` answers per service (a missing service has no running container)."""
+
+    def __init__(
+        self,
+        *,
+        refuses: bool = True,
+        migrate_fails: bool = False,
+        timeout_on: str | None = None,
+        encoders: Mapping[str, str] | None = None,
+    ) -> None:
         self.refuses = refuses
-        self.calls: list[tuple[list[str], dict[str, str]]] = []
+        self.migrate_fails = migrate_fails
+        self.timeout_on = timeout_on
+        self.encoders = encoders or {}
+        self.migrations = 0
+        self.calls: list[tuple[list[str], dict[str, str], float]] = []
 
     def __call__(
-        self, args: Sequence[str], env: Mapping[str, str]
+        self, args: Sequence[str], env: Mapping[str, str], timeout_s: float
     ) -> subprocess.CompletedProcess[str]:
-        self.calls.append((list(args), dict(env)))
-        if '--abort-on-container-exit' in args:
-            out = (
-                'the item space holds vectors of pe_v1, but this encoder makes mobileclip'
-                if self.refuses
-                else ''
+        self.calls.append((list(args), dict(env), timeout_s))
+        if self.timeout_on is not None and self.timeout_on in args:
+            raise cec.StepTimeoutError(
+                f'`{" ".join(args)}` did not finish within {timeout_s:.0f} s'
             )
-            return subprocess.CompletedProcess(args, 1 if self.refuses else 0, out, '')
+        if 'db-migrate' in args:
+            self.migrations += 1
+            if self.migrations == 1 and self.refuses:
+                out = 'core_library: the frame space holds vectors of another encoder than'
+                return subprocess.CompletedProcess(args, 1, '', out)
+            if self.migrate_fails:
+                return subprocess.CompletedProcess(args, 1, '', 'boom')
+            return subprocess.CompletedProcess(args, 0, '', '')
+        if 'ps' in args:
+            return subprocess.CompletedProcess(args, 0, 'running (Up 3 minutes)\n', '')
+        if 'exec' in args:
+            service = args[args.index('printenv') - 1]
+            if service not in self.encoders:
+                return subprocess.CompletedProcess(args, 1, '', 'not running')
+            return subprocess.CompletedProcess(args, 0, self.encoders[service] + '\n', '')
         return subprocess.CompletedProcess(args, 0, '', '')
 
 
@@ -229,15 +257,35 @@ def test_switch_is_refused_then_erases_the_photos_and_restarts_in_order(tmp_path
         wait_ready=lambda _c: None,
     )
     assert failed == []
-    steps = [' '.join(a[4:]) for a, _ in docker.calls]
+    steps = [' '.join(a[4:]) for a, _, _ in docker.calls]
     assert steps == [
-        'up --no-deps --force-recreate --abort-on-container-exit api-py',
-        'up --no-deps --force-recreate -d api-py',
-        'up --no-deps --force-recreate -d api-py',
+        'run --rm --no-deps -T db-migrate',
+        'run --rm --no-deps -T db-migrate',
+        'up --no-deps --force-recreate --wait --wait-timeout 600 api-py jobs-worker periodic-worker',
     ]
-    assert [env['OP_CORE_ENCODER'] for _, env in docker.calls] == ['mobileclip', 'pe', 'mobileclip']
+    assert [env['OP_CORE_ENCODER'] for _, env, _ in docker.calls] == ['mobileclip'] * 3
     assert len(deleted) == 20  # one DELETE per switch photo, by the id it was sent with
     assert deleted[0] == '/query/image/both0.jpg'
+
+
+def test_the_step_timeout_is_compose_own_wait_and_the_scripts_limit_is_a_minute_longer(
+    tmp_path: Path,
+) -> None:
+    client, dataset = _switch_client(tmp_path, 'mobileclip')
+    docker = FakeDocker()
+    cec.switch(
+        client,
+        dataset,
+        to='mobileclip',
+        compose=['docker', 'compose', '-p', 't'],
+        step_timeout_s=123,
+        run=docker,
+        wait_ready=lambda _c: None,
+    )
+    migrate_a, migrate_b, recreate = docker.calls
+    assert migrate_a[2] == migrate_b[2] == 123
+    assert recreate[0][-5:-3] == ['--wait-timeout', '123']
+    assert recreate[2] == 123 + cec.GRACE_S
 
 
 def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) -> None:
@@ -251,9 +299,92 @@ def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) ->
         wait_ready=lambda _c: None,
     )
     assert failed == [
-        'api-py did not refuse to start with photos of the other encoder',
+        'db-migrate did not refuse to align core with photos of the other encoder',
         "GET / names core_encoder 'pe' after the switch, expected 'mobileclip'",
     ]
+
+
+def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
+    tmp_path: Path,
+) -> None:
+    client, dataset = _switch_client(tmp_path, 'pe')
+    docker = FakeDocker(
+        timeout_on='--force-recreate',
+        encoders={'api-py': 'pe', 'jobs-worker': 'mobileclip', 'periodic-worker': ''},
+    )
+    lines: list[str] = []
+    failed = cec.switch(
+        client,
+        dataset,
+        to='mobileclip',
+        compose=['docker', 'compose', '-p', 't'],
+        run=docker,
+        wait_ready=lambda _c: None,
+        report=lines.append,
+    )
+    assert len(failed) == 1
+    assert '--wait-timeout 600' in failed[0]
+    assert 'did not finish within 660 s' in failed[0]
+    assert lines == [
+        'api-py: running (Up 3 minutes), OP_CORE_ENCODER=pe',
+        'jobs-worker: running (Up 3 minutes), OP_CORE_ENCODER=mobileclip',
+        'periodic-worker: running (Up 3 minutes), OP_CORE_ENCODER=unset (pe)',
+    ]
+    ps = [a for a, _, _ in docker.calls if 'ps' in a]
+    assert [a[-1] for a in ps] == list(cec.ENCODER_SERVICES)
+
+
+def test_a_stack_whose_container_is_gone_is_named_unknown(tmp_path: Path) -> None:
+    client, dataset = _switch_client(tmp_path, 'pe')
+    lines: list[str] = []
+    failed = cec.switch(
+        client,
+        dataset,
+        to='mobileclip',
+        compose=['docker', 'compose'],
+        run=FakeDocker(migrate_fails=True, encoders={'api-py': 'pe'}),
+        wait_ready=lambda _c: None,
+        report=lines.append,
+    )
+    assert failed == ['db-migrate did not align core with mobileclip: boom']
+    assert lines[0] == 'api-py: running (Up 3 minutes), OP_CORE_ENCODER=pe'
+    assert lines[1].endswith('OP_CORE_ENCODER=unknown (no running container answered)')
+
+
+def test_a_docker_step_that_runs_too_long_raises_a_clear_error_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def slow(argv: list[str], **kw: Any) -> None:
+        seen.update(kw)
+        raise subprocess.TimeoutExpired(argv, kw['timeout'])
+
+    monkeypatch.setattr(cec.subprocess, 'run', slow)
+    with pytest.raises(
+        cec.StepTimeoutError, match=r'`docker compose up -d x` did not finish within 7 s'
+    ):
+        cec._docker(['docker', 'compose', 'up', '-d', 'x'], {'A': 'b'}, 7)
+    assert seen['timeout'] == 7
+    assert seen['env']['A'] == 'b'
+
+
+def test_the_services_that_read_the_encoder_are_the_ones_the_switch_recreates() -> None:
+    """A service added to the compose file with ``OP_CORE_ENCODER`` must join the switch."""
+    from pathlib import Path as FilePath
+
+    import yaml
+
+    root = FilePath(__file__).resolve().parents[2]
+    compose = yaml.safe_load((root / 'docker-compose.yml').read_text())
+    readers = {
+        name
+        for name, service in compose['services'].items()
+        if any(
+            str(item).startswith('OP_CORE_ENCODER=') for item in (service.get('environment') or [])
+        )
+    }
+    assert readers == {cec.MIGRATE_SERVICE, *cec.ENCODER_SERVICES}
 
 
 def test_ingest_sends_the_paths_as_one_json_array(tmp_path: Path) -> None:
