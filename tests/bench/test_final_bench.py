@@ -4,18 +4,30 @@ fake APIs and fake stores. No stack, no GPU, no network."""
 from __future__ import annotations
 
 import json
+import threading
 import types
 import zipfile
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 
-from scripts.bench.final import distinct_sets, ingest_holds as holds, reads, report, stitch
+from scripts.bench.final import (
+    distinct_sets,
+    ingest_holds as holds,
+    reads,
+    report,
+    stitch,
+    vectors_10m as vec,
+)
 from scripts.bench.library_bench_budgets import BUDGETS
+from src.domain.embedding_spaces import VectorIndexSpec
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from scripts.bench.vectordb.vdb_lib import FilterSpec
 
 
 def _hold(index: int, rate: float, seconds: float, **extra: object) -> dict[str, object]:
@@ -615,3 +627,118 @@ def test_a_server_error_while_asking_is_not_taken_for_not_yet() -> None:
 
     with pytest.raises(reads.ApiError):
         reads._answers_ok(Broken(), '/x')
+
+
+def test_the_header_of_an_npz_gives_its_shape_without_loading_it(tmp_path: Path) -> None:
+    path = tmp_path / 'v.npz'
+    np.savez(path, vectors=np.zeros((7, 5), dtype=np.float32), class_name=np.array(['c1'] * 7))
+    assert vec.npz_shape(path) == (7, 5)
+
+
+def test_preflight_states_the_sizes_and_refuses_short_disk_or_memory() -> None:
+    need = vec.estimate_disk_bytes(10_000_000, 1024)
+    assert 50e9 < need < 90e9  # chapter 2: 5.65 KB per vector, about 57 GB plus the margin
+    sizes = vec.preflight(10_000_000, 1024, need + 1, 10**12)
+    assert sizes['need_ram_bytes'] == int(10_000_000 * 1024 * 4 * 1.15)
+    with pytest.raises(vec.PreflightError, match='of disk needed'):
+        vec.preflight(10_000_000, 1024, need - 1, 10**12)
+    with pytest.raises(vec.PreflightError, match='of memory needed'):
+        vec.preflight(10_000_000, 1024, need + 1, 10**9)
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.searched: list[tuple[str, int]] = []
+
+    def create(self, dim: int) -> None:
+        self.calls.append(f'create {dim}')
+
+    def load(self, vectors: np.ndarray, meta: Any) -> None:
+        self.calls.append(f'load {len(vectors)} {sorted(meta)}')
+
+    def build_hnsw(self, spec: VectorIndexSpec) -> None:
+        self.calls.append(f'hnsw m={spec.m} efc={spec.ef_construction}')
+
+    def build_filters(self) -> None:
+        self.calls.append('filters')
+
+    def search(self, vector: np.ndarray, flt: FilterSpec, ef: int) -> int:
+        self.searched.append((flt.name, ef))
+        return 3 if flt.name == 'sel01' else 10  # a very selective filter can come back short
+
+    def size_bytes(self) -> int:
+        return 4_000_000
+
+    def settings(self) -> dict[str, str]:
+        return {'server_version': '17'}
+
+
+def test_the_row_builds_in_order_and_times_each_filter_at_each_ef() -> None:
+    rng = np.random.default_rng(1)
+    vectors = rng.standard_normal((2000, 8)).astype(np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    names = np.array([f'c{i % 5}' for i in range(2000)])
+    ticks = iter(range(10_000))
+    store = FakeStore()
+    plan = vec.Plan(ef_values=(40, 160), queries=20, repetitions=3, warm_up=2)
+    row = vec.run_row(
+        store,
+        vectors,
+        names,
+        VectorIndexSpec(),
+        plan,
+        lambda: {'current': 5, 'anon': 3},
+        clock=lambda: float(next(ticks)),
+        load_avg=lambda: 1.25,
+        memory_every=0.01,
+    )
+    assert store.calls[0] == 'create 8'
+    assert store.calls[1].startswith('load 2000 [')
+    assert store.calls[2:] == ['hnsw m=16 efc=128', 'filters']
+    cells = {(c['filter'], c['ef_search']): c for c in row['latency']}
+    assert {f for f, _ in cells} == set(vec.FILTER_NAMES)
+    assert len(cells) == len(vec.FILTER_NAMES) * 2
+    cell = cells[('sel01', 40)]
+    assert len(cell['repetitions']) == 3
+    assert cell['repetitions'][0]['load_avg'] == 1.25
+    assert cell['repetitions'][0]['short_results'] == 20
+    assert cells[('none', 40)]['repetitions'][0]['short_results'] == 0
+    assert row['hnsw_build_s'] > 0
+    assert row['load_s'] > 0
+    assert row['size_bytes_per_vector'] == 2000
+    assert row['peak_memory_bytes']['current'] == 5
+    assert 'recall' in row
+    assert 'not measured' in row['recall']
+    assert not any(k.startswith('recall@') for c in row['latency'] for k in c)
+
+
+def test_filter_columns_cover_what_the_adapter_writes() -> None:
+    meta = vec.make_meta(1000, np.array(['c1'] * 1000))
+    assert set(meta) == set(vec.FILTER_COLUMNS)
+    assert [f.name for f in vec.pick_filters(meta)] == [
+        'none',
+        'project',
+        'project_class',
+        'review_default',
+        'sel01',
+    ]
+
+
+def test_peak_memory_keeps_the_highest_value_of_each_field() -> None:
+    readings = iter(
+        [{'current': 5, 'anon': 1}, {'current': 9, 'anon': 0}, {'current': 2, 'anon': 4}]
+    )
+    done = threading.Event()
+
+    def read() -> dict[str, int]:
+        found = next(readings, None)
+        if found is None:
+            done.set()
+            return {'current': 0, 'anon': 0}
+        return found
+
+    sampler = vec.PeakMemory(read, every=0.001)
+    sampler.start()
+    assert done.wait(10)
+    assert sampler.stop() == {'current': 9, 'anon': 4}
