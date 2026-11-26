@@ -51,6 +51,8 @@ mod serving;
 #[cfg(test)]
 mod shape;
 #[cfg(test)]
+mod store_file;
+#[cfg(test)]
 mod streaming;
 #[cfg(test)]
 mod support;

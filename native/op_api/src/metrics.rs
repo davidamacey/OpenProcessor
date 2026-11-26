@@ -50,6 +50,12 @@ struct ByOutcome {
     outcome: String,
 }
 
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct StoreFileLabels {
+    kind: String,
+    outcome: String,
+}
+
 /// How one internal photo-path call ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallOutcome {
@@ -104,6 +110,7 @@ pub struct Metrics {
     photo_path_calls: Family<CallLabels, Counter>,
     uploads: Family<ByOutcome, Counter>,
     upload_uploaded_call: Histogram,
+    store_files_sent: Family<StoreFileLabels, Counter>,
 }
 
 impl Metrics {
@@ -148,6 +155,12 @@ impl Metrics {
             "Time of the call to the Python API that follows an upload",
             upload_uploaded_call.clone(),
         );
+        let store_files_sent = Family::<StoreFileLabels, Counter>::default();
+        registry.register(
+            "store_files_sent",
+            "Stored files the front sent for the Python API, by kind and how the send ended",
+            store_files_sent.clone(),
+        );
         Self {
             registry,
             http_duration,
@@ -156,6 +169,7 @@ impl Metrics {
             photo_path_calls,
             uploads,
             upload_uploaded_call,
+            store_files_sent,
         }
     }
 
@@ -213,6 +227,18 @@ impl Metrics {
     /// Record how long the call to the Python API after an upload took.
     pub fn observe_uploaded_call(&self, elapsed: Duration) {
         self.upload_uploaded_call.observe(elapsed.as_secs_f64());
+    }
+
+    /// Count one stored file the front sent for the Python API: its kind (`original` or a
+    /// derived kind; `unknown` for a key the front refused to read) and how the send ended. Fixed
+    /// words only, never client text.
+    pub fn store_file_sent(&self, kind: &'static str, outcome: &'static str) {
+        self.store_files_sent
+            .get_or_create(&StoreFileLabels {
+                kind: kind.to_owned(),
+                outcome: outcome.to_owned(),
+            })
+            .inc();
     }
 
     /// The exposition text of every series.
@@ -277,6 +303,21 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("reason=\"upstream\""), "{text}");
+    }
+
+    #[test]
+    fn the_store_file_series_counts_by_kind_and_outcome() {
+        let metrics = Metrics::new();
+        metrics.store_file_sent("thumbs", "ok");
+        metrics.store_file_sent("thumbs", "ok");
+        metrics.store_file_sent("original", "not_found");
+        let text = metrics.render().unwrap();
+        for line in [
+            "store_files_sent_total{kind=\"thumbs\",outcome=\"ok\"} 2",
+            "store_files_sent_total{kind=\"original\",outcome=\"not_found\"} 1",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
+        }
     }
 
     #[test]
