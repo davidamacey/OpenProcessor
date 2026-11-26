@@ -15,6 +15,8 @@ from src.config.storage import scratch_root
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.clients.storage.roots import RootedStore
+
 
 def require_inside(path: Path, root: Path) -> Path:
     """``path`` resolved, when it lies strictly inside ``root``; ``ValueError`` otherwise."""
@@ -34,3 +36,64 @@ def remove_inside(path: Path) -> None:
         shutil.rmtree(resolved)
     else:
         resolved.unlink(missing_ok=True)
+
+
+class ScratchSpaceError(OSError):
+    """The scratch volume has too little free space for a download: refused before it starts."""
+
+
+def require_free_space(folder: Path, needed_bytes: int, *, margin: float = 1.1) -> None:
+    """Refuse when the volume of ``folder`` has less than ``needed_bytes * margin`` free.
+
+    Raises:
+        ScratchSpaceError: names the bytes needed (with the margin) and the bytes free.
+    """
+    free = shutil.disk_usage(folder).free
+    needed = int(needed_bytes * margin)
+    if needed > free:
+        raise ScratchSpaceError(
+            f'not enough free space on the scratch volume: the download needs {needed:,} bytes '
+            f'(its size plus {round((margin - 1) * 100)}%), {free:,} are free'
+        )
+
+
+def download_tree(store: RootedStore, key: str, dest: Path) -> int:
+    """Download everything under the bucket ``key`` into ``dest`` (a folder inside a scratch folder,
+    or the scratch folder itself), after checking that the volume has room for it.
+
+    Raises:
+        ScratchSpaceError: the volume lacks the room; nothing is downloaded.
+        FileNotFoundError: the bucket holds nothing under ``key``.
+    """
+    require_free_space(dest if dest.exists() else dest.parent, store.tree_size(key))
+    return store.fetch_tree(key, dest)
+
+
+JOBS_DIR = 'jobs'
+
+
+class ScratchFolder:
+    """The folder one job owns under the scratch root: ``<scratch root>/jobs/<job id>/``.
+
+    Made empty on construction (a folder a killed run of the same job id left is cleared first)
+    and removed by :meth:`remove`, which the ``with`` block calls on every exit, so a failed,
+    cancelled or finished job leaves nothing. Two jobs never share a folder. A worker that is
+    killed outright leaves its folder until the next run of that job id clears it.
+    """
+
+    def __init__(self, job_id: str) -> None:
+        if not job_id or job_id in {'.', '..'} or any(c in job_id for c in '/\\\x00'):
+            raise ValueError(f'unsafe job id for a scratch folder: {job_id!r}')
+        self.path: Path = scratch_root() / JOBS_DIR / job_id
+        remove_inside(self.path)
+        self.path.mkdir(parents=True)
+
+    def remove(self) -> None:
+        """Delete the folder and what it holds; refuses a path outside the scratch root."""
+        remove_inside(self.path)
+
+    def __enter__(self) -> ScratchFolder:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.remove()

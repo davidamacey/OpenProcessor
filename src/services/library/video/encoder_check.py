@@ -6,7 +6,8 @@ encoder session, so the check runs both: one frame of a generated test picture t
 stored in ``worker_capabilities.capabilities`` by the queue liveness thread
 (``src/tasks/queue_liveness.py``), and the playback plan offers a transcode only while a fresh row
 says ``nvenc`` is true. The generated input is the only argv of the product not built through
-:func:`src.services.library.video.ffmpeg.input_args`.
+:func:`src.services.library.video.ffmpeg.input_args`. A proven encoder is followed by a warm-up of
+the CUDA filter chain (see :func:`_warm_filters`) that never changes the result.
 """
 
 from __future__ import annotations
@@ -16,12 +17,17 @@ from pathlib import Path
 from typing import Final
 
 from src.core.logging import get_logger
-from src.services.library.video import ffmpeg
+from src.domain.video_codec import VideoFacts
+from src.services.library.video import ffmpeg, transcode
 
 
 logger = get_logger(__name__)
 
 STEP_TIMEOUT_S: Final = 20.0
+#: A cold driver compile of the filter kernels took 4 to 12 s under host load, so it gets more room.
+WARM_TIMEOUT_S: Final = 60.0
+_WARM_WIDTH: Final = 256
+_WARM_HEIGHT: Final = 144
 _LOG_CHARS: Final = 500
 
 _ENCODE: Final = (
@@ -37,6 +43,51 @@ _ENCODE: Final = (
     '-f',
     'mp4',
 )
+
+
+def _warm_facts(*, transfer: str | None, bit_depth: int, rotation_deg: int | None) -> VideoFacts:
+    return VideoFacts(
+        container='mov',
+        codec='hvc1',
+        codec_string=None,
+        audio_codec=None,
+        bit_depth=bit_depth,
+        transfer=transfer,
+        width=_WARM_WIDTH,
+        height=_WARM_HEIGHT,
+        rotation_deg=rotation_deg,
+        frame_rate=1.0,
+        size_bytes=None,
+        duration_s=1.0,
+    )
+
+
+#: Streams whose real chains (from ``transcode.video_filter``) load every CUDA filter kernel the
+#: transcode uses: 10-bit HLG with a rotation (``p010le`` upload, ``transpose_cuda``,
+#: ``tonemap_cuda``, ``scale_cuda``) and 8-bit SDR (``nv12`` upload, ``scale_cuda``).
+_WARM_STREAMS: Final = (
+    _warm_facts(transfer='hlg', bit_depth=10, rotation_deg=90),
+    _warm_facts(transfer=None, bit_depth=8, rotation_deg=None),
+)
+
+
+def _warm_argv(facts: VideoFacts) -> list[str]:
+    chain = transcode.video_filter(facts, hardware_decode=False)
+    source = f'testsrc2=size={_WARM_WIDTH}x{_WARM_HEIGHT}:rate=1'
+    return ['-y', '-f', 'lavfi', '-i', source, '-frames:v', '1', '-vf', chain]
+
+
+def _warm_filters() -> None:
+    """Compile the CUDA filter kernels before the worker says it can transcode.
+
+    The Jellyfin ffmpeg ships the kernels as PTX; the driver compiles them to the card's code on
+    first load and keeps the result in the compute cache (``CUDA_CACHE_PATH``). Without this the
+    first HDR clip a person plays after a deploy waits for that compile. A failure is logged and
+    leaves the capability as proven: the transcode still works, only the first one is slower.
+    """
+    for facts in _WARM_STREAMS:
+        argv = [*_warm_argv(facts), '-c:v', 'h264_nvenc', '-f', 'null', '-']
+        _logged('warm', ffmpeg.run(argv, timeout_s=WARM_TIMEOUT_S))
 
 
 def _logged(step: str, result: ffmpeg.RunResult) -> bool:
@@ -69,6 +120,7 @@ def self_test() -> dict[str, bool | str]:
             if found['nvenc']:
                 decode = ['-hwaccel', 'cuda', *ffmpeg.input_args('mov', probe), '-f', 'null', '-']
                 found['nvdec'] = _logged('decode', ffmpeg.run(decode, timeout_s=STEP_TIMEOUT_S))
+                _warm_filters()
     except ffmpeg.FfmpegUnavailableError as exc:
         logger.warning('encoder_self_test_unavailable', error=str(exc))
     return found

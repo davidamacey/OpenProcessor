@@ -9,7 +9,8 @@
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
 (``require_library``). The decision is ``src/domain/video_playback.py``; the files are sent after the
 database session is closed. Behind Cropwright's nginx a file answer is empty with an ``X-Accel-Redirect``
-(``_accel_send``) and nginx sends the bytes; otherwise the Rust front streams them.
+(``_accel_send``) and nginx sends the bytes; otherwise the Rust front streams them. With the store on a
+bucket the answer is empty with ``x-op-store-key`` and the front sends the object and one byte range.
 """
 
 from __future__ import annotations
@@ -98,14 +99,14 @@ async def _prepared_response(
     """Send a prepared file, or the 503 a client retries, or the 404 it does not."""
     if found is None:
         raise missing('video', video_id)
-    if found.path is None or found.key is None:
+    if found.key is None:
         if found.retry:
             raise _not_ready(
                 503, 'this part is not ready yet', **{'Retry-After': str(RETRY_AFTER_S)}
             )
         raise _not_ready(404, 'this prepared version is not ready')
     playlist = name == INDEX_NAME
-    if playlist and not accel_supported(request):
+    if playlist and found.path is not None and not accel_supported(request):
         # replaced in place when the job ends: one read, so size and bytes agree
         content = await asyncio.to_thread(found.path.read_bytes)
         return Response(content, media_type=media_type, headers={'Cache-Control': 'no-cache'})

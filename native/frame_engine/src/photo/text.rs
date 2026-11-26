@@ -154,11 +154,14 @@ impl<D: Device> Work<'_, D> {
     ) -> Result<(Vec<LineBatch>, Vec<Warp<D::Input>>), Stop> {
         let (mut batch, mut warps) = (Vec::new(), Vec::new());
         while let Some(next) = batches.peek() {
-            let bytes = next.input.bytes();
-            if !batch.is_empty() && !self.calls.within_window(bytes) {
+            let (bytes, staged) = (next.input.bytes(), !batch.is_empty());
+            let Some(input) = self
+                .calls
+                .stage_next(self.clock, bytes, OCR_CROPS, staged)
+                .await?
+            else {
                 break;
-            }
-            let input = self.calls.stage(self.clock, bytes, OCR_CROPS).await?;
+            };
             if let Some(b) = batches.next() {
                 let kind = WarpKind::Text(b.warp.clone());
                 warps.push(Warp {

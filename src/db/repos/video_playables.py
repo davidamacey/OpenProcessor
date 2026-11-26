@@ -157,11 +157,24 @@ _DEAD = (
     'THEN p.created_at < now() - make_interval(secs => CAST(:grace AS double precision)) '
     'ELSE j.id IS NULL OR j.status = ANY(:dead) END)'
 )
+_VIEW_COLUMNS = (
+    'p.playable_key, p.state, p.job_id, j.status AS job_status, p.ready_s, p.bytes, '
+    f'p.failure, {_DEAD} AS dead, extract(epoch FROM now() - p.updated_at) AS since_update_s'
+)
 _VIEW = text(
-    'SELECT p.playable_key, p.state, p.job_id, j.status AS job_status, p.ready_s, p.bytes, '
-    f'p.failure, {_DEAD} AS dead, extract(epoch FROM now() - p.updated_at) AS since_update_s '  # nosec B608  the fixed _DEAD fragment, values bound
+    f'SELECT {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
     'FROM video_playables p LEFT JOIN jobs j ON j.id = p.job_id '
     'WHERE p.project_id = :project AND p.video_key = :video_key AND p.mode = :mode'
+)
+# The video by its wire id (uq_library_videos_video_id) with its row of one mode, if any
+# (uq_video_playables_video_mode): the play routes' one statement. A video with no row still
+# answers, with NULL playable columns.
+_VIEW_BY_VIDEO = text(
+    f'SELECT v.video_key, {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
+    'FROM library_videos v '
+    'LEFT JOIN video_playables p ON p.project_id = :project AND p.video_key = v.video_key '
+    'AND p.mode = :mode LEFT JOIN jobs j ON j.id = p.job_id '
+    'WHERE v.project_id = :project AND v.video_id = :video_id AND v.trashed_at IS NULL'
 )
 _INSERT = text(
     'INSERT INTO video_playables (project_id, video_key, mode, state) '
@@ -255,6 +268,33 @@ async def view(
         )
     ).one_or_none()
     return None if row is None else _row(row)
+
+
+async def view_by_video_id(
+    session: AsyncSession,
+    project: uuid.UUID,
+    video_id: uuid.UUID,
+    mode: str,
+    *,
+    grace_s: float,
+) -> tuple[int, PlayableRow | None] | None:
+    """``(video_key, row)`` of a live video and its row of ``mode`` (``None`` when it has none), in
+    one statement; ``None`` when the library holds no such video (or it is in the trash)."""
+    row = (
+        await session.execute(
+            _VIEW_BY_VIDEO,
+            {
+                'project': project,
+                'video_id': video_id,
+                'mode': mode,
+                'grace': grace_s,
+                'dead': list(DEAD_JOB_STATUSES),
+            },
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return row.video_key, None if row.playable_key is None else _row(row)
 
 
 async def insert_or_get(

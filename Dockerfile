@@ -323,6 +323,9 @@ COPY --chown=appuser:appuser src/ ./src/
 # The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
 # that the worker imports nothing else from scripts/.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
+# The transcode worker mounts a named volume here (CUDA_CACHE_PATH, the driver's compiled filter
+# kernels); a new volume takes the ownership of this folder, so appuser can write it.
+RUN mkdir -p /home/appuser/.nv/ComputeCache && chown -R appuser:appuser /home/appuser/.nv
 
 USER appuser
 

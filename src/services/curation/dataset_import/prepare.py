@@ -11,9 +11,11 @@ resumes the job in another process never re-resolves them.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +29,7 @@ from src.services.curation.dataset_import.mapping import (
     resolve_mapping,
     suggest_mapping,
 )
+from src.services.curation.dataset_import.paths import local_source
 from src.services.curation.dataset_import.regions import (
     ParentCandidate,
     attach_region_boxes,
@@ -294,10 +297,16 @@ async def prepare_import(
     Raises :class:`DatasetPathNotAllowedError` / :class:`FormatUndetectedError`
     from the scan; every other dataset problem is an issue on the result.
     """
-    scan = await scan_dataset(
-        request.source, path_guard=path_guard, missing_label=request.options.missing_label
-    )
-    sha = source_sha(scan)
+    # The scan and its hash read the files (image sizes): an export of a bucket is downloaded for
+    # exactly this long.
+    async with local_source(request.source, owner=f'import-preview-{uuid.uuid4().hex}') as local:
+        scan = await scan_dataset(
+            request.source,
+            path_guard=path_guard,
+            missing_label=request.options.missing_label,
+            local=local,
+        )
+        sha = await asyncio.to_thread(source_sha, scan)
     suggestions = _suggestions(scan, view)
     dataset_classes = [name for name, n in scan.class_box_counts.items() if n > 0]
     resolved = resolve_mapping(

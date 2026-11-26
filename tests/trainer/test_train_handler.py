@@ -8,6 +8,7 @@ artifacts, the campaign hook) is the real handler.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime as dt
 import threading
 import uuid
@@ -18,6 +19,7 @@ from typing import Any
 import celery_tasks
 import job_spec
 import pytest
+from fixtures.fake_bucket import files_under, rooted_bucket_store
 
 from src.clients.storage.roots import RootedStore
 from src.db.repos.training_runs import RunRow
@@ -272,3 +274,172 @@ def test_a_card_the_container_is_not_attached_to_fails_the_run_before_the_fit(
 
     assert fitted == []
     assert stored['manifest']['results']['final_state'] == 'failed'
+
+
+# =============================================================================
+# the store is a bucket: the export is downloaded into a folder the run owns
+# =============================================================================
+
+BUCKET_EXPORT = 'projects/1/derived/exports/e1'
+
+
+@pytest.fixture
+def bucket_world(world, monkeypatch, tmp_path):
+    ctx, _local_store, run, stored = world
+    scratch = tmp_path / 'bucket-scratch'
+    rooted, client = rooted_bucket_store(monkeypatch, scratch)
+    monkeypatch.setattr(celery_tasks, 'build_rooted_store', lambda _paths: rooted)
+    logical_root = scratch / 'projects' / '1' / 'exports'
+    # data.yaml names the folder the export was built in, which is gone once it was uploaded.
+    client.put(
+        f'{BUCKET_EXPORT}/data.yaml', f'path: {logical_root / "e1"}\ntrain: images/train\n'.encode()
+    )
+    client.put(f'{BUCKET_EXPORT}/manifest.json', b'{}')
+    client.put(f'{BUCKET_EXPORT}/labels/train/a.txt', b'0 0.5 0.5 0.2 0.2\n')
+    client.put(f'{BUCKET_EXPORT}/images/train/a.jpg', b'jpeg')
+    bucket_run = dataclasses.replace(
+        run,
+        artifact_prefix=f'store/projects/1/derived/training/{ctx.job_id}',
+        spec={
+            **run.spec,
+            'dataset_export_dir': str(logical_root / 'e1'),
+            'project_export_root': str(logical_root),
+        },
+    )
+    monkeypatch.setattr(celery_tasks.runs_repo, 'get', staticmethod(lambda _s, _id: bucket_run))
+    return SimpleNamespace(
+        ctx=ctx,
+        client=client,
+        run=bucket_run,
+        scratch=scratch,
+        stored=stored,
+        folder=scratch / 'jobs' / str(ctx.job_id),
+    )
+
+
+def test_the_fit_sees_the_downloaded_export_and_the_record_keeps_the_logical_path(
+    bucket_world, monkeypatch
+) -> None:
+    seen: dict[str, Any] = {}
+    base_fit = _fake_fit()
+
+    def fit(spec, state) -> None:
+        folder = spec.dataset_export_dir
+        seen['dir'] = folder
+        seen['pictures'] = (folder / 'images' / 'train' / 'a.jpg').read_bytes()
+        seen['data_yaml'] = (folder / 'data.yaml').read_text()
+        seen['export_root'] = spec.project_export_root
+        base_fit(spec, state)
+
+    monkeypatch.setattr(celery_tasks, 'run_fit', fit)
+    logical = bucket_world.run.spec['dataset_export_dir']
+
+    result = asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert result['state'] == 'finished'
+    assert str(seen['dir']).startswith(str(bucket_world.folder))
+    assert str(seen['dir']) != logical
+    assert seen['pictures'] == b'jpeg'  # a training run downloads the pictures too
+    assert f'path: {seen["dir"]}' in seen['data_yaml']  # not the folder the export was built in
+    assert 'train: images/train' in seen['data_yaml']
+    assert bucket_world.run.spec['dataset_export_dir'] == logical
+
+
+def test_the_folder_is_removed_after_success_and_the_log_is_in_the_bucket(
+    bucket_world, monkeypatch
+) -> None:
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+
+    asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert not bucket_world.folder.exists()
+    assert files_under(bucket_world.scratch) == []
+    log_key = f'projects/1/derived/training/{bucket_world.ctx.job_id}/run.log'
+    assert b'[fit] start' in bucket_world.client.objects[log_key]
+
+
+def test_the_folder_is_removed_after_a_failure(bucket_world, monkeypatch) -> None:
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit(fail_at=2))
+
+    with pytest.raises(RuntimeError, match='CUDA exploded'):
+        asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert not bucket_world.folder.exists()
+    assert files_under(bucket_world.scratch) == []
+
+
+def test_a_download_that_does_not_fit_the_scratch_volume_is_refused_before_it_starts(
+    bucket_world, monkeypatch
+) -> None:
+    from collections import namedtuple
+
+    from src.clients.storage import scratch as scratch_module
+
+    usage = namedtuple('usage', 'total used free')
+    monkeypatch.setattr(scratch_module.shutil, 'disk_usage', lambda _p: usage(100, 100, 1))
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+
+    with pytest.raises(scratch_module.ScratchSpaceError, match='not enough free space'):
+        asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert bucket_world.client.downloads == []
+    assert files_under(bucket_world.scratch) == []
+
+
+def test_the_folder_is_removed_after_a_cancel(bucket_world, monkeypatch) -> None:
+    ctx = bucket_world.ctx
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit(hold_at=(1, ctx.cancel.set)))
+
+    result = asyncio.run(celery_tasks.train(ctx))
+
+    assert result['state'] == 'cancelled'
+    assert not bucket_world.folder.exists()
+
+
+def test_a_run_never_downloads_an_export_outside_its_projects_exports(
+    bucket_world, monkeypatch
+) -> None:
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+    other = bucket_world.scratch / 'projects' / '2' / 'exports' / 'e1'
+    bucket_world.run.spec['dataset_export_dir'] = str(other)
+
+    with pytest.raises(job_spec.ExportOutsideProjectError):
+        asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert bucket_world.client.downloads == []
+    assert not bucket_world.folder.exists()
+
+
+def test_an_export_the_bucket_no_longer_holds_fails_the_run_and_leaves_no_folder(
+    bucket_world, monkeypatch
+) -> None:
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+    bucket_world.client.objects.clear()
+
+    with pytest.raises(FileNotFoundError, match='no objects'):
+        asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert not bucket_world.folder.exists()
+
+
+def test_a_folder_a_killed_run_left_is_cleared_by_the_next_run_of_the_same_job(
+    bucket_world, monkeypatch
+) -> None:
+    stale = bucket_world.folder / 'export' / 'images' / 'train'
+    stale.mkdir(parents=True)
+    (stale / 'left-over.jpg').write_bytes(b'old')
+    seen: dict[str, Any] = {}
+    base_fit = _fake_fit()
+
+    def fit(spec, state) -> None:
+        seen['left_over'] = (
+            spec.dataset_export_dir / 'images' / 'train' / 'left-over.jpg'
+        ).exists()
+        base_fit(spec, state)
+
+    monkeypatch.setattr(celery_tasks, 'run_fit', fit)
+
+    asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert seen == {'left_over': False}
+    assert not bucket_world.folder.exists()

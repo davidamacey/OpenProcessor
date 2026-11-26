@@ -65,6 +65,7 @@ EXIT_JOB = 5
 EXIT_ROUTE = 6
 EXIT_PROJECT = 7
 DEFAULT_PROJECT = 'identity-text-eval'
+EVAL_NAME_SUFFIX = '_text_eval'
 
 REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
@@ -364,8 +365,10 @@ def set_policy_raw(api: HttpApi) -> None:
 
 def save_profile(api: HttpApi, profile: dict[str, Any], recogniser: dict[str, Any]) -> None:
     """Save the profile with ``identity_text`` on and the recogniser of one reader, and activate it.
-    Each reader is its own profile revision: ``text_recognizer`` is a profile field, not a request."""
-    name: str = profile['name']
+    Each reader is its own profile revision: ``text_recognizer`` is a profile field, not a request.
+    The name is the file's plus ``EVAL_NAME_SUFFIX``: the example files under ``examples/region_profiles/``
+    are also the read-only templates of their name (revision ``null``), which no route overwrites."""
+    name = f'{profile["name"]}{EVAL_NAME_SUFFIX}'
     body = {k: v for k, v in profile.items() if k != 'name' and not k.startswith('_')}
     body.update(recogniser)
     body['identity_text'] = True

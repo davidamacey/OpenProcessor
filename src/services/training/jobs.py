@@ -16,7 +16,7 @@ import asyncio
 import hashlib
 import uuid
 from collections import deque
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from src.clients.storage.roots import build_rooted_store
 from src.config import get_curation_config
@@ -31,6 +31,7 @@ from src.domain.training_keys import (
     run_object_key,
     run_prefix,
 )
+from src.services.curation.export_fetch import readable_export
 from src.services.curation.export_support import export_ref_of, resolve_export
 from src.services.jobs import service as job_service
 from src.services.training import lineage
@@ -63,6 +64,15 @@ def parse_run_id(run_id: str) -> uuid.UUID:
 def run_store() -> Any:
     """The blob store the run log and artifacts live in."""
     return build_rooted_store(storage_root_paths())
+
+
+def store_registry_snapshot(prefix: str, content: str) -> str:
+    """Write the registry a run was started with under the run's prefix; answers its store key,
+    which the run's spec keeps (``registry_snapshot_path``) and the promote gate reads back. A key,
+    not a path: it names the same object on a folder and on a bucket. Blocking."""
+    key = run_object_key(prefix, REGISTRY_SNAPSHOT_NAME)
+    run_store().write_atomic(key, content.encode('utf-8'))
+    return key
 
 
 def _class_names(registry: Any, spec: TrainJobSpec) -> list[str]:
@@ -129,7 +139,10 @@ async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str, uuid.UUI
     out.project = cfg.project_slug
     out.project_export_root = str(cfg.export_root)
     out.mlflow_experiment = cfg.mlflow_experiment
-    identity = await asyncio.to_thread(lineage.read_export_identity, out.dataset_export_dir)
+    async with readable_export(
+        out.dataset_export_dir, owner=f'start-{uuid.uuid4().hex}', labels_only=True
+    ) as folder:
+        identity = await asyncio.to_thread(lineage.read_export_identity, cast('str', folder))
     if out.dataset_sha is None or out.frozen_test_sha is None or out.test_label_sha is None:
         out.dataset_sha = out.dataset_sha or identity.dataset_sha
         out.frozen_test_sha = out.frozen_test_sha or identity.frozen_test_sha
@@ -164,10 +177,9 @@ async def start_run(
 
     async def with_rows(tx: AsyncSession, job: JobRow) -> None:
         prefix = run_prefix(project_key, str(job.id))
-        snapshot_key = run_object_key(prefix, REGISTRY_SNAPSHOT_NAME)
-        store = run_store()
-        await asyncio.to_thread(store.write_atomic, snapshot_key, registry_json.encode('utf-8'))
-        prepared.registry_snapshot_path = str(store.local_path_for(snapshot_key))
+        prepared.registry_snapshot_path = await asyncio.to_thread(
+            store_registry_snapshot, prefix, registry_json
+        )
         prepared.campaign_id = campaign_id
         await tx.run_sync(
             lambda sync: runs_repo.insert_run(

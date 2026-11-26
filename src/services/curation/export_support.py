@@ -23,11 +23,13 @@ from typing import TYPE_CHECKING, Any
 from src.clients import photo_path
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
+from src.clients.storage.scratch import remove_inside
 from src.config.env import env_optional_str
 from src.config.project_context import current_project_key
-from src.config.storage import storage_root_paths
+from src.config.projects import EXPORTS_DIR
+from src.config.storage import scratch_exports_dir, storage_root_paths, store_is_bucket
 from src.core.logging import get_logger
-from src.domain.storage_keys import store_kind_key
+from src.domain.storage_keys import STORE_ROOT, parse_key, store_kind_key
 from src.schemas.curation.exports import ExportRef
 from src.services.curation.derived_files import (
     CropCut,
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     import random
     from collections.abc import Callable, Iterable, Sequence
 
+    from src.clients.storage.roots import RootedStore
     from src.services.classes.registry import RegistryClassEntry
 
 
@@ -298,11 +301,25 @@ def _resolve_source_path(storage_key: str) -> Path | None:
     Returns ``None`` (never raises) for a key that names no configured root or no file: a missing
     source image skips that one file's pixel copy, not the export (its labels are already written).
     """
+    if store_is_bucket() and storage_key.startswith(f'{STORE_ROOT}/'):
+        # A stored original of a bucket has no file: the key goes on as the job's source (see
+        # ``is_stored_original``) and the copy step fetches it. Its absence is that image's failure.
+        try:
+            parse_key(storage_key)
+        except ValueError:
+            return None
+        return Path(storage_key)
     try:
         path = photo_path.key_path(storage_key)
     except (photo_path.UnservablePathError, RootNotConfiguredError):
         return None
     return path if path.is_file() else None
+
+
+def is_stored_original(src: str) -> bool:
+    """Whether an :class:`ImageJob` source is the key of a stored original of a bucket (``store/...``),
+    not a file path. Paths of files are absolute, so the two never meet."""
+    return store_is_bucket() and src.startswith(f'{STORE_ROOT}/')
 
 
 @dataclass(frozen=True)
@@ -358,7 +375,10 @@ def _write_derived(keys: Sequence[str], dests: Sequence[str]) -> list[_CopyOutco
 async def _copy_photo(jobs: Sequence[ImageJob], max_side: int) -> list[_CopyOutcome]:
     """The cuts of one photo: one ``crop_store_keys`` call, then each file written to its copy.
     A photo that cannot be cut fails its images only; ``DerivedBusyError`` is not caught."""
-    photo = DerivedPhoto(jobs[0].image_id, jobs[0].src)
+    src = jobs[0].src
+    photo = DerivedPhoto(
+        jobs[0].image_id, src, storage_key=src if is_stored_original(src) else None
+    )
     cuts = [CropCut(job.box or _WHOLE_FRAME, max_side=max_side) for job in jobs]
     try:
         keys = await crop_store_keys(photo, cuts)
@@ -408,12 +428,24 @@ async def copy_image_jobs(
 def exports_key(*parts: str, project_key: int | None = None) -> str:
     """The key of a project's exports folder (the bound project's by default), or of a part below it."""
     key = current_project_key() if project_key is None else project_key
-    return store_kind_key(str(key), 'exports', *parts)
+    return store_kind_key(str(key), EXPORTS_DIR, *parts)
+
+
+def export_store() -> RootedStore:
+    """The deployment's rooted store, the one every export step reads and writes through."""
+    return build_rooted_store(storage_root_paths())
 
 
 def export_path(key: str, *, write: bool = False) -> Path:
-    """The local path of an export key (the folder is on the local store)."""
-    return build_rooted_store(storage_root_paths()).local_path_for(key, write=write)
+    """The disk path of an export key: its place in the local store; with a bucket store its place in
+    the scratch folder where exports are built (the bucket holds only finished exports, and has no
+    path)."""
+    if not store_is_bucket():
+        return export_store().local_path_for(key, write=write)
+    parts = parse_key(key).parts
+    if len(parts) < 4 or parts[0] != 'projects' or parts[2:4] != ('derived', EXPORTS_DIR):
+        raise ValueError(f'not an export key: {key!r}')
+    return scratch_exports_dir(int(parts[1])).joinpath(*parts[4:])
 
 
 class ExportNotFoundError(LookupError):
@@ -425,12 +457,21 @@ def resolve_export(ref: ExportRef, *, project_key: int | None = None) -> Path:
 
     Only a real export version is answered: a directory (neither it nor its profile folder a
     symlink) inside the exports folder that holds a ``manifest.json``. The client never builds a
-    path; anything else is :class:`ExportNotFoundError`. Blocking file checks: async callers run
-    this in ``asyncio.to_thread``.
+    path; anything else is :class:`ExportNotFoundError`. With a bucket the export is a manifest
+    object under its prefix and the answer is the logical path ``<exports folder>/<name>`` (the
+    scratch build path; it holds nothing once the export was uploaded: readers go through
+    :mod:`src.services.curation.export_fetch`). Blocking file checks and store requests: async
+    callers run this in ``asyncio.to_thread``.
     """
     root = export_path(exports_key(project_key=project_key))
     names = (ref.export_name,) if ref.profile_name is None else (ref.profile_name, ref.export_name)
     where = '/'.join(names)
+    store = export_store()
+    if store.remote(STORE_ROOT):
+        manifest_key = exports_key(*names, ARTIFACT_FILENAMES['manifest'], project_key=project_key)
+        if not store.exists(manifest_key):
+            raise ExportNotFoundError(where)
+        return root.joinpath(*names)
     folder = root
     for name in names:
         folder = folder / name
@@ -463,18 +504,35 @@ def allocate_export_dir(parent_key: str, now: datetime) -> str:
     ``export_retention`` recognises). Two exports started in the same second
     would otherwise share one directory and the second would overwrite the
     first's labels and manifest, so the clock is advanced a second at a time
-    until ``mkdir`` claims a directory that did not exist.
+    until ``mkdir`` claims a directory that did not exist. With a bucket the claim is made in the
+    scratch folder, and a name that already has objects in the bucket is taken too.
     """
+    store = export_store()
+    in_bucket = store.remote(STORE_ROOT)
     while True:
         key = f'{parent_key}/{now.strftime("%Y%m%dT%H%M%SZ")}'
         candidate = export_path(key, write=True)
         candidate.parent.mkdir(parents=True, exist_ok=True)
+        if in_bucket and store.list_prefix(key):
+            now += timedelta(seconds=1)
+            continue
         try:
             candidate.mkdir()
         except FileExistsError:
             now += timedelta(seconds=1)
             continue
         return key
+
+
+def claim_export_dir(parent_key: str, custom_key: str | None, now: datetime) -> str:
+    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose; with
+    a bucket a scratch folder a crashed run left under it is removed, a local folder is reused as
+    it always was), else a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`)."""
+    if custom_key is None:
+        return allocate_export_dir(parent_key, now)
+    if export_store().remote(STORE_ROOT):
+        remove_inside(export_path(custom_key, write=True))
+    return custom_key
 
 
 def atomic_write_text(path: Path, payload: str) -> None:

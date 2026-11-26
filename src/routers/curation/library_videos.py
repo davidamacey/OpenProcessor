@@ -84,7 +84,10 @@ async def get_video_file_route(video_id: str, request: Request) -> Response:
         found = await find_video_file(session, project, wanted)
     if found is None:
         raise missing('video', video_id)
-    if not found.present or not await asyncio.to_thread(found.path.is_file):
+    if found.path is None:  # an object of a bucket store: ``present`` already says it is there
+        if not found.present:
+            raise source_missing(found.key)
+    elif not found.present or not await asyncio.to_thread(found.path.is_file):
         raise source_missing(str(found.path))
     return send_stored_file(
         request,

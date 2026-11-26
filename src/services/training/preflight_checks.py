@@ -18,6 +18,7 @@ from src.services.curation.dataset_thresholds import (
     WARN_MIN_CROPS_PER_CLASS,
     dataset_thresholds,
 )
+from src.services.curation.export_manifest import read_manifest_file
 from src.services.training.augmentation_presets import unknown_preset_error
 
 
@@ -287,27 +288,14 @@ def training_volume_mount_sane(path: str) -> bool:
         return False
 
 
-class ExportManifestUnreadableError(ValueError):
-    """An export's ``manifest.json`` exists but cannot be read as a JSON object."""
-
-
 def read_export_manifest(dataset_export_dir: str | None) -> dict[str, Any]:
-    """An export's ``manifest.json``: ``{}`` when there is no export or no manifest
-    file; :class:`ExportManifestUnreadableError` when the file is there but unreadable."""
+    """The ``manifest.json`` of the export in a local folder (a bucket export's labels copy): ``{}``
+    when there is no export or no manifest file;
+    :class:`~src.services.curation.export_manifest.ExportManifestUnreadableError` when the file is
+    there but unreadable."""
     if not dataset_export_dir:
         return {}
-    path = Path(dataset_export_dir) / 'manifest.json'
-    try:
-        manifest = json.loads(path.read_text())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as exc:
-        msg = f'{path.name} in the export is unreadable: {exc}'
-        raise ExportManifestUnreadableError(msg) from exc
-    if not isinstance(manifest, dict):
-        msg = f'{path.name} in the export is not a JSON object'
-        raise ExportManifestUnreadableError(msg)
-    return manifest
+    return read_manifest_file(Path(dataset_export_dir)) or {}
 
 
 def unresolvable_include_classes(
@@ -324,7 +312,6 @@ def unresolvable_include_classes(
     """
     if not dataset_export_dir:
         return list(include_classes)
-    import json
     from pathlib import Path
 
     try:

@@ -1,17 +1,27 @@
-"""The materialized export datasets under the project's export root: the one scan the export
-list, the last-export status and the dashboard's export step all read."""
+"""The materialized export datasets of the bound project: the one scan the export list, the
+last-export status and the dashboard's export step all read.
+
+The scan lists the exports folder through the store (``list_folders``) and reads one manifest per
+export (:func:`~src.services.curation.export_manifest.read_export_manifest_of`), so it answers the
+same from a folder store and from a bucket and downloads nothing.
+"""
 
 from __future__ import annotations
 
-import json
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_curation_config
 from src.core.logging import get_logger
 from src.services.curation.export import resolve_current_export_dir
+from src.services.curation.export_manifest import (
+    ExportManifestUnreadableError,
+    read_export_manifest_of,
+)
+from src.services.curation.export_support import export_path, export_store, exports_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 logger = get_logger(__name__)
@@ -23,26 +33,22 @@ SINGLE_CLASS_DATASET_KIND = 'single_class'
 
 
 def read_manifest(d: Path) -> dict[str, Any] | None:
-    from src.services.curation.export_models import ARTIFACT_FILENAMES
-
-    manifest = d / ARTIFACT_FILENAMES['manifest']
-    if not manifest.is_file():
-        return None
+    """The manifest of the export ``d``; ``None`` when it has none or it is unreadable (a listing
+    skips such an export, a status shows it as ``unknown``)."""
     try:
-        meta = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, ValueError) as exc:
+        return read_export_manifest_of(d)
+    except ExportManifestUnreadableError as exc:
         logger.warning('export_manifest_skip', dir=str(d), error=str(exc))
         return None
-    return meta if isinstance(meta, dict) else None
 
 
 def dataset_row(
-    d: Path, meta: dict[str, Any], *, kind: str, profile_name: str | None, current: str | None
+    name: str, meta: dict[str, Any], *, kind: str, profile_name: str | None, is_current: bool
 ) -> dict[str, Any]:
     return {
         'kind': kind,
         'profile_name': profile_name,
-        'export_name': d.name,
+        'export_name': name,
         'version_tag': meta.get('version_tag') or '',
         'image_count': meta.get('image_count'),
         'object_count': meta.get('object_count'),
@@ -55,61 +61,72 @@ def dataset_row(
         # this field existed serve null, never a fabricated 0.
         'class_count': meta.get('class_count'),
         'classes_with_objects': meta.get('classes_with_objects'),
-        'is_current': current is not None and str(d) == current,
+        'is_current': is_current,
     }
 
 
-def scan_export_datasets() -> list[dict[str, Any]]:
-    """Every materialized dataset version under the export root.
+@dataclass(frozen=True)
+class ExportVersion:
+    """One export of the bound project with its manifest."""
 
-    Multi-class versions live directly under the root
-    (``<root>/<version>/manifest.json``). Single-class exports live one
-    level down under their profile's own root
-    (``<root>/<profile_name>/<version>/manifest.json``), each with its own
-    ``current`` symlink, so a root child without a manifest is scanned as
-    a profile root.
-    """
+    kind: str
+    profile_name: str | None
+    name: str
+    meta: dict[str, Any]
+    is_current: bool
+
+
+def current_export_name(profile_name: str | None) -> str | None:
+    """The name of the export the ``current`` pointer of the multi-class exports (``None``) or of
+    one single-class profile names; ``None`` when no export was made yet."""
     from src.services.curation.export_models import SingleClassExportProfile
     from src.services.curation.export_single_class import resolve_current_single_class_dir
 
-    cfg = get_curation_config()
-    root = cfg.export_root
-    if not root.is_dir():
-        return []
     try:
-        current: str | None = str(resolve_current_export_dir())
+        if profile_name is None:
+            return resolve_current_export_dir().name
+        return resolve_current_single_class_dir(SingleClassExportProfile(name=profile_name)).name
     except FileNotFoundError:
-        current = None
-    rows: list[dict[str, Any]] = []
-    for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name == 'current':
+        return None
+
+
+def iter_export_versions() -> Iterator[ExportVersion]:
+    """Every materialized export version of the bound project, with its manifest.
+
+    Multi-class versions live directly under the exports folder
+    (``<exports>/<version>/manifest.json``). Single-class exports live one
+    level down under their profile's own folder
+    (``<exports>/<profile_name>/<version>/manifest.json``), each with its own
+    ``current`` link, so a child without a manifest is scanned as a profile folder.
+    """
+    from src.services.curation.export_models import SingleClassExportProfile
+
+    store = export_store()
+    current = current_export_name(None)
+    for name in store.list_folders(exports_key()):
+        if name == 'current':
             continue
-        meta = read_manifest(d)
+        meta = read_manifest(export_path(exports_key(name)))
         if meta is not None:
-            rows.append(
-                dataset_row(
-                    d, meta, kind=MULTI_CLASS_DATASET_KIND, profile_name=None, current=current
-                )
-            )
+            yield ExportVersion(MULTI_CLASS_DATASET_KIND, None, name, meta, name == current)
             continue
-        profile = SingleClassExportProfile(name=d.name)
-        try:
-            profile_current: str | None = str(resolve_current_single_class_dir(profile))
-        except FileNotFoundError:
-            profile_current = None
-        for v in sorted(d.iterdir()):
-            if not v.is_dir() or v.name == profile.current_link_name:
+        profile = SingleClassExportProfile(name=name)
+        profile_current = current_export_name(name)
+        for version in store.list_folders(exports_key(name)):
+            if version == profile.current_link_name:
                 continue
-            vmeta = read_manifest(v)
-            if vmeta is None:
-                continue
-            rows.append(
-                dataset_row(
-                    v,
-                    vmeta,
-                    kind=SINGLE_CLASS_DATASET_KIND,
-                    profile_name=d.name,
-                    current=profile_current,
+            vmeta = read_manifest(export_path(exports_key(name, version)))
+            if vmeta is not None:
+                yield ExportVersion(
+                    SINGLE_CLASS_DATASET_KIND, name, version, vmeta, version == profile_current
                 )
-            )
-    return rows
+
+
+def scan_export_datasets() -> list[dict[str, Any]]:
+    """Every materialized dataset version of the bound project, as list rows."""
+    return [
+        dataset_row(
+            v.name, v.meta, kind=v.kind, profile_name=v.profile_name, is_current=v.is_current
+        )
+        for v in iter_export_versions()
+    ]

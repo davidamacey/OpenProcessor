@@ -62,7 +62,11 @@ class StagedPhoto:
 
 
 def failed_result(
-    job: PhotoJob, kind: str, message: str, decode_route: str | None = None
+    job: PhotoJob,
+    kind: str,
+    message: str,
+    decode_route: str | None = None,
+    stage_timeout: str | None = None,
 ) -> IngestResult:
     return IngestResult(
         status='failed',
@@ -71,6 +75,7 @@ def failed_result(
         error=message,
         error_kind=kind,
         decode_route=decode_route,
+        stage_timeout=stage_timeout,
     )
 
 
@@ -128,14 +133,21 @@ async def stage_engine(
         )
     produced, capture = await run_all(
         [
-            run_engine_stage(service, job.file, identity.image_id),
+            run_engine_stage(
+                service, job.file, identity.image_id, deadline_s=job.engine_deadline_s
+            ),
             read_capture(job, new_photo=identity.resolved.existing is None),
         ]
     )
     assert isinstance(produced, EngineStaged | EngineFailure)
     if isinstance(produced, EngineFailure):
         logger.warning('ingest_engine_stage_failed', path=job.image_path, reason=produced.reason)
-        return failed_result(job, engine_failure_kind(produced), produced.detail)
+        return failed_result(
+            job,
+            engine_failure_kind(produced),
+            produced.detail,
+            stage_timeout=produced.stage_timeout,
+        )
     if isinstance(capture, IngestResult):
         return capture
     assert capture is None or isinstance(capture, CaptureMetadata)

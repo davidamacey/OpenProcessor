@@ -21,6 +21,7 @@ import shutil
 import socket
 import sys
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,16 +30,18 @@ from celery.signals import worker_init
 from dataset_prep import read_class_remap
 from fit_process import run_fit
 from job_manifest import build_manifest
-from job_spec import JobSpec, parse_and_validate_spec
+from job_spec import ExportOutsideProjectError, JobSpec, parse_and_validate_spec
 from job_status import StatusState, progress_counters
 from logutil import get_logger
 from run_log import RunLog, tee_to_run_log
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.storage.roots import build_rooted_store
+from src.clients.storage.scratch import ScratchFolder, download_tree
 from src.config.storage import storage_root_paths
 from src.db.repos import gpu_devices, gpu_reservations as reservations, training_runs as runs_repo
 from src.domain.gpu_order import parse_order, position_of
+from src.domain.storage_keys import STORE_ROOT, parse_key, store_kind_key
 from src.domain.training_keys import RUN_ARTIFACT_WHITELIST, RUN_LOG_NAME, run_object_key
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.gpu_claim import wait_for_arbiter
@@ -46,7 +49,10 @@ from src.tasks.runtime.register import register_job
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from src.clients.storage.base import BlobStore
+    from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
 
 
@@ -166,13 +172,91 @@ async def _release_cards(ctx: JobContext) -> None:
         await session.run_sync(lambda sync: reservations.release(sync, ctx.job_id))
 
 
+def _export_key(artifact_prefix: str, name: Path) -> str:
+    """The bucket key of the export ``name`` of the run's own project: the run's prefix is
+    ``store/projects/<project key>/derived/training/<job id>``, so the project is never taken from
+    the spec."""
+    parsed = parse_key(artifact_prefix)
+    if (
+        parsed.root != STORE_ROOT
+        or parsed.parts[:1] != ('projects',)
+        or parsed.parts[2:4]
+        != (
+            'derived',
+            'training',
+        )
+    ):
+        msg = f'run prefix {artifact_prefix!r} names no project of the store'
+        raise ValueError(msg)
+    return store_kind_key(parsed.parts[1], 'exports', *name.parts)
+
+
+def _point_data_yaml_here(export: Path) -> None:
+    """``data.yaml``'s ``path:`` is the folder the export was built in, gone once it was uploaded;
+    Ultralytics resolves ``train:``/``val:`` against it. Set it to the downloaded folder."""
+    import yaml
+
+    data_yaml = export / 'data.yaml'
+    if not data_yaml.is_file():
+        return
+    document = yaml.safe_load(data_yaml.read_text(encoding='utf-8')) or {}
+    document['path'] = str(export)
+    data_yaml.write_text(yaml.safe_dump(document, sort_keys=False), encoding='utf-8')
+
+
+def _download_export(
+    store: RootedStore, artifact_prefix: str, raw: dict[str, Any], folder: ScratchFolder
+) -> Path:
+    """Download the run's export, pictures included, into ``folder``. The run's spec names the
+    logical path ``<project exports>/<name>``; that must lie under the spec's
+    ``project_export_root`` (the same refusal the spec check makes for a local folder)."""
+    root_raw = raw.get('project_export_root')
+    if not root_raw:
+        raise ValueError("run spec missing 'project_export_root'")
+    try:
+        name = Path(raw['dataset_export_dir']).resolve().relative_to(Path(root_raw).resolve())
+    except ValueError as exc:
+        msg = f"dataset_export_dir {raw['dataset_export_dir']} is not under this job's project_export_root {root_raw}"
+        raise ExportOutsideProjectError(msg) from exc
+    local = folder.path / 'export'
+    key = _export_key(artifact_prefix, name)
+    download_tree(store, key, local)
+    _point_data_yaml_here(local)
+    return local
+
+
+@asynccontextmanager
+async def _export_on_disk(
+    ctx: JobContext, run: runs_repo.RunRow, raw: dict[str, Any], store: RootedStore
+) -> AsyncIterator[dict[str, Any]]:
+    """The run's raw spec with its export as local files. A local store: unchanged. A bucket: the
+    export is downloaded into this job's own scratch folder, the spec points at the download (the
+    record in the database keeps the logical path), and the folder is removed when the block ends,
+    whether the run finished, failed or was cancelled."""
+    if not store.remote(STORE_ROOT):
+        yield raw
+        return
+    folder = await asyncio.to_thread(ScratchFolder, str(ctx.job_id))
+    try:
+        local = await asyncio.to_thread(_download_export, store, run.artifact_prefix, raw, folder)
+        yield {**raw, 'dataset_export_dir': str(local), 'project_export_root': str(folder.path)}
+    finally:
+        await asyncio.to_thread(folder.remove)
+
+
 async def train(ctx: JobContext) -> dict[str, Any]:
     """Run one training run; an exception ends the job ``failed`` with its message."""
     run = await _load_run(ctx)
     raw = {**run.spec, 'job_id': str(ctx.job_id)}
     raw.setdefault('mlflow_run_name', str(ctx.job_id))
-    spec = parse_and_validate_spec(str(ctx.job_id), raw)
     store = build_rooted_store(storage_root_paths())
+    async with _export_on_disk(ctx, run, raw, store) as local_raw:
+        return await _train_on(ctx, run, parse_and_validate_spec(str(ctx.job_id), local_raw), store)
+
+
+async def _train_on(
+    ctx: JobContext, run: runs_repo.RunRow, spec: JobSpec, store: RootedStore
+) -> dict[str, Any]:
     state = StatusState(job_id=spec.job_id, campaign_id=spec.campaign_id, state='starting')
     log = RunLog(spec.run_log_path, store, run_object_key(run.artifact_prefix, RUN_LOG_NAME))
 

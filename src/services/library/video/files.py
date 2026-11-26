@@ -1,12 +1,14 @@
 """``GET {L}/videos/{video_id}/file``: a video's original, with byte ranges.
 
 The row is read inside a short session; the file is sent after the session is closed, from the rooted
-store's local path of the row's storage key (a key outside the configured roots is refused). The bytes
-and their ranges are sent by ``src/routers/curation/_range_send.py``.
+store's local path of the row's storage key (a key outside the configured roots is refused), or, for a
+``store/...`` original in a bucket, by its key. The bytes and their ranges are sent by
+``src/routers/curation/_range_send.py`` or by the Rust front.
 """
 
 from __future__ import annotations
 
+import asyncio
 import posixpath
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -15,6 +17,7 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
+from src.services.library.job_scratch import in_bucket
 
 
 if TYPE_CHECKING:
@@ -37,10 +40,11 @@ CACHE_CONTROL: Final = 'private, max-age=3600'
 
 @dataclass(frozen=True)
 class VideoFile:
-    """What the route needs to send one original: where the API sees it, and its storage key (the one
-    ``path`` was built from, which names the same file to the front proxy)."""
+    """What the route needs to send one original: its storage key, and where the API sees it. ``path`` is
+    ``None`` for an object of a bucket store, which the front sends by key; ``present`` then also says the
+    object is in the bucket."""
 
-    path: Path
+    path: Path | None
     key: str
     file_name: str
     media_type: str
@@ -63,11 +67,16 @@ async def find_video_file(
     video = await reads.video_by_id(session, project_id, video_id)
     if video is None:
         return None
+    key: str = video['path']
+    present = video['source_state'] == 'present'
+    path: Path | None = None
     try:
-        path = build_rooted_store(storage_root_paths()).local_path_for(video['path'])
+        store = build_rooted_store(storage_root_paths())
+        if in_bucket(key):
+            present = present and await asyncio.to_thread(store.exists, key)
+        else:
+            path = store.local_path_for(key)
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(status_code=404, detail='video file not reachable') from exc
-    name = posixpath.basename(video['path'])
-    return VideoFile(
-        path, video['path'], name, media_type_of(name), video['source_state'] == 'present'
-    )
+    name = posixpath.basename(key)
+    return VideoFile(path, key, name, media_type_of(name), present)

@@ -90,6 +90,19 @@ def test_a_busy_engine_is_a_503_with_retry_after(
         assert resp.headers['Retry-After'] == '5', path
 
 
+def test_an_inline_engine_call_gets_the_request_budget_and_a_spent_one_names_the_stage(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.error = frame_engine.EngineCallError(
+        'busy', overloaded=True, attempts=7, budget_spent=True, cause='slab', waited_s=30.1
+    )
+    resp = client.post('/detect', files=_image(jpeg))
+    assert resp.status_code == 503
+    assert resp.headers['Retry-After'] == '5'
+    assert 'stage=engine cause=slab attempts=7 waited_s=30.1' in resp.json()['detail']
+    assert engine.deadlines == [frame_engine.SYNC_DEADLINE_SECONDS]
+
+
 def test_the_model_test_route_answers_a_good_photo_and_refuses_an_unreadable_one(
     client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:

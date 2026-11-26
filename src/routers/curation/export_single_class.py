@@ -18,7 +18,7 @@ dataset.
 
 from __future__ import annotations
 
-import json
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Query
@@ -35,7 +35,8 @@ from src.routers.curation._export_models import (
     ExportSingleClassStatus,
 )
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
-from src.services.curation.export_models import MANIFEST_FILENAME, SingleClassExportProfile
+from src.services.curation.export_datasets import read_manifest
+from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_readiness import NothingToExportError
 from src.services.curation.export_single_class import (
     SingleClassExportService,
@@ -164,22 +165,12 @@ async def export_single_class_status(
     its manifest is missing or unreadable, ``success`` otherwise.
     """
     try:
-        target = _resolve_current_dir(profile_name)
+        target = await asyncio.to_thread(_resolve_current_dir, profile_name)
     except FileNotFoundError:
         return {'status': 'idle', 'last_run': None, 'profile_name': profile_name}
 
-    manifest = target / MANIFEST_FILENAME
-    if not manifest.exists():
-        return {
-            'status': 'unknown',
-            'last_run': None,
-            'profile_name': profile_name,
-            'export_name': target.name,
-        }
-    try:
-        meta = json.loads(manifest.read_text(encoding='utf-8'))
-    except (OSError, ValueError) as exc:
-        logger.warning('single_class_export_manifest_read_failed', error=str(exc))
+    meta = await asyncio.to_thread(read_manifest, target)
+    if meta is None:
         return {
             'status': 'unknown',
             'last_run': None,

@@ -32,7 +32,9 @@ if TYPE_CHECKING:
 
 PLAYABLE_START_GRACE_S: Final = 60
 PLAYABLE_RETRY_AFTER_S: Final = 600
-RETRYABLE: Final = frozenset({'job_lost', 'timeout', 'cancelled', 'out_of_space'})
+RETRYABLE: Final = frozenset(
+    {'job_lost', 'timeout', 'cancelled', 'out_of_space', 'store_unavailable'}
+)
 #: The size a transcode is assumed to take per second of video (a 12 Mbit/s stream).
 TRANSCODE_BYTES_PER_S: Final = 12_000_000 // 8
 _GB: Final = 1024**3
@@ -126,6 +128,17 @@ async def view(
     """The state of one mode of one video: one statement over the row and its job."""
     row = await repo.view(session, project, video_key, mode, grace_s=PLAYABLE_START_GRACE_S)
     return _present(row)
+
+
+async def view_of_video(
+    session: AsyncSession, project: uuid.UUID, video_id: uuid.UUID, mode: str
+) -> PlayableView | None:
+    """:func:`view` of the video ``video_id`` names, in the same statement that finds the video;
+    ``None`` when the library holds no such video."""
+    found = await repo.view_by_video_id(
+        session, project, video_id, mode, grace_s=PLAYABLE_START_GRACE_S
+    )
+    return None if found is None else _present(found[1])
 
 
 async def record_play(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:

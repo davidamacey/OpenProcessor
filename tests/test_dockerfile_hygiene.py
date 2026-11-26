@@ -529,6 +529,86 @@ def test_evaluator_image_copies_every_scripts_file_it_imports() -> None:
     assert missing == [], f'evaluator target does not COPY: {missing}'
 
 
+def _src_closure(roots: list[str]) -> tuple[set[str], set[str]]:
+    """(repo files under src/, top-level third-party import names) reachable from ``roots``.
+
+    ``roots`` are repo-relative files or directories; every import inside a file counts, lazy and
+    TYPE_CHECKING ones too, so the answer errs towards more files, never fewer.
+    """
+    todo = [
+        p
+        for r in roots
+        for p in ((REPO_ROOT / r).rglob('*.py') if (REPO_ROOT / r).is_dir() else [REPO_ROOT / r])
+    ]
+    seen: set[Path] = set()
+    third_party: set[str] = set()
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            names: list[str] = []
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names = [node.module, *[f'{node.module}.{a.name}' for a in node.names]]
+            elif isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            for name in names:
+                top = name.split('.')[0]
+                if top == 'src':
+                    base = REPO_ROOT / name.replace('.', '/')
+                    todo += [
+                        c for c in (base.with_suffix('.py'), base / '__init__.py') if c.is_file()
+                    ]
+                elif top not in sys.stdlib_module_names and top != 'scripts':
+                    third_party.add(top)
+    return {str(p.relative_to(REPO_ROOT)) for p in seen}, third_party
+
+
+def _requirement_names(rel: str) -> set[str]:
+    return {
+        m.group(1).lower().replace('_', '-')
+        for ln in (REPO_ROOT / rel).read_text(encoding='utf-8').splitlines()
+        if (m := re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)', ln))
+    }
+
+
+def _distribution_names(import_name: str) -> set[str]:
+    from importlib.metadata import packages_distributions
+
+    return {d.lower().replace('_', '-') for d in packages_distributions().get(import_name, [])}
+
+
+_STORE_IMAGES = [
+    ('docker/trainer/Dockerfile', None, 'docker/trainer/requirements.txt'),
+    *[('Dockerfile', t, 'requirements.txt') for t in _TARGETS],
+]
+
+
+@pytest.mark.parametrize(('rel', 'target', 'requirements'), _STORE_IMAGES)
+def test_every_image_copies_and_installs_the_whole_import_closure_of_the_object_store(
+    rel: str, target: str | None, requirements: str
+) -> None:
+    """The trainer and the evaluator open the bucket store at run time: the image must carry every
+    src file the store imports (src/clients/s3_client.py was missing from the trainer) and every
+    third-party package those files import (boto3 was missing from the trainer requirements)."""
+    files, third_party = _src_closure(['src/clients/storage'])
+    assert 'src/clients/s3_client.py' in files, 'the scan found nothing: not vacuous'
+    copied = [
+        w
+        for kind, rest in (_named_stages(rel)[target] if target else _instructions(rel))
+        if kind == 'COPY' and '--from=' not in rest
+        for w in [x for x in rest.split() if not x.startswith('--')][:-1]
+    ]
+    dirs = {c.rstrip('/') for c in copied if c.endswith('/')}
+    exact = {c for c in copied if not c.endswith('/')}
+    missing = sorted(f for f in files if not _covered(f, dirs, exact))
+    assert missing == [], f'{rel} ({target}) does not COPY: {missing}'
+    required = _requirement_names(requirements)
+    absent = sorted(t for t in third_party if not _distribution_names(t) & required)
+    assert absent == [], f'{requirements} does not install: {absent}'
+
+
 def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence() -> None:
     """GPL-3.0 ffmpeg is a separate program in its own image (a child process, never linked):
     the binary comes from the checksum-pinned fetch stage, ffprobe is not shipped, the licence

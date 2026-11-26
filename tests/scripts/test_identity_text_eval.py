@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 CLASS = 'marked_class'
+SAVED = (
+    'example_text_eval'  # the example file's name is a read-only template, so the run saves its own
+)
 TEXTS = {'us': ['AB12CD', 'XY99ZZ'], 'eu': ['EU4567'], 'br': ['BR1A234']}
 
 
@@ -78,7 +81,7 @@ class FakeApi(ev.HttpApi):
             return {'slug': 'example', 'kind': self.kind}
         if path == '/identity_text/policy':
             return {'mode': 'off', 'revision': 0}
-        if path == '/region_profiles/example':
+        if path == f'/region_profiles/{SAVED}':
             return {'revision': len(self.profiles)}
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
@@ -89,6 +92,9 @@ class FakeApi(ev.HttpApi):
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.calls.append(('POST', path))
         if path == '/region_profiles':
+            if body['name'] != SAVED:
+                # the example file is also a read-only template of that name (revision null): a taken name
+                raise _refused(409)
             if self.profiles:
                 raise _refused(409)  # the profile exists: the next reader saves a revision of it
             return self._save(body['body'])
@@ -116,7 +122,7 @@ class FakeApi(ev.HttpApi):
             if self.policy_status != 200:
                 raise _refused(self.policy_status)
             return {'revision': 1}
-        if path == '/region_profiles/example':
+        if path == f'/region_profiles/{SAVED}':
             self.posted['expected_revision'] = body['expected_revision']
             return self._save(body['body'])
         raise AssertionError(f'unexpected route PUT {path}')
@@ -271,7 +277,7 @@ def test_two_readers_give_a_paired_difference(tmp_path: Path, data: Path) -> Non
     assert [p['text_recognizer'] for p in api.profiles] == ['ocr', ev.LINE_READER]
     assert api.profiles[1]['text_line_reader_model'] == 'identity_text_reader'
     assert api.posted['expected_revision'] == 1
-    assert api.calls.count(('PUT', '/region_profiles/example')) == 1
+    assert api.calls.count(('PUT', f'/region_profiles/{SAVED}')) == 1
     assert len(api.rereads) == 2
     score.assert_no_plate_strings(report)
 

@@ -61,11 +61,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.clients.s3_client import ObjectStoreError
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
 from src.domain.item_filter import manifest_form
 from src.services.classes.registry import ClassRegistry, get_class_registry
+from src.services.curation.export_current import (
+    current_folder,
+    discard_build,
+    flip_current,
+    publish_export,
+)
 from src.services.curation.export_images import copy_export_images, select_export_images
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
@@ -91,14 +98,15 @@ from src.services.curation.export_split import (
 from src.services.curation.export_support import (
     _code_sha,
     _ExportRow,
-    allocate_export_dir,
-    atomic_symlink_flip,
     atomic_write_text,
+    claim_export_dir,
     export_path,
+    export_store,
     exports_key,
     frozen_test_sha_of,
     label_content_sha,
 )
+from src.services.curation.export_test_split import eval_summary
 from src.services.curation.export_writers import (
     WrittenLabels,
     class_split_rows,
@@ -139,16 +147,14 @@ class _Selected:
 
 
 def resolve_current_export_dir() -> Path:
-    """Resolve the bound project's current export directory via the ``current`` symlink.
+    """The bound project's current export folder, found through ``current`` (the symlink of a local
+    store, the pointer object of a bucket: with a bucket the folder is the scratch path a reader
+    downloads the export to, not a place that exists).
 
     Raises:
-        FileNotFoundError: no ``current`` symlink/dir exists yet.
+        FileNotFoundError: no current export was made yet.
     """
-    current = export_path(exports_key('current'))
-    if not (current.is_symlink() or current.exists()):
-        msg = 'no current export symlink found'
-        raise FileNotFoundError(msg)
-    return current.resolve()
+    return current_folder(exports_key('current'))
 
 
 class GenericYoloExportService:
@@ -279,161 +285,172 @@ class GenericYoloExportService:
         dropped_unregistered, skipped_items = selected.dropped_unregistered, selected.skipped_items
         names = dense_class_names(registry_file, id_map)
 
-        export_key = (
-            exports_key(export_name)
-            if export_name
-            else allocate_export_dir(exports_key(), datetime.now(UTC))
+        export_key = claim_export_dir(
+            exports_key(), exports_key(export_name) if export_name else None, datetime.now(UTC)
         )
         resolved_export_dir = export_path(export_key, write=True)
-        images_root = resolved_export_dir / 'images'
-        labels_root = resolved_export_dir / 'labels'
-        for split in ('train', 'val', 'test'):
-            (images_root / split).mkdir(parents=True, exist_ok=True)
-            (labels_root / split).mkdir(parents=True, exist_ok=True)
+        try:
+            images_root = resolved_export_dir / 'images'
+            labels_root = resolved_export_dir / 'labels'
+            for split in ('train', 'val', 'test'):
+                (images_root / split).mkdir(parents=True, exist_ok=True)
+                (labels_root / split).mkdir(parents=True, exist_ok=True)
 
-        # Grouped on image_id, so all of an image's objects share one split.
-        split_rows = [obj for image in images for obj in image.objects]
-        item_split, split_stats = stratified_split_with_stats(
-            split_rows,
-            seed=seed,
-            train_ratio=self.profile.train_ratio,
-            val_ratio=self.profile.val_ratio,
-            group_key=DEFAULT_SPLIT_GROUP_KEY,
-            pinned=pins_from_rows(split_rows, split_mode),
-        )
+            # Grouped on image_id, so all of an image's objects share one split.
+            split_rows = [obj for image in images for obj in image.objects]
+            item_split, split_stats = stratified_split_with_stats(
+                split_rows,
+                seed=seed,
+                train_ratio=self.profile.train_ratio,
+                val_ratio=self.profile.val_ratio,
+                group_key=DEFAULT_SPLIT_GROUP_KEY,
+                pinned=pins_from_rows(split_rows, split_mode),
+            )
 
-        written = write_image_labels(
-            images,
-            item_split,
-            names=names,
-            labels_root=labels_root,
-            images_root=images_root,
-            copy_images=copy_images,
-        )
-        negatives_written = 0
-        negatives_skipped_partial = 0
-        kept_photo_keys = {
-            o.photo_key for image in images for o in image.objects if o.photo_key is not None
-        }
-        if include_negative_frames:
-            negatives_written, negatives_skipped_partial, negative_keys = self._write_negatives(
-                selected.negatives,
+            written = write_image_labels(
                 images,
-                names,
-                written,
+                item_split,
+                names=names,
                 labels_root=labels_root,
                 images_root=images_root,
-                split_mode=split_mode,
-                seed=seed,
                 copy_images=copy_images,
             )
-            kept_photo_keys |= negative_keys
+            negatives_written = 0
+            negatives_skipped_partial = 0
+            kept_photo_keys = {
+                o.photo_key for image in images for o in image.objects if o.photo_key is not None
+            }
+            if include_negative_frames:
+                negatives_written, negatives_skipped_partial, negative_keys = self._write_negatives(
+                    selected.negatives,
+                    images,
+                    names,
+                    written,
+                    labels_root=labels_root,
+                    images_root=images_root,
+                    split_mode=split_mode,
+                    seed=seed,
+                    copy_images=copy_images,
+                )
+                kept_photo_keys |= negative_keys
 
-        image_copy_stats = await copy_export_images(
-            written.image_jobs,
-            resize_mode=resize_mode,
-            image_size=image_size,
-            max_workers=max_image_workers,
-            # Read once per export: a `drop` project's byte copies lose their embedded GPS.
-            strip_gps=self._location_policy is None or await self._location_policy() == 'drop',
-        )
+            image_copy_stats = await copy_export_images(
+                written.image_jobs,
+                resize_mode=resize_mode,
+                image_size=image_size,
+                max_workers=max_image_workers,
+                # Read once per export: a `drop` project's byte copies lose their embedded GPS.
+                strip_gps=self._location_policy is None or await self._location_policy() == 'drop',
+            )
 
-        # Computed AFTER every label file is on disk — hashes what was
-        # actually written (frames, splits, boxes), plus the ordered class
-        # names, not just which item ids were selected. See
-        # export_support.label_content_sha.
-        checksum = label_content_sha(resolved_export_dir, names, truncate=None)
-        frozen_test_sha = await asyncio.to_thread(frozen_test_sha_of, resolved_export_dir)
-        test_label_sha = await asyncio.to_thread(
-            label_content_sha, resolved_export_dir, None, truncate=16, split='test'
-        )
-        finished_at = datetime.now(UTC).isoformat()
+            # Computed AFTER every label file is on disk — hashes what was
+            # actually written (frames, splits, boxes), plus the ordered class
+            # names, not just which item ids were selected. See
+            # export_support.label_content_sha.
+            checksum = label_content_sha(resolved_export_dir, names, truncate=None)
+            frozen_test_sha = await asyncio.to_thread(frozen_test_sha_of, resolved_export_dir)
+            test_label_sha = await asyncio.to_thread(
+                label_content_sha, resolved_export_dir, None, truncate=16, split='test'
+            )
+            finished_at = datetime.now(UTC).isoformat()
 
-        write_data_yaml(resolved_export_dir, names)
-        classes_with_objects = write_label_stats(resolved_export_dir, names, written.per_class)
-        write_registry_snapshot(resolved_export_dir, registry_file, id_map, exported_at=finished_at)
+            write_data_yaml(resolved_export_dir, names)
+            classes_with_objects = write_label_stats(resolved_export_dir, names, written.per_class)
+            write_registry_snapshot(
+                resolved_export_dir, registry_file, id_map, exported_at=finished_at
+            )
 
-        exported_unlabeled = [unlabeled.get(im.image_id, 0) for im in images]
-        partial = {
-            'require_fully_labeled_images': require_fully_labeled_images,
-            'unlabeled_items_on_exported_images': sum(exported_unlabeled),
-            'images_with_unlabeled_items': sum(1 for n in exported_unlabeled if n),
-            'images_dropped_not_fully_labeled': selection['images_dropped_not_fully_labeled'],
-        }
-        manifest = {
-            'version_tag': version_tag,
-            'seed': seed,
-            'group_key': DEFAULT_SPLIT_GROUP_KEY,
-            'dataset_sha': checksum,
-            'frozen_test_sha': frozen_test_sha,
-            'test_label_sha': test_label_sha,
-            'image_count': len(images) + negatives_written,
-            'negative_images': negatives_written,
-            'negative_frames_skipped_partial': negatives_skipped_partial,
-            **split_stats.to_manifest(split_mode),
-            **source_frozen_manifest(written.test_stems),
-            'object_count': len(written.item_ids),
-            'split_counts': written.counts.to_dict(),
-            'split_object_counts': written.object_counts.to_dict(),
-            'class_split_counts': class_split_rows(written.per_class, id_map, names),
-            'class_count': len(names),
-            'classes_with_objects': classes_with_objects,
-            **partial,
-            'started_at': started_at,
-            'finished_at': finished_at,
-            'exported_at': finished_at,
-            'code_sha': _code_sha(),
-            'frozen_holdout_sha': compute_holdout_sha(written.holdout_item_ids)
-            if written.holdout_item_ids
-            else None,
-            'dedup': selection['dedup'],
-            'max_images': max_images,
-            'item_filter': manifest_form(item_filter),
-            'excluded_detectors': list(selected.excluded_detectors),
-            'sampling_mode': selection['sampling_mode'],
-            'image_copy': image_copy_stats,
-            'resize_mode': resize_mode,
-            'dropped_unregistered_class_ids': dropped_unregistered,
-            'skipped_items': skipped_items,
-            # The ``dataset_exports`` row of this export (its photos, and the runs trained on it).
-            'dataset_export_id': str(export_id),
-        }
-        manifest_path = resolved_export_dir / ARTIFACT_FILENAMES['manifest']
-        manifest_text = json.dumps(manifest, indent=2)
-        atomic_write_text(manifest_path, manifest_text)
-        # The photos the export holds (a sampled-out photo is not one; a negative frame is): the
-        # record that says which runs a later change to a photo touches.
-        await self.source.record_export(
-            export_id,
-            kind='yolo',
-            class_names=names,
-            manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
-            artifact_prefix=export_key,
-            split_seed=seed,
-            photo_keys=kept_photo_keys,
-        )
+            test_split = await asyncio.to_thread(eval_summary, resolved_export_dir, names, id_map)
+            exported_unlabeled = [unlabeled.get(im.image_id, 0) for im in images]
+            partial = {
+                'require_fully_labeled_images': require_fully_labeled_images,
+                'unlabeled_items_on_exported_images': sum(exported_unlabeled),
+                'images_with_unlabeled_items': sum(1 for n in exported_unlabeled if n),
+                'images_dropped_not_fully_labeled': selection['images_dropped_not_fully_labeled'],
+            }
+            manifest = {
+                'version_tag': version_tag,
+                'seed': seed,
+                'group_key': DEFAULT_SPLIT_GROUP_KEY,
+                'dataset_sha': checksum,
+                'frozen_test_sha': frozen_test_sha,
+                'test_label_sha': test_label_sha,
+                'image_count': len(images) + negatives_written,
+                'negative_images': negatives_written,
+                'negative_frames_skipped_partial': negatives_skipped_partial,
+                **split_stats.to_manifest(split_mode),
+                **source_frozen_manifest(written.test_stems),
+                'object_count': len(written.item_ids),
+                'split_counts': written.counts.to_dict(),
+                'split_object_counts': written.object_counts.to_dict(),
+                'class_split_counts': class_split_rows(written.per_class, id_map, names),
+                'eval_summary': test_split,
+                'class_count': len(names),
+                'classes_with_objects': classes_with_objects,
+                **partial,
+                'started_at': started_at,
+                'finished_at': finished_at,
+                'exported_at': finished_at,
+                'code_sha': _code_sha(),
+                'frozen_holdout_sha': compute_holdout_sha(written.holdout_item_ids)
+                if written.holdout_item_ids
+                else None,
+                'dedup': selection['dedup'],
+                'max_images': max_images,
+                'item_filter': manifest_form(item_filter),
+                'excluded_detectors': list(selected.excluded_detectors),
+                'sampling_mode': selection['sampling_mode'],
+                'image_copy': image_copy_stats,
+                'resize_mode': resize_mode,
+                'dropped_unregistered_class_ids': dropped_unregistered,
+                'skipped_items': skipped_items,
+                # The ``dataset_exports`` row of this export (its photos, and the runs trained on it).
+                'dataset_export_id': str(export_id),
+            }
+            manifest_path = resolved_export_dir / ARTIFACT_FILENAMES['manifest']
+            manifest_text = json.dumps(manifest, indent=2)
+            atomic_write_text(manifest_path, manifest_text)
+            # With a bucket the finished folder is sent once, whole, manifest last; the pointer
+            # flips only after that. A local store built it in place.
+            await asyncio.to_thread(
+                publish_export, resolved_export_dir, export_key, replace=bool(export_name)
+            )
+            # The photos the export holds (a sampled-out photo is not one; a negative frame is): the
+            # record that says which runs a later change to a photo touches.
+            await self.source.record_export(
+                export_id,
+                kind='yolo',
+                class_names=names,
+                manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
+                artifact_prefix=export_key,
+                split_seed=seed,
+                photo_keys=kept_photo_keys,
+            )
 
-        current_symlink = export_path(exports_key('current'), write=True)
-        atomic_symlink_flip(current_symlink, resolved_export_dir)
-        await self._prune_old_exports()
+            await asyncio.to_thread(
+                flip_current, export_store(), exports_key('current'), resolved_export_dir.name
+            )
+            await self._prune_old_exports()
 
-        return ExportResult(
-            export_dir=str(resolved_export_dir),
-            version_tag=version_tag,
-            dataset_sha=checksum,
-            split_counts=written.counts,
-            image_count=len(images) + negatives_written,
-            class_count=len(names),
-            classes_with_objects=classes_with_objects,
-            started_at=started_at,
-            finished_at=finished_at,
-            object_count=len(written.item_ids),
-            split_object_counts=written.object_counts,
-            unlabeled_items_on_exported_images=partial['unlabeled_items_on_exported_images'],
-            images_with_unlabeled_items=partial['images_with_unlabeled_items'],
-            images_dropped_not_fully_labeled=partial['images_dropped_not_fully_labeled'],
-            skipped_items=skipped_items,
-        )
+            return ExportResult(
+                export_dir=str(resolved_export_dir),
+                version_tag=version_tag,
+                dataset_sha=checksum,
+                split_counts=written.counts,
+                image_count=len(images) + negatives_written,
+                class_count=len(names),
+                classes_with_objects=classes_with_objects,
+                started_at=started_at,
+                finished_at=finished_at,
+                object_count=len(written.item_ids),
+                split_object_counts=written.object_counts,
+                unlabeled_items_on_exported_images=partial['unlabeled_items_on_exported_images'],
+                images_with_unlabeled_items=partial['images_with_unlabeled_items'],
+                images_dropped_not_fully_labeled=partial['images_dropped_not_fully_labeled'],
+                skipped_items=skipped_items,
+            )
+        finally:
+            await asyncio.to_thread(discard_build, resolved_export_dir)
 
     async def _select_images(
         self,
@@ -590,5 +607,5 @@ class GenericYoloExportService:
         # successful export.
         try:
             await asyncio.to_thread(prune_exports_after_write, self.config)
-        except OSError as exc:
+        except (OSError, ObjectStoreError) as exc:
             logger.warning('export_retention_failed', error=str(exc))

@@ -186,7 +186,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     async def load_photos(_s: Any, _p: Any, keys: Any) -> list[PhotoRow]:
         return [_photo(i) for i, k in PHOTO_KEYS.items() if k in set(keys)]
 
-    async def shot_files(wants: list[Any], _preset: str) -> list[Path]:
+    async def shot_files(wants: list[Any], _preset: str, _fetch: Any = None) -> list[Path]:
         if state.busy:
             raise DerivedBusyError('busy')
         return [state.pictures / f'{"abc"[i % 3]}.png' for i, _ in enumerate(wants)]

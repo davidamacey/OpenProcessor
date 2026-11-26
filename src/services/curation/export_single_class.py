@@ -54,6 +54,12 @@ from typing import TYPE_CHECKING, Any
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
 from src.services.classes.registry import ClassRegistry, get_class_registry
+from src.services.curation.export_current import (
+    current_folder,
+    discard_build,
+    flip_current,
+    publish_export,
+)
 from src.services.curation.export_models import (
     DATA_YAML_FILENAME,
     MANIFEST_FILENAME,
@@ -73,20 +79,22 @@ from src.services.curation.export_support import (
     ImageJob,
     _code_sha,
     _resolve_source_path,
-    allocate_export_dir,
-    atomic_symlink_flip,
     atomic_write_text,
+    claim_export_dir,
     even_stratified_sample,
     export_path,
+    export_store,
     exports_key,
     frozen_test_sha_of,
     label_content_sha,
     source_frozen_test_sha,
 )
+from src.services.curation.export_test_split import eval_summary
 from src.services.curation.export_writers import (
     copy_single_class_images,
     render_data_yaml,
     render_label,
+    single_class_id_map,
     write_class_registry,
     write_label_stats_from_disk,
 )
@@ -213,117 +221,135 @@ class SingleClassExportService:
                 hard_negative_images=n_hard_neg,
             )
 
-        export_key = (
-            self._exports_key(export_name)
-            if export_name
-            else allocate_export_dir(self._exports_key(), started)
+        export_key = claim_export_dir(
+            self._exports_key(),
+            self._exports_key(export_name) if export_name else None,
+            started,
         )
         resolved_dir = export_path(export_key, write=True)
-        for split in ('train', 'val', 'test'):
-            (resolved_dir / 'images' / split).mkdir(parents=True, exist_ok=True)
-            (resolved_dir / 'labels' / split).mkdir(parents=True, exist_ok=True)
+        try:
+            for split in ('train', 'val', 'test'):
+                (resolved_dir / 'images' / split).mkdir(parents=True, exist_ok=True)
+                (resolved_dir / 'labels' / split).mkdir(parents=True, exist_ok=True)
 
-        splits, split_stats = self._assign_splits(rows, seed=seed, skip_test_split=skip_test_split)
-        counts, stratum_distribution, image_jobs = self._write_labels(
-            rows, splits, resolved_dir, copy_images=copy_images
-        )
-        image_copy_stats = await copy_single_class_images(
-            image_jobs,
-            max_workers=self.max_image_workers,
-            img_max_side=img_max_side,
-            copy_images=copy_images,
-        )
+            splits, split_stats = self._assign_splits(
+                rows, seed=seed, skip_test_split=skip_test_split
+            )
+            counts, stratum_distribution, image_jobs = self._write_labels(
+                rows, splits, resolved_dir, copy_images=copy_images
+            )
+            image_copy_stats = await copy_single_class_images(
+                image_jobs,
+                max_workers=self.max_image_workers,
+                img_max_side=img_max_side,
+                copy_images=copy_images,
+            )
 
-        atomic_write_text(
-            resolved_dir / STRATUM_MAP_FILENAME,
-            json.dumps({r.item_id: r.stratum for r in rows}, indent=2, sort_keys=True),
-        )
-        data_yaml_path = resolved_dir / DATA_YAML_FILENAME
-        data_yaml_path.write_text(render_data_yaml(resolved_dir, names))
-        write_class_registry(resolved_dir, names, profile=self.profile, registry=registry_doc)
-        write_label_stats_from_disk(resolved_dir, names)
+            atomic_write_text(
+                resolved_dir / STRATUM_MAP_FILENAME,
+                json.dumps({r.item_id: r.stratum for r in rows}, indent=2, sort_keys=True),
+            )
+            data_yaml_path = resolved_dir / DATA_YAML_FILENAME
+            data_yaml_path.write_text(render_data_yaml(resolved_dir, names))
+            write_class_registry(resolved_dir, names, profile=self.profile, registry=registry_doc)
+            write_label_stats_from_disk(resolved_dir, names)
 
-        dataset_sha = await asyncio.to_thread(label_content_sha, resolved_dir, names)
-        frozen_test_sha = await asyncio.to_thread(frozen_test_sha_of, resolved_dir)
-        test_label_sha = await asyncio.to_thread(
-            label_content_sha, resolved_dir, None, truncate=16, split='test'
-        )
-        finished = datetime.now(UTC)
+            dataset_sha = await asyncio.to_thread(label_content_sha, resolved_dir, names)
+            frozen_test_sha = await asyncio.to_thread(frozen_test_sha_of, resolved_dir)
+            test_label_sha = await asyncio.to_thread(
+                label_content_sha, resolved_dir, None, truncate=16, split='test'
+            )
+            test_split = await asyncio.to_thread(
+                eval_summary, resolved_dir, names, single_class_id_map(self.profile)
+            )
+            finished = datetime.now(UTC)
 
-        manifest = {
-            'dataset_kind': self.profile.dataset_kind,
-            'version_tag': version_tag,
-            'started_at': started.isoformat(),
-            'finished_at': finished.isoformat(),
-            'exported_at': finished.isoformat(),
-            'class_count': len(names),
-            'class_name': names[0] if len(names) == 1 else '',
-            'class_names': names,
-            'class_ids': list(self.profile.class_ids),
-            'excluded_detectors': list(self.collector.excluded_detectors),
-            'box_source': self.profile.box_source,
-            'image_mode': image_mode,
-            'img_max_side': img_max_side,
-            'empty_bg_ratio': empty_bg_ratio,
-            'max_positive_images': max_positive_images,
-            'sampling_mode': sampling_mode,
-            'seed': seed,
-            'group_key': 'image_id',
-            'dedup': dedup_stats,
-            'positive_images': n_pos,
-            'background_images': n_bg,
-            'false_positive_background_images': n_hard_neg,
-            'positives_zero_warning': n_pos == 0,
-            'dataset_sha': dataset_sha,
-            'frozen_test_sha': frozen_test_sha,
-            'test_label_sha': test_label_sha,
-            'code_sha': _code_sha(),
-            'split_counts': counts.to_dict(),
-            'stratum_distribution': dict(sorted(stratum_distribution.items())),
-            'stratum_count': len(stratum_distribution),
-            'image_count': counts.train + counts.val + counts.test,
-            'image_copy': image_copy_stats,
-            **split_stats.to_manifest(self.profile.split_mode),
-            **self._source_frozen_manifest(rows, splits),
-            'dataset_export_id': str(export_id),
-        }
-        manifest_path = resolved_dir / MANIFEST_FILENAME
-        manifest_text = json.dumps(manifest, indent=2, sort_keys=True)
-        atomic_write_text(manifest_path, manifest_text)
-        # The photos the export holds (a sampled-out photo is not one; a negative frame is).
-        await self.source.record_export(
-            export_id,
-            kind='single_class',
-            class_names=names,
-            manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
-            artifact_prefix=export_key,
-            split_seed=seed,
-            photo_keys={r.photo_key for r in rows if r.photo_key is not None},
-        )
+            manifest = {
+                'dataset_kind': self.profile.dataset_kind,
+                'version_tag': version_tag,
+                'started_at': started.isoformat(),
+                'finished_at': finished.isoformat(),
+                'exported_at': finished.isoformat(),
+                'class_count': len(names),
+                'class_name': names[0] if len(names) == 1 else '',
+                'class_names': names,
+                'class_ids': list(self.profile.class_ids),
+                'eval_summary': test_split,
+                'excluded_detectors': list(self.collector.excluded_detectors),
+                'box_source': self.profile.box_source,
+                'image_mode': image_mode,
+                'img_max_side': img_max_side,
+                'empty_bg_ratio': empty_bg_ratio,
+                'max_positive_images': max_positive_images,
+                'sampling_mode': sampling_mode,
+                'seed': seed,
+                'group_key': 'image_id',
+                'dedup': dedup_stats,
+                'positive_images': n_pos,
+                'background_images': n_bg,
+                'false_positive_background_images': n_hard_neg,
+                'positives_zero_warning': n_pos == 0,
+                'dataset_sha': dataset_sha,
+                'frozen_test_sha': frozen_test_sha,
+                'test_label_sha': test_label_sha,
+                'code_sha': _code_sha(),
+                'split_counts': counts.to_dict(),
+                'stratum_distribution': dict(sorted(stratum_distribution.items())),
+                'stratum_count': len(stratum_distribution),
+                'image_count': counts.train + counts.val + counts.test,
+                'image_copy': image_copy_stats,
+                **split_stats.to_manifest(self.profile.split_mode),
+                **self._source_frozen_manifest(rows, splits),
+                'dataset_export_id': str(export_id),
+            }
+            manifest_path = resolved_dir / MANIFEST_FILENAME
+            manifest_text = json.dumps(manifest, indent=2, sort_keys=True)
+            atomic_write_text(manifest_path, manifest_text)
+            # With a bucket the finished folder is sent once, whole, manifest last; the pointer
+            # flips only after that. A local store built it in place.
+            await asyncio.to_thread(
+                publish_export, resolved_dir, export_key, replace=bool(export_name)
+            )
+            # The photos the export holds (a sampled-out photo is not one; a negative frame is).
+            await self.source.record_export(
+                export_id,
+                kind='single_class',
+                class_names=names,
+                manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
+                artifact_prefix=export_key,
+                split_seed=seed,
+                photo_keys={r.photo_key for r in rows if r.photo_key is not None},
+            )
 
-        current_symlink = export_path(self._exports_key(self.profile.current_link_name), write=True)
-        atomic_symlink_flip(current_symlink, resolved_dir)
+            await asyncio.to_thread(
+                flip_current,
+                export_store(),
+                self._exports_key(self.profile.current_link_name),
+                resolved_dir.name,
+            )
 
-        logger.info(
-            'single_class_export_done',
-            export_dir=str(resolved_dir),
-            positive_images=n_pos,
-            background_images=n_bg,
-            **counts.to_dict(),
-        )
-        return SingleClassExportResult(
-            export_dir=str(resolved_dir),
-            version_tag=version_tag,
-            dataset_sha=dataset_sha,
-            frozen_test_sha=frozen_test_sha,
-            split_counts=counts,
-            image_count=counts.train + counts.val + counts.test,
-            class_count=len(names),
-            positive_images=n_pos,
-            background_images=n_bg,
-            started_at=started.isoformat(),
-            finished_at=finished.isoformat(),
-        )
+            logger.info(
+                'single_class_export_done',
+                export_dir=str(resolved_dir),
+                positive_images=n_pos,
+                background_images=n_bg,
+                **counts.to_dict(),
+            )
+            return SingleClassExportResult(
+                export_dir=str(resolved_dir),
+                version_tag=version_tag,
+                dataset_sha=dataset_sha,
+                frozen_test_sha=frozen_test_sha,
+                split_counts=counts,
+                image_count=counts.train + counts.val + counts.test,
+                class_count=len(names),
+                positive_images=n_pos,
+                background_images=n_bg,
+                started_at=started.isoformat(),
+                finished_at=finished.isoformat(),
+            )
+        finally:
+            await asyncio.to_thread(discard_build, resolved_dir)
 
     # ------------------------------------------------------------- validation
 
@@ -467,7 +493,8 @@ class SingleClassExportService:
 
 
 def resolve_current_single_class_dir(profile: SingleClassExportProfile) -> Path:
-    """Resolve a profile's current export dir via its own ``current`` symlink.
+    """A profile's current export folder, found through its own ``current`` link (symlink or, with a
+    bucket, pointer object; see :func:`~src.services.curation.export.resolve_current_export_dir`).
 
     Scoped to the profile's own output root — never the multi-class
     export root, so the two exports can never be confused for each other.
@@ -475,8 +502,4 @@ def resolve_current_single_class_dir(profile: SingleClassExportProfile) -> Path:
     Raises:
         FileNotFoundError: this profile has never produced an export.
     """
-    current = export_path(exports_key(profile.name, profile.current_link_name))
-    if not (current.is_symlink() or current.exists()):
-        msg = f'no current export symlink for profile {profile.name!r}'
-        raise FileNotFoundError(msg)
-    return current.resolve()
+    return current_folder(exports_key(profile.name, profile.current_link_name))

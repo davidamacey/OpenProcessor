@@ -131,7 +131,9 @@ async def _query_vector(photo: Photo, box: Box | None) -> np.ndarray:
     )
     whole = np.asarray([box or (0.0, 0.0, 1.0, 1.0)], np.float64)
     try:
-        engine = await engine_inference.run(photo, plan, whole)
+        engine = await engine_inference.run(
+            photo, plan, whole, deadline_s=engine_inference.REQUEST_DEADLINE_S
+        )
         engine.require('embed_crops')
     except EngineUnavailableError as exc:
         logger.warning('search_image_engine_unavailable', error=str(exc))

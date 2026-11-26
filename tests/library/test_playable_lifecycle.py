@@ -58,8 +58,14 @@ def test_a_transcode_is_sized_from_its_duration_at_twelve_megabit() -> None:
     assert not lifecycle.refuse_size(facts(size_bytes=10 * GB, duration_s=10.0), 'transcode', GB)
 
 
-def test_the_retryable_reasons_are_the_four_a_new_attempt_can_fix() -> None:
-    assert {'job_lost', 'timeout', 'cancelled', 'out_of_space'} == lifecycle.RETRYABLE
+def test_the_retryable_reasons_are_the_five_a_new_attempt_can_fix() -> None:
+    assert {
+        'job_lost',
+        'timeout',
+        'cancelled',
+        'out_of_space',
+        'store_unavailable',
+    } == lifecycle.RETRYABLE
     assert (lifecycle.PLAYABLE_START_GRACE_S, lifecycle.PLAYABLE_RETRY_AFTER_S) == (60, 600)
 
 

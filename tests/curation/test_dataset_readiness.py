@@ -258,7 +258,7 @@ def _judge_export(
     changed: datetime | None,
 ) -> Any:
     monkeypatch.setattr(dr, 'project_tx', _no_tx)
-    monkeypatch.setattr(dr, 'read_export_manifest', lambda _dir: manifest)
+    monkeypatch.setattr(dr, 'read_export_manifest_of', lambda _dir: manifest or None)
     monkeypatch.setattr(
         'src.services.curation.export.resolve_current_export_dir', lambda: 'exports/current'
     )

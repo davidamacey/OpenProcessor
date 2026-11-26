@@ -15,6 +15,7 @@ import pytest
 from _route_helpers import api_routes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fixtures.fake_bucket import use_bucket_store
 
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation._export_models import ExportYoloRequest
@@ -286,6 +287,7 @@ def fake_export_dir(export_store: Path) -> Path:
     (export_dir / 'data.yaml').write_text('nc: 2\nnames: [car, truck]\n')
     (export_dir / 'manifest.json').write_text('{"dataset_sha": "deadbeef"}\n')
     (export_dir / 'label_stats.json').write_text('{"car": 10}\n')
+    (export_dir.parent / 'current').symlink_to(export_dir.name, target_is_directory=True)
     return export_dir
 
 
@@ -300,15 +302,11 @@ def fake_export_dir(export_store: Path) -> Path:
 )
 def test_registry_artifact_happy_path(
     app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
     fake_export_dir: Path,
     artifact: str,
     content_type: str,
 ) -> None:
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        lambda: fake_export_dir,
-    )
+    del fake_export_dir  # the folder and its `current` link
 
     response = app_client.get(f'/curation/projects/default/export/registry/{artifact}')
 
@@ -327,14 +325,11 @@ def test_registry_artifact_unknown_name_short_circuits_before_filesystem(
     app_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def _boom() -> Path:
-        msg = 'directory resolver must not be called for a non-whitelisted artifact'
+    def _boom(_artifact: str) -> str:
+        msg = 'the store must not be asked for a non-whitelisted artifact'
         raise AssertionError(msg)
 
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _boom,
-    )
+    monkeypatch.setattr('src.routers.curation.export.current_artifact_key', _boom)
 
     response = app_client.get('/curation/projects/default/export/registry/nonexistent.yaml')
 
@@ -354,14 +349,11 @@ def test_registry_artifact_path_traversal_rejected(
     monkeypatch: pytest.MonkeyPatch,
     artifact: str,
 ) -> None:
-    def _boom() -> Path:
-        msg = 'directory resolver must not be called for a path-traversal attempt'
+    def _boom(_artifact: str) -> str:
+        msg = 'the store must not be asked for a path-traversal attempt'
         raise AssertionError(msg)
 
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _boom,
-    )
+    monkeypatch.setattr('src.routers.curation.export.current_artifact_key', _boom)
 
     response = app_client.get(f'/curation/projects/default/export/registry/{artifact}')
 
@@ -369,16 +361,9 @@ def test_registry_artifact_path_traversal_rejected(
 
 
 def test_registry_artifact_no_current_export_returns_actionable_404(
-    app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
+    app_client: TestClient, export_store: Path
 ) -> None:
-    def _raise() -> Path:
-        raise FileNotFoundError
-
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        _raise,
-    )
+    del export_store  # an empty store: no export was ever made
 
     response = app_client.get('/curation/projects/default/export/registry/manifest.json')
 
@@ -389,42 +374,39 @@ def test_registry_artifact_no_current_export_returns_actionable_404(
 
 def test_registry_artifact_missing_file_in_valid_export_dir(
     app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
     export_store: Path,
 ) -> None:
     export_dir = _exports_folder(export_store) / '20260912T000000Z_v7-partial'
     export_dir.mkdir(parents=True)
     (export_dir / 'manifest.json').write_text('{}\n')
+    (export_dir.parent / 'current').symlink_to(export_dir.name, target_is_directory=True)
     # class_registry.json deliberately absent.
-
-    monkeypatch.setattr(
-        'src.routers.curation.export._resolve_current_export_dir',
-        lambda: export_dir,
-    )
 
     response = app_client.get('/curation/projects/default/export/registry/class_registry.json')
 
     assert response.status_code == 404
     assert 'class_registry.json' in response.json()['detail']
+    assert 'x-op-store-key' not in response.headers
 
 
-def test_registry_artifact_of_a_folder_outside_the_exports_is_a_404(
-    app_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-    export_store: Path,
-    tmp_path: Path,
+def test_registry_artifact_names_the_current_export_of_a_bucket_to_the_front(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The key is built from the folder's place under the project's exports: a folder anywhere else
-    has no key and is never named to the front."""
-    outside = tmp_path / 'elsewhere'
-    outside.mkdir()
-    (outside / 'manifest.json').write_text('{}\n')
-    monkeypatch.setattr('src.routers.curation.export._resolve_current_export_dir', lambda: outside)
+    """With a bucket the pointer object, not a symlink, says which export is current, and the route
+    sends no byte: the front reads the object."""
+    client, _scratch = use_bucket_store(monkeypatch, tmp_path)
+    prefix = 'projects/1/derived/exports'
+    client.objects[f'{prefix}/current.json'] = b'{"target": "20260912T000000Z"}'
+    client.objects[f'{prefix}/20260912T000000Z/manifest.json'] = b'{}'
 
     response = app_client.get('/curation/projects/default/export/registry/manifest.json')
+    assert response.status_code == 200
+    assert response.content == b''
+    assert response.headers['x-op-store-key'] == f'{prefix}/20260912T000000Z/manifest.json'
 
-    assert response.status_code == 404
-    assert 'x-op-store-key' not in response.headers
+    missing = app_client.get('/curation/projects/default/export/registry/class_registry.json')
+    assert missing.status_code == 404
+    assert 'class_registry.json' in missing.json()['detail']
 
 
 # =============================================================================

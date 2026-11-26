@@ -14,7 +14,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
-from src.services.curation.export_images import image_file_stem, yolo_line
+from src.services.curation.export_images import (
+    copy_image_jobs_from_store,
+    image_file_stem,
+    yolo_line,
+)
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
     CLASS_REGISTRY_FILENAME,
@@ -26,7 +30,6 @@ from src.services.curation.export_support import (
     ImageJob,
     _resolve_source_path,
     atomic_write_text,
-    copy_image_jobs,
     source_frozen_test_sha,
 )
 
@@ -101,6 +104,11 @@ def write_label_stats_from_disk(export_dir: Path, names: list[str]) -> None:
     )
 
 
+def single_class_id_map(profile: SingleClassExportProfile) -> dict[int, int]:
+    """Registry class id to dense label id of a single-class export: the profile's class order."""
+    return {cid: i for i, cid in enumerate(profile.class_ids)}
+
+
 def write_class_registry(
     export_dir: Path,
     names: list[str],
@@ -114,7 +122,7 @@ def write_class_registry(
     id means; reading the live registry instead would silently describe
     a different dataset once the registry moves on.
     """
-    export_id_map = {str(cid): i for i, cid in enumerate(profile.class_ids)}
+    export_id_map = {str(cid): i for cid, i in single_class_id_map(profile).items()}
     payload = {
         'version': 1,
         'exported_at': datetime.now(UTC).isoformat(),
@@ -156,7 +164,7 @@ async def copy_single_class_images(
     # letterbox offset here would silently shift every box in the dataset.
     if not copy_images:
         return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
-    return await copy_image_jobs(jobs, max_side=img_max_side, max_workers=max_workers)
+    return await copy_image_jobs_from_store(jobs, max_side=img_max_side, max_workers=max_workers)
 
 
 @dataclass

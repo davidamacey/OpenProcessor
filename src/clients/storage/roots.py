@@ -18,7 +18,7 @@ from src.domain.storage_keys import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from pathlib import Path
 
     from src.config.storage import S3StoreSettings, StorageRootPaths
@@ -149,6 +149,12 @@ class RootedStore:
         store, rel = self._route(prefix, write=True, incoming_ok=True)
         return store.delete_prefix(rel)
 
+    def list_folders(self, prefix: str) -> list[str]:
+        """The names of the immediate sub-folders of ``prefix``, on either backend."""
+        prefix = prefix.removesuffix('/')
+        store, rel = self._route(prefix)
+        return store.list_folders(rel)
+
     def delete_upload(self, key: str, project_slug: str) -> bool:
         """Remove one dataset-import or combine copy of the project being erased: exactly
         ``source/project_state/<project_slug>/uploads/<relative path>``. The one write the read-only
@@ -205,6 +211,34 @@ class RootedStore:
         if not isinstance(store, S3Store):
             raise ValueError(f'{key!r} is in a local root: use local_path, not fetch')
         store.fetch(rel, dest_file)
+
+    def put_tree(self, local_dir: Path, prefix: str, last: str | None = None) -> int:
+        """Upload a finished folder to a bucket under ``prefix`` (a key Python may write, the same
+        rule as every write); ``last`` is sent after the rest. A local root is built in place:
+        ask :meth:`remote` first."""
+        prefix = prefix.removesuffix('/')
+        store, rel = self._route(prefix, write=True)
+        if not isinstance(store, S3Store):
+            raise ValueError(f'{prefix!r} is in a local root: a folder is built in place there')
+        return store.put_tree(local_dir, rel, last)
+
+    def fetch_tree(self, prefix: str, dest_dir: Path, skip: Collection[str] = ()) -> int:
+        """Download everything under ``prefix`` of a bucket into ``dest_dir``, a folder under the
+        scratch root, leaving out the sub-folders named in ``skip``. A local root hands out a path
+        instead (``local_path``)."""
+        prefix = prefix.removesuffix('/')
+        store, rel = self._route(prefix)
+        if not isinstance(store, S3Store):
+            raise ValueError(f'{prefix!r} is in a local root: use local_path, not fetch_tree')
+        return store.fetch_tree(rel, dest_dir, skip)
+
+    def tree_size(self, prefix: str, skip: Collection[str] = ()) -> int:
+        """The bytes :meth:`fetch_tree` of ``prefix`` would download, from the bucket's listing."""
+        prefix = prefix.removesuffix('/')
+        store, rel = self._route(prefix)
+        if not isinstance(store, S3Store):
+            raise ValueError(f'{prefix!r} is in a local root: nothing is downloaded from it')
+        return store.tree_size(rel, skip)
 
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:

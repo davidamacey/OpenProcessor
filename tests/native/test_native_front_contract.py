@@ -643,7 +643,7 @@ async def test_the_api_client_retries_what_it_should_and_nothing_else(
 async def test_the_api_client_keeps_retrying_an_overload_until_the_photos_deadline(
     start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(client, 'DEADLINE_SECONDS', 0.6)
+    monkeypatch.setattr(client, 'DEADLINE_SECONDS', 1.5)  # stop_before_delay: the next wait counts
     engine = await start()
     with pytest.raises(client.EngineCallError) as err:
         await client.process(await pool(engine), script(fail='overload'), PLAN_OBJ)

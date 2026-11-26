@@ -6,11 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.services.training.preflight_checks import (
-    ExportManifestUnreadableError,
-    ingest_idle_check,
-    read_export_manifest,
-)
+from src.services.curation.export_manifest import ExportManifestUnreadableError
+from src.services.training.preflight_checks import ingest_idle_check, read_export_manifest
 
 
 if TYPE_CHECKING:

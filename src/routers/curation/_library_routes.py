@@ -36,6 +36,7 @@ LIBRARY_OPEN_ROUTES: dict[str, str] = {
     '/near_duplicates': 'near-duplicate runs and decisions: the library Duplicates screen',
     '/near_dup_profiles': 'near-duplicate profiles',
     '/ingest': 'adding photos: ingest, sources, policy, bulk runs',
+    '/uploads/direct': 'adding photos: signs the direct upload whose finish route feeds the ingest',
     '/ingest_profiles': 'the ingest detector profile',
     '/class_sources': 'the class sources of ingest',
     '/source_backfill': 'ingest source backfill',
