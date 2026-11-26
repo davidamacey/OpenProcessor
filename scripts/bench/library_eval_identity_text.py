@@ -31,7 +31,8 @@ and the matching are offline code with unit tests (``tests/scripts/test_identity
 
 Exit codes: 0 every reader passes, 1 a reader falls outside R7's interval or a registered status differs,
 2 the registered constants are inconsistent, 3 the policy was refused, 4 boxes do not match the truth,
-5 a job failed or timed out, 6 another route refused, 7 the project is missing or is a library.
+5 a job failed or timed out, 6 another route refused (its answer body is printed), 7 the project is missing or is a
+library, 8 the profile names no detector and the stack has no ready one (``_eval_api.EXIT_PRECONDITION``).
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench._eval_api import HttpApi, paged, wait_job
+from scripts.bench._eval_api import HttpApi, paged, refuse, wait_job
 from scripts.research.identity_text import score
 from scripts.research.identity_text.read_plates import photo_path
 from src.domain.region_text import normalize
@@ -66,6 +67,10 @@ EXIT_ROUTE = 6
 EXIT_PROJECT = 7
 DEFAULT_PROJECT = 'identity-text-eval'
 EVAL_NAME_SUFFIX = '_text_eval'
+# The row ``GET /models/status`` serves for the ingest detector (``src/services/training/promoted_models.py``)
+DETECTOR_FRIENDLY_NAME = 'Primary Item Proposer'
+DETECTOR_MODEL_TYPE = 'TensorRT detection'
+ERROR_BODY_CHARS = 500
 
 REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
@@ -363,15 +368,40 @@ def set_policy_raw(api: HttpApi) -> None:
     api.put('/identity_text/policy', {'mode': 'raw', 'expected_revision': current['revision']})
 
 
+def ready_detector(api: HttpApi) -> str:
+    """The name of the stack's ingest detector when Triton reports it ``ready``; refuses when there is none."""
+    ready = [
+        str(row['name'])
+        for row in api.get('/models/status')['models']
+        if row.get('kind') == 'triton'
+        and row.get('status') == 'ready'
+        and row.get('friendly_name') == DETECTOR_FRIENDLY_NAME
+        and row.get('model_type') == DETECTOR_MODEL_TYPE
+    ]
+    if not ready:
+        refuse(
+            'the profile names no detector and the stack reports no ready detector, so it can never '
+            'produce a box and the product refuses it (no_candidate_source): start a detector or the '
+            'segmenter (OP_SEGMENTER_URL)'
+        )
+    return ready[0]
+
+
 def save_profile(api: HttpApi, profile: dict[str, Any], recogniser: dict[str, Any]) -> None:
     """Save the profile with ``identity_text`` on and the recogniser of one reader, and activate it.
     Each reader is its own profile revision: ``text_recognizer`` is a profile field, not a request.
+    A file with no ``detector_model`` is segmenter-only, and a stack without a segmenter refuses it (422
+    ``no_candidate_source``: it could never produce a box). The evaluation imports the rectangles and
+    never detects, so the stack's ready detector is named as the candidate source: R7's readers were
+    measured on hand-made boxes too, and the text read does not depend on which leg found the box.
     The name is the file's plus ``EVAL_NAME_SUFFIX``: the example files under ``examples/region_profiles/``
     are also the read-only templates of their name (revision ``null``), which no route overwrites."""
     name = f'{profile["name"]}{EVAL_NAME_SUFFIX}'
     body = {k: v for k, v in profile.items() if k != 'name' and not k.startswith('_')}
     body.update(recogniser)
     body['identity_text'] = True
+    if not body.get('detector_model'):
+        body['detector_model'] = ready_detector(api)
     try:
         doc = api.post('/region_profiles', {'name': name, 'description': '', 'body': body})
     except httpx.HTTPStatusError as exc:
@@ -539,6 +569,13 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def error_line(exc: httpx.HTTPError) -> str:
+    """The error text, with the refusing route's answer body when there is one (its reason codes)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f'{exc}: {exc.response.text[:ERROR_BODY_CHARS]}'
+    return str(exc)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -561,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return EXIT_JOB
     except httpx.HTTPError as exc:
-        print(str(exc), file=sys.stderr)
+        print(error_line(exc), file=sys.stderr)
         return EXIT_ROUTE
     if args.out:
         score.write_aggregates(args.out, report)

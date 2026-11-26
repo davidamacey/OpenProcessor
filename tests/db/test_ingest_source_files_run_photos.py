@@ -74,17 +74,18 @@ def world(pg: PgDatabase):
         )
         conn.execute('ANALYZE photos')
     with project_session(pg.engine('app'), project) as session:
-        repo.mark_done(session, source, job, [('f1', str(ours[1]))])
+        # the image id of a done row is the wire form the batch answer carries, as the runner writes it
+        repo.mark_done(session, source, job, [('f1', ours[1].hex)])
     return project, source, ours, other
 
 
 def test_it_names_the_photos_the_run_stored_and_no_row_has_settled(pg, world) -> None:
     project, source, ours, other = world
-    asked = [str(i) for i in (*ours, other, uuid.uuid4())]
+    asked = [i.hex for i in (*ours, other, uuid.uuid4())]
     with project_session(pg.engine('app'), project) as session:
         found = repo.stored_by_run_unsettled(session, source, project, RUN, asked)
     # the second is settled by f1, `other` belongs to another run, the last is no photo
-    assert found == {str(ours[0]), str(ours[2])}
+    assert found == {ours[0].hex, ours[2].hex}
 
 
 def test_it_asks_nothing_for_no_ids(pg, world) -> None:
@@ -103,7 +104,7 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_inde
             row[0]
             for row in conn.execute(
                 'EXPLAIN ' + statement,
-                {'project': project, 'source': source, 'run': RUN, 'ids': [str(i) for i in ours]},
+                {'project': project, 'source': source, 'run': RUN, 'ids': [i.hex for i in ours]},
             ).fetchall()
         )
     assert 'uq_photos_image_id' in plan, plan

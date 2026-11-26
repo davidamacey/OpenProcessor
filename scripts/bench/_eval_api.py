@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 import httpx
 
@@ -20,7 +21,12 @@ if TYPE_CHECKING:
 API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
+EXIT_PRECONDITION = (
+    8  # a state the test needs is missing: distinct from every bar and route exit of the tools
+)
 JOB_POLL_SECONDS = 2.0
+HTTP_CONFLICT = 409
+BUSY_RETRY_SECONDS = 5.0
 MAX_PAGES = 500  # a list longer than this many pages stops the run
 HTTP_UNAVAILABLE = 503
 RETRIES_503 = 5  # sends again after a 503 with Retry-After
@@ -133,7 +139,9 @@ def write_exif_time(path: Path, taken: str) -> None:
     """Write ``EXIF:DateTimeOriginal`` (``YYYY:MM:DD HH:MM:SS``) into the file at ``path`` (PyExifTool ``set_tags``).
 
     A file whose EXIF ExifTool refuses (a corrupt IFD0) has its metadata rebuilt the documented way,
-    https://exiftool.org/faq.html#Q20, and the time is written again; a file that still fails raises
+    https://exiftool.org/faq.html#Q20, and the time is written again with ``-m`` (ignore minor errors,
+    https://exiftool.org/exiftool_pod.html#m--ignoreMinorErrors: a maker-note entry of a bad format is a
+    minor error that otherwise stops both the rebuild and the write); a file that still fails raises
     ``RuntimeError`` naming it (a photo is never skipped, which would change the test set).
     """
     from exiftool import ExifToolHelper
@@ -150,10 +158,10 @@ def write_exif_time(path: Path, taken: str) -> None:
         try:
             # FAQ 20: exiftool -all= -tagsfromfile @ -all:all -unsafe -icc_profile bad.jpg
             et.execute(
-                '-all=', '-tagsfromfile', '@', '-all:all', '-unsafe', '-icc_profile',
+                '-m', '-all=', '-tagsfromfile', '@', '-all:all', '-unsafe', '-icc_profile',
                 '-overwrite_original', str(path),
             )  # fmt: skip
-            et.set_tags(str(path), tags, params=params)
+            et.set_tags(str(path), tags, params=['-m', *params])
         except ExifToolExecuteError as exc:
             raise RuntimeError(
                 f'cannot write a capture time into {path}: ExifTool fails even after the '
@@ -164,7 +172,8 @@ def write_exif_time(path: Path, taken: str) -> None:
 def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> list[dict[str, str]]:
     """Ingest every photo with no ``image_id`` from ``root`` (a path the API can read); sets ``image_id``.
 
-    A photo the API refuses or cannot be reached for does not stop the run: it gets ``ingest_error`` and
+    A ``duplicate`` answer that names a stored photo counts as stored (its id is taken). A photo the
+    API refuses or cannot be reached for does not stop the run: it gets ``ingest_error`` and
     is returned as ``{'file', 'reason'}``; the caller reports the count (``ingest_failure_lines``). A later
     call retries only the photos that still have no ``image_id``.
     """
@@ -179,7 +188,10 @@ def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> li
         except httpx.TransportError as exc:
             reason = f'{type(exc).__name__}: {exc}'
         else:
-            if body.get('status') == 'success':
+            # a duplicate names the photo the library already holds (a re-run on a kept library)
+            if body.get('status') == 'success' or (
+                body.get('status') == 'duplicate' and body.get('image_id')
+            ):
                 p['image_id'] = body['image_id']
                 p.pop('ingest_error', None)
                 continue
@@ -216,6 +228,43 @@ def wait_job(api: Api, job_id: str, timeout: float) -> str:
             return str(status)
         time.sleep(JOB_POLL_SECONDS)
     raise SystemExit(f'job did not finish within {timeout:.0f} s')
+
+
+def refuse(message: str) -> NoReturn:
+    """Stop the run: the missing precondition in one sentence on stderr, exit ``EXIT_PRECONDITION``."""
+    print(message, file=sys.stderr)
+    raise SystemExit(EXIT_PRECONDITION)
+
+
+def group_people(api: Api, timeout: float) -> None:
+    """Run a full people-grouping run of the library and wait for it (``POST {L}/people/grouping/runs``).
+
+    The product groups faces into people by itself only after a bulk photo run or once 2,000 faces wait
+    (``src/services/library/people/chain.py``); a test that looks a person up straight after ingesting
+    one photo at a time must group first. A ``409 job_busy`` (a grouping or assignment job runs) is
+    waited out, then the run is started; the whole wait is bounded by ``timeout``.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            ref = api.post('/library/people/grouping/runs', {'mode': 'full'})
+            break
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != HTTP_CONFLICT or time.monotonic() >= deadline:
+                raise
+            time.sleep(BUSY_RETRY_SECONDS)
+    status = wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
+    if status != 'completed':
+        refuse(f'the full people-grouping run ended {status}: no person can be looked up')
+
+
+def require_persons(missing: int) -> None:
+    """Refuse when ``missing`` excluded identities have no person: their exclusion would be void."""
+    if missing:
+        refuse(
+            f'{missing} excluded identities have no person in the library after a full grouping run: '
+            'the exclusion would be void, so nothing is scored'
+        )
 
 
 def paged(

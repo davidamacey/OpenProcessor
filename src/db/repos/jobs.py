@@ -407,6 +407,46 @@ def checkpoint(
     return _control(row)
 
 
+# The totals of a run that settles several batches at once: each statement adds its delta to what the
+# row holds when it runs (one count per key; ``decode_routes`` one per route, the routes of both sides
+# kept), so no settlement overwrites another's. A key the checkpoint holds and the delta does not name
+# is kept as it is.
+_CHECKPOINT_ADD = text(
+    """
+    UPDATE jobs SET checkpoint = coalesce(checkpoint, '{}'::jsonb)
+      || coalesce((
+           SELECT jsonb_object_agg(
+                    d.key, coalesce((jobs.checkpoint ->> d.key)::bigint, 0) + d.value::bigint)
+           FROM jsonb_each_text(CAST(:delta AS jsonb) - 'decode_routes') d), '{}'::jsonb)
+      || jsonb_build_object('decode_routes', coalesce((
+           SELECT jsonb_object_agg(
+                    k.route,
+                    coalesce((jobs.checkpoint -> 'decode_routes' ->> k.route)::bigint, 0)
+                    + coalesce((CAST(:delta AS jsonb) -> 'decode_routes' ->> k.route)::bigint, 0))
+           FROM (SELECT jsonb_object_keys(
+                          coalesce(jobs.checkpoint -> 'decode_routes', '{}'::jsonb)) AS route
+                 UNION
+                 SELECT jsonb_object_keys(
+                          coalesce(CAST(:delta AS jsonb) -> 'decode_routes', '{}'::jsonb))) k
+         ), '{}'::jsonb))
+    WHERE id = :id AND fencing_token = :token AND status IN ('running', 'cancelling')
+    RETURNING status, cancel_requested_at IS NOT NULL AS cancel_requested,
+        pause_requested_at IS NOT NULL AS pause_requested, pause_reason
+    """
+)
+
+
+def checkpoint_add(
+    session: Session, job_id: uuid.UUID, token: int, delta: Mapping[str, Any]
+) -> Control | None:
+    """Fenced add to the resume cursor: every number of ``delta`` is added to the one the cursor
+    holds (``decode_routes``, a mapping of numbers, per route). ``None``: ``Lost``."""
+    row = session.execute(
+        _CHECKPOINT_ADD, {'id': job_id, 'token': token, 'delta': _json(delta)}
+    ).first()
+    return _control(row)
+
+
 def request_pause(session: Session, job_id: uuid.UUID, token: int, reason: str) -> bool:
     """The handler asks for its own pause (``audit``, ``budget``...). ``False``: ``Lost``."""
     row = session.execute(

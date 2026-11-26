@@ -6,6 +6,7 @@ import csv
 import json
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -68,6 +69,22 @@ def _commons(root: Path, authors: int, per_author: int) -> None:
     (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
 
 
+def _commons_shaped_like_the_public_set(root: Path) -> None:
+    """Author sizes as in the public Commons face set: a few with 30 photos or more, many with 8 to 12.
+
+    Identities are shared across authors, so half of them can be held out.
+    """
+    sizes = [34] * 40 + [20] * 20 + [12] * 40 + [8] * 50
+    rows = []
+    (root / 'images').mkdir(parents=True)
+    for a, size in enumerate(sizes):
+        for i in range(size):
+            rel = f'images/a{a}_{i}.jpg'
+            (root / rel).write_bytes(b'x')
+            rows.append({'author': f'author {a}', 'identity': f'id{(a + i) % 60}', 'path': rel})
+    (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+
+
 def _utility(root: Path, n: int) -> None:
     (root / 'images').mkdir(parents=True)
     with (root / 'labels.csv').open('w', newline='') as h:
@@ -91,8 +108,11 @@ def test_series_are_one_author_and_authors_without_name_or_size_are_left_out(
 
 
 def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(
+        mem, 'MIN_MEMORY_PHOTOS', 0
+    )  # two series are far below the registered sample
     _commons(tmp_path / 'c', 2, 10)
     _utility(tmp_path / 'u', 6)
     written: dict[str, str] = {}
@@ -118,6 +138,67 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
     assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 2
 
 
+def test_the_series_are_the_authors_with_the_most_photos(tmp_path: Path) -> None:
+    _commons_shaped_like_the_public_set(tmp_path)
+    series = mem.series_by_author(mem.read_labels(tmp_path / 'labels.jsonl'), 50, 0)
+    assert [len(s) for s in series] == [mem.MAX_SERIES_PHOTOS] * 40 + [20] * 10
+
+
+def test_the_default_library_can_place_the_registered_sample_with_meanings_on_and_off(
+    tmp_path: Path,
+) -> None:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _utility(tmp_path / 'u', 400)
+    plan = mem.plan_library(
+        mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
+        mem.utility_paths(tmp_path / 'u'),
+        mem.DEFAULT_SERIES,
+        0,
+    )
+    reach = mem.predictions(plan)
+    assert reach['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
+    assert reach['meanings_off'] >= mem.MIN_MEMORY_PHOTOS
+    held_out = [p for p in plan if p['excluded']]
+    utility = [p for p in plan if p['kind'] == 'utility']
+    assert held_out
+    assert len(utility) == 400
+    assert {p['series'] for p in held_out} == {p['series'] for p in plan}  # inside every window
+    assert {p['series'] for p in utility} == {p['series'] for p in plan}
+
+
+def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commons(tmp_path / 'c', 20, 10)  # 200 face photos
+    _utility(tmp_path / 'u', 30)
+    work = tmp_path / 'w'
+    with pytest.raises(mem.SampleTooSmallError, match='registered sample needs 500'):
+        mem.prepare(tmp_path / 'c', tmp_path / 'u', work, 20, 0, lambda p, t: None)
+    assert not work.exists()
+    code = mem.main(
+        ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
+         '--work', str(work), '--series', '20']
+    )  # fmt: skip
+    assert code == ea.EXIT_TOO_FEW
+    assert 'not prepared' in capsys.readouterr().out
+    assert not work.exists()
+
+
+def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
+    tmp_path: Path,
+) -> None:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    _utility(tmp_path / 'u', 400)
+    manifest = mem.prepare(
+        tmp_path / 'c', tmp_path / 'u', tmp_path / 'w', mem.DEFAULT_SERIES, 0, lambda p, t: None
+    )
+    assert manifest['series'] == mem.DEFAULT_SERIES
+    assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == mem.DEFAULT_SERIES
+    line = mem.prediction_line(manifest['photos'])
+    assert line.startswith('predicted placement in period memories: {"meanings_on": ')
+    assert mem.predictions(manifest['photos'])['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
+
+
 class Library:
     """A fake API: memories hold the given photos; ``details`` maps image id to its detail."""
 
@@ -129,8 +210,17 @@ class Library:
     ) -> None:
         self.memories, self.details, self.meanings = memories, details, meanings
         self.posts: list[tuple[str, dict[str, Any]]] = []
+        self.puts: list[tuple[str, dict[str, Any]]] = []
+        self.profile: dict[str, Any] | None = None
 
     def get(self, path: str, **params: Any) -> Any:
+        if path == '/memories_profiles/default':
+            if self.profile is None:
+                request = httpx.Request('GET', 'http://stack' + path)
+                raise httpx.HTTPStatusError(
+                    'not found', request=request, response=httpx.Response(404, request=request)
+                )
+            return self.profile
         if path == '/library/memories':
             cards = [{'memory_id': m, 'kind': 'trip', 'title': m} for m in self.memories]
             return {'memories': cards, 'next_cursor': None}
@@ -140,6 +230,8 @@ class Library:
                 'chapters': [{'photos': [{'image_id': i} for i in ids]}],
                 'title_source': 'template',
             }
+        if path.startswith('/jobs/'):
+            return {'status': 'completed'}
         if path == '/library/meanings/status':
             return {'state': self.meanings}
         if path.startswith('/library/photos/'):
@@ -149,6 +241,10 @@ class Library:
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.posts.append((path, body))
         return {'sweep_job_id': None, 'id': 'j'}
+
+    def put(self, path: str, body: dict[str, Any]) -> Any:
+        self.puts.append((path, body))
+        return {}
 
 
 def _photos(n_face: int, n_util: int, excluded: int = 0) -> list[dict[str, Any]]:
@@ -168,59 +264,150 @@ def _clean(n: int) -> dict[str, list[str]]:
 
 def test_a_clean_library_passes_both_leak_rows() -> None:
     photos = _photos(600, 120)
-    result, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    result, code = mem.score(Library(_clean(6), {}), photos, set())
     assert code == 0
     assert [r['verdict'] for r in result['bars']] == ['pass', 'pass']
 
 
 def test_a_seeded_excluded_photo_in_a_memory_fails() -> None:
     photos = _photos(600, 120, excluded=1)
-    _, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    _, code = mem.score(Library(_clean(6), {}), photos, set())
     assert code == 1
 
 
 def test_a_face_of_an_excluded_person_or_a_covering_rule_fails() -> None:
     photos = _photos(600, 120)
     face = {'f3': {'faces': [{'person_id': 'p1'}], 'excluded_by': []}}
-    assert mem.score(Library(_clean(6), face), photos, {'p1'}, 0)[1] == 1
+    assert mem.score(Library(_clean(6), face), photos, {'p1'})[1] == 1
     rule = {'f3': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]}}
-    assert mem.score(Library(_clean(6), rule), photos, set(), 0)[1] == 1
+    assert mem.score(Library(_clean(6), rule), photos, set())[1] == 1
 
 
 def test_a_utility_photo_in_a_memory_fails_only_the_utility_row() -> None:
     memories = _clean(6)
     memories['m0'][0] = 'u5'
-    result, code = mem.score(Library(memories, {}), _photos(600, 120), set(), 0)
+    result, code = mem.score(Library(memories, {}), _photos(600, 120), set())
     assert code == 1
     assert [r['verdict'] for r in result['bars']] == ['pass', 'fail']
 
 
 def test_meanings_off_or_too_few_utility_photos_is_not_measured_and_does_not_fail() -> None:
-    result, code = mem.score(Library(_clean(6), {}, meanings='off'), _photos(600, 120), set(), 0)
+    result, code = mem.score(Library(_clean(6), {}, meanings='off'), _photos(600, 120), set())
     assert code == 0
     assert result['bars'][1]['reason'] == 'meanings off'
-    result, code = mem.score(Library(_clean(6), {}), _photos(600, 99), set(), 0)
+    result, code = mem.score(Library(_clean(6), {}), _photos(600, 99), set())
     assert code == 0
     assert 'fewer than 100' in result['bars'][1]['reason']
 
 
 def test_too_few_photos_in_memories_exits_3() -> None:
-    _, code = mem.score(Library({'m': ['f1', 'f2']}, {}), _photos(600, 120), set(), 0)
+    _, code = mem.score(Library({'m': ['f1', 'f2']}, {}), _photos(600, 120), set())
     assert code == 3
 
 
 def test_exclusion_posts_the_person_wire_subject() -> None:
     api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
     photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
-    persons, none = mem.exclude(api, photos, 1.0)
+    persons = mem.exclude(api, photos, 1.0)
     assert persons == {'p9'}
-    assert none == 0
     assert api.posts == [
         (
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': 'p9'}, 'level': 'block'},
         )
     ]
+
+
+def test_an_excluded_identity_with_no_person_refuses_before_any_rule_is_written() -> None:
+    api = Library({}, {'f0': {'people': []}})
+    photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
+    with pytest.raises(SystemExit) as stopped:
+        mem.exclude(api, photos, 1.0)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.posts == []
+
+
+def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no_person(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / 'manifest.json').write_text(
+        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]})
+    )
+    api = Library({}, {'f0': {'people': []}})
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.posts == [('/library/people/grouping/runs', {'mode': 'full'})]
+
+
+def _library_manifest(series: int, per_series: int = 10) -> list[dict[str, Any]]:
+    """``per_series`` face photos and as many utility photos in each of ``series`` series."""
+    return [
+        {'series': k, 'kind': kind, 'excluded': False, 'identity': None}
+        for k in range(series)
+        for kind in ('face', 'utility')
+        for _ in range(per_series)
+    ]
+
+
+def test_months_count_the_eligible_photos_and_meanings_on_leave_the_utility_photos_out() -> None:
+    photos = _library_manifest(40)
+    off = mem.capture_months(photos, False)
+    on = mem.capture_months(photos, True)
+    assert sum(off.values()) == 800
+    assert sum(on.values()) == 400
+    assert sorted(off)[:2] == ['2019:02', '2019:03']
+    assert len(off) == 5  # 40 series of 3 days from 25 February: February to June
+    photos[0]['excluded'] = True
+    assert sum(mem.capture_months(photos, False).values()) == 799
+
+
+def test_the_profile_gives_each_memory_the_least_that_reaches_the_sample() -> None:
+    photos = _library_manifest(40, per_series=15)  # 1200 photos, 3 full months of about 300
+    numbers, reach = mem.profile_numbers(photos, False)
+    k = numbers['selection']['photos']
+    assert reach >= mem.MIN_MEMORY_PHOTOS
+    assert numbers['surfacing'] == {'max_new_per_day': mem.PROFILE_MAX_NEW_PER_DAY}
+    assert numbers['period_max_suggested'] == mem.PROFILE_MAX_PERIODS
+    assert mem.placed(k - 1, [300, 300, 300]) < mem.MIN_MEMORY_PHOTOS
+    assert 24 <= k <= 200
+
+
+def test_a_library_that_cannot_reach_the_sample_gets_the_ceiling_and_its_real_reach() -> None:
+    numbers, reach = mem.profile_numbers(_library_manifest(40, per_series=3), True)
+    assert numbers['selection']['photos'] == mem.PROFILE_MAX_PHOTOS
+    assert reach < mem.MIN_MEMORY_PHOTOS
+
+
+def test_the_profile_is_created_when_none_is_saved_and_laid_over_a_saved_one() -> None:
+    api = Library({}, {})
+    numbers = {'surfacing': {'max_new_per_day': 20}, 'selection': {'photos': 99}}
+    mem.set_memories_profile(api, numbers)
+    assert api.puts[0][0] == '/memories_profiles/default'
+    assert api.puts[0][1]['expected_revision'] is None
+    assert api.puts[0][1]['body'] == numbers
+    api.profile = {'revision': 4, 'body': {'surfacing': {'shown_days': 9}, 'weights': {'size': 2}}}
+    mem.set_memories_profile(api, numbers)
+    saved = api.puts[1][1]
+    assert saved['expected_revision'] == 4
+    assert saved['body']['surfacing'] == {'shown_days': 9, 'max_new_per_day': 20}
+    assert saved['body']['weights'] == {'size': 2}
+
+
+def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(tmp_path: Path) -> None:
+    (tmp_path / 'manifest.json').write_text(
+        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True,
+                                'series': 0, 'kind': 'face'}]})
+    )  # fmt: skip
+    api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
+    assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
+    assert [path for path, _ in api.posts] == [
+        '/library/people/grouping/runs',
+        '/library/exclusions',
+        '/library/events/rebuild',
+        '/library/memories/build',
+    ]
+    assert [path for path, _ in api.puts] == ['/memories_profiles/default']
 
 
 def _ratings(

@@ -1,0 +1,2 @@
+# Lane FX-C5HARN (chapter 5): the exclusion eval refuses instead of scoring when an excluded identity has no person.
+tests/scripts/test_exclusion_eval.py::test_an_identity_with_no_person_counts_as_missed_and_apart	gone: an identity with no person now refuses the run (exit 8); tests/scripts/test_exclusion_eval.py::test_an_identity_with_no_person_refuses_before_any_rule_is_written pins it

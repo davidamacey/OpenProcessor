@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Measure the utility meanings (screenshot, document, receipt, whiteboard, slide) on a library of public photos.
+
+Why: memories must keep utility photos out, and the shipped phrases recognise only part of a public
+utility set (measured 2026-11-26). Phrases and thresholds come from a measurement on held-out photos, not
+from a guess. The rule is the repo's (``utility_rule.py``): the threshold is the lowest cosine whose hits
+have a precision of at least 0.90; the photos are split by photo, seeded, into a tuning half (judge the
+phrases there) and a held-out half (the reported threshold, recall and precision come from there); every
+rate has a Wilson 95 % interval.
+
+Two steps. First a truth file (photo id, class labels, set) for the library project; then the score.
+
+    # truth from the meanings bench's library.json (COCO val2017 + utility photos, ``library_eval_meanings.py --ingest``)
+    python -I scripts/bench/library_eval_utility.py truth --utility <utility_photos dir> \
+        --library <work>/library.json --out truth.json
+    # truth from the memories library's manifest.json (portraits + utility photos)
+    python -I scripts/bench/library_eval_utility.py truth --utility <utility_photos dir> \
+        --memories-manifest <work>/manifest.json --out truth.json
+
+    python -I scripts/bench/library_eval_utility.py score --api http://127.0.0.1:4703 --project <slug> \
+        --truth truth.json --profile now=examples/meanings/default.json \
+        --profile cand=examples/meanings/candidates/utility.json [--seed N] [--out report.json] \
+        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]]
+
+The cosines are the ones the product serves: every phrase is sent once to ``GET {L}/library/search?q=<phrase>``
+(the library's own text tower against the stored frame vectors; no route serves the stored vectors
+themselves, and ``/embed/text`` is another model), ``collapse_stacks=false``, ``limit=500``. A photo the
+search does not serve is below the search floor and counts as no hit; a list that reaches the depth bound
+(500) hides lower scores, so no threshold at or below that phrase's lowest served score can be judged
+(``at_depth_bound`` in the report, and ``cut_at`` per phrase). Served photos that are not in the truth file
+are ignored and counted (``ignored_hits``).
+
+``--profile NAME=FILE`` is a variant of the phrases: a meaning-set document (the utility meanings of
+``examples/meanings/default.json``) or a candidate file ``{"meanings": {"<name>": {"phrases": [...],
+"flagged": {"<group>": [...]}}}}``. A flagged group is a set of phrases that needs an owner call: the
+profile is measured without it (``NAME``) and with each group added (``NAME+<group>``).
+
+The Open Images "Whiteboard" class is noisy (a room with people and a board behind them). A vision check
+writes ``verified.json``, a JSON list of the ``file`` values (the ``path`` of ``labels.csv``, as in the truth
+file) that really are whiteboard photos; every other photo labelled Whiteboard loses that label. Its other
+labels stay; a photo left with no label is dropped from the evaluation (``--unverified-whiteboards drop``,
+the default) or becomes a negative photo (``negative``, which charges room scenes to the phrases). A file
+that is not a labelled whiteboard of the truth file stops the run. The report's ``whiteboard_truth`` counts them.
+
+Truth file: ``{"schema": "utility-truth/1", "photos": [{"image_id", "file", "set", "classes"}]}``; ``classes``
+are of ``screenshot, document, receipt, whiteboard`` (empty: a negative photo). The report (JSON, schema
+``utility-eval/1``) holds per variant the ``union`` of the five meanings and every ``meanings`` entry:
+``tuning``, ``heldout`` and ``heldout_at_tuning_threshold`` blocks with ``threshold``, ``n_positive``,
+``n_negative``, ``hits``, ``recall`` and ``precision`` (each ``k``, ``n``, ``rate``, ``low95``, ``high95``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench import utility_rule as ur
+from scripts.bench._eval_api import HttpApi, Reader, paged
+
+
+SEARCH_DEPTH = 500  # ``src.services.library.search.SEARCH_DEPTH``: a test pins the two together
+TRUTH_SCHEMA = 'utility-truth/1'
+REPORT_SCHEMA = 'utility-eval/1'
+
+
+class EvalInputError(Exception):
+    """A truth, profile or label file is unusable; the message names what to fix."""
+
+
+# ------------------------------------------------------------------ truth
+
+
+def utility_classes(root: Path) -> dict[str, frozenset[str]]:
+    """Path under ``root`` to the classes of ``root/labels.csv`` (lower case); a photo with two classes lists both."""
+    found: dict[str, set[str]] = {}
+    with (root / 'labels.csv').open(newline='') as handle:
+        for row in csv.DictReader(handle):
+            found.setdefault(row['path'], set()).add(row['class'].lower())
+    return {path: frozenset(classes) for path, classes in found.items()}
+
+
+def _require_id(entry: dict[str, Any]) -> str:
+    if not entry.get('image_id'):
+        raise EvalInputError(f'{entry.get("file")}: no image_id (ingest the library first)')
+    return str(entry['image_id'])
+
+
+def truth_from_library(
+    library: dict[str, Any], classes: dict[str, frozenset[str]]
+) -> list[ur.Photo]:
+    """Photos of a meanings-bench ``library.json``: the ``utility`` set is labelled, every other set is negative."""
+    photos = []
+    for entry in library['photos']:
+        file = str(entry['file'])
+        if entry['set'] == 'utility':
+            if file not in classes:
+                raise EvalInputError(f'{file}: utility photo with no row in labels.csv')
+            photos.append(ur.Photo(_require_id(entry), file, 'utility', classes[file]))
+        else:
+            photos.append(ur.Photo(_require_id(entry), file, str(entry['set']), frozenset()))
+    return photos
+
+
+def truth_from_memories(
+    manifest: dict[str, Any], utility: list[str], classes: dict[str, frozenset[str]]
+) -> list[ur.Photo]:
+    """Photos of a memories-bench ``manifest.json``: portraits are negative; the utility copy of series ``k``,
+    ``j``-th in manifest order, is ``utility[k + j * series]`` (``plan_library``: ``utility[k::series]``)."""
+    series = int(manifest['series'])
+    seen: dict[int, int] = {}
+    photos = []
+    for entry in manifest['photos']:
+        if entry['kind'] != 'utility':
+            photos.append(ur.Photo(_require_id(entry), str(entry['file']), 'portrait', frozenset()))
+            continue
+        k = int(entry['series'])
+        index = k + seen.get(k, 0) * series
+        seen[k] = seen.get(k, 0) + 1
+        if index >= len(utility):
+            raise EvalInputError(
+                f'series {k} holds more utility photos than the label list gives it'
+            )
+        path = utility[index]
+        photos.append(ur.Photo(_require_id(entry), path, 'utility', classes.get(path, frozenset())))
+    for k, count in seen.items():
+        if count != len(utility[k::series]):
+            raise EvalInputError(
+                f'series {k} has {count} utility photos, the label list gives it {len(utility[k::series])}: '
+                'the manifest is not from this utility folder'
+            )
+    return photos
+
+
+def write_truth(path: Path, photos: list[ur.Photo]) -> None:
+    rows = [
+        {'image_id': p.image_id, 'file': p.file, 'set': p.set, 'classes': sorted(p.classes)}
+        for p in photos
+    ]
+    path.write_text(json.dumps({'schema': TRUTH_SCHEMA, 'photos': rows}))
+
+
+def load_truth(path: Path) -> list[ur.Photo]:
+    doc = json.loads(path.read_text())
+    if doc.get('schema') != TRUTH_SCHEMA:
+        raise EvalInputError(f'{path}: not a {TRUTH_SCHEMA} file')
+    photos: list[ur.Photo] = []
+    seen: set[str] = set()
+    for row in doc['photos']:
+        unknown = set(row['classes']) - set(ur.UTILITY_CLASSES)
+        if unknown:
+            raise EvalInputError(f'{path}: unknown class {sorted(unknown)} of {row["image_id"]}')
+        if row['image_id'] in seen:
+            raise EvalInputError(f'{path}: photo {row["image_id"]} is listed twice')
+        seen.add(row['image_id'])
+        photos.append(ur.Photo(row['image_id'], row['file'], row['set'], frozenset(row['classes'])))
+    return photos
+
+
+def load_verified(path: Path) -> set[str]:
+    """The files of a verified-whiteboard file: a JSON list of strings."""
+    doc = json.loads(path.read_text())
+    if not isinstance(doc, list) or not all(isinstance(f, str) for f in doc):
+        raise EvalInputError(f'{path}: expected a JSON list of photo files')
+    return set(doc)
+
+
+def apply_verified_whiteboards(
+    photos: list[ur.Photo], verified: set[str], policy: str
+) -> tuple[list[ur.Photo], dict[str, Any]]:
+    """Drop the Whiteboard label from every labelled whiteboard whose file is not in ``verified``.
+
+    A photo left with no class is removed (``drop``) or kept as a negative (``negative``).
+    """
+    labelled = {p.file for p in photos if 'whiteboard' in p.classes}
+    unknown = sorted(verified - labelled)
+    if unknown:
+        raise EvalInputError(
+            f'verified whiteboards that are not a photo labelled Whiteboard in the truth file: {unknown[:5]}'
+        )
+    kept: list[ur.Photo] = []
+    for p in photos:
+        if 'whiteboard' not in p.classes or p.file in verified:
+            kept.append(p)
+            continue
+        rest = p.classes - {'whiteboard'}
+        if rest or policy == 'negative':
+            kept.append(ur.Photo(p.image_id, p.file, p.set, rest))
+    summary = {
+        'labelled': len(labelled),
+        'verified': len(verified),
+        'unverified': len(labelled) - len(verified),
+        'policy': policy,
+    }
+    return kept, summary
+
+
+# ------------------------------------------------------------------ profiles
+
+
+@dataclass(frozen=True)
+class Variant:
+    """One set of phrases to measure: its name and the phrases of each utility meaning."""
+
+    name: str
+    phrases: dict[str, list[str]]
+
+
+def _phrase_list(name: str, value: Any) -> list[str]:
+    if not isinstance(value, list) or not value or not all(isinstance(p, str) and p for p in value):
+        raise EvalInputError(f'{name}: phrases must be a non-empty list of non-empty strings')
+    return list(value)
+
+
+def load_profile(path: Path) -> dict[str, dict[str, Any]]:
+    """Meaning name to ``{"phrases": [...], "flagged": {group: [...]}}`` of a meaning-set document or a candidate file."""
+    doc = json.loads(path.read_text())
+    meanings = doc.get('meanings')
+    if isinstance(meanings, list):
+        return {
+            m['name']: {'phrases': _phrase_list(m['name'], m['phrases']), 'flagged': {}}
+            for m in meanings
+            if m['kind'] == 'utility'
+        }
+    if not isinstance(meanings, dict) or not meanings:
+        raise EvalInputError(f'{path}: no "meanings"')
+    return {
+        name: {
+            'phrases': _phrase_list(name, entry.get('phrases')),
+            'flagged': {
+                group: _phrase_list(f'{name}.{group}', words)
+                for group, words in entry.get('flagged', {}).items()
+            },
+        }
+        for name, entry in meanings.items()
+    }
+
+
+def variants_of(name: str, profile: dict[str, dict[str, Any]]) -> list[Variant]:
+    """The profile without its flagged groups, then with each flagged group added (``name+group``)."""
+    base = {m: list(e['phrases']) for m, e in profile.items()}
+    out = [Variant(name, base)]
+    for group in sorted({g for e in profile.values() for g in e['flagged']}):
+        extended = {m: base[m] + list(profile[m]['flagged'].get(group, [])) for m in base}
+        out.append(Variant(f'{name}+{group}', extended))
+    return out
+
+
+# ------------------------------------------------------------------ scores from the API
+
+
+def collect(
+    api: Reader, phrases: list[str]
+) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
+    """Per phrase the served cosine of each photo, and the lowest served cosine of every phrase whose list was cut."""
+    scores: dict[str, dict[str, float]] = {}
+    cuts: dict[str, float] = {}
+    for phrase in phrases:
+        hits = {
+            t['image_id']: float(t['score'])
+            for t in paged(
+                api,
+                '/library/search',
+                'photos',
+                limit=SEARCH_DEPTH,
+                q=phrase,
+                collapse_stacks=False,
+            )
+            if t['score'] > 0  # a zero is a photo of the words list, not a cosine
+        }
+        scores[phrase] = hits
+        if len(hits) >= SEARCH_DEPTH:
+            cuts[phrase] = min(hits.values())
+    return scores, cuts
+
+
+# ------------------------------------------------------------------ the report
+
+
+def _variant_report(
+    variant: Variant,
+    phrase_scores: dict[str, dict[str, float]],
+    cuts: dict[str, float],
+    photos: list[ur.Photo],
+    tuning: set[str],
+    held: set[str],
+) -> dict[str, Any]:
+    union_positives = {p.image_id for p in photos if p.classes}
+    by_class = {c: {p.image_id for p in photos if c in p.classes} for c in ur.UTILITY_CLASSES}
+    every = list(dict.fromkeys(ph for words in variant.phrases.values() for ph in words))
+    union = ur.fit_report(
+        ur.best_scores(phrase_scores, every, cuts),
+        union_positives,
+        tuning,
+        held,
+        ur.depth_floor(every, cuts),
+        per_class=by_class,
+    )
+    threshold = union['tuning']['threshold']
+    union['phrases'] = (
+        ur.phrase_contributions(phrase_scores, every, union_positives, tuning, threshold)
+        if threshold is not None
+        else []
+    )
+    meanings: dict[str, Any] = {}
+    for name, words in variant.phrases.items():
+        if not by_class.get(name):
+            meanings[name] = {'status': 'no_truth', 'phrases': words}
+            continue
+        meanings[name] = {
+            'phrases': words,
+            **ur.fit_report(
+                ur.best_scores(phrase_scores, words, cuts),
+                by_class[name],
+                tuning,
+                held,
+                ur.depth_floor(words, cuts),
+                extra_positives=union_positives,
+            ),
+        }
+    return {'name': variant.name, 'phrases': variant.phrases, 'union': union, 'meanings': meanings}
+
+
+def run_score(
+    api: Reader,
+    photos: list[ur.Photo],
+    profiles: dict[str, dict[str, dict[str, Any]]],
+    seed: int = ur.SEED,
+) -> dict[str, Any]:
+    """The report of every variant of ``profiles`` over the photos of the truth file."""
+    tuning, held = ur.split_photos(photos, seed)
+    known = {p.image_id for p in photos}
+    variants = [v for name, profile in profiles.items() for v in variants_of(name, profile)]
+    phrases = sorted({ph for v in variants for words in v.phrases.values() for ph in words})
+    served, cuts = collect(api, phrases)
+    ignored = {i for scores in served.values() for i in scores if i not in known}
+    phrase_scores = {ph: {i: s for i, s in sc.items() if i in known} for ph, sc in served.items()}
+    positives = {p.image_id for p in photos if p.classes}
+    negative_sets: dict[str, int] = {}
+    for p in photos:
+        if not p.classes:
+            negative_sets[p.set] = negative_sets.get(p.set, 0) + 1
+    return {
+        'schema': REPORT_SCHEMA,
+        'seed': seed,
+        'precision_bar': ur.PRECISION,
+        'split': {
+            'tuning': {'n': len(tuning), 'positives': len(tuning & positives)},
+            'heldout': {'n': len(held), 'positives': len(held & positives)},
+        },
+        'photos': {
+            'positives_by_class': {
+                c: sum(c in p.classes for p in photos) for c in ur.UTILITY_CLASSES
+            },
+            'negatives_by_set': negative_sets,
+        },
+        'search_depth': SEARCH_DEPTH,
+        'phrases': {ph: {'hits': len(phrase_scores[ph]), 'cut_at': cuts.get(ph)} for ph in phrases},
+        'ignored_hits': len(ignored),
+        'variants': [
+            _variant_report(v, phrase_scores, cuts, photos, tuning, held) for v in variants
+        ],
+    }
+
+
+def summary_lines(report: dict[str, Any]) -> list[str]:
+    """One line per variant: the union's held-out threshold, recall and precision with their Wilson bounds."""
+    lines = []
+    for v in report['variants']:
+        block = v['union']['heldout']
+        if block['threshold'] is None:
+            lines.append(f'{v["name"]}: no threshold reaches precision {report["precision_bar"]}')
+            continue
+        rec, pre = block['recall'], block['precision']
+        lines.append(
+            f'{v["name"]}: threshold {block["threshold"]:.4f}, recall {rec["k"]}/{rec["n"]} '
+            f'({rec["low95"]:.3f}-{rec["high95"]:.3f}), precision {pre["k"]}/{pre["n"]} '
+            f'({pre["low95"]:.3f}-{pre["high95"]:.3f})'
+            + (' [at the depth bound]' if block['at_depth_bound'] else '')
+        )
+    return lines
+
+
+# ------------------------------------------------------------------ command line
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest='command', required=True)
+    truth = sub.add_parser('truth', help='write a truth file from a bench manifest')
+    truth.add_argument('--utility', type=Path, required=True, help='the utility_photos folder')
+    source = truth.add_mutually_exclusive_group(required=True)
+    source.add_argument('--library', type=Path, help='library.json of library_eval_meanings.py')
+    source.add_argument(
+        '--memories-manifest', type=Path, help='manifest.json of library_eval_memories.py'
+    )
+    truth.add_argument('--out', type=Path, required=True)
+    score = sub.add_parser('score', help='measure phrase variants against a truth file')
+    score.add_argument('--api', default='http://localhost:4603')
+    score.add_argument('--project', required=True)
+    score.add_argument('--truth', type=Path, required=True)
+    score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
+    score.add_argument('--seed', type=int, default=ur.SEED)
+    score.add_argument(
+        '--whiteboard-verified',
+        type=Path,
+        metavar='FILE',
+        help='JSON list of the photo files (labels.csv paths) that are real utility whiteboards; '
+        'the other photos labelled Whiteboard lose that label (see the tool help)',
+    )
+    score.add_argument('--unverified-whiteboards', choices=('drop', 'negative'), default='drop')
+    score.add_argument('--out', type=Path)
+    return ap
+
+
+def _profiles(specs: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+    profiles: dict[str, dict[str, dict[str, Any]]] = {}
+    for spec in specs:
+        name, _, file = spec.partition('=')
+        if not name or not file:
+            raise EvalInputError(f'--profile {spec!r}: expected NAME=FILE')
+        if name in profiles:
+            raise EvalInputError(f'--profile name {name!r} is used twice')
+        profiles[name] = load_profile(Path(file))
+    return profiles
+
+
+def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == 'truth':
+            classes = utility_classes(args.utility)
+            if args.library:
+                photos = truth_from_library(json.loads(args.library.read_text()), classes)
+            else:
+                photos = truth_from_memories(
+                    json.loads(args.memories_manifest.read_text()),
+                    sorted(classes),
+                    classes,
+                )
+            write_truth(args.out, photos)
+            print(
+                json.dumps({'photos': len(photos), 'utility': sum(bool(p.classes) for p in photos)})
+            )
+            return 0
+        photos = load_truth(args.truth)
+        whiteboards = None
+        if args.whiteboard_verified:
+            photos, whiteboards = apply_verified_whiteboards(
+                photos, load_verified(args.whiteboard_verified), args.unverified_whiteboards
+            )
+        report = run_score(
+            api or HttpApi(args.api, args.project), photos, _profiles(args.profile), args.seed
+        )
+        if whiteboards:
+            report['whiteboard_truth'] = whiteboards
+    except EvalInputError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.out:
+        args.out.write_text(json.dumps(report, indent=1))
+    print('\n'.join(summary_lines(report)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

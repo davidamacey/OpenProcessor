@@ -57,10 +57,12 @@ from scripts.bench._eval_api import (
     Bar,
     HttpApi,
     exit_code,
+    group_people,
     ingest,
     judge,
     paged,
     report_ingest_failures,
+    require_persons,
     wait_job,
     write_exif_time,
 )
@@ -254,16 +256,18 @@ def exclude_identities(
     photos: list[dict[str, Any]],
     timeout: float,
     rule_ids: dict[str, str] | None = None,
-) -> int:
-    """One ``person`` rule at ``block`` per excluded identity; returns the identities with no person.
+) -> None:
+    """One ``person`` rule at ``block`` per excluded identity; an identity with no person refuses the run
+    (``require_persons``: its exclusion would be void, so no bar is scored on it).
     ``rule_ids`` (when given) receives each identity's rule id, and a sweep that does not complete stops
     the run: the body link's scoring is void when its sweep failed (for example ``body_cut_missing``)."""
-    no_person = 0
-    for who in sorted({p['identity'] for p in photos if p['excluded']}):
-        person = person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
-        if person is None:
-            no_person += 1
-            continue
+    identities = sorted({p['identity'] for p in photos if p['excluded']})
+    persons = {
+        who: person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
+        for who in identities
+    }
+    require_persons(sum(person is None for person in persons.values()))
+    for who, person in persons.items():
         rule = api.post(
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
@@ -276,7 +280,6 @@ def exclude_identities(
                 )
         if rule_ids is not None:
             rule_ids[who] = rule['rule']['rule_id']
-    return no_person
 
 
 def is_excluded(api: Api, image_id: str) -> bool:
@@ -290,7 +293,7 @@ def score(
     rule_ids: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Exclude the seeded identities, then read every photo's state; the result document and exit code."""
-    no_person = exclude_identities(api, photos, sweep_timeout, rule_ids)
+    exclude_identities(api, photos, sweep_timeout, rule_ids)
     state = {p['image_id']: is_excluded(api, p['image_id']) for p in photos}
     mine = [p for p in photos if p['excluded']]
     other = [p for p in photos if not p['excluded']]
@@ -318,7 +321,6 @@ def score(
             'identities': who,
             'note': 'reported; a bar only if lane L-B5 ships',
         },
-        'identities_without_person': no_person,
         'output_leak': 'not measured (memories evaluation, lane L-C5)',
     }
     return result, exit_code(rows)
@@ -452,6 +454,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
             return report_ingest_failures(failed, len(manifest['photos']))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
+    group_people(client, args.sweep_timeout)
     run = score_body_link if args.body_link else score
     result, code = run(client, manifest['photos'], args.sweep_timeout)  # type: ignore[arg-type]
     for row in result['bars']:

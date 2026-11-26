@@ -69,6 +69,11 @@ class FakeApi(ev.HttpApi):
         self.wrong = wrong  # reader -> truth ids it reads wrongly
         self.policy_status = policy_status
         self.calls: list[tuple[str, str]] = []
+        self.models: list[dict[str, Any]] = [
+            {'name': 'ocr_rec', 'friendly_name': 'Text', 'model_type': 'TensorRT OCR', 'kind': 'triton', 'status': 'ready'},
+            {'name': 'proposer_down', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'triton', 'status': 'not_ready'},
+            {'name': 'proposer', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'triton', 'status': 'ready'},
+        ]  # fmt: skip
         self.profiles: list[dict[str, Any]] = []
         self.current = ev.TODAYS
         self.imported = False
@@ -83,6 +88,8 @@ class FakeApi(ev.HttpApi):
             return {'mode': 'off', 'revision': 0}
         if path == f'/region_profiles/{SAVED}':
             return {'revision': len(self.profiles)}
+        if path == '/models/status':
+            return {'models': self.models}
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
         if path == '/crops':
@@ -314,6 +321,57 @@ def test_a_library_is_refused_before_anything_is_written(tmp_path: Path, data: P
     with pytest.raises(ev.ProjectRefusedError, match='workspace'):
         ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
     assert [c for c in api.calls if c[0] != 'GET'] == []
+
+
+def test_a_segmenter_only_profile_gets_the_ready_detector_so_it_has_a_candidate_source(
+    tmp_path: Path, data: Path
+) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert api.posted['profile']['body']['detector_model'] == 'proposer'
+
+
+def test_a_profile_that_names_a_detector_keeps_it_and_asks_for_no_model_list(
+    tmp_path: Path, data: Path
+) -> None:
+    path = _profile(tmp_path / 'p.json')
+    named = json.loads(path.read_text()) | {'detector_model': 'mine'}
+    path.write_text(json.dumps(named))
+    api = FakeApi(ev.load_truth(data), wrong={})
+    ev.run(_args(tmp_path, data, path), api)
+    assert api.posted['profile']['body']['detector_model'] == 'mine'
+    assert ('GET', '/models/status') not in api.calls
+
+
+def test_no_ready_detector_refuses_naming_the_segmenter(
+    tmp_path: Path, data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api = FakeApi(ev.load_truth(data), wrong={})
+    api.models = [m for m in api.models if m['status'] != 'ready']
+    with pytest.raises(SystemExit) as stopped:
+        ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+    assert stopped.value.code == 8
+    assert 'OP_SEGMENTER_URL' in capsys.readouterr().err
+    assert [c for c in api.calls if c[0] == 'POST' and c[1] == '/region_profiles'] == []
+
+
+def test_a_refused_route_prints_the_answer_body(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request = httpx.Request('POST', 'http://api/region_profiles')
+    refusal = httpx.Response(
+        422,
+        request=request,
+        json={'error': 'validation_failed', 'reasons': ['no_candidate_source']},
+    )
+
+    def refuse(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise httpx.HTTPStatusError('422 Unprocessable Content', request=request, response=refusal)
+
+    monkeypatch.setattr(ev, 'run', refuse)
+    code = ev.main(['--profile', 'p.json', '--work', 'w', '--data', 'd'])
+    assert code == ev.EXIT_ROUTE
+    assert 'no_candidate_source' in capsys.readouterr().err
 
 
 def test_the_project_defaults_to_a_workspace_slug_and_the_mapping_flags_parse() -> None:
