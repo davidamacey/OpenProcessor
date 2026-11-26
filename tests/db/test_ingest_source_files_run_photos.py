@@ -39,8 +39,13 @@ def _photo(conn: psycopg.Connection, project: uuid.UUID, image: uuid.UUID, tag: 
 
 @pytest.fixture
 def world(pg: PgDatabase):
-    """A project with one source, a job, photos (three tagged with the run, one with another run,
-    a filler of untagged ones) and one settled file naming the second of the run's photos."""
+    """A project with one source, a job, photos (three tagged with the run and asked for, one with
+    another run, a filler that the same big run also stored) and one settled file naming the second
+    of the run's photos.
+
+    The run is large on purpose: a resumed bulk run has stored thousands of photos, so the run tag
+    narrows nothing and the batch's image ids are what the plan must read by. On a run of three
+    photos the planner may pick ``ix_photos_run_tag`` and the plan says nothing about scale."""
     project = make_project(pg)
     job = insert_row(pg, project, 'running', kind='bulk_ingest_run', owner='w:1')
     with project_session(pg.engine('app'), project) as session:
@@ -62,10 +67,10 @@ def world(pg: PgDatabase):
         _photo(conn, project, other, 'another-run')
         conn.execute(
             'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
-            'height, frame, decode_route, source) SELECT %s, gen_random_uuid(), '
-            "decode(repeat('00', 16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'bulk' "
+            'height, frame, decode_route, source, ingest_run_tag) SELECT %s, gen_random_uuid(), '
+            "decode(repeat('00', 16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'bulk', %s "
             'FROM generate_series(1, %s) g',
-            (project, FILLER),
+            (project, RUN, FILLER),
         )
         conn.execute('ANALYZE photos')
     with project_session(pg.engine('app'), project) as session:
@@ -102,4 +107,5 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_inde
             ).fetchall()
         )
     assert 'uq_photos_image_id' in plan, plan
+    assert 'ix_photos_run_tag' not in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
