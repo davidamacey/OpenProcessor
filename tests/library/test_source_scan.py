@@ -714,6 +714,33 @@ def test_repoint_refuses_a_key_make_key_would_not_build(bad: str) -> None:
 
 
 @pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_file_renamed_to_a_capture_name_becomes_a_utility_photo_by_metadata(
+    pg: PgDatabase, folder: Path
+) -> None:
+    old = _write(folder, 'trip/IMG_2.jpg', b'two' * 10)
+    world = await _world(pg, [(old, b'two' * 10, str(folder / 'trip/IMG_2.jpg'))])
+
+    def flag() -> bool:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            found = conn.execute(
+                'SELECT utility_by_metadata FROM photo_state WHERE photo_key = %s',
+                (world.keys[old],),
+            ).fetchone()
+        assert found is not None
+        return bool(found[0])
+
+    assert flag() is False
+    (folder / 'trip/IMG_2.jpg').rename(folder / 'trip/Screenshot 7.jpg')
+
+    result = await _scan(world, _Front(folder), folder)
+
+    assert result['repointed'] == 1
+    assert flag() is True, 'the photo is refolded when its identifier follows the renamed file'
+
+
+@pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine', 'folder')
 def test_a_folder_of_moved_photos_is_repointed_by_one_statement(pg: PgDatabase) -> None:
     from sqlalchemy import event

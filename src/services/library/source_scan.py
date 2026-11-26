@@ -40,6 +40,7 @@ from src.clients.photo_path import (
 )
 from src.db.repos.library_files import photos_after
 from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photo_state import store_photo_states
 from src.db.repos.photos import (
     Repoint,
     keys_still_held,
@@ -293,6 +294,8 @@ async def apply_repoints(
         if _under(target[row.photo_key].new_key, prefixes)
     ]
     done = await repoint_photos(session, project_id, repoints)
+    # the new name is a file fact of the metadata utility rule: refold under the locks held above
+    await store_photo_states(session, project_id, sorted(done))
     left = {r.old_key for r in repoints if r.photo_key in done}
     left -= await keys_still_held(session, project_id, sorted(left))
     if left:
