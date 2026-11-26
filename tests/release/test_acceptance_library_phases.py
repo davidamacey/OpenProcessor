@@ -36,10 +36,14 @@ def _library_routes(
     job_status: str = 'completed',
     buckets_total: int = N,
     sent_status: str = 'active',
-    sent_total: int = N,
+    sent_total: int | None = None,
     part2_status: str = 'completed',
     sent_classes: tuple[str, ...] = ('car',),
+    rule_covers: int | None = None,
+    send_honors_rule: bool = True,
 ) -> dict:
+    """`rule_covers`: photos a block rule on the class covers (None: the library has no rule route
+    use); `send_honors_rule`: False is a send that ignores the rule (left out 0, sends all)."""
     routes = _happy_routes()
     life = {
         'created': False,
@@ -48,13 +52,17 @@ def _library_routes(
         'uploaded': False,
         'sent_new': False,
         'deleted_sent': False,
+        'rule': False,
+        'polls': 0,
     }
-    dry = {'n_photos': N, 'n_items': 5, 'classes': [{'class_name': 'car', 'count': 5}]}
+    out = (rule_covers or 0) if send_honors_rule else 0
+    sent_n = N - out
+    dry = {'n_photos': sent_n, 'n_items': 5, 'classes': [{'class_name': 'car', 'count': 5}]}
     result = job_counts or {
-        'n_photos_copied': N,
+        'n_photos_copied': sent_n,
         'n_items_copied': 5,
         'n_classes_copied': 1,
-        'n_left_out_by_rules': 0,
+        'n_left_out_by_rules': out,
     }
 
     def create(payload: str):
@@ -81,7 +89,8 @@ def _library_routes(
         ids = body['selection'].get('image_ids')
         if ids is not None:  # the parts of the send to a new project
             part = {'new': 'p1', 'slug': 'p2'}['new' if 'new' in body['target'] else 'slug']
-            n = len(ids)
+            left = out if part == 'p2' else 0  # the rule's photos sit in the second part
+            n = len(ids) - left
             answer = {
                 'dry_run': body['dry_run'],
                 'n_photos': n,
@@ -89,15 +98,15 @@ def _library_routes(
                 'classes': dry['classes'],
             }
             if body['dry_run']:
-                return 200, {**answer, 'n_left_out_by_rules': 0, 'job_id': None}
+                return 200, {**answer, 'n_left_out_by_rules': left, 'job_id': None}
             life['sent_new'] = True
-            return 200, {**answer, 'n_left_out_by_rules': 0, 'job_id': part}
+            return 200, {**answer, 'n_left_out_by_rules': left, 'job_id': part}
         assert body['target'] == {'slug': 'acc-test'}, body
         assert body['selection'] == {'filter': {}}, body
         if body['dry_run']:
-            return 200, {'dry_run': True, **dry, 'n_left_out_by_rules': 0, 'job_id': None}
+            return 200, {'dry_run': True, **dry, 'n_left_out_by_rules': out, 'job_id': None}
         life['sent'] = True
-        return 200, {'dry_run': False, **dry, 'n_left_out_by_rules': 0, 'job_id': 'send1'}
+        return 200, {'dry_run': False, **dry, 'n_left_out_by_rules': out, 'job_id': 'send1'}
 
     def job(_payload: str):
         if not finish:
@@ -106,7 +115,7 @@ def _library_routes(
 
     def part_job(part: str, status: str):
         def job_view(_payload: str):
-            n = 1 if part == 'p1' else 2
+            n = 1 if part == 'p1' else 2 - out
             return 200, {'id': part, 'status': status, 'result': {'n_photos_copied': n},
                          'error_code': 'boom', 'error_message': 'x'}  # fmt: skip
 
@@ -129,7 +138,22 @@ def _library_routes(
         return 200, {'total': N if life['uploaded'] else 0}
 
     def train_status(_payload: str):
-        return 200, {'total': N if life['sent'] else 0}
+        return 200, {'total': sent_n if life['sent'] else 0}
+
+    def create_rule(payload: str):
+        body = json.loads(payload)
+        assert body == {
+            'subject_kind': 'class',
+            'subject': {'class_name': 'car'},
+            'level': 'block',
+        }, body
+        life['rule'] = True
+        return 200, {'rule': {'rule_id': 'r1', 'n_excluded': None}, 'sweep_job_id': None}
+
+    def list_rules(_payload: str):
+        life['polls'] += 1
+        n = rule_covers if life['polls'] > 1 else None  # the count is unknown at first
+        return 200, {'rules': [{'rule_id': 'r1', 'n_excluded': n}], 'options': {}}
 
     routes[('POST', '/curation/projects')] = (200, create)
     routes[('GET', L)] = (200, get_lib)
@@ -150,6 +174,9 @@ def _library_routes(
     routes[('POST', f'{L}/library/send_to_project')] = (200, send)
     routes[('GET', f'{L}/jobs/send1')] = (200, job)
     routes[('GET', f'{P}/ingest/status')] = (200, train_status)
+    if rule_covers is not None:
+        routes[('POST', f'{L}/exclusions')] = (200, create_rule)
+        routes[('GET', f'{L}/exclusions')] = (200, list_rules)
 
     def bucket_photos(_payload: str, query: dict):
         ids = IDS[:2] if query['bucket'] == ['2019-06'] else IDS[2:]
@@ -160,7 +187,10 @@ def _library_routes(
     routes[('GET', f'{L}/jobs/p2')] = (200, part_job('p2', part2_status))
     routes[('GET', S)] = (200, get_sent)
     routes[('DELETE', S)] = (200, delete_sent)
-    routes[('GET', f'{S}/ingest/status')] = (200, {'total': sent_total})
+    routes[('GET', f'{S}/ingest/status')] = (
+        200,
+        {'total': sent_n if sent_total is None else sent_total},
+    )
     routes[('GET', f'{S}/classes')] = (
         200,
         {'classes': [{'class_name': c} for c in sent_classes]},
@@ -258,8 +288,86 @@ def test_the_library_phases_sit_between_project_create_and_ingest():
         ['bash', str(SCRIPT), '--list'], capture_output=True, text=True, check=True
     ).stdout.split()
     assert names.index('project_create') < names.index('library_ingest')
-    assert names.index('library_ingest') + 1 == names.index('send_to_project')
+    assert names.index('library_ingest') + 1 == names.index('exclusion_rule')
+    assert names.index('exclusion_rule') + 1 == names.index('send_to_project')
     assert names.index('send_to_project') + 1 == names.index('ingest')
+
+
+_RULE_PHASES = 'project_create,library_ingest,exclusion_rule,send_to_project,ingest,teardown'
+
+
+def _run_rule(f, tmp_path, images, *extra):
+    return run(
+        f, tmp_path, '--with-library', '--exclude-class', 'car', '--only', _RULE_PHASES,
+        '--images-dir', str(images), *extra,
+    )  # fmt: skip
+
+
+def test_a_rule_covering_some_photos_leaves_them_out_of_the_send(fake, tmp_path, images):
+    f = fake(_library_routes(rule_covers=1))
+    proc, data = _run_rule(f, tmp_path, images)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)
+    assert ph['exclusion_rule']['status'] == 'pass', ph['exclusion_rule']
+    assert ph['exclusion_rule']['required'] is True
+    assert ph['send_to_project']['status'] == 'pass', ph['send_to_project']
+    evidence = json.dumps(ph['exclusion_rule']['evidence'] + ph['send_to_project']['evidence'])
+    assert 'rule covers 1 of 3 photos' in evidence
+    assert f'training project acc-test holds {N - 1} sent photos' in evidence
+    assert 'left out by rules 1' in evidence
+    assert f.count('POST', f'{L}/exclusions') == 1
+
+
+def test_a_send_that_ignores_the_rule_fails_the_run(fake, tmp_path, images):
+    f = fake(_library_routes(rule_covers=1, send_honors_rule=False))
+    proc, data = _run_rule(f, tmp_path, images)
+    ph = by_name(data)['send_to_project']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert 'left out by rules 0' in ph['message']
+
+
+@pytest.mark.parametrize('covers', [0, N])
+def test_a_rule_that_covers_no_photo_or_every_photo_fails(fake, tmp_path, images, covers):
+    f = fake(_library_routes(rule_covers=covers))
+    proc, data = _run_rule(f, tmp_path, images)
+    ph = by_name(data)['exclusion_rule']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert f'covers {covers} of {N} photos' in ph['message']
+
+
+def test_without_the_option_the_rule_phase_skips_and_the_send_expects_no_left_out(
+    fake, tmp_path, images
+):
+    f = fake(_library_routes())
+    proc, data = run(
+        f, tmp_path, '--with-library', '--only', _RULE_PHASES, '--images-dir', str(images)
+    )
+    ph = by_name(data)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert ph['exclusion_rule']['status'] == 'skip'
+    assert '--exclude-class' in ph['exclusion_rule']['message']
+    assert ph['send_to_project']['status'] == 'pass'
+    assert f.count('POST', f'{L}/exclusions') == 0
+
+
+def test_a_send_that_leaves_photos_out_without_a_rule_fails(fake, tmp_path, images):
+    f = fake(_library_routes(rule_covers=1))
+    proc, data = run(
+        f, tmp_path, '--with-library', '--only', _RULE_PHASES, '--images-dir', str(images)
+    )
+    assert proc.returncode == 1
+    assert 'left out by rules 1' in by_name(data)['send_to_project']['message']
+
+
+def test_exclude_class_needs_with_library():
+    proc = subprocess.run(
+        ['bash', str(SCRIPT), '--exclude-class', 'car', '--only', 'health'],
+        capture_output=True, text=True, timeout=30, check=False,
+    )  # fmt: skip
+    assert proc.returncode == 2
+    assert '--with-library' in proc.stderr
 
 
 def _posts(f) -> list[dict]:

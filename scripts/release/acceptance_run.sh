@@ -41,7 +41,7 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 send_to_project:0 ingest:1
+    health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
     ingest_folder:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
@@ -73,6 +73,7 @@ SKIP=""
 NO_INSTALLER_PHASES=0
 STRICT=0
 WITH_LIBRARY=0
+EXCLUDE_CLASS=""
 VLM_SWITCH_ID=""
 VLM_SWITCH_FORCE=0
 UPGRADE_VERSION=""
@@ -137,6 +138,10 @@ Options:
   --with-library         fill the training project through a library: library_ingest uploads the images into
                          a throwaway library project, send_to_project copies them all into the training
                          project and ingest is skipped; both phases are then required
+  --exclude-class NAME   with --with-library: exclusion_rule sets a block rule on the object class NAME in
+                         the library (a class the detector finds often, e.g. person or car) and
+                         send_to_project checks the send leaves exactly those photos out; the phase is
+                         then required
   --strict               optional-phase failures also fail the run
   --report PATH          JSON report path (default acceptance-report.json)
   --workdir DIR          scratch/evidence directory (default: mktemp)
@@ -176,6 +181,7 @@ while (($#)); do
         --label-ops-crops) LABEL_OPS_CROPS="${2:?}"; shift 2 ;;
         --loop-min-root-size) LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2 ;;
         --with-library) WITH_LIBRARY=1; shift ;;
+        --exclude-class) EXCLUDE_CLASS="${2:?}"; shift 2 ;;
         --strict) STRICT=1; shift ;;
         --report) REPORT="${2:?}"; shift 2 ;;
         --workdir) WORKDIR="${2:?}"; shift 2 ;;
@@ -190,6 +196,7 @@ done
 command -v curl >/dev/null || die_usage "curl is required"
 command -v jq >/dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
+[[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
 for list in "$ONLY" "$SKIP"; do
     IFS=',' read -ra _names <<< "$list"
@@ -256,6 +263,7 @@ for entry in "${PHASES[@]}"; do
     [[ -n "$ONLY" ]] && required=1
     [[ "$name" == ingest_folder && -n "$SOURCE_DIR" ]] && required=1
     [[ "$name" == library_ingest || "$name" == send_to_project ]] && ((WITH_LIBRARY)) && required=1
+    [[ "$name" == exclusion_rule && -n "$EXCLUDE_CLASS" ]] && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
     ( "ph_${name}" ) >> "$WORKDIR/phase.${name}.out" 2>&1 &
