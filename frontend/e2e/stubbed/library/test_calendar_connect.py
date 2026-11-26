@@ -281,7 +281,8 @@ def test_a_return_no_library_can_finish_carries_no_sign_in_query_on(stub, page, 
     serve_calendar(stub)
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}/?state=nowhere.Zr9kPq&code=4%2F0A')
-    page.wait_for_url('**/dashboard', timeout=ACTION_TIMEOUT_MS)
+    # The served default project is a library: its home is the Photos screen, not a dashboard.
+    page.wait_for_url('**/p/holiday/library', timeout=ACTION_TIMEOUT_MS)
     assert 'state' not in page.url and 'code' not in page.url
     assert _writes(stub, 'POST') == []
 

@@ -25,6 +25,7 @@ WORKSPACE_SECTIONS = [
     'dashboard',
     'ingest',
     'classes',
+    'identity_text',
     'workspace',
     'quality',
     'export',
