@@ -89,6 +89,7 @@ const SCANNED_FILES = [
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
   'lib/api_librarySettings.ts',
+  'lib/api_libraryEncoder.ts',
   'lib/api_libraryCalendar.ts',
   'lib/api_libraryMemories.ts',
   'lib/api_libraryStacks.ts',
