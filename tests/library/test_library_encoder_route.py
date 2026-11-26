@@ -105,7 +105,47 @@ def test_a_failed_job_without_counts_is_failed_too() -> None:
 def test_built_but_not_flipped_is_switch_needed_so_the_next_post_finishes_it() -> None:
     spaces = [*pe_primaries(), *_candidates()]
     runs = {t: run() for t in TARGETS}
-    assert encoder.describe(snapshot(spaces, runs)).state == 'switch_needed'
+    answer = encoder.describe(snapshot(spaces, runs))
+    assert answer.state == 'switch_needed'
+    assert answer.reason == (
+        'The MobileCLIP2-S2 vectors of this library are built; start the re-embed to finish the '
+        'switch. Until then it answers with PE-Core L/14-336.'
+    )
+
+
+def test_a_backfill_is_measured_against_the_subjects_it_started_from() -> None:
+    """A backfill of 100 missing photos on a library of 12,400 is 50 of 100 done, not 50 of 114,400."""
+    spaces = [*pe_primaries(), *_candidates()]
+    runs = {
+        Target.FRAME: run(total=100, done=50, status='running', finished=False),
+        Target.ITEM: run(total=51_000, done=51_000),
+        Target.BOX: run(total=51_000, done=51_000),
+    }
+    answer = encoder.describe(snapshot(spaces, runs))
+    assert answer.state == 're_embedding'
+    assert answer.progress is not None
+    assert (answer.progress.done, answer.progress.total) == (102_050, 102_100)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('created', 'queued'), [(True, True), (False, False)])
+async def test_the_post_says_202_only_when_a_job_was_created_now(
+    monkeypatch: pytest.MonkeyPatch, created: bool, queued: bool
+) -> None:
+    """A repeat of an old key answers the first job (``created`` false): a 202 would say that
+    something runs when nothing was queued."""
+    from src.services.embedding_spaces import start
+
+    async def start_switch(*_a: Any, **_k: Any) -> list[start.Started]:
+        return [start.Started(space(Target.FRAME, KEY_CLIP), uuid.uuid4(), None, None, created)]
+
+    async def status(*_a: Any, **_k: Any) -> Any:
+        return encoder.describe(snapshot(pe_primaries()))
+
+    monkeypatch.setattr(encoder.switch, 'start_switch', start_switch)
+    monkeypatch.setattr(encoder, 'status', status)
+    _answer, was_queued = await encoder.re_embed(object(), uuid.uuid4(), 'a-key-of-8')  # type: ignore[arg-type]
+    assert was_queued is queued
 
 
 @pytest.mark.asyncio

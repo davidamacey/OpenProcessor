@@ -12,12 +12,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
+from src.domain.job_states import CANCELLED, FAILED
 from src.domain.search_floor import floor_key
 from src.schemas.curation.library_encoder import EncoderProgress, EncoderState, LibraryEncoder
 from src.services.core_encoder import ENCODER_LABELS, core_encoder, encoder_name_of_space
 from src.services.embedding_spaces import switch
-from src.services.embedding_spaces.switch import Snapshot, run_is_live
+from src.services.embedding_spaces.switch import Snapshot, run_is_complete, run_is_live
 
 
 if TYPE_CHECKING:
@@ -26,7 +27,33 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _NOUN = {Target.FRAME: 'photos', Target.ITEM: 'objects', Target.BOX: 'boxes'}
-_DEAD_JOBS = ('failed', 'cancelled')
+_DEAD_JOBS = (FAILED, CANCELLED)
+
+
+def _built(snap: Snapshot) -> bool:
+    """Whether every space still to flip is built and its run complete: only the flip is left."""
+    return all(
+        (s := snap.space(w.target, w.space_key)) is not None
+        and s.status is Status.READY
+        and s.role is Role.CANDIDATE
+        and run_is_complete(snap.runs.get(w.target))
+        for w in snap.unflipped()
+    )
+
+
+def _progress(snap: Snapshot) -> EncoderProgress:
+    """Photos, boxes and objects visited so far against what each build started from (a backfill's
+    total is the subjects still without a vector, not all of them; a target with no run yet counts
+    all its subjects as not done)."""
+    done = total = 0
+    for w in snap.wanted:
+        run = snap.runs.get(w.target)
+        if run is None or run['docs_total'] is None:
+            total += snap.subjects[w.target]
+            continue
+        total += int(run['docs_total'])
+        done += min(int(run['docs_total']), int(run['docs_done']) + int(run['docs_skipped']))
+    return EncoderProgress(done=done, total=total)
 
 
 def _problems(snap: Snapshot) -> list[str]:
@@ -74,19 +101,18 @@ def describe(snap: Snapshot) -> LibraryEncoder:
     state, problems = _state(snap)
     photos, objects = snap.subjects[Target.FRAME], snap.subjects[Target.ITEM]
     live = [r for r in snap.runs.values() if run_is_live(r)]
-    progress = None
-    if state == 're_embedding':
-        total = sum(snap.subjects.values())
-        done = sum(
-            min(snap.subjects[t], r['docs_done'] + r['docs_skipped']) for t, r in snap.runs.items()
-        )
-        progress = EncoderProgress(done=done, total=total)
+    progress = _progress(snap) if state == 're_embedding' else None
     reasons = {
         'ready': f"This library's photos are embedded with {label}, the encoder of this install.",
         'switch_needed': (
-            f"This library's photos were embedded with {label}; this install serves "
-            f'{install_label}. Search, things, memories and stacks need a re-embed: '
-            f'{photos:,} photos and {objects:,} objects, no re-ingest.'
+            f'The {install_label} vectors of this library are built; start the re-embed to finish '
+            f'the switch. Until then it answers with {label}.'
+            if _built(snap)
+            else (
+                f"This library's photos were embedded with {label}; this install serves "
+                f'{install_label}. Search, things, memories and stacks need a re-embed: '
+                f'{photos:,} photos and {objects:,} objects, no re-ingest.'
+            )
         ),
         're_embedding': (
             f'Re-embedding this library with {install_label}'
@@ -121,12 +147,14 @@ async def re_embed(
 ) -> tuple[LibraryEncoder, bool]:
     """Start the re-embed the install's encoder needs, and answer the status after it.
 
-    The second item is whether builds were queued (the route answers 202) or there was nothing to
-    queue (200: the library is on the install's encoder, or its builds are running).
+    The second item is whether a job was queued now (the route answers 202) or there was nothing
+    new to queue (200: the library is on the install's encoder, its builds are running, or the
+    job service answered the first job of a repeated key). A new attempt after a failed build
+    needs a new ``Idempotency-Key``.
 
     Raises:
-        EmbeddingSpaceError: the registry refuses (a wanted space is retired,
+        EmbeddingSpaceError: the registry refuses (a wanted space is still being cleared,
             ``embedding_capacity_unknown``, ``embedding_model_unavailable``).
     """
     started = await switch.start_switch(session, project_id, idempotency_key=idempotency_key)
-    return await status(session, project_id), bool(started)
+    return await status(session, project_id), any(s.created for s in started)
