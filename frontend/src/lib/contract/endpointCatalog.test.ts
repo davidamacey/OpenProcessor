@@ -735,7 +735,14 @@ describe('endpoint catalog: the library filter keys', () => {
   it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
     expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
     expect(members('NeighboursQuery').sort()).toEqual(
-      [...LIBRARY_FILTER_KEYS, 'context', 'order', 'q', 'example_image_id'].sort(),
+      [
+        ...LIBRARY_FILTER_KEYS,
+        'context',
+        'order',
+        'q',
+        'example_image_id',
+        'reach',
+      ].sort(),
     );
     expect(members('TimelineLocateQuery').filter((k) => k !== 'date')).toEqual([
       ...LIBRARY_FILTER_KEYS,

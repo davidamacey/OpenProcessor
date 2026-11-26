@@ -1,15 +1,16 @@
 /**
  * What the photo viewer shows: the photo with its served detail, its place in the served
- * context (the neighbours the arrows step to) and a filmstrip of the photos around it. The
- * filmstrip is built from the served neighbours alone, a bounded reach each way, and every
- * neighbour answer is kept, so stepping on reads only the new edge. Neighbours failing does not
+ * context (the neighbours the arrows step to) and a filmstrip of the photos around it. One read
+ * of the neighbours route answers the whole window the strip shows, a bounded reach each way, and
+ * every answer is kept with the windows of the photos inside it, so stepping to one of them is
+ * answered at once and reads only to fill the side that ran out. Neighbours failing does not
  * fail the photo: it opens, with stepping off.
  *
  * Every open is its own: it owns an abort signal, and an answer that arrives after a later open
  * began (or after the viewer was disposed) writes nothing, so the photo shown, its place and the
- * strip always belong to the photo asked for last. The kept neighbour answers are tagged with
- * the epoch of the context they were read in, so an answer read for another list (a filter
- * changed under it) can never fill this one.
+ * strip always belong to the photo asked for last. The kept answers are tagged with the epoch of
+ * the context they were read in, so an answer read for another list (a filter changed under it)
+ * can never fill this one.
  */
 import type { PhotoDetail, PhotoNeighbours } from '$contracts/ts/libraryWire';
 import {
@@ -17,6 +18,15 @@ import {
   getPhotoNeighbours,
   photoThumbnailUrl,
 } from '$lib/api_libraryMetadata';
+import {
+  MAX_NEIGHBOUR_REACH,
+  around,
+  covers,
+  fill,
+  heldFromRead,
+  stripIds,
+  type Held,
+} from '$lib/library/neighbourWindow';
 import { neighboursQuery, type ViewerContext } from '$lib/library/viewerContext';
 
 /** How many photos the filmstrip shows on each side of the open one until the strip is measured. */
@@ -39,24 +49,25 @@ export class PhotoViewerState {
   /** The photo asked for last: the filmstrip marks it at once, while its detail is on the way. */
   activeId = $state('');
 
-  /** The photos the strip holds each side of the open one: what its measured width fits. */
+  /** The photos the strip holds each side of the open one: what its measured width fits, at most
+   *  what one read can ask for. */
   reach = $state(STRIP_REACH);
 
   #imageId = '';
   #ctx: ViewerContext | null = null;
   #neighbours = $state.raw<PhotoNeighbours | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a read cache: nothing renders from it, `strip` and `#neighbours` are the reactive outputs
-  readonly #known = new Map<string, PhotoNeighbours>();
+  readonly #held = new Map<string, Held>();
   /** Bumped whenever the kept answers are dropped; a read started before that may not keep its answer. */
   #epoch = 0;
   #ctrl = new AbortController();
   #loading: Promise<void> | null = null;
 
   get previousId(): string | null {
-    return this.#neighbours?.previous_image_id ?? null;
+    return this.#neighbours?.before[0] ?? null;
   }
   get nextId(): string | null {
-    return this.#neighbours?.next_image_id ?? null;
+    return this.#neighbours?.after[0] ?? null;
   }
   /** The photo's 0-based place in the context; null when it is not in it. */
   get position(): number | null {
@@ -99,52 +110,68 @@ export class PhotoViewerState {
     const first = this.detail === null;
     if (first) this.status = 'loading';
     this.contextFailed = false;
-    // Stepping always starts from the photo being opened: its neighbours when they are known
-    // (the strip read them ahead), else none until they arrive, never the last photo's.
-    this.#neighbours = this.#known.get(imageId) ?? null;
+    // Stepping always starts from the photo being opened: its neighbours when the window read
+    // for another photo holds it, else none until they arrive, never the last photo's.
+    const have = this.#held.get(imageId);
+    this.#neighbours = have?.n ?? null;
     this.#recentre(imageId);
     const detail = getPhotoDetail(imageId, ctrl.signal);
     const around = this.#read(imageId, ctx, ctrl.signal);
-    let loaded: PhotoDetail;
-    try {
-      loaded = await detail;
-    } catch (e) {
+    if (!(await this.#showDetail(detail, ctrl.signal))) return;
+    let n = await around;
+    if (ctrl.signal.aborted) return;
+    // The strip was measured wider while this read was out: one more read fills it.
+    if (n && n !== have && !covers(n, this.reach)) {
+      n = await this.#read(imageId, ctx, ctrl.signal);
       if (ctrl.signal.aborted) return;
-      this.error = e;
-      this.status = 'failed';
-      return;
     }
-    // A photo opened after this one began owns the viewer, whenever this answer arrives.
-    if (ctrl.signal.aborted) return;
-    this.detail = loaded;
-    this.status = 'ready';
-    const n = await around;
-    if (ctrl.signal.aborted) return;
-    this.#neighbours = n;
+    this.#neighbours = n?.n ?? null;
     this.contextFailed = n === null;
     this.#rebuild(imageId);
-    if (n) await this.#reach(imageId, ctx, ctrl.signal);
   }
 
-  /** Sets how many photos the strip holds each side and reads the neighbours it now lacks. The
-   *  strip already built keeps its tiles; the reads are those of the photo open now. */
+  /** Shows the photo's detail, or the error that failed it; false when the open is over (it failed
+   *  or a later open took the viewer). */
+  async #showDetail(detail: Promise<PhotoDetail>, signal: AbortSignal): Promise<boolean> {
+    try {
+      const loaded = await detail;
+      // A photo opened after this one began owns the viewer, whenever this answer arrives.
+      if (signal.aborted) return false;
+      this.detail = loaded;
+      this.status = 'ready';
+      return true;
+    } catch (e) {
+      if (!signal.aborted) {
+        this.error = e;
+        this.status = 'failed';
+      }
+      return false;
+    }
+  }
+
+  /** Sets how many photos the strip holds each side (at most one read's reach) and reads the
+   *  window of the photo open now when the one held is narrower. A strip that gets narrower
+   *  keeps its tiles and reads nothing. */
   setReach(reach: number): void {
-    if (reach === this.reach) return;
-    this.reach = reach;
-    if (!this.#ctx || !this.#known.has(this.#imageId)) return;
+    const next = Math.min(reach, MAX_NEIGHBOUR_REACH);
+    if (next === this.reach) return;
+    this.reach = next;
+    const have = this.#held.get(this.#imageId);
+    if (!this.#ctx || !have) return;
     this.#rebuild(this.#imageId);
-    void this.#reach(this.#imageId, this.#ctx, this.#ctrl.signal);
+    if (!covers(have, next))
+      void this.#refill(this.#imageId, this.#ctx, this.#ctrl.signal);
   }
 
-  /** Reads the photo's detail again (after an edit); the context stays. */
+  /** Reads the photo's detail again (after an edit); what was kept of the list is read again too,
+   *  an edit may have moved the photo in it. */
   async refresh(): Promise<void> {
     if (!this.#ctx) return;
-    this.#known.delete(this.#imageId);
-    this.#epoch++;
+    this.#forget();
     await (this.#loading = this.#open(this.#imageId, this.#ctx));
   }
 
-  /** Forgets the neighbours read so far: the context changed under the viewer (a photo left it). */
+  /** Forgets the windows read so far: the context changed under the viewer (a photo left it). */
   forgetContext(): void {
     this.#forget();
   }
@@ -154,64 +181,54 @@ export class PhotoViewerState {
   }
 
   #forget(): void {
-    this.#known.clear();
+    this.#held.clear();
     this.#epoch++;
   }
 
-  async #read(
-    id: string,
-    ctx: ViewerContext,
-    signal: AbortSignal,
-  ): Promise<PhotoNeighbours | null> {
-    const cached = this.#known.get(id);
-    if (cached) return cached;
+  /** The window of `id` at the strip's reach: the one held when it fills the strip, else one read
+   *  of the route. A failed read answers the narrower window held, or none. */
+  async #read(id: string, ctx: ViewerContext, signal: AbortSignal): Promise<Held | null> {
+    const have = this.#held.get(id);
+    if (have && covers(have, this.reach)) return have;
+    const reach = this.reach;
     const epoch = this.#epoch;
     try {
-      const n = await getPhotoNeighbours(id, neighboursQuery(ctx), signal);
-      if (epoch === this.#epoch) this.#known.set(id, n);
-      return n;
+      const answer = await getPhotoNeighbours(id, neighboursQuery(ctx, reach), signal);
+      const read = heldFromRead(answer, reach);
+      if (epoch === this.#epoch) this.#keep(id, read);
+      return read;
     } catch {
       // The photo still opens without its context; the viewer says stepping is unavailable.
-      return null;
+      return have ?? null;
     }
   }
 
-  /** Reads the neighbours of the photos around until the strip reaches `reach` each way. */
-  async #reach(id: string, ctx: ViewerContext, signal: AbortSignal): Promise<void> {
-    for (const side of ['previous_image_id', 'next_image_id'] as const) {
-      let at = this.#known.get(id);
-      for (let i = 0; i < this.reach && at; i++) {
-        const next = at[side];
-        if (!next) break;
-        at = (await this.#read(next, ctx, signal)) ?? undefined;
-        if (signal.aborted) return;
-        this.#rebuild(id);
-      }
+  /** Keeps a read, and the window of every other photo in it unless one held fills a strip better. */
+  #keep(id: string, read: Held): void {
+    this.#held.set(id, read);
+    for (const [other, derived] of around(id, read)) {
+      const held = this.#held.get(other);
+      if (!held || fill(derived) >= fill(held)) this.#held.set(other, derived);
     }
   }
 
-  /** The strip for a photo just asked for, before its neighbours are in: the window around it
-   *  when they were read ahead, else the tiles already shown (it is one of them when it was
-   *  clicked) or itself alone. */
+  async #refill(id: string, ctx: ViewerContext, signal: AbortSignal): Promise<void> {
+    const n = await this.#read(id, ctx, signal);
+    if (signal.aborted || id !== this.#imageId || !n) return;
+    this.#neighbours = n.n;
+    this.#rebuild(id);
+  }
+
+  /** The strip for a photo just asked for, before its own read is in: the window around it when
+   *  one read held it, else the tiles already shown (it is one of them when it was clicked) or
+   *  itself alone. */
   #recentre(id: string): void {
-    if (this.#known.has(id)) this.#rebuild(id);
+    if (this.#held.has(id)) this.#rebuild(id);
     else if (!this.strip.some((t) => t.id === id)) this.strip = [tileOf(id)];
   }
 
   #rebuild(id: string): void {
-    const tiles: StripTile[] = [tileOf(id)];
-    for (const [side, add] of [
-      ['previous_image_id', (t: StripTile) => tiles.unshift(t)],
-      ['next_image_id', (t: StripTile) => tiles.push(t)],
-    ] as const) {
-      let at = this.#known.get(id);
-      for (let i = 0; i < this.reach && at; i++) {
-        const next = at[side];
-        if (!next) break;
-        add(tileOf(next));
-        at = this.#known.get(next);
-      }
-    }
-    this.strip = tiles;
+    const held = this.#held.get(id);
+    this.strip = (held ? stripIds(id, held.n, this.reach) : [id]).map(tileOf);
   }
 }
