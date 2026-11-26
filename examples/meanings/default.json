@@ -288,10 +288,10 @@
       "phrases": [
         "a photo of a snowy landscape",
         "snow covering trees and the ground in winter",
-        "a snowy street or field"
+        "people skiing or snowboarding on a snowy slope"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.12282095849514008},
+        "pe_core_l14_336@1": {"photo": 0.14},
         "mobileclip2_s2@1": {"photo": 0.1585278958082199}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -308,7 +308,7 @@
         "the sun setting behind silhouettes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.17316797375679016},
+        "pe_core_l14_336@1": {"photo": 0.2},
         "mobileclip2_s2@1": {"photo": 0.19032210111618042}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -355,7 +355,7 @@
         "green trees and sunlight between the trunks"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1411353349685669},
+        "pe_core_l14_336@1": {"photo": 0.2},
         "mobileclip2_s2@1": {"photo": 0.18608064949512482}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -371,6 +371,9 @@
         "the sea and waves seen from the shore",
         "a river or waterfall in nature"
       ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.2}
+      },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
       "title_family": "water"
@@ -482,6 +485,9 @@
         "a cat lying on a sofa",
         "a dog playing outdoors"
       ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.185}
+      },
       "require_classes": ["cat", "dog", "bird", "horse"]
     }
   ]
