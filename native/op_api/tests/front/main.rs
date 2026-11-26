@@ -51,6 +51,8 @@ mod serving;
 #[cfg(test)]
 mod shape;
 #[cfg(test)]
+mod sidecar_bucket;
+#[cfg(test)]
 mod streaming;
 #[cfg(test)]
 mod support;
