@@ -7,10 +7,11 @@ title: The photo library (developers)
 
 Routers: `src/routers/curation/library_*.py`; services: `src/services/library/`; wire models:
 `src/schemas/curation/library_*.py`. Every route below is under
-`/curation/projects/{project}` (written `{L}` = `.../library`) and answers 409 `project_not_library` on a
-workspace. A library answers 409 `project_is_library` on the workspace photo routes. The behaviour
-in full is in [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md);
-the wire shapes are `contracts/openapi/curation.json`.
+`/curation/projects/{project}`; `{L}` stands for `/curation/projects/{project}/library`. A route
+answers 409 `project_not_library` on a workspace, and a library answers 409 `project_is_library` on the
+workspace photo routes. The behaviour in full is in
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md); the wire
+shapes are in `contracts/openapi/curation.json`.
 
 ## Projects of kind `library`
 
@@ -19,18 +20,18 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
 
 ## Routes
 
-| Area | Routes (method, path after `{L}`) |
+| Area | Routes |
 |---|---|
-| Photos | `GET /library` (list), `GET /photos/{image_id}`, `GET /photos/{image_id}/preview`, `GET /photos/{image_id}/files/{role}`, `GET /photos/{image_id}/neighbours`, `GET /photos/by_content/{image_id}` |
-| Timeline | `GET /timeline/buckets`, `GET /timeline/photos`, `GET /timeline/locate` |
-| Search | `GET /search`, `GET /search/suggest`, `GET /facets` |
-| Albums | `GET`/`POST /albums`; `GET`/`PATCH`/`DELETE /albums/{album_id}`; `GET`/`POST /albums/{album_id}/photos`; `POST /albums/{album_id}/photos/remove`, `.../photos/reorder` |
-| Smart albums | `GET`/`POST /smart_albums`; `POST /smart_albums/preview`; `GET`/`PUT`/`DELETE /smart_albums/{smart_album_id}`; `GET /smart_albums/{smart_album_id}/photos`; rule grammar `GET /rules/schema` |
-| Places | `GET /places`, `GET /map`, `GET /map/cells`; GPX tracks under `/tracks` |
-| Metadata edits | `POST /media/capture_time`, `/media/location`, `/media/keywords`, `/media/text`; `GET /media/{media_id}/metadata`; `GET`/`POST /keywords`, `PATCH`/`DELETE /keywords/{keyword_id}`; `GET /metadata/report`; `POST /photos/annotations` |
-| Sidecars | `POST /sidecars/export` (202, a job; 409 `sidecars_beside_disabled`, 409 `job_busy`) |
-| Trash and undo | `POST /photos/trash`, `POST /photos/restore`, `GET /trash`, `POST /trash/empty`, `GET /operations`, `POST /operations/{op_id}/undo` |
-| Settings | `GET`/`PATCH /settings` (`language`, `home_place`, `holiday_country`, `holiday_subdivision`, `memories_enabled`, `vlm_titles`, `calendar_store_descriptions`, `hide_low_quality`, `body_link`; `expected_revision` required) |
+| Photos | `GET {L}` (list), `GET {L}/photos/{image_id}`, `GET {L}/photos/{image_id}/preview`, `GET {L}/photos/{image_id}/files/{role}`, `GET {L}/photos/{image_id}/neighbours`, `GET {L}/photos/by_content/{image_id}` |
+| Timeline | `GET {L}/timeline/buckets`, `GET {L}/timeline/photos`, `GET {L}/timeline/locate` |
+| Search | `GET {L}/search`, `GET {L}/search/suggest`, `GET {L}/facets` |
+| Albums | `GET`/`POST {L}/albums`; `GET`/`PATCH`/`DELETE {L}/albums/{album_id}`; `GET`/`POST {L}/albums/{album_id}/photos`; `POST {L}/albums/{album_id}/photos/remove`; `POST {L}/albums/{album_id}/photos/reorder` |
+| Smart albums | `GET`/`POST {L}/smart_albums`; `POST {L}/smart_albums/preview`; `GET`/`PUT`/`DELETE {L}/smart_albums/{smart_album_id}`; `GET {L}/smart_albums/{smart_album_id}/photos`; the rule grammar: `GET {L}/rules/schema` |
+| Places | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`; GPX tracks under `{L}/tracks` |
+| Metadata edits | `POST {L}/media/capture_time`, `POST {L}/media/location`, `POST {L}/media/keywords`, `POST {L}/media/text`; `GET {L}/media/{media_id}/metadata`; `GET`/`POST {L}/keywords`; `PATCH`/`DELETE {L}/keywords/{keyword_id}`; `GET {L}/metadata/report`; `POST {L}/photos/annotations` |
+| Sidecars | `POST {L}/sidecars/export` (202, a job; 409 `sidecars_beside_disabled`, 409 `job_busy`) |
+| Trash and undo | `POST {L}/photos/trash`, `POST {L}/photos/restore`, `GET {L}/trash`, `POST {L}/trash/empty`, `GET {L}/operations`, `POST {L}/operations/{op_id}/undo` |
+| Settings | `GET`/`PATCH {L}/settings` (`language`, `home_place`, `holiday_country`, `holiday_subdivision`, `memories_enabled`, `vlm_titles`, `calendar_store_descriptions`, `hide_low_quality`, `body_link`; `expected_revision` required) |
 
 ## Notes
 
