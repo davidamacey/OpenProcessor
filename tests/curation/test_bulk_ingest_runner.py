@@ -62,8 +62,10 @@ class MemoryLedger:
         # the DB ledger does in SQL) and ``checkpoints`` keeps what the row held after each one
         self.checkpoint: dict[str, Any] = {}
         self.checkpoints: list[dict[str, Any]] = []
-        # photos the dead attempt stored whose file no row settled (named by their image id)
+        # photos the dead attempt stored whose file no row settled (named by their image id), and
+        # for each (items, embedded, failed in the encoder); by default 2 crops, both embedded
         self.run_photos: set[str] = set()
+        self.own_counts: dict[str, tuple[int, int, int]] = {}
         self.holder_queries = 0
 
     async def remaining(self) -> int:
@@ -80,11 +82,18 @@ class MemoryLedger:
             self.due.pop(key, None)
         return [ClaimedPath(k, k) for k in picked]
 
-    async def stored_unsettled(self, image_ids: Any, run_tag: str) -> set[str]:
+    async def stored_unsettled(self, image_ids: Any, run_tag: str) -> dict[str, runner.OwnPhoto]:
         self.holder_queries += 1
         assert run_tag == 'run-1'
         settled = {i for i in self.images.values() if i is not None}
-        return {i for i in image_ids if i in self.run_photos and i not in settled}
+        return {
+            i: runner.OwnPhoto(
+                *self.own_counts.get(i, (2, 2, 0)),
+                decode_route='gpu' if int(Path(i).stem) % 2 == 0 else 'cpu_small',
+            )
+            for i in image_ids
+            if i in self.run_photos and i not in settled
+        }
 
     async def settle(
         self,
@@ -252,10 +261,13 @@ class FakeSender:
                     route = 'gpu' if int(Path(name).stem) % 2 == 0 else 'cpu_small'
                     routes[route] = routes.get(route, 0) + 1
                 results.append({'status': status, 'image_path': path, 'image_id': name})
+            # as ``_summarize`` does: crops and vectors only for a ``success`` result, none for a
+            # ``duplicate`` (its crops were counted by the answer that stored the photo)
+            n_success = sum(r['status'] == 'success' for r in results)
             return {
                 'summary': {
-                    'crops_indexed': 2 * len(paths),
-                    'n_embedded': 2 * len(paths),
+                    'crops_indexed': 2 * n_success,
+                    'n_embedded': 2 * n_success,
                     'n_not_embedded': 0,
                     'n_embed_failed': 0,
                     'indexed_global': len(paths),
@@ -511,17 +523,23 @@ def test_the_photos_the_ledger_names_as_the_runs_own_are_in_the_wire_form_of_the
     from types import SimpleNamespace
 
     from src.db.repos import ingest_sources
+    from src.db.vector_ddl import qualified
 
     stored = uuid.uuid4()
-    session = SimpleNamespace(execute=lambda *_a, **_k: [SimpleNamespace(image_id=stored)])
+    row = SimpleNamespace(
+        image_id=stored, decode_route='gpu', n_items=3, n_embedded=2, n_embed_failed=1
+    )
+    session = SimpleNamespace(execute=lambda *_a, **_k: [row])
     found = ingest_sources.stored_by_run_unsettled(
         session,  # type: ignore[arg-type]
         uuid.uuid4(),
         uuid.uuid4(),
         'run-1',
         [stored.hex],
+        vector_table=qualified(1, 'item', 'pe_core'),
+        space_id=uuid.uuid4(),
     )
-    assert found == {stored.hex}
+    assert found == {stored.hex: ingest_sources.StoredPhoto(3, 2, 1, 'gpu')}
 
 
 def test_the_totals_are_stored_with_each_settlement_and_only_once_it_succeeded() -> None:
@@ -875,3 +893,42 @@ def test_a_batch_that_failed_for_another_reason_still_uses_an_attempt() -> None:
     assert {kind for _, kind in ledger.errors.values()} == {runner.ERROR_KIND_BATCH}
     assert set(ledger.attempts_used.values()) == {1}
     assert not ledger.pauses
+
+
+def test_the_crops_of_photos_the_interrupted_attempt_stored_are_counted_with_them() -> None:
+    """A resent batch answers ``duplicate`` for the photos the broken request stored; the route
+    counts crops only for ``success``, so the runner adds the stored ones of its own photos: a
+    person reading the totals sees what the library holds."""
+    ledger = MemoryLedger(_paths(12))
+    stored = {Path(p).name for p in _paths(12)[:4]}
+    ledger.run_photos = set(stored)  # 2 crops, both embedded, each
+    run, _ = _run(ledger, FakeSender(duplicates=set(stored)))
+    result = asyncio.run(run.run())
+    assert result['ingested'] == 12
+    assert (result['crops_indexed'], result['n_embedded']) == (24, 24)
+    assert (result['n_not_embedded'], result['n_embed_failed']) == (0, 0)
+    assert ledger.checkpoints[-1]['crops_indexed'] == 24
+    assert sum(result['decode_routes'].values()) == 12  # the stored photos' routes too
+
+
+def test_the_unembedded_and_failed_crops_of_an_own_photo_are_counted_as_the_store_holds_them() -> (
+    None
+):
+    ledger = MemoryLedger(_paths(4))
+    ledger.run_photos = {'000.jpg'}
+    ledger.own_counts = {
+        '000.jpg': (3, 1, 1)
+    }  # 3 crops: one embedded, one failed, one not selected
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}), batch_size=4)
+    result = asyncio.run(run.run())
+    assert (result['crops_indexed'], result['n_embedded']) == (3 + 2 * 3, 1 + 2 * 3)
+    assert (result['n_not_embedded'], result['n_embed_failed']) == (2, 1)
+
+
+def test_a_second_file_with_the_content_of_an_own_photo_adds_no_crops() -> None:
+    ledger = MemoryLedger(['/a/000.jpg', '/b/000.jpg'])
+    ledger.run_photos = {'000.jpg'}
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}), batch_size=2)
+    result = asyncio.run(run.run())
+    assert (result['ingested'], result['duplicates']) == (1, 1)
+    assert result['crops_indexed'] == 2
