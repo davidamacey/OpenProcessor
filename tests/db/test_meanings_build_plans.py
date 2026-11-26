@@ -11,6 +11,7 @@ exists) and B5 is ``record_ledger`` (the ledger's primary key).
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from typing import Any
 
@@ -21,7 +22,11 @@ from _plan_seed import analyse
 from _storage_seed import analyser
 
 from src.db import vector_ddl
-from src.db.repos import meaning_reads as reads, meaning_writes as writes
+from src.db.repos import (
+    event_judge_work as judging,
+    meaning_reads as reads,
+    meaning_writes as writes,
+)
 from src.db.repos.vector_stream import frame_stream_sql, vectors_by_keys_sql
 
 
@@ -136,8 +141,20 @@ def planner(pg):
                 "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s AND photo_key %% 2 = 0",
                 (face, project),
             )
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
+                (meaning, project),
+            )
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "SELECT photo_key, project_id, 'event_meanings', %s, 'pending' FROM photos "
+                'WHERE project_id = %s AND photo_key %% 100 = 0',
+                (meaning, project),
+            )
         analyse(
             conn,
+            'analysis_ledger',
             'entities',
             'entity_state',
             'meaning_details',
@@ -174,6 +191,10 @@ def planner(pg):
                 'stream_limit': BATCH,
                 'keys': photos,
                 'photos': photos,
+                'kind': judging.KIND,
+                'after': 0,
+                'n': BATCH,
+                'seen': [dt.datetime.now(dt.UTC)] * len(photos),
                 'stream_keys': photos,
                 'names': ['cat', 'dog', 'bird', 'horse'],
                 'events': keys_of('event')[:200],
@@ -236,6 +257,18 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             MEMBERS_OF_ENTITY,
             ('membership_state', table),
             _psycopg(reads.event_means_sql(table)),
+        ),
+        (
+            'judging rows waiting',
+            'ix_analysis_ledger_open',
+            ('analysis_ledger',),
+            _psycopg(judging._WAITING),
+        ),
+        (
+            'judging rows closed',
+            'pk_analysis_ledger',
+            ('analysis_ledger',),
+            _psycopg(judging._CLOSE),
         ),
         (
             'B7 stored event matches',

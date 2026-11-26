@@ -18,6 +18,7 @@ from db._library_people_seed import PeopleWorld, new_people_world
 from sqlalchemy import text
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import event_judge_work
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.gallery_state import create_machine_entity, store_memberships
@@ -29,7 +30,7 @@ from src.domain.meanings import resolve_limits
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.config_store import research_kinds
 from src.services.jobs.service import start_job
-from src.services.library.meanings import answers, build, document, entities, status
+from src.services.library.meanings import answers, build, document, entities, group, status
 from src.services.projects.store import run_repo
 from src.services.record import human
 
@@ -106,10 +107,7 @@ class Lab:
                 out[t] = self.axis(axis)
         return out
 
-    def build(
-        self, body: MeaningSetBody, revision: int, photo_keys: list[int]
-    ) -> build.BatchCounts:
-        """One run over ``photo_keys`` under ``body`` at ``revision``."""
+    async def _run(self, body: MeaningSetBody, revision: int) -> build.Run:
         resolved = ResolvedSpace(
             space_key=self.space.space_key,
             target=Target.FRAME,
@@ -122,30 +120,59 @@ class Lab:
             vector_table=self.space.vector_table,
             input_size=None,
         )
+        async with async_session_factory()() as session, project_tx(session, self.project):
+            analyser = await build.meanings_analyser(session, body, revision, MODEL)
+        keys = await entities.sync(self.project, document.LoadedSet(body, revision), analyser)
+        limits = {
+            m.name: resolve_limits(
+                (PHOTO_LIMIT, GROUP_LIMIT if m.mode == 'group' else None), floor=None
+            )
+            for m in body.meanings
+        }
+        scored = build.scored_meanings(body, limits, self.phrase_vectors(body), keys.by_name)
+        return build.Run(
+            self.project, resolved, MODEL, revision, analyser, keys, scored,
+            build.guard_needs(scored),
+        )  # fmt: skip
+
+    def build(
+        self, body: MeaningSetBody, revision: int, photo_keys: list[int]
+    ) -> build.BatchCounts:
+        """One run over ``photo_keys`` under ``body`` at ``revision``."""
 
         async def go() -> build.BatchCounts:
             with self.w.bound():
-                async with async_session_factory()() as session, project_tx(session, self.project):
-                    analyser = await build.meanings_analyser(session, body, revision, MODEL)
-                keys = await entities.sync(
-                    self.project, document.LoadedSet(body, revision), analyser
-                )
-                limits = {
-                    m.name: resolve_limits(
-                        (PHOTO_LIMIT, GROUP_LIMIT if m.mode == 'group' else None), floor=None
-                    )
-                    for m in body.meanings
-                }
-                scored = build.scored_meanings(
-                    body, limits, self.phrase_vectors(body), keys.by_name
-                )
-                run = build.Run(
-                    self.project, resolved, MODEL, revision, analyser, keys, scored,
-                    build.guard_needs(scored),
-                )  # fmt: skip
-                return await build.build_batch(run, photo_keys)
+                return await build.build_batch(await self._run(body, revision), photo_keys)
 
         return asyncio.run(go())
+
+    def judge_waiting(self, body: MeaningSetBody, revision: int) -> int:
+        """The events the events job queued, judged as the end of a build run does."""
+
+        async def go() -> int:
+            with self.w.bound():
+                run = await self._run(body, revision)
+                return await group.judge_waiting_events(
+                    self.project,
+                    analyser_id=run.analyser_id,
+                    vector_table=run.space.vector_table,
+                    meanings=run.group_meanings,
+                )
+
+        return asyncio.run(go())
+
+    def open_event_work(self, photo_keys: list[int]) -> None:
+        """What the events job does for an event it made or changed: a row on one of its photos."""
+
+        async def go(session: Any) -> None:
+            analyser = await get_or_create_analyser(
+                session, kind='events', name='library_events', version='test', params={}
+            )
+            await event_judge_work.open_work(
+                session, self.project, analyser_id=analyser, photo_keys=photo_keys
+            )
+
+        self.w.run(go)
 
     def sql(self, statement: str, *args: Any) -> list[tuple[Any, ...]]:
         return self.w.sql(statement, *args)
@@ -360,6 +387,27 @@ def test_group_mode_needs_a_high_mean_and_the_share_of_photos_that_match_alone(l
     assert [r[0] for r in rows] == [twelve]  # 12 of 20 alone is 0.6 >= 0.5; 6 of 20 is 0.3
     assert rows[0][2] == pytest.approx(0.6)
     assert rows[0][1] > GROUP_LIMIT
+
+
+def test_an_event_made_after_its_photos_were_matched_is_judged_from_the_events_queue(
+    lab: Lab,
+) -> None:
+    body = _body(_entry('hiking', 0, mode='group', kind='event_kind'))
+    photos = lab.photos({n: lab.axis(0) for n in range(20)})
+    keys = sorted(photos.values())
+    lab.build(body, 1, keys)  # every photo is matched and closed before any event exists
+    event = lab.event(keys)
+    count = 'SELECT count(*) FROM event_meanings WHERE project_id = %s'
+    assert lab.sql(count, lab.project) == [(0,)]
+    assert lab.judge_waiting(body, 1) == 0  # nothing queued: nothing judged
+
+    lab.open_event_work([keys[0]])
+    assert lab.judge_waiting(body, 1) == 1
+    rows = lab.sql('SELECT entity_key FROM event_meanings WHERE project_id = %s', lab.project)
+    assert rows == [(event,)]
+    state = "SELECT state FROM analysis_ledger WHERE kind = 'event_meanings' AND project_id = %s"
+    assert lab.sql(state, lab.project) == [('done',)]
+    assert lab.judge_waiting(body, 1) == 0  # the closed row is not judged again
 
 
 def test_an_event_of_fewer_than_five_photos_is_not_judged(lab: Lab) -> None:

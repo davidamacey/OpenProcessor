@@ -4,10 +4,18 @@ that match alone. The same rule on stored rows, and the detail answers, are in
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import datetime as dt
+import uuid
+from typing import Any
+
 import numpy as np
 import pytest
 
+from src.db.repos import event_judge_work
 from src.db.repos.meaning_reads import EventMean
+from src.services.library.meanings import group
 from src.services.library.meanings.group import MIN_PHOTOS, GroupMeaning, judge
 
 
@@ -63,3 +71,58 @@ def test_each_event_and_meaning_is_judged_by_itself() -> None:
     alone = {(1, MEANING): 12, (2, MEANING): 2, (2, 901): 15}
     got = judge(means, alone, [_hiking(), other])
     assert set(got) == {(1, MEANING), (2, 901)}
+
+
+def test_the_events_the_events_job_queued_are_judged_and_their_rows_closed_after_the_judging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = dt.datetime(2026, 11, 26, tzinfo=dt.UTC)
+    pages = [
+        [event_judge_work.Waiting(k, seen) for k in (10, 20)],
+        [event_judge_work.Waiting(30, seen)],
+        [],
+    ]
+    calls: list[tuple[str, Any]] = []
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: Any, _project: uuid.UUID) -> Any:
+        yield None
+
+    @contextlib.asynccontextmanager
+    async def factory_session() -> Any:
+        yield None
+
+    async def waiting(_s: Any, _p: uuid.UUID, *, after_photo_key: int, limit: int) -> list[Any]:
+        calls.append(('page', after_photo_key))
+        return pages.pop(0)
+
+    async def judged(_p: uuid.UUID, *, photo_keys: list[int], **_k: Any) -> int:
+        calls.append(('judge', photo_keys))
+        return len(photo_keys)
+
+    async def closed(_s: Any, _p: uuid.UUID, rows: list[Any]) -> int:
+        calls.append(('close', [w.photo_key for w in rows]))
+        return len(rows)
+
+    monkeypatch.setattr(group, 'async_session_factory', lambda: factory_session)
+    monkeypatch.setattr(group, 'project_tx', tx)
+    monkeypatch.setattr(event_judge_work, 'waiting', waiting)
+    monkeypatch.setattr(event_judge_work, 'close_seen', closed)
+    monkeypatch.setattr(group, 'judge_events_of', judged)
+
+    total = asyncio.run(
+        group.judge_waiting_events(
+            uuid.uuid4(), analyser_id=1, vector_table='t', meanings=[_hiking()]
+        )
+    )
+
+    assert total == 3
+    assert calls == [
+        ('page', 0),
+        ('judge', [10, 20]),
+        ('close', [10, 20]),
+        ('page', 20),
+        ('judge', [30]),
+        ('close', [30]),
+        ('page', 30),
+    ]

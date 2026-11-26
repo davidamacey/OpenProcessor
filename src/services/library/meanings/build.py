@@ -7,7 +7,8 @@ the photos a request names. For each batch it reads the vectors (B2: by key, or 
 the batch is a dense run of keys, as in a full rebuild) and the guard facts (B3), scores them with the
 rule of :mod:`src.domain.meanings`, writes only the edges that differ (B4), refolds the pairs it touched
 with ``store_memberships`` once, and closes the ledger (B5). Group mode (:mod:`.group`) then judges the
-events of the batch's photos.
+events of the batch's photos, and, after the last batch of a run that names no photos, the events the events
+job changed since their last judging (:func:`.group.judge_waiting_events`).
 
 The analyser is ``meaning_set`` at ``<document revision>@<model_key>@<version>`` with the canonical body as
 its parameters, so an edit or a model change puts every photo back on the work list and the difference
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
-from src.db.repos import meaning_reads as reads
+from src.db.repos import event_judge_work, meaning_reads as reads
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
@@ -370,6 +371,15 @@ async def run_meanings_job(ctx: JobContext) -> dict[str, Any]:
                 break
             totals += await build_batch(run, batch)
             await ctx.progress(totals.photos, None, 'meanings', _counts(totals))
+        if only is None and not ctx.cancelled():
+            totals += BatchCounts(
+                events=await group.judge_waiting_events(
+                    project,
+                    analyser_id=run.analyser_id,
+                    vector_table=run.space.vector_table,
+                    meanings=run.group_meanings,
+                )
+            )
         async with async_session_factory()() as session, project_tx(session, project):
             await touch_details(session, project)
     return {'state': 'on', 'model': run.model, 'revision': run.revision, **_counts(totals)}
@@ -428,6 +438,7 @@ async def wants_run(session: AsyncSession, project: uuid.UUID) -> bool:
             await photos_needing(
                 session, project, kind=LEDGER_KIND, analyser_id=analyser_id, limit=1
             )
+            or await event_judge_work.waiting(session, project, after_photo_key=0, limit=1)
         )
 
 
