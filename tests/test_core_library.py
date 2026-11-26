@@ -21,6 +21,8 @@ from src.db.repos import photos as photos_repo, projects as repo
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services import core_library
+from src.services.models.model_readiness import active_core_models
+from src.services.models.triton_control import TritonControlService
 from src.services.projects import delete, lifecycle, listing, pause
 from src.services.projects.records import new_project_for
 
@@ -54,6 +56,16 @@ async def _add_photo(project_id: Any) -> None:
     )
     async with async_session_factory()() as session, project_tx(session, project_id):
         await photos_repo.insert_photos(session, project_id, [photo])
+
+
+@pytest.fixture(autouse=True)
+def _triton_serves_the_core_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A switch is refused unless Triton lists the target encoder's engines READY."""
+
+    async def index(_self: TritonControlService) -> list[dict[str, Any]]:
+        return [{'name': n, 'version': '1', 'state': 'READY'} for n in active_core_models()]
+
+    monkeypatch.setattr(TritonControlService, 'get_repository_index', index)
 
 
 def _encoder(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
@@ -163,6 +175,25 @@ def test_an_empty_core_follows_the_setting_both_ways(monkeypatch: pytest.MonkeyP
     primary_back = {(s[0], s[3]) for s in back if s[1] == 'primary'}
     assert ('frame', PE_FRAME) in primary_back
     assert not any(s[3].startswith('mobileclip') for s in back if s[1] == 'primary')
+
+
+def test_a_switch_to_an_encoder_without_engines_is_refused_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def empty_index(_self: TritonControlService) -> list[dict[str, Any]]:
+        return [{'name': 'mobileclip2_s2_image_encoder'}]
+
+    async def run() -> tuple[Any, Any]:
+        record = await core_library.ensure_core_library()
+        before = await _spaces(record.id)
+        _encoder(monkeypatch, 'mobileclip')
+        monkeypatch.setattr(TritonControlService, 'get_repository_index', empty_index)
+        with pytest.raises(EmbeddingSpaceError, match='models install --only mobileclip'):
+            await core_library.ensure_core_library()
+        return before, await _spaces(record.id)
+
+    before, after = asyncio.run(run())
+    assert before == after
 
 
 def test_the_ingest_guard_accepts_core_after_a_switch_to_mobileclip(
