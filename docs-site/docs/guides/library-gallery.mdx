@@ -1,0 +1,43 @@
+---
+sidebar_position: 20
+title: The photo library
+---
+
+# The photo library
+
+A **library** is a project of kind `library`: your photos, browsed like a photo app. It needs only the
+tiers `core,cropwright` (see [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+
+## What you can do, in order
+
+1. **Make a library and bring photos in.** Create a project of kind `library` in Cropwright, then point
+   it at a folder or upload photos. Each photo is decoded once on the GPU; faces, text, places and
+   search vectors are made as it goes. A camera RAW is one photo with its JPEG, or a photo of its own
+   when no JPEG sits beside it.
+2. **Browse the timeline.** Photos are grouped by day, month and year; jump to a date, scroll, open a
+   photo to see its file list, place, people and the things found in it. Near-copies show as one stack
+   tile (see [Curate your library](./library-curate.mdx)).
+3. **Search.** One box finds photos by meaning ("beach in summer"), by a person, a place, a text read
+   in the picture, a keyword or a date. Suggestions appear as you type.
+4. **Albums and smart albums.** Make an album by hand, reorder it, or save a search as a smart album
+   that refills itself.
+5. **Places.** A map and a place list from the photo GPS and your GPX tracks. A privacy setting says
+   whether places are stored at all ([Privacy and location](./privacy-and-location.mdx)).
+6. **Fix details.** Change a photo's capture time, place, keywords or text for one photo or a
+   selection. Every change is an operation you can undo.
+7. **Trash and restore.** Trashing moves a photo out of every view; your source files are never
+   touched. Restore brings it back.
+8. **Write sidecars.** Export XMP sidecar files of the photos you edited. They are made in the
+   library's own folder, never beside your originals.
+
+Screens live under `/p/<project>/library/` in Cropwright: the timeline, `search`, `albums`,
+`smart-albums`, `places`, `tracks`, `videos`, `keywords`, `metadata`, `trash`, `hidden`, `archived`,
+`recent`, `settings`.
+
+## Good to know
+
+- Library settings (holiday country, location policy, memories on or off) are under the library's
+  Settings screen.
+- A library answers its own `/library` routes; the labelling routes (clusters, review, training)
+  answer 409 `project_is_library`. To label photos, [send them to a project](./send-to-project.mdx).
+- Developer view: [The photo library, for developers](../developer-guide/library-gallery-dev.mdx).

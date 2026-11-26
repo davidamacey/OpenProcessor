@@ -1,0 +1,46 @@
+---
+sidebar_position: 10
+title: The photo library (developers)
+---
+
+# The photo library, for developers
+
+Routers: `src/routers/curation/library_*.py`; services: `src/services/library/`; wire models:
+`src/schemas/curation/library_*.py`. Every route below is under
+`/curation/projects/{project}` (written `{L}` = `.../library`) and answers 409 `project_not_library` on a
+workspace. A library answers 409 `project_is_library` on the workspace photo routes. The behaviour
+in full is in [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md);
+the wire shapes are `contracts/openapi/curation.json`.
+
+## Projects of kind `library`
+
+`POST /curation/projects` takes `kind` (`workspace` or `library`); the kind is immutable (a `PATCH` that
+names it is a 422). A library needs the installer tiers `core,cropwright` only.
+
+## Routes
+
+| Area | Routes (method, path after `{L}`) |
+|---|---|
+| Photos | `GET /library` (list), `GET /photos/{image_id}`, `GET /photos/{image_id}/preview`, `GET /photos/{image_id}/files/{role}`, `GET /photos/{image_id}/neighbours`, `GET /photos/by_content/{image_id}` |
+| Timeline | `GET /timeline/buckets`, `GET /timeline/photos`, `GET /timeline/locate` |
+| Search | `GET /search`, `GET /search/suggest`, `GET /facets` |
+| Albums | `GET`/`POST /albums`; `GET`/`PATCH`/`DELETE /albums/{album_id}`; `GET`/`POST /albums/{album_id}/photos`; `POST /albums/{album_id}/photos/remove`, `.../photos/reorder` |
+| Smart albums | `GET`/`POST /smart_albums`; `POST /smart_albums/preview`; `GET`/`PUT`/`DELETE /smart_albums/{smart_album_id}`; `GET /smart_albums/{smart_album_id}/photos`; rule grammar `GET /rules/schema` |
+| Places | `GET /places`, `GET /map`, `GET /map/cells`; GPX tracks under `/tracks` |
+| Metadata edits | `POST /media/capture_time`, `/media/location`, `/media/keywords`, `/media/text`; `GET /media/{media_id}/metadata`; `GET`/`POST /keywords`, `PATCH`/`DELETE /keywords/{keyword_id}`; `GET /metadata/report`; `POST /photos/annotations` |
+| Sidecars | `POST /sidecars/export` (202, a job; 409 `sidecars_beside_disabled`, 409 `job_busy`) |
+| Trash and undo | `POST /photos/trash`, `POST /photos/restore`, `GET /trash`, `POST /trash/empty`, `GET /operations`, `POST /operations/{op_id}/undo` |
+| Settings | `GET`/`PATCH /settings` (`language`, `home_place`, `holiday_country`, `holiday_subdivision`, `memories_enabled`, `vlm_titles`, `calendar_store_descriptions`, `hide_low_quality`, `body_link`; `expected_revision` required) |
+
+## Notes
+
+- A list is paged by a served cursor, never by offset. A photo is addressed by its wire id
+  (`image_id`); integer keys never leave the database.
+- A metadata edit, a trash and an exclusion delete are **operations**: one row in
+  `GET {L}/operations`, undone by `POST {L}/operations/{op_id}/undo`. A second undo answers 409
+  `already_undone`.
+- Exclusion rules (`hide`, `block`, `show_less`) apply on the next request to every view in the table
+  above; see [Curate your library](./library-curate-dev.mdx).
+- A RAW with no JPEG beside it is its own photo; the picture the library shows is the JPEG the camera
+  stored inside the RAW, made once and kept in the project's derived files.
+- Frontend screens: `frontend/src/routes/p/[project]/library/`.
