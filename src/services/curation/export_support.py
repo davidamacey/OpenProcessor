@@ -457,12 +457,21 @@ def resolve_export(ref: ExportRef, *, project_key: int | None = None) -> Path:
 
     Only a real export version is answered: a directory (neither it nor its profile folder a
     symlink) inside the exports folder that holds a ``manifest.json``. The client never builds a
-    path; anything else is :class:`ExportNotFoundError`. Blocking file checks: async callers run
-    this in ``asyncio.to_thread``.
+    path; anything else is :class:`ExportNotFoundError`. With a bucket the export is a manifest
+    object under its prefix and the answer is the logical path ``<exports folder>/<name>`` (the
+    scratch build path; it holds nothing once the export was uploaded: readers go through
+    :mod:`src.services.curation.export_fetch`). Blocking file checks and store requests: async
+    callers run this in ``asyncio.to_thread``.
     """
     root = export_path(exports_key(project_key=project_key))
     names = (ref.export_name,) if ref.profile_name is None else (ref.profile_name, ref.export_name)
     where = '/'.join(names)
+    store = export_store()
+    if store.remote(STORE_ROOT):
+        manifest_key = exports_key(*names, ARTIFACT_FILENAMES['manifest'], project_key=project_key)
+        if not store.exists(manifest_key):
+            raise ExportNotFoundError(where)
+        return root.joinpath(*names)
     folder = root
     for name in names:
         folder = folder / name

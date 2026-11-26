@@ -34,3 +34,33 @@ def remove_inside(path: Path) -> None:
         shutil.rmtree(resolved)
     else:
         resolved.unlink(missing_ok=True)
+
+
+JOBS_DIR = 'jobs'
+
+
+class ScratchFolder:
+    """The folder one job owns under the scratch root: ``<scratch root>/jobs/<job id>/``.
+
+    Made empty on construction (a folder a killed run of the same job id left is cleared first)
+    and removed by :meth:`remove`, which the ``with`` block calls on every exit, so a failed,
+    cancelled or finished job leaves nothing. Two jobs never share a folder. A worker that is
+    killed outright leaves its folder until the next run of that job id clears it.
+    """
+
+    def __init__(self, job_id: str) -> None:
+        if not job_id or job_id in {'.', '..'} or any(c in job_id for c in '/\\\x00'):
+            raise ValueError(f'unsafe job id for a scratch folder: {job_id!r}')
+        self.path: Path = scratch_root() / JOBS_DIR / job_id
+        remove_inside(self.path)
+        self.path.mkdir(parents=True)
+
+    def remove(self) -> None:
+        """Delete the folder and what it holds; refuses a path outside the scratch root."""
+        remove_inside(self.path)
+
+    def __enter__(self) -> ScratchFolder:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.remove()

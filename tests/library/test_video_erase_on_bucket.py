@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _fake_bucket import bucket_store
+from fixtures.fake_bucket import rooted_bucket_store
 
 from src.domain import video_keys
 from src.domain.derived_keys import raw_preview_path
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
-    from _fake_bucket import FakeBucketClient
+    from fixtures.fake_bucket import FakeBucketClient
 
     from src.clients.storage.roots import RootedStore
 
@@ -44,7 +44,7 @@ def s3(key: str) -> str:
 
 @pytest.fixture
 def bucket(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[RootedStore, FakeBucketClient]:
-    store, client = bucket_store(monkeypatch, tmp_path / 'scratch')
+    store, client = rooted_bucket_store(monkeypatch, tmp_path / 'scratch')
     for video in (KEPT, ERASED):
         for mode, name in (('remux', 'remux.mp4'), ('transcode', 'seg_00000.m4s')):
             for attempt in (3, 30):

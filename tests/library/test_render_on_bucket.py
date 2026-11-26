@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import test_render_job as base
-from _fake_bucket import bucket_store, files_under
+from fixtures.fake_bucket import files_under, rooted_bucket_store
 
 from src.services.library.render import crops, render_job
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from _fake_bucket import FakeBucketClient
+    from fixtures.fake_bucket import FakeBucketClient
 
     from src.clients.storage.roots import RootedStore
     from src.services.curation.derived_files import CropCut, DerivedPhoto
@@ -84,7 +84,7 @@ class Bucketed:
 @pytest.fixture
 def bucketed(world: base.World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Bucketed:
     scratch = tmp_path / 'scratch'
-    bucket, client = bucket_store(monkeypatch, scratch)
+    bucket, client = rooted_bucket_store(monkeypatch, scratch)
     monkeypatch.setenv('OP_STORAGE_URL', 's3://photos')
     mixed = MixedStore(tmp_path / 'projects', bucket)
     pictures = {

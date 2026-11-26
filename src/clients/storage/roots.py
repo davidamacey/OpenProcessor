@@ -18,7 +18,7 @@ from src.domain.storage_keys import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from pathlib import Path
 
     from src.config.storage import S3StoreSettings, StorageRootPaths
@@ -222,14 +222,15 @@ class RootedStore:
             raise ValueError(f'{prefix!r} is in a local root: a folder is built in place there')
         return store.put_tree(local_dir, rel, last)
 
-    def fetch_tree(self, prefix: str, dest_dir: Path) -> int:
+    def fetch_tree(self, prefix: str, dest_dir: Path, skip: Collection[str] = ()) -> int:
         """Download everything under ``prefix`` of a bucket into ``dest_dir``, a folder under the
-        scratch root. A local root hands out a path instead (``local_path``)."""
+        scratch root, leaving out the sub-folders named in ``skip``. A local root hands out a path
+        instead (``local_path``)."""
         prefix = prefix.removesuffix('/')
         store, rel = self._route(prefix)
         if not isinstance(store, S3Store):
             raise ValueError(f'{prefix!r} is in a local root: use local_path, not fetch_tree')
-        return store.fetch_tree(rel, dest_dir)
+        return store.fetch_tree(rel, dest_dir, skip)
 
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:

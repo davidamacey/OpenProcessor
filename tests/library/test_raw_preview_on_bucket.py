@@ -11,7 +11,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _fake_bucket import bucket_store
+from fixtures.fake_bucket import rooted_bucket_store
 
 from src.clients import photo_path
 from src.core.store_response import store_response
@@ -24,7 +24,7 @@ from src.services.curation.derived_files import derived_stored_file
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from _fake_bucket import FakeBucketClient
+    from fixtures.fake_bucket import FakeBucketClient
 
 PROJECT_KEY = 7
 SHA = 'ab' * 32
@@ -49,7 +49,7 @@ class Front:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[FakeBucketClient, Front]:
-    store, client = bucket_store(monkeypatch, tmp_path / 'scratch')
+    store, client = rooted_bucket_store(monkeypatch, tmp_path / 'scratch')
     front = Front(client)
     monkeypatch.setattr(raw_preview, 'build_rooted_store', lambda _paths: store)
     monkeypatch.setattr(raw_preview, 'storage_root_paths', lambda: None)
