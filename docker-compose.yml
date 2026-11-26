@@ -2506,6 +2506,7 @@ services:
       - MINIO_API_CORS_ALLOW_ORIGIN=http://127.0.0.1:${OP_CROPWRIGHT_PORT:-5184},http://localhost:${OP_CROPWRIGHT_PORT:-5184}
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${S3_LOCAL_PORT:-4614}:9000"
+    mem_reservation: 256m
     volumes:
       - openprocessor-s3-local:/data
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
@@ -2530,6 +2531,7 @@ services:
     image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
     logging: *default-logging
     restart: "no"
+    mem_reservation: 32m
     profiles:
       - s3local
     user: "0:0"
@@ -2561,6 +2563,7 @@ services:
     image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
     logging: *default-logging
     restart: "no"
+    mem_reservation: 32m
     profiles:
       - s3local
     user: "${OP_UID:-1000}:${OP_GID:-1000}"
