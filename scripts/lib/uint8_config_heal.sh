@@ -7,6 +7,7 @@
 # leaves the model UNAVAILABLE. The installer keeps the exporter's file as config.pbtxt.backup, so
 # the backup's max_batch_size is the built one. Only that line is rewritten (instance count and GPU
 # tuning stay); a config that already matches, or has no backup, is untouched.
+# With OP_DRY_RUN=1 it only prints what it would change.
 # Needs log_info() from the caller (colors.sh or the installer).
 
 [[ -n "${_UINT8_CONFIG_HEAL_SH_LOADED:-}" ]] && return 0
@@ -29,6 +30,10 @@ heal_uint8_engine_config() {
     built="$(_uint8_max_batch "$cfg.backup")"
     current="$(_uint8_max_batch "$cfg")"
     [[ -n "$built" && -n "$current" && "$built" != "$current" ]] || return 0
+    if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+        echo "DRY: heal $(basename "$dir"): max_batch_size ${current} -> ${built}"
+        return 0
+    fi
     tmp="$(mktemp "$cfg.XXXXXX")"
     sed -E "s/^max_batch_size:[[:space:]]*[0-9]+/max_batch_size: ${built}/" "$cfg" > "$tmp"
     cat "$tmp" > "$cfg"
