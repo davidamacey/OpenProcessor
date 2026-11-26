@@ -6,7 +6,8 @@ Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5
     # write the test library: copies of public photos with capture times, into --work
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
         --commons <commons_faces dir> [--faces <commons_faces.npz>] --utility <utility_photos dir> \
-        [--series 60] [--seed 0]
+        --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
+        [--series 45] [--seed 0]
 
     # exclude people, build events and memories, count the leaks (ingests the copies first when the
     # manifest has no image ids)
@@ -14,9 +15,15 @@ Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
         [--rating-sheet <csv>] [--ratings <csv>]
 
-The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``; the ``--series`` authors with the
-most photos), each written with capture times a few minutes apart; series start days apart, so the product's own
-event builder makes each series one event. The first series start in the month before the others, so the
+The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture times a
+few minutes apart; series start days apart, so the product's own event builder makes each series one event.
+``--series`` (default 45) is the number of event series: the authors with the most photos, filled up from ``--fill``
+(public COCO val2017 photos with no ``person`` annotation, each used once, so faces stay labelled) to
+``EVENT_SERIES_PHOTOS`` photos, which is the product's event minimum (``CandidateMinimums``) plus its eligible minimum. Between them
+sit ``--series`` + 1 small series (8 photos of the next authors) that keep the median event small, since the
+product keeps an event only at ``EVENT_MEDIAN_FACTOR`` times the median. With the public sets that is 91 series
+and about 2,500 photos, and 45 predicted event memories. ``--prepare`` refuses (exit 3) a library that makes fewer
+than ``MIN_EVENT_MEMORIES`` (the framing tool's registered sample). The first series start in the month before the others, so the
 library's first month (a part month, never a period memory) holds as few photos as possible. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
 get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
 of the identities with enough photos that can become a person (``identity_eligibility`` of the stored
@@ -62,6 +69,7 @@ import csv
 import json
 import random
 import shutil
+import statistics
 import sys
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -91,6 +99,8 @@ from scripts.bench._eval_api import (
     write_exif_time,
 )
 from scripts.bench.library_eval_exclusion import identity_eligibility, person_of
+from scripts.bench.library_eval_framing import MIN_MEMORIES as MIN_EVENT_MEMORIES
+from src.schemas.curation.memories_profile import CandidateMinimums
 
 
 MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
@@ -110,10 +120,23 @@ TITLE_SOURCES_ALLOWED = frozenset({'user', 'calendar', 'holiday', 'birthday', 't
 
 MIN_SERIES_PHOTOS = 8  # an author needs this many photos to make a series
 MAX_SERIES_PHOTOS = 30
+# What the product asks of an event (``CandidateMinimums`` defaults, read, never copied): ``event_photos``
+# photos in all, ``event`` eligible ones, and ``event_median_factor`` times the library's median event.
+_MINIMUMS = CandidateMinimums()
+EVENT_PHOTOS = _MINIMUMS.event_photos
+EVENT_ELIGIBLE = _MINIMUMS.event
+EVENT_MEDIAN_FACTOR = _MINIMUMS.event_median_factor
+# An event series holds this many photos, face photos of its author filled up with face-free ones, so it
+# still has ``EVENT_ELIGIBLE`` eligible photos when every face photo is excluded.
+EVENT_SERIES_PHOTOS = EVENT_PHOTOS + EVENT_ELIGIBLE
 MIN_PHOTOS_PER_EXCLUDED = 5  # photos of one identity in the library before it can be excluded
 SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
 SERIES_SPACING_DAYS = 3  # days between series
-DEFAULT_SERIES = 60  # about 1,970 photos; with meanings on, five or more full months of 80 eligible photos or more
+# Event series by default: 45 of 45 photos, with 46 small series of 8 face photos between them. The small ones
+# keep the library's median event small, since an event must also be ``EVENT_MEDIAN_FACTOR`` times it.
+DEFAULT_SERIES = (
+    45  # about 2,500 photos; with meanings on, nine or more full months of 80 eligible photos
+)
 # Written as a zone-less EXIF time. Two series fall in February, the part month of the library, so March on
 # is full; a shift of the zone cannot move a series across the first month's start.
 FIRST_SERIES = datetime(2019, 2, 25, 10, 0, 0, tzinfo=UTC)
@@ -160,6 +183,39 @@ def series_by_author(
         random.Random(seed).shuffle(picks)
         out.append(picks[:MAX_SERIES_PHOTOS])
     return out
+
+
+def event_series(
+    rows: list[dict[str, Any]], count: int, seed: int
+) -> tuple[list[list[dict[str, Any]]], list[bool]]:
+    """``count`` event series and ``count + 1`` small ones, interleaved, and which of them are event series.
+
+    The event series are the authors with the most photos (at most ``MAX_SERIES_PHOTOS`` each); the small
+    series are the next authors, cut to ``MIN_SERIES_PHOTOS`` photos, so more than half of the events are
+    small and the median event stays below what an event series needs. A library with too few authors gets
+    fewer series (``predicted_events`` then refuses it).
+    """
+    authors = series_by_author(rows, 2 * count + 1, seed)
+    big, small = authors[:count], [s[:MIN_SERIES_PHOTOS] for s in authors[count:]]
+    out: list[list[dict[str, Any]]] = []
+    is_event: list[bool] = []
+    for i in range(max(len(big), len(small))):
+        for pool, flag in ((big, True), (small, False)):
+            if i < len(pool):
+                out.append(pool[i])
+                is_event.append(flag)
+    return out, is_event
+
+
+def fill_paths(images: Path, annotations: Path, seed: int) -> list[str]:
+    """Face-free photos: the COCO images of ``images`` with no ``person`` annotation, in a seeded order."""
+    data = json.loads(annotations.read_text())
+    person = next(c['id'] for c in data['categories'] if c['name'] == 'person')
+    with_person = {a['image_id'] for a in data['annotations'] if a['category_id'] == person}
+    names = sorted(i['file_name'] for i in data['images'] if i['id'] not in with_person)
+    names = [n for n in names if (images / n).is_file()]
+    random.Random(seed).shuffle(names)
+    return names
 
 
 def excluded_identities(
@@ -220,17 +276,20 @@ def calendar_ics(series_count: int) -> str:
 def plan_library(
     commons_rows: list[dict[str, Any]],
     utility: list[str],
+    fill: list[str],
     count: int,
     seed: int,
     eligibility: dict[str, str | None],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """The photos of the test library in manifest order, and the dropped identities per reason.
 
-    Each entry has the ``source`` (``commons`` or ``utility``) and ``path`` to copy and the manifest fields
-    ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is ``taken(series, slot)``
-    with the slot its place in its series.
+    Each entry has the ``source`` (``commons``, ``utility`` or ``fill``) and ``path`` to copy and the manifest
+    fields ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is
+    ``taken(series, slot)`` with the slot its place in its series. An event series (``event_series``) is filled
+    from ``fill`` to ``EVENT_SERIES_PHOTOS``, each fill photo used once; ``SampleTooSmallError`` when ``fill`` runs out.
     """
-    series = series_by_author(commons_rows, count, seed)
+    series, is_event = event_series(commons_rows, count, seed)
+    spare = iter(fill)
     excluded, dropped = excluded_identities(series, seed, eligibility)
     plan: list[dict[str, Any]] = []
     for k, rows in enumerate(series):
@@ -245,6 +304,23 @@ def plan_library(
             }
             for row in rows
         )
+        for _ in range(EVENT_SERIES_PHOTOS - len(rows) if is_event[k] else 0):
+            path = next(spare, None)
+            if path is None:
+                raise SampleTooSmallError(
+                    f'the fill set of {len(fill)} face-free photos cannot fill {count} event series '
+                    f'to {EVENT_SERIES_PHOTOS} photos'
+                )
+            plan.append(
+                {
+                    'source': 'fill',
+                    'path': path,
+                    'series': k,
+                    'kind': 'fill',
+                    'identity': None,
+                    'excluded': False,
+                }
+            )
         plan.extend(
             {
                 'source': 'utility',
@@ -271,26 +347,61 @@ def predictions(photos: list[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def predicted_events(photos: list[dict[str, Any]], meanings_on: bool) -> int:
+    """Series the product's event candidates (``events`` of the memories build) keep, from the manifest alone.
+
+    A series is one event; it is kept with ``EVENT_PHOTOS`` photos, ``EVENT_ELIGIBLE`` eligible ones and
+    ``EVENT_MEDIAN_FACTOR`` times the median event.
+    """
+    total: Counter[int] = Counter()
+    eligible: Counter[int] = Counter()
+    for p in photos:
+        total[p['series']] += 1
+        if not p['excluded'] and (not meanings_on or p['kind'] != 'utility'):
+            eligible[p['series']] += 1
+    floor = max(EVENT_PHOTOS, EVENT_MEDIAN_FACTOR * statistics.median(total.values()))
+    return sum(n >= floor and eligible[k] >= EVENT_ELIGIBLE for k, n in total.items())
+
+
 def prediction_line(photos: list[dict[str, Any]]) -> str:
-    return f'predicted placement in period memories: {json.dumps(predictions(photos))}'
+    events = {on: predicted_events(photos, on) for on in (True, False)}
+    return (
+        f'predicted placement in period memories: {json.dumps(predictions(photos))}; '
+        f'predicted event memories: {json.dumps({"meanings_on": events[True], "meanings_off": events[False]})}'
+    )
 
 
 def prepare(
     commons: Path,
     utility: Path,
+    fill_root: Path,
+    fill: list[str],
     work: Path,
     count: int,
     seed: int,
     eligibility: dict[str, str | None],
     writer: Any = write_exif_time,
 ) -> dict[str, Any]:
-    """Copy the series and the utility photos into ``work`` with capture times; write ``manifest.json``.
+    """Copy the series, the fill and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
-    Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered sample.
+    Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered samples
+    (``MIN_MEMORY_PHOTOS`` in period memories, ``MIN_EVENT_MEMORIES`` event memories, meanings on and off).
     """
     plan, dropped = plan_library(
-        read_labels(commons / 'labels.jsonl'), utility_paths(utility), count, seed, eligibility
+        read_labels(commons / 'labels.jsonl'),
+        utility_paths(utility),
+        fill,
+        count,
+        seed,
+        eligibility,
     )
+    for on in (True, False):
+        events = predicted_events(plan, on)
+        if events < MIN_EVENT_MEMORIES:
+            raise SampleTooSmallError(
+                f'{len(plan)} planned photos make {events} event memories with meanings '
+                f'{"on" if on else "off"}; the registered sample needs {MIN_EVENT_MEMORIES}'
+            )
     reach = predictions(plan)
     if reach['meanings_on'] < MIN_MEMORY_PHOTOS:
         raise SampleTooSmallError(
@@ -298,7 +409,7 @@ def prepare(
             f'meanings on; the registered sample needs {MIN_MEMORY_PHOTOS}'
         )
     work.mkdir(parents=True, exist_ok=True)
-    roots = {'commons': commons, 'utility': utility}
+    roots = {'commons': commons, 'utility': utility, 'fill': fill_root}
     slots: Counter[int] = Counter()
     photos: list[dict[str, Any]] = []
     for entry in plan:
@@ -313,6 +424,7 @@ def prepare(
     manifest: dict[str, Any] = {
         'seed': seed,
         'series': len({p['series'] for p in photos}),
+        'event_series': count,
         'identities_dropped': dropped,
         'photos': photos,
     }
@@ -566,6 +678,14 @@ def build_parser() -> argparse.ArgumentParser:
         help='the stored face extraction (default: <commons>/commons_faces.npz)',
     )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
+    ap.add_argument(
+        '--fill', type=Path, help='the COCO val2017 image folder (face-free fill photos)'
+    )
+    ap.add_argument(
+        '--fill-annotations',
+        type=Path,
+        help='the COCO instances_val2017.json (the person annotations)',
+    )
     ap.add_argument('--series', type=int, default=DEFAULT_SERIES)
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--work', type=Path)
@@ -597,8 +717,10 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
         print(json.dumps(result))
         return code
     if args.prepare:
-        if not (args.commons and args.utility and args.work):
-            ap.error('--prepare needs --commons, --utility and --work')
+        if not (
+            args.commons and args.utility and args.fill and args.fill_annotations and args.work
+        ):
+            ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
         faces = args.faces or args.commons / 'commons_faces.npz'
         if not faces.is_file():
             ap.error(
@@ -608,6 +730,8 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
             manifest = prepare(
                 args.commons,
                 args.utility,
+                args.fill,
+                fill_paths(args.fill, args.fill_annotations, args.seed),
                 args.work,
                 args.series,
                 args.seed,
