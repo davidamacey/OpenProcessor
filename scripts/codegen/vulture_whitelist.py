@@ -214,11 +214,3 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
-_.materialise  # native/op_storage/src/originals.rs: a stored original into a landing file for ExifTool: first caller lanes BK2a and BK4 (chapter 6); entry removed by the first of them
-_.fetch  # native/op_storage/src/incoming.rs: a direct-upload object into a landing file: first caller lane BK2b (chapter 6); entry removed by that lane
-_.bucket  # native/op_storage/src/durable.rs: Durable::bucket, the store's bucket name: first caller lane BK2b (chapter 6); entry removed by that lane
-_.read  # native/op_storage/src/originals.rs: a stored original into memory: first caller lanes BK2a and BK4 (chapter 6); entry removed by the first of them
-_.stream  # native/op_storage/src/originals.rs and derived.rs: a stored original or derived file as a stream with one byte range: first caller lane BK3 (chapter 6); entry removed by that lane
-_.size  # native/op_storage/src/originals.rs: the size of a stored original, one head: first caller lane BK3 (chapter 6); entry removed by that lane
-_.head  # native/op_storage/src/derived.rs: Derived::head, the size of a derived file: first caller lane BK3 (chapter 6); entry removed by that lane
-_.durable  # native/op_storage/src/derived.rs: Derived::durable, the store under the derived files: first caller lanes BK2b and BK3 (chapter 6); entry removed by the first of them
