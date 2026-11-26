@@ -18,36 +18,40 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import parse_qs, quote, unquote
 
+from src.clients.s3_client import (
+    ObjectFetchError,
+    ObjectForbiddenError,
+    ObjectGoneError,
+    ObjectStoreError,
+    classify_client_error,
+    make_s3_client,
+)
 from src.config.env import env_bool, env_int, env_str
 
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+# The failure classes live in ``src.clients.s3_client`` (the shared client); this module's callers
+# keep importing them from here.
+__all__ = [
+    'Boto3ObjectStore',
+    'ListPage',
+    'ListedObject',
+    'ObjectFetchError',
+    'ObjectForbiddenError',
+    'ObjectGoneError',
+    'ObjectRef',
+    'ObjectStore',
+    'ObjectStoreError',
+    'S3Config',
+    'S3NotAllowedError',
+    'S3NotConfiguredError',
+    'get_object_store',
+]
+
 DEFAULT_LIST_WORKERS = 8
 LIST_PAGE_SIZE = 1000
-
-ERROR_KIND_GONE = 'gone'
-ERROR_KIND_FORBIDDEN = 'forbidden'
-ERROR_KIND_FETCH = 'fetch_error'
-
-
-class ObjectStoreError(Exception):
-    """Base of the classified object-store failures."""
-
-    error_kind = ERROR_KIND_FETCH
-
-
-class ObjectGoneError(ObjectStoreError):
-    error_kind = ERROR_KIND_GONE
-
-
-class ObjectForbiddenError(ObjectStoreError):
-    error_kind = ERROR_KIND_FORBIDDEN
-
-
-class ObjectFetchError(ObjectStoreError):
-    error_kind = ERROR_KIND_FETCH
 
 
 class S3NotConfiguredError(Exception):
@@ -159,21 +163,6 @@ class S3Config:
         )
 
 
-def classify_client_error(exc: Exception) -> ObjectStoreError:
-    """Map a botocore failure onto the three kinds the pipeline reports."""
-    response: dict[str, Any] = getattr(exc, 'response', None) or {}
-    code = str(response.get('Error', {}).get('Code', ''))
-    status = int(response.get('ResponseMetadata', {}).get('HTTPStatusCode', 0) or 0)
-    message = f'{type(exc).__name__}: {exc}'[:300]
-    if code in {'NoSuchKey', 'NoSuchVersion', 'NoSuchBucket', '404', 'NotFound'} or status == 404:
-        return ObjectGoneError(message)
-    if code in {'AccessDenied', '403', 'Forbidden', 'InvalidAccessKeyId', 'SignatureDoesNotMatch'}:
-        return ObjectForbiddenError(message)
-    if 400 <= status < 500 and status not in {408, 429}:
-        return ObjectForbiddenError(message)
-    return ObjectFetchError(message)
-
-
 def _strip_etag(value: Any) -> str:
     return str(value or '').strip('"')
 
@@ -183,21 +172,11 @@ class Boto3ObjectStore:
     client serves every thread of the process."""
 
     def __init__(self, config: S3Config) -> None:
-        import boto3
-        from botocore.config import Config
-
-        pool = config.list_workers + 4
-        self._client = boto3.client(
-            's3',
+        self._client = make_s3_client(
             endpoint_url=config.endpoint_url,
-            region_name=config.region,
-            config=Config(
-                retries={'mode': 'standard', 'max_attempts': 5},
-                s3={'addressing_style': 'path' if config.path_style else 'auto'},
-                max_pool_connections=pool,
-                connect_timeout=10,
-                read_timeout=60,
-            ),
+            region=config.region,
+            path_style=config.path_style,
+            pool=config.list_workers + 4,
         )
 
     def list_page(
