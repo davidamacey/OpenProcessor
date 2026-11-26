@@ -6,6 +6,7 @@ import csv
 import json
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -129,8 +130,17 @@ class Library:
     ) -> None:
         self.memories, self.details, self.meanings = memories, details, meanings
         self.posts: list[tuple[str, dict[str, Any]]] = []
+        self.puts: list[tuple[str, dict[str, Any]]] = []
+        self.profile: dict[str, Any] | None = None
 
     def get(self, path: str, **params: Any) -> Any:
+        if path == '/memories_profiles/default':
+            if self.profile is None:
+                request = httpx.Request('GET', 'http://stack' + path)
+                raise httpx.HTTPStatusError(
+                    'not found', request=request, response=httpx.Response(404, request=request)
+                )
+            return self.profile
         if path == '/library/memories':
             cards = [{'memory_id': m, 'kind': 'trip', 'title': m} for m in self.memories]
             return {'memories': cards, 'next_cursor': None}
@@ -151,6 +161,10 @@ class Library:
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.posts.append((path, body))
         return {'sweep_job_id': None, 'id': 'j'}
+
+    def put(self, path: str, body: dict[str, Any]) -> Any:
+        self.puts.append((path, body))
+        return {}
 
 
 def _photos(n_face: int, n_util: int, excluded: int = 0) -> list[dict[str, Any]]:
@@ -244,6 +258,75 @@ def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no
         mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.posts == [('/library/people/grouping/runs', {'mode': 'full'})]
+
+
+def _library_manifest(series: int, per_series: int = 10) -> list[dict[str, Any]]:
+    """``per_series`` face photos and as many utility photos in each of ``series`` series."""
+    return [
+        {'series': k, 'kind': kind, 'excluded': False, 'identity': None}
+        for k in range(series)
+        for kind in ('face', 'utility')
+        for _ in range(per_series)
+    ]
+
+
+def test_months_count_the_eligible_photos_and_meanings_on_leave_the_utility_photos_out() -> None:
+    photos = _library_manifest(40)
+    off = mem.capture_months(photos, False)
+    on = mem.capture_months(photos, True)
+    assert sum(off.values()) == 800
+    assert sum(on.values()) == 400
+    assert sorted(off) == ['2019:03', '2019:04', '2019:05', '2019:06']
+    photos[0]['excluded'] = True
+    assert sum(mem.capture_months(photos, False).values()) == 799
+
+
+def test_the_profile_gives_each_memory_the_least_that_reaches_the_sample() -> None:
+    photos = _library_manifest(40, per_series=15)  # 1200 photos, 3 full months of about 300
+    numbers, reach = mem.profile_numbers(photos, False)
+    k = numbers['selection']['photos']
+    assert reach >= mem.MIN_MEMORY_PHOTOS
+    assert numbers['surfacing'] == {'max_new_per_day': mem.PROFILE_MAX_NEW_PER_DAY}
+    assert numbers['period_max_suggested'] == mem.PROFILE_MAX_PERIODS
+    assert mem.placed(k - 1, [300, 300, 300]) < mem.MIN_MEMORY_PHOTOS
+    assert 24 <= k <= 200
+
+
+def test_a_library_that_cannot_reach_the_sample_gets_the_ceiling_and_its_real_reach() -> None:
+    numbers, reach = mem.profile_numbers(_library_manifest(40, per_series=3), True)
+    assert numbers['selection']['photos'] == mem.PROFILE_MAX_PHOTOS
+    assert reach < mem.MIN_MEMORY_PHOTOS
+
+
+def test_the_profile_is_created_when_none_is_saved_and_laid_over_a_saved_one() -> None:
+    api = Library({}, {})
+    numbers = {'surfacing': {'max_new_per_day': 20}, 'selection': {'photos': 99}}
+    mem.set_memories_profile(api, numbers)
+    assert api.puts[0][0] == '/memories_profiles/default'
+    assert api.puts[0][1]['expected_revision'] is None
+    assert api.puts[0][1]['body'] == numbers
+    api.profile = {'revision': 4, 'body': {'surfacing': {'shown_days': 9}, 'weights': {'size': 2}}}
+    mem.set_memories_profile(api, numbers)
+    saved = api.puts[1][1]
+    assert saved['expected_revision'] == 4
+    assert saved['body']['surfacing'] == {'shown_days': 9, 'max_new_per_day': 20}
+    assert saved['body']['weights'] == {'size': 2}
+
+
+def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(tmp_path: Path) -> None:
+    (tmp_path / 'manifest.json').write_text(
+        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True,
+                                'series': 0, 'kind': 'face'}]})
+    )  # fmt: skip
+    api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
+    assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
+    assert [path for path, _ in api.posts] == [
+        '/library/people/grouping/runs',
+        '/library/exclusions',
+        '/library/events/rebuild',
+        '/library/memories/build',
+    ]
+    assert [path for path, _ in api.puts] == ['/memories_profiles/default']
 
 
 def _ratings(

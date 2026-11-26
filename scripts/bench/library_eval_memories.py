@@ -26,6 +26,11 @@ Before the exclusions the run starts a full people-grouping run and waits for it
 photo at a time ingests only later); an excluded identity that still has no person refuses the run with
 exit 8 (``EXIT_PRECONDITION``) and a sentence, never a score.
 
+Then it saves the library's memories profile (``PUT {L}/memories_profiles/default``) with the most the model
+allows new memories per day and period memories, and the least ``selection.photos`` that lets the period
+memories place ``MIN_MEMORY_PHOTOS`` photos, worked out from the manifest's capture months (``profile_numbers``);
+the line it prints says what they can place. The registered minimum is never lowered.
+
 Registered before any score (bars are never moved). A leak is a photo of a memory that belongs to a seeded
 excluded identity, shows a face of an excluded person, is covered by an exclusion rule (``excluded_by`` of
 the photo detail), or is one of the utility photos. Both leak bars are a hard zero (point 0.0) on at least
@@ -53,7 +58,9 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
+
+import httpx
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +106,15 @@ FIRST_SERIES = datetime(2019, 3, 2, 10, 0, 0, tzinfo=UTC)  # written as a zone-l
 JOB_TIMEOUT_SECONDS = 3600.0
 SOURCE = 'library_eval_memories'
 LEVEL = 'block'
+PROFILE_PATH = '/memories_profiles/default'
+# the ceilings of the memories profile model (``src/schemas/curation/memories_profile.py``)
+PROFILE_MAX_PHOTOS = 200  # selection.photos
+PROFILE_MAX_NEW_PER_DAY = 20  # surfacing.max_new_per_day
+PROFILE_MAX_PERIODS = 100  # period_max_suggested
+PROFILE_MIN_PHOTOS = 24  # selection.photos default: never below it
+PERIOD_MIN_PHOTOS_MONTH = (
+    80  # period_min_photos_month default: a month needs this many eligible photos
+)
 
 
 # ------------------------------------------------------------------ the test library
@@ -232,6 +248,76 @@ def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> set[str]:
         if rule.get('sweep_job_id'):
             wait_job(api, rule['sweep_job_id'], timeout)
     return {p for p in persons.values() if p is not None}
+
+
+class Writer(Api, Protocol):
+    def put(self, path: str, body: dict[str, Any]) -> Any: ...
+
+
+def capture_months(photos: list[dict[str, Any]], meanings_on: bool) -> dict[str, int]:
+    """Eligible photos by capture month (``YYYY:MM``), from the manifest alone.
+
+    Eligible is what the memories build may place: not a photo of an excluded identity, and not a
+    utility photo once meanings are on. The times are the ones ``prepare`` wrote (``taken``); the slot of
+    a photo is its place in its series, which is the manifest order.
+    """
+    slots: Counter[int] = Counter()
+    months: Counter[str] = Counter()
+    for photo in photos:
+        series = photo['series']
+        month = taken(series, slots[series])[:7]
+        slots[series] += 1
+        if not photo['excluded'] and (not meanings_on or photo['kind'] != 'utility'):
+            months[month] += 1
+    return dict(months)
+
+
+def placed(per_memory: int, offered: list[int]) -> int:
+    """Photos the period memories place when each takes at most ``per_memory`` of its eligible photos."""
+    return sum(min(per_memory, n) for n in offered)
+
+
+def profile_numbers(photos: list[dict[str, Any]], meanings_on: bool) -> tuple[dict[str, Any], int]:
+    """The memories-profile values that let one build place ``MIN_MEMORY_PHOTOS`` photos, and the number
+    the period memories alone can place with them.
+
+    A period memory is a full calendar month with ``PERIOD_MIN_PHOTOS_MONTH`` eligible photos or more; the
+    library's first month is a part month and is never one (``periods.full_periods``). Each places at most
+    ``selection.photos`` of its photos, so that number is the minimum over the memories that reaches the
+    sample, within the model's ceiling. Event and theme memories add to the count; they are not predicted.
+    """
+    months = capture_months(photos, meanings_on)
+    offered = [n for month, n in sorted(months.items())[1:] if n >= PERIOD_MIN_PHOTOS_MONTH]
+    per_memory = next(
+        (k for k in range(PROFILE_MIN_PHOTOS, PROFILE_MAX_PHOTOS) if placed(k, offered) >= MIN_MEMORY_PHOTOS),
+        PROFILE_MAX_PHOTOS,
+    )  # fmt: skip
+    numbers = {
+        'period_max_suggested': PROFILE_MAX_PERIODS,
+        'surfacing': {'max_new_per_day': PROFILE_MAX_NEW_PER_DAY},
+        'selection': {'photos': per_memory},
+    }
+    return numbers, placed(per_memory, offered)
+
+
+def set_memories_profile(api: Writer, numbers: dict[str, Any]) -> None:
+    """Save the library's memories profile with ``numbers`` laid over what it holds (or the defaults)."""
+    body: dict[str, Any] = {}
+    revision = None
+    try:
+        doc = api.get(PROFILE_PATH)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != httpx.codes.NOT_FOUND:
+            raise
+    else:
+        body, revision = doc['body'], doc['revision']
+    for key, value in numbers.items():
+        body[key] = {**body.get(key, {}), **value} if isinstance(value, dict) else value
+    api.put(
+        PROFILE_PATH,
+        {'body': body, 'description': f'{SOURCE}: room for the registered sample',
+         'expected_revision': revision},
+    )  # fmt: skip
 
 
 def build(api: Api, timeout: float) -> None:
@@ -401,7 +487,7 @@ def print_rows(result: dict[str, Any]) -> None:
     print(json.dumps({k: v for k, v in result.items() if k != 'bars'}))
 
 
-def main(argv: list[str] | None = None, api: Api | None = None) -> int:
+def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
     if args.ratings:
@@ -428,6 +514,14 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     group_people(client, JOB_TIMEOUT_SECONDS)
     persons = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
+    numbers, reach = profile_numbers(
+        manifest['photos'], client.get('/library/meanings/status')['state'] == 'on'
+    )
+    set_memories_profile(client, numbers)
+    print(
+        f'memories profile: {numbers["selection"]["photos"]} photos per memory; period memories '
+        f'alone can place about {reach} of the {MIN_MEMORY_PHOTOS} photos the bars need'
+    )
     build(client, JOB_TIMEOUT_SECONDS)
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
