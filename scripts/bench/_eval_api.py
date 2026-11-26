@@ -133,7 +133,9 @@ def write_exif_time(path: Path, taken: str) -> None:
     """Write ``EXIF:DateTimeOriginal`` (``YYYY:MM:DD HH:MM:SS``) into the file at ``path`` (PyExifTool ``set_tags``).
 
     A file whose EXIF ExifTool refuses (a corrupt IFD0) has its metadata rebuilt the documented way,
-    https://exiftool.org/faq.html#Q20, and the time is written again; a file that still fails raises
+    https://exiftool.org/faq.html#Q20, and the time is written again with ``-m`` (ignore minor errors,
+    https://exiftool.org/exiftool_pod.html#m--ignoreMinorErrors: a maker-note entry of a bad format is a
+    minor error that otherwise stops both the rebuild and the write); a file that still fails raises
     ``RuntimeError`` naming it (a photo is never skipped, which would change the test set).
     """
     from exiftool import ExifToolHelper
@@ -150,10 +152,10 @@ def write_exif_time(path: Path, taken: str) -> None:
         try:
             # FAQ 20: exiftool -all= -tagsfromfile @ -all:all -unsafe -icc_profile bad.jpg
             et.execute(
-                '-all=', '-tagsfromfile', '@', '-all:all', '-unsafe', '-icc_profile',
+                '-m', '-all=', '-tagsfromfile', '@', '-all:all', '-unsafe', '-icc_profile',
                 '-overwrite_original', str(path),
             )  # fmt: skip
-            et.set_tags(str(path), tags, params=params)
+            et.set_tags(str(path), tags, params=['-m', *params])
         except ExifToolExecuteError as exc:
             raise RuntimeError(
                 f'cannot write a capture time into {path}: ExifTool fails even after the '
