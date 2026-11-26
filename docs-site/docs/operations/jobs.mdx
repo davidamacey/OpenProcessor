@@ -89,7 +89,7 @@ Server-Sent Events. Frames carry an `id`; a client that reconnects with
 
 ## Watching jobs
 
-Flower (profile `monitoring`, port 4613) shows the Celery side. Prometheus gets
+Flower (profile `monitoring`, port 4615) shows the Celery side. Prometheus gets
 `op_jobs{kind,status}`, `op_jobs_oldest_queued_seconds` and
 `op_jobs_failed_total`, and each Celery worker's own metrics on
 `OP_WORKER_METRICS_PORT`. See [Monitoring](monitoring.mdx).

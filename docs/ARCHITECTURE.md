@@ -113,7 +113,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `curation-mlflow` | `training` | 4609 | Experiment tracking, optional |
 | `vlm` | `vlm` | 4612 | Local vLLM serving one catalog model |
 | `cropwright` | `cropwright` | 5184 (`OP_CROPWRIGHT_PORT`) | The Cropwright web UI (nginx serving `frontend/`); proxies the API, and with `OP_GATEWAY_SUBPATHS=true` the monitoring UIs, so that one port is the only one published beyond loopback |
-| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 (Flower) | Opt in only |
+| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in only |
 | `s3-local`, `s3-local-init`, `s3-local-setup` | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: a local S3 server (Silo, a maintained MinIO fork) holding the bucket `openprocessor`; the one-shot services fix the volume owner and make the bucket, a user limited to it, the `incoming/` lifecycle rule and the browser CORS rule |
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
