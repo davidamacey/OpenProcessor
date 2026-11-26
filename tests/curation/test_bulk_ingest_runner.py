@@ -58,7 +58,9 @@ class MemoryLedger:
         # PostgreSQL); a file that reaches it is failed for good and settle names it
         self.transient_cap = 20
         self.transient: dict[str, int] = {}
-        # the run's totals as the last settlement stored them (the job's checkpoint)
+        # the run's totals as the job's checkpoint holds them: each settlement adds its delta (as
+        # the DB ledger does in SQL) and ``checkpoints`` keeps what the row held after each one
+        self.checkpoint: dict[str, Any] = {}
         self.checkpoints: list[dict[str, Any]] = []
         # photos the dead attempt stored whose file no row settled (named by their image id)
         self.run_photos: set[str] = set()
@@ -89,10 +91,12 @@ class MemoryLedger:
         done: Any,
         failed: Any,
         retry_after_s: float | None = None,
-        cursor: Any = None,
+        delta: Any = None,
     ) -> list[str]:
-        if cursor is not None:
-            self.checkpoints.append(dict(cursor))
+        # the real ledger yields on its database round trip: batches overlap here as they do there
+        await asyncio.sleep(0)
+        if delta is not None:
+            self._add_to_checkpoint(delta)
         gave_up: list[str] = []
         for key, image in done:
             self.rows[key] = 'done'
@@ -114,6 +118,18 @@ class MemoryLedger:
                 else:
                     self.due[key] = self.now + row.retry_in_s
         return gave_up
+
+    def _add_to_checkpoint(self, delta: Any) -> None:
+        for key, amount in delta.items():
+            if key == 'decode_routes':
+                routes = self.checkpoint.setdefault('decode_routes', {})
+                for route, n in amount.items():
+                    routes[route] = routes.get(route, 0) + n
+            else:
+                self.checkpoint[key] = self.checkpoint.get(key, 0) + amount
+        self.checkpoints.append(
+            {**self.checkpoint, 'decode_routes': dict(self.checkpoint.get('decode_routes', {}))}
+        )
 
     async def waiting(self) -> RetryWait | None:
         if not self.due:
@@ -319,6 +335,52 @@ def test_counts_duplicates_apart_from_ingested_images() -> None:
     assert ledger.images['/served/imgs/002.jpg'] == '002.jpg'
 
 
+def test_overlapping_settlements_lose_no_counts_at_full_concurrency() -> None:
+    """Sixteen batches settle at once, each across an await (the ledger's database round trip): the
+    run's totals, its processed count and the stored checkpoint still add up to every file."""
+    n = 320
+    ledger = MemoryLedger(_paths(n))
+    run, _ = _run(ledger, FakeSender(), batch_size=4, concurrency=16)
+    result = asyncio.run(run.run())
+
+    assert (result['ingested'], result['duplicates'], result['failed']) == (n, 0, 0)
+    assert result['processed'] == n
+    assert (result['crops_indexed'], result['indexed_global']) == (2 * n, n)
+    assert result['decode_routes'] == {'gpu': n // 2, 'cpu_small': n // 2}
+    assert ledger.checkpoint['ingested'] == n
+    assert ledger.checkpoint['crops_indexed'] == 2 * n
+    assert ledger.checkpoint['decode_routes'] == {'gpu': n // 2, 'cpu_small': n // 2}
+
+
+def test_a_run_whose_counts_add_up_ends_clean() -> None:
+    run, _ = _run(MemoryLedger(_paths(9)), FakeSender(duplicates={'001.jpg'}))
+    result = asyncio.run(run.run())
+    assert result['processed'] == 9
+    assert result['unaccounted'] == 0
+    assert runner.ended_with_errors(result) is False
+
+
+def test_a_run_whose_counts_do_not_add_up_does_not_end_as_a_plain_completed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whatever loses a count (here: the totals of the first batch), the files were processed and
+    no count names them: the run ends with errors instead of reporting a short total as complete."""
+    run, _ = _run(MemoryLedger(_paths(8)), FakeSender(), batch_size=4, concurrency=1)
+    original = run._add_to_totals
+    seen: list[int] = []
+
+    def losing(delta: Any) -> None:
+        seen.append(1)
+        if len(seen) > 1:
+            original(delta)
+
+    monkeypatch.setattr(run, '_add_to_totals', losing)
+    result = asyncio.run(run.run())
+    assert (result['processed'], result['ingested']) == (8, 4)
+    assert result['unaccounted'] == 4
+    assert runner.ended_with_errors(result) is True
+
+
 def test_the_library_counts_of_every_batch_add_up_in_the_result() -> None:
     run, _ = _run(MemoryLedger(_paths(6)), FakeSender())
     result = asyncio.run(run.run())
@@ -386,7 +448,7 @@ def test_files_the_dead_attempt_stored_but_did_not_settle_are_its_ingest_not_dup
     ledger = MemoryLedger(_paths(12))
     stored = {Path(p).name for p in _paths(12)[:4]}
     ledger.run_photos = set(stored)
-    run, _ = _run(ledger, FakeSender(duplicates=set(stored)), reclaimed=4)
+    run, _ = _run(ledger, FakeSender(duplicates=set(stored)))
     result = asyncio.run(run.run())
 
     assert (result['discovered'], result['ingested'], result['duplicates']) == (12, 12, 0)
@@ -407,18 +469,59 @@ def test_a_second_file_with_the_same_content_stays_a_duplicate_after_a_redeliver
             return body
 
     # 000 and 001 are one photo (the dead attempt stored it); 001 is a copy of it
-    run, _ = _run(ledger, SameContent(duplicates={'000.jpg', '001.jpg'}), batch_size=4, reclaimed=2)
+    run, _ = _run(ledger, SameContent(duplicates={'000.jpg', '001.jpg'}), batch_size=4)
     result = asyncio.run(run.run())
     assert (result['ingested'], result['duplicates']) == (3, 1)
 
 
-def test_a_run_that_took_over_no_claims_never_asks_which_photos_are_its_own() -> None:
+def test_a_batch_without_duplicate_answers_never_asks_which_photos_are_its_own() -> None:
     ledger = MemoryLedger(_paths(6))
     ledger.run_photos = {'000.jpg'}
-    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}))
+    run, _ = _run(ledger, FakeSender())
     result = asyncio.run(run.run())
     assert ledger.holder_queries == 0
+    assert (result['ingested'], result['duplicates']) == (6, 0)
+
+
+def test_a_photo_the_run_stored_before_a_resend_in_the_same_attempt_is_its_ingest() -> None:
+    """The route failed part-way (a 502 the sender retries): the photos it had stored answer
+    ``duplicate`` on the resend although no attempt died, and the run still stored them."""
+    ledger = MemoryLedger(_paths(6))
+    ledger.run_photos = {'000.jpg', '001.jpg'}
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg', '001.jpg'}))
+    result = asyncio.run(run.run())
+    assert (result['ingested'], result['duplicates']) == (6, 0)
+    assert ledger.checkpoints[-1]['ingested'] == 6
+
+
+def test_a_photo_stored_by_another_run_stays_a_duplicate_without_a_dead_attempt() -> None:
+    ledger = MemoryLedger(_paths(6))
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}))
+    result = asyncio.run(run.run())
     assert (result['ingested'], result['duplicates']) == (5, 1)
+
+
+def test_the_photos_the_ledger_names_as_the_runs_own_are_in_the_wire_form_of_the_batch_answer() -> (
+    None
+):
+    """PostgreSQL hands back a uuid column as a UUID that prints with dashes; the batch route and
+    the done rows use the 32 hex digits. The ledger's answer is compared with the route's, so it
+    must come back in the route's form."""
+    import uuid
+    from types import SimpleNamespace
+
+    from src.db.repos import ingest_sources
+
+    stored = uuid.uuid4()
+    session = SimpleNamespace(execute=lambda *_a, **_k: [SimpleNamespace(image_id=stored)])
+    found = ingest_sources.stored_by_run_unsettled(
+        session,  # type: ignore[arg-type]
+        uuid.uuid4(),
+        uuid.uuid4(),
+        'run-1',
+        [stored.hex],
+    )
+    assert found == {stored.hex}
 
 
 def test_the_totals_are_stored_with_each_settlement_and_only_once_it_succeeded() -> None:
@@ -545,7 +648,12 @@ def test_the_run_tallies_the_decode_routes_of_the_images_it_ingested() -> None:
 
 def test_a_resumed_run_continues_the_decode_route_tally() -> None:
     ledger, sender = MemoryLedger(_paths(4)), FakeSender()
-    run, _ = _run(ledger, sender, prior={'ingested': 6, 'decode_routes': {'gpu': 6}})
+    prior = {'ingested': 6, 'decode_routes': {'gpu': 6}}
+    ledger.checkpoint = {
+        'ingested': 6,
+        'decode_routes': {'gpu': 6},
+    }  # the row the dead attempt left
+    run, _ = _run(ledger, sender, prior=prior)
     result = asyncio.run(run.run())
 
     assert result['decode_routes'] == {'gpu': 8, 'cpu_small': 2}

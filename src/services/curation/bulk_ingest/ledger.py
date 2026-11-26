@@ -56,7 +56,7 @@ class DbLedger:
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
-        cursor: Mapping[str, Any] | None = None,
+        delta: Mapping[str, Any] | None = None,
     ) -> list[str]:
         failures = [failure_row(key, error, kind, retry_after_s) for key, error, kind in failed]
         async with self._session() as session:
@@ -64,10 +64,11 @@ class DbLedger:
             def write(sync: Session) -> list[str]:
                 repo.mark_done(sync, self._source, self._job, list(done))
                 gave_up = repo.mark_failed(sync, self._source, self._job, failures)
-                if cursor is not None:
-                    # the totals are written with the rows they count: a kill between the two
-                    # would otherwise leave settled files out of a resumed run's counts
-                    jobs_repo.checkpoint(sync, self._job, self._token, cursor)
+                if delta is not None:
+                    # the totals are added with the rows they count: a kill between the two
+                    # would otherwise leave settled files out of a resumed run's counts. The add is
+                    # SQL on the stored cursor, so settlements that overlap lose nothing.
+                    jobs_repo.checkpoint_add(sync, self._job, self._token, delta)
                 return gave_up
 
             return await session.run_sync(write)

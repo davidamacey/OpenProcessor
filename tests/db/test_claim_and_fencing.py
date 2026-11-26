@@ -179,6 +179,26 @@ def test_heartbeat_progress_and_checkpoint_report_the_requests(pg, engine) -> No
     assert row == [({'done': 1, 'total': 4}, {'after': 'x'})]
 
 
+def test_checkpoint_add_adds_each_delta_to_what_the_row_holds_and_is_fenced(pg, engine) -> None:
+    project = make_project(pg)
+    job = start(engine, project)
+    token = claim(engine, project, job.id).job.fencing_token
+    with project_session(engine, project) as session:
+        first = {'ingested': 4, 'crops_indexed': 8, 'decode_routes': {'gpu': 3, 'cpu': 1}}
+        assert repo.checkpoint_add(session, job.id, token, first) is not None
+    with project_session(engine, project) as session:
+        second = {'ingested': 2, 'near_duplicates': 1, 'decode_routes': {'gpu': 1, 'tiny': 1}}
+        assert repo.checkpoint_add(session, job.id, token, second) is not None
+        assert repo.checkpoint_add(session, job.id, token + 1, {'ingested': 99}) is None
+    [(checkpoint,)] = sql(pg, 'SELECT checkpoint FROM jobs WHERE id = %s', job.id)
+    assert checkpoint == {
+        'ingested': 6,
+        'crops_indexed': 8,
+        'near_duplicates': 1,
+        'decode_routes': {'gpu': 4, 'cpu': 1, 'tiny': 1},
+    }
+
+
 def test_a_job_that_finishes_after_a_cancel_request_ends_cancelled(pg, engine) -> None:
     project = make_project(pg)
     job = start(engine, project)

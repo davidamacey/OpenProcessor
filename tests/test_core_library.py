@@ -165,6 +165,22 @@ def test_an_empty_core_follows_the_setting_both_ways(monkeypatch: pytest.MonkeyP
     assert not any(s[3].startswith('mobileclip') for s in back if s[1] == 'primary')
 
 
+def test_the_ingest_guard_accepts_core_after_a_switch_to_mobileclip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.project_context import bind_project
+    from src.domain.embedding_spaces import Target
+    from src.services.embedding_spaces.encoder_guard import require_encoder_for
+
+    async def run() -> None:
+        _encoder(monkeypatch, 'mobileclip')
+        record = await core_library.ensure_core_library()
+        with bind_project(record):
+            await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)
+
+    asyncio.run(run())
+
+
 def test_a_switch_waits_out_a_routine_write_lock_on_projects_and_then_makes_its_tables(
     monkeypatch: pytest.MonkeyPatch, pg: Any
 ) -> None:

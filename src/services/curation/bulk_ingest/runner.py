@@ -73,6 +73,13 @@ SUMMARY_KEYS = (
 COUNTER_KEYS = ('ingested', 'duplicates', *SUMMARY_KEYS)
 
 
+def ended_with_errors(result: Mapping[str, Any]) -> bool:
+    """Whether a finished run is ``completed_with_errors``: a file failed, an entry could not be
+    queued, or the counts do not add up (``processed`` is not ``ingested + duplicates + failed``),
+    so a person reading the totals must not take them for a clean import."""
+    return bool(result['failed'] or result['unreadable'] or result['unaccounted'])
+
+
 @dataclass(frozen=True)
 class BulkOptions:
     source_tag: str = 'bulk_ingest'
@@ -119,15 +126,17 @@ class FileLedger(Protocol):
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
-        cursor: Mapping[str, Any] | None = None,
+        delta: Mapping[str, Any] | None = None,
     ) -> Sequence[str]:
         """``(file_key, image_id)`` rows done; ``(file_key, error, error_kind)`` rows failed.
         A transient kind keeps the file's attempts and makes it wait (at least ``retry_after_s``
         when the API said so) until it has failed that way too often; any other kind counts an
         attempt. Returns the keys of the files that gave up on that count: they are failed for
-        good and wait no more. ``cursor``, the run's totals including these rows, is stored in
-        the same transaction, so a resumed run starts from the totals of exactly the rows that
-        are settled."""
+        good and wait no more. ``delta``, what these rows add to the run's totals (a count per key,
+        ``decode_routes`` a count per route), is added to the stored cursor in the same transaction,
+        so a resumed run starts from the totals of exactly the rows that are settled. It is a delta
+        and never a snapshot: settlements that overlap each add their own and none overwrites
+        another's."""
         ...
 
     async def stored_unsettled(self, image_ids: Sequence[str], run_tag: str) -> set[str]:
@@ -175,7 +184,6 @@ class BulkIngestRun:
         servers: Sequence[str] = (),
         unreadable: int = 0,
         unreadable_samples: Sequence[str] = (),
-        reclaimed: int = 0,
     ) -> None:
         self.sender = sender
         self.ledger = ledger
@@ -202,9 +210,8 @@ class BulkIngestRun:
         # rows, so this is exact): the run's discovered and processed count them.
         self._carried = self.totals['ingested'] + self.totals['duplicates']
         self._attempt_done = 0
-        # Files the earlier attempt claimed and did not settle (it died after storing some of
-        # them): when the route answers ``duplicate`` for one, the photo may be this run's own.
-        self._reclaimed = reclaimed
+        # Photos already counted as this run's own ingest (a second file with the same content is a
+        # duplicate, as in a run never interrupted).
         self._counted_holders: set[str] = set()
         self._consecutive_failed_batches = 0
         self._abort: str | None = None
@@ -388,10 +395,11 @@ class BulkIngestRun:
                 own = res.get('status') == 'duplicate' and self._take_holder(
                     res.get('image_id'), holders
                 )
+                # one count per queue row the answer settles, so the counts add up to the rows
                 if res.get('status') == 'success' or own:
-                    ingested += 1
+                    ingested += len(claimed_rows)
                 else:
-                    duplicates += 1
+                    duplicates += len(claimed_rows)
                 done.extend((c.file_key, res.get('image_id')) for c in claimed_rows)
             else:
                 failed.extend(
@@ -405,15 +413,16 @@ class BulkIngestRun:
             for c in rows
         )
         summary = body.get('summary', {})
-        totals = {key: self.totals[key] + summary.get(key, 0) for key in SUMMARY_KEYS}
-        totals['ingested'] = self.totals['ingested'] + ingested
-        totals['duplicates'] = self.totals['duplicates'] + duplicates
-        routes = dict(self.decode_routes)
-        for route, n in (summary.get('decode_routes') or {}).items():
-            routes[route] = routes.get(route, 0) + int(n)
-        # the totals move only once the rows they count are settled, in one transaction
-        gave_up = await self.ledger.settle(done, failed, cursor={**totals, 'decode_routes': routes})
-        self.totals, self.decode_routes = totals, routes
+        delta: dict[str, Any] = {key: int(summary.get(key, 0)) for key in SUMMARY_KEYS}
+        delta['ingested'] = ingested
+        delta['duplicates'] = duplicates
+        delta['decode_routes'] = {
+            route: int(n) for route, n in (summary.get('decode_routes') or {}).items()
+        }
+        # the totals move only once the rows they count are settled, in one transaction; the ledger
+        # adds the delta to its stored cursor, so batches that settle at once lose no count
+        gave_up = await self.ledger.settle(done, failed, delta=delta)
+        self._add_to_totals(delta)
         self._attempt_done += len(done)
         self._failed_keys.difference_update(key for key, _ in done)
         for key, _, kind in failed:
@@ -424,12 +433,19 @@ class BulkIngestRun:
         )
         self._note_batch(all_failed=not done, reason=first_error)
 
+    def _add_to_totals(self, delta: Mapping[str, Any]) -> None:
+        """Add one settled batch to the run's totals. No await between the read and the write, so
+        batches that settled at once each count."""
+        for key in COUNTER_KEYS:
+            self.totals[key] += delta[key]
+        for route, n in delta['decode_routes'].items():
+            self.decode_routes[route] = self.decode_routes.get(route, 0) + n
+
     async def _unsettled_holders(self, results: Sequence[Mapping[str, Any]]) -> set[str]:
-        """The photos among the batch's ``duplicate`` answers that this run stored before an earlier
-        attempt died, so that the file sent again for one is counted as the run's ingest, not as a
-        duplicate. Only a run that took over claimed files asks."""
-        if not self._reclaimed:
-            return set()
+        """The photos among the batch's ``duplicate`` answers that this run stored and no row has
+        settled: an earlier attempt died after the store, or a batch was sent again after the route
+        failed part-way. The file sent again for one is counted as the run's ingest, not as a
+        duplicate. Ids are in the wire form of the batch answer, on both sides."""
         ids = list(
             dict.fromkeys(
                 r['image_id']
@@ -522,9 +538,21 @@ class BulkIngestRun:
         now = time.monotonic()
         wall = round(now - self._started, 3)
         images = self.totals['ingested'] + self.totals['duplicates']
+        unaccounted = self.processed - images - self.failed
+        if unaccounted:
+            logger.error(
+                'bulk_ingest_counts_do_not_add_up',
+                run=self.run_id,
+                processed=self.processed,
+                ingested=self.totals['ingested'],
+                duplicates=self.totals['duplicates'],
+                failed=self.failed,
+            )
         return {
             **self.counters(now),
             'processed': self.processed,
+            # files processed that no count names: never non-zero unless a count was lost
+            'unaccounted': unaccounted,
             'cancelled': self.reporter.cancelled(),
             RESULT_KEY: JobPerfSummary(
                 images=images,

@@ -15,13 +15,28 @@ from dataclasses import dataclass
 
 from src.clients.pe_encoder import served_encoder_for
 from src.config.project_context import current_project
+from src.config.projects import CORE_SLUG
 from src.domain.embedding_spaces import (
     EmbeddingSpaceError,
+    EncoderBuild,
     Target,
     encoder_mismatch_message,
     require_encoder,
 )
+from src.services.core_encoder import core_encoder
 from src.services.embedding_spaces.resolve import embedding_space, primary_spaces
+
+
+def served_build_for(target: Target, *, core: bool) -> EncoderBuild:
+    """The image encoder build that fills a ``target`` space of a project.
+
+    The core project follows ``OP_CORE_ENCODER`` for frame, item and box vectors (its spaces are
+    registered from :func:`core_encoder`); face vectors and every other project are PE.
+    """
+    if core and target in (Target.FRAME, Target.ITEM, Target.BOX):
+        use = core_encoder().frame if target is Target.FRAME else core_encoder().crop
+        return EncoderBuild(use.model, use.size)
+    return served_encoder_for(target)
 
 
 async def require_encoder_for(*targets: Target) -> None:
@@ -35,7 +50,7 @@ async def require_encoder_for(*targets: Target) -> None:
             space_key=space.space_key,
             target=target,
             space_build=space.encoder_build,
-            served_build=served_encoder_for(target),
+            served_build=served_build_for(target, core=project == CORE_SLUG),
         )
 
 
@@ -69,7 +84,7 @@ async def encoder_mismatch_of(slug: str) -> EncoderMismatch | None:
     for space in spaces:
         if space.target not in (Target.ITEM, Target.BOX):
             continue
-        served = served_encoder_for(space.target)
+        served = served_build_for(space.target, core=slug == CORE_SLUG)
         message = encoder_mismatch_message(
             project=slug,
             space_key=space.space_key,
