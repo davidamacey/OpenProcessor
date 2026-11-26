@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from fastapi import Response
+from fastapi.responses import FileResponse
 
 from src.domain.storage_keys import STORE_ROOT, parse_key, rust_key
 
@@ -40,3 +41,10 @@ def store_response(stored: StoredFile) -> Response:
         media_type=stored.media_type,
         headers={**stored.headers, _STORE_KEY_HEADER: rust_key(stored.key)},
     )
+
+
+def content_disposition(filename: str, disposition: str = 'attachment') -> str:
+    """The ``content-disposition`` value ``FileResponse`` builds for ``filename`` (``filename*`` with
+    percent-encoding for a name that needs it), for a stored file whose answer has no ``FileResponse``."""
+    built = FileResponse(filename, filename=filename, content_disposition_type=disposition)
+    return built.headers['content-disposition']

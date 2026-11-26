@@ -12,13 +12,14 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from fastapi import Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.store_response import content_disposition, store_response
 from src.db.queries.item_filter import FilterNotMovedError
+from src.domain.stored_file import StoredFile
 from src.routers._errors import server_error
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
@@ -35,6 +36,7 @@ from src.services.curation.export_datasets import (
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
 from src.services.curation.export_readiness import NothingToExportError, export_readiness_now
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.export_support import export_path, exports_key
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
@@ -441,12 +443,12 @@ def _last_export_status() -> ExportStatusResponse:
 
 
 @router.get('/export/registry/{artifact}')
-async def export_registry_artifact(artifact: str) -> FileResponse:
+async def export_registry_artifact(artifact: str) -> Response:
     """Serve one frozen artifact from the *current* export snapshot.
 
     Serves ``class_registry.json``, ``data.yaml``, ``manifest.json``, and
-    ``label_stats.json`` byte-for-byte from disk, read-only, next to the
-    export they were produced with — never the live, possibly-since-changed
+    ``label_stats.json`` byte-for-byte (the front sends the stored file this route names),
+    read-only, next to the export they were produced with — never the live, possibly-since-changed
     class registry. This matters because these files must be read as one
     mutually consistent set: pairing a live-registry read with a frozen
     ``data.yaml`` could describe a mismatched dataset (different class ids,
@@ -473,7 +475,8 @@ async def export_registry_artifact(artifact: str) -> FileResponse:
         ) from exc
 
     candidate = (folder / artifact).resolve()
-    if folder not in candidate.parents and candidate != folder:
+    key = _artifact_key(folder, artifact)
+    if key is None or (folder not in candidate.parents and candidate != folder):
         # Defense-in-depth: even though `artifact` came from a fixed
         # whitelist above, never serve anything that resolves outside the
         # export root.
@@ -490,9 +493,21 @@ async def export_registry_artifact(artifact: str) -> FileResponse:
             detail=f'export exists but is missing artifact: {artifact}',
         )
 
-    return FileResponse(
-        path=str(candidate),
-        media_type=content_type,
-        filename=artifact,
-        headers={'Cache-Control': 'no-store'},
+    return store_response(
+        StoredFile(
+            key,
+            content_type,
+            {'Cache-Control': 'no-store', 'Content-Disposition': content_disposition(artifact)},
+        )
     )
+
+
+def _artifact_key(folder: Path, artifact: str) -> str | None:
+    """The store key of ``artifact`` in the export ``folder``, from the folder's place under the bound
+    project's exports; ``None`` for a folder that is not under them."""
+    exports = export_path(exports_key()).resolve()
+    try:
+        inside = folder.relative_to(exports)
+    except ValueError:
+        return None
+    return exports_key(*inside.parts, artifact)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.core.store_response import store_response
+from src.core.store_response import content_disposition, store_response
 from src.domain.stored_file import StoredFile
 
 
@@ -39,6 +39,13 @@ def test_an_original_keeps_its_content_disposition() -> None:
     )
     assert answer.headers['x-op-store-key'] == f'projects/3/originals/ab/{SHA}'
     assert answer.headers['content-disposition'] == 'inline; filename="a.jpg"'
+
+
+def test_content_disposition_is_what_a_file_response_builds() -> None:
+    assert content_disposition('a.json') == 'attachment; filename="a.json"'
+    assert content_disposition('IMG 0001.jpg', 'inline') == (
+        "inline; filename*=utf-8''IMG%200001.jpg"
+    )
 
 
 @pytest.mark.parametrize(
