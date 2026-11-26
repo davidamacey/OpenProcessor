@@ -19,9 +19,11 @@ title: Deployment and GPU sizing
 
 A profile (`minimal`, `small`, `standard` or `full`) is a set of **Triton model settings**. It
 does not choose which models exist. `scripts/setup.sh` and the installer detect your
-GPU and pick one from the **free** VRAM of the Triton card. The `minimal` profile has seven models,
-MobileCLIP2-S2 as its only image encoder, and **no OCR and no PE encoders**; the plan the installer
-prints says so on its `OFF` line (`ocr (profile minimal)`). Which tiers fit is in
+GPU and pick one from the **free** VRAM of the Triton card. OCR is installed on every profile. The
+library's image encoder is chosen with `--encoder pe|mobileclip|both`: PE-Core where it fits next to the
+profile's models, else MobileCLIP2-S2 (Apple's research licence; the option is your acceptance). The plan
+the installer prints names it on its `ENC` line and counts the memory of each installed encoder on a `MEM`
+line; PE-Core is installed with the `curation` tier or as the library encoder. Which tiers fit is in
 [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both).
 
 | Profile | Free VRAM | Example GPUs | Triton instances per model | Max batch | Frame engine sizes written to `.env` |
