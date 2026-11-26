@@ -9,14 +9,13 @@ failed is never mistaken for a usable one.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 
 from src.db import vector_ddl
 from src.db.engine import new_vector_async_engine
+from src.db.lock_retry import run_ddl_with_lock_retry
 from src.services.vector_index import statements
 
 
@@ -26,9 +25,6 @@ if TYPE_CHECKING:
     from src.domain.embedding_spaces import VectorIndexSpec
 
 APPLICATION_NAME = 'op-vector-index'
-DROP_LOCK_TIMEOUT = '5s'
-DROP_ATTEMPTS = 5
-DROP_PAUSE_S = 2.0
 
 
 class VectorIndexError(RuntimeError):
@@ -68,19 +64,15 @@ async def reset_table(vector_table: str) -> None:
 
 async def retire_table(lock_key: int, target: str, space_key: str) -> None:
     """``retiring -> retired``: drop the table in a short transaction with ``SET LOCAL lock_timeout``,
-    retried, so the waiting ``ACCESS EXCLUSIVE`` lock never queues readers for long."""
+    retried on ``lock_not_available`` (:func:`src.db.lock_retry.run_ddl_with_lock_retry`), so the
+    waiting ``ACCESS EXCLUSIVE`` lock never queues readers for long."""
     statement = vector_ddl.drop_statement(lock_key, target, space_key)
+
+    async def drop(conn: AsyncConnection) -> None:
+        await conn.execute(text(statement))
+
     engine = new_vector_async_engine(APPLICATION_NAME)
     try:
-        for attempt in range(DROP_ATTEMPTS):
-            try:
-                async with engine.begin() as conn:
-                    await conn.execute(text(f"SET LOCAL lock_timeout = '{DROP_LOCK_TIMEOUT}'"))
-                    await conn.execute(text(statement))
-                return
-            except DBAPIError:
-                if attempt == DROP_ATTEMPTS - 1:
-                    raise
-                await asyncio.sleep(DROP_PAUSE_S)
+        await run_ddl_with_lock_retry(engine, drop, what=statement)
     finally:
         await engine.dispose()
