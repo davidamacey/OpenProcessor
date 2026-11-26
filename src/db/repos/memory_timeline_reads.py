@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MEMORY_SQL = text(
-    'SELECT e.entity_key, s.name, d.subtitle FROM entities e '
+    'SELECT e.entity_key, s.name, d.subtitle, d.mood FROM entities e '
     'LEFT JOIN entity_state s ON s.entity_key = e.entity_key '
     'LEFT JOIN memory_details d ON d.entity_key = e.entity_key '
     "WHERE e.project_id = :project AND e.entity_id = :memory_id AND e.kind = 'memory'"
@@ -49,6 +49,7 @@ class MemoryRow:
     entity_key: int
     name: str | None
     subtitle: str | None
+    mood: str | None
 
 
 @dataclass(frozen=True)
@@ -71,11 +72,11 @@ class MemberRow:
 async def memory_row(
     session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID
 ) -> MemoryRow | None:
-    """The memory with this wire id, its title (``entity_state.name``) and subtitle."""
+    """The memory with this wire id, its title (``entity_state.name``), subtitle and mood."""
     row = (
         await session.execute(MEMORY_SQL, {'project': project, 'memory_id': memory_id})
     ).one_or_none()
-    return None if row is None else MemoryRow(row.entity_key, row.name, row.subtitle)
+    return None if row is None else MemoryRow(row.entity_key, row.name, row.subtitle, row.mood)
 
 
 async def stored_timeline(

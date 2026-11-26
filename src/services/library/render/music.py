@@ -134,16 +134,27 @@ def _download(track: StarterTrack, client: httpx.Client) -> bytes:
     raise StarterFetchError(f'{track.slug}: more than {MAX_REDIRECTS} redirects')
 
 
-def read_beats(beats_key: str) -> list[float]:
-    """The beat times (seconds in the track) of a stored beats file. A file that cannot be read gives none:
-    the editor then places its cuts by duration only, and the render does not need this list at all."""
+@dataclass(frozen=True)
+class BeatGrid:
+    """The beat and downbeat times (seconds in the track) of an analysed track."""
+
+    beats: list[float]
+    downbeats: list[float]
+
+
+def read_grid(beats_key: str) -> BeatGrid:
+    """The beat grid of a stored beats file. A file that cannot be read gives an empty grid: the editor
+    then places its cuts by duration only, and the render does not need the grid at all."""
     try:
         path = build_rooted_store(storage_root_paths()).local_path_for(beats_key)
         document = json.loads(path.read_text(encoding='utf-8'))
-        return [float(b) for b in document['beats']]
+        return BeatGrid(
+            [float(b) for b in document['beats']],
+            [float(b) for b in document.get('downbeats', [])],
+        )
     except (RootNotConfiguredError, ValueError, OSError, KeyError, TypeError):
         logger.warning('beats_unreadable', key=beats_key)
-        return []
+        return BeatGrid([], [])
 
 
 def fetch_starter(

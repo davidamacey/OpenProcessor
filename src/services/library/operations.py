@@ -29,6 +29,7 @@ from src.schemas.curation.library_metadata import (
     OperationRow,
 )
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import annotations as photo_acts, exclusions, media_trash, stacks
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
@@ -173,8 +174,13 @@ async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
         msg = 'job library_bulk_op needs its project'
         raise ValueError(msg)
     key = uuid.UUID(str(ctx.params['op_id']))
-    if ctx.params['action'] == 'undo':
-        tally = await undo_gallery_operation(project, key, ctx=ctx)
-        return {'n_photos': tally.withdrawn, 'complete': not tally.cancelled}
-    outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
-    return {'n_photos': outcome.n_photos, 'changes': outcome.changes, 'complete': outcome.complete}
+    async with bound_job_project(ctx):
+        if ctx.params['action'] == 'undo':
+            tally = await undo_gallery_operation(project, key, ctx=ctx)
+            return {'n_photos': tally.withdrawn, 'complete': not tally.cancelled}
+        outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
+        return {
+            'n_photos': outcome.n_photos,
+            'changes': outcome.changes,
+            'complete': outcome.complete,
+        }

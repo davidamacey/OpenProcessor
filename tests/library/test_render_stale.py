@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.config.project_context import current_project
 from src.db.repos import renders
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.render import stale, sweep
@@ -22,6 +23,10 @@ from src.services.library.render import stale, sweep
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+pytestmark = (
+    pytest.mark.unbound
+)  # a worker has no request: the handler must bind the project itself
 
 PROJECT = uuid.uuid4()
 ELIGIBILITY = Eligibility(('s.stands_for_the_rules',))
@@ -138,6 +143,8 @@ def _ctx(state: World, resume_from: dict[str, Any] | None = None) -> SimpleNames
 
     return SimpleNamespace(
         project_id=PROJECT,
+        project_slug='home',
+        job_id=uuid.uuid4(),
         resume_from=resume_from,
         session=session,
         checkpoint=checkpoint,
@@ -148,13 +155,14 @@ def _ctx(state: World, resume_from: dict[str, Any] | None = None) -> SimpleNames
 
 
 @pytest.fixture
-def swept(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+def swept(world: World, monkeypatch: pytest.MonkeyPatch, job_registry: Any) -> World:
     @asynccontextmanager
     async def plain_session() -> Any:
         yield None
 
     async def eligibility(_session: Any, project: uuid.UUID) -> Eligibility:
         assert project == PROJECT
+        current_project()  # the real one reads the bound project's config: ProjectNotBound if unbound
         return ELIGIBILITY
 
     monkeypatch.setattr(sweep, 'build_rooted_store', lambda _paths: FakeStore(world))

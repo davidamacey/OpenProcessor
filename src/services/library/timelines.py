@@ -15,6 +15,11 @@ so the gallery's undo brings the previous timeline back. The revision is the tim
 under the memory's row lock, never ``entity_state.revision``; a photo that is not eligible refuses the
 whole write (422).
 
+A timeline built on read has its track decided first: the default pick for the memory's mood and the
+length it would run (``music_tracks.default_seed``, analysed tracks only, no job started by a read). The
+track's beat grid goes into ``build_timeline``, so the cuts land on beats, and the timeline carries the
+track and its credit. A person's stored edit keeps its own cuts and its own track.
+
 ``beats`` are the beat times of the timeline's track (the beats file of ``music_tracks.beats_key``, read
 from the store); with no track, a track that is not analysed yet or a file that cannot be read there are
 none, and cuts are placed by duration only, as the builder does with no beats.
@@ -39,6 +44,7 @@ from src.domain.claim_builders_library_advanced import memory_timeline_set
 from src.domain.framing import frame_timeline, reframe_after_drop
 from src.domain.library_operations import MEMORY_TIMELINE_EDIT
 from src.domain.memory_timeline import ShotSeed, Timeline, build_timeline
+from src.domain.music_pick import LENGTH_S
 from src.domain.wire_ids import WireIdError, to_wire
 from src.schemas.curation.library_create import (
     MAX_TIMELINE_SHOTS,
@@ -46,6 +52,7 @@ from src.schemas.curation.library_create import (
     MemoryTimelineWrite,
     TimelineDocument,
 )
+from src.services.library import music_tracks as music_service
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memory_subjects import photo_subjects
 from src.services.library.render import music
@@ -97,9 +104,15 @@ async def _subjects(
 
 
 async def _built_on_read(
-    session: AsyncSession, project: uuid.UUID, e: Eligibility, memory: reads.MemoryRow
+    session: AsyncSession,
+    project: uuid.UUID,
+    e: Eligibility,
+    memory: reads.MemoryRow,
+    length: str | None = None,
 ) -> Timeline:
-    """The memory's eligible photos, in the generator's order, as a framed timeline."""
+    """The memory's eligible photos, in the generator's order, as a framed timeline cut on the beats of
+    the default track. ``length`` (a render request's preset) stands in for the length the slideshow
+    would run when the track is picked."""
     members = await reads.member_rows(session, project, memory.entity_key, MAX_TIMELINE_SHOTS)
     eligible = await eligible_photo_keys(session, project, e, [m.photo_key for m in members])
     kept = [m for m in members if m.photo_key in eligible]
@@ -112,8 +125,19 @@ async def _built_on_read(
     timeline = build_timeline(
         seeds, preset=DEFAULT_PRESET, title=memory.name, subtitle=memory.subtitle
     )
+    length_s = LENGTH_S[length] if length else _runs_s(timeline)
+    seed = await music_service.default_seed(session, project, memory.mood, length_s)
+    if seed is not None:
+        timeline = build_timeline(
+            seeds, preset=DEFAULT_PRESET, title=memory.name, subtitle=memory.subtitle, music=seed
+        )
     keys = {to_wire(m.image_id): m.photo_key for m in kept}
     return frame_timeline(timeline, await _subjects(session, project, keys))
+
+
+def _runs_s(timeline: Timeline) -> float:
+    """The length the slideshow runs by duration alone, the one a default track is picked for."""
+    return max((s.start_s + s.duration_s for s in timeline.items), default=0.0)
 
 
 async def _as_eligible_now(
@@ -158,16 +182,21 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
             timeline = await _as_eligible_now(session, project, e, stored)
             revision = stored.revision
         beats_key = await _beats_key(session, project, timeline)
-    beats = [] if beats_key is None else await asyncio.to_thread(music.read_beats, beats_key)
+    beats = [] if beats_key is None else (await asyncio.to_thread(music.read_grid, beats_key)).beats
     return _served(timeline, revision, beats)
 
 
 async def timeline_for_render(
-    session: AsyncSession, project: uuid.UUID, memory_id: str, preset: Preset
+    session: AsyncSession,
+    project: uuid.UUID,
+    memory_id: str,
+    preset: Preset,
+    length: str | None = None,
 ) -> tuple[Timeline, int]:
     """The timeline a render of the memory starts from, as ``GET`` serves it now (the person's edit or the
     built one, without the shots a memory may not hold), framed again for ``preset`` when it is another
-    than the timeline's; and the memory's entity key.
+    than the timeline's; and the memory's entity key. A memory with no stored edit is built with the default
+    track picked for ``length`` (the request's ``short``, ``standard`` or ``long``) when it names one.
 
     Raises:
         RequestRejectedError: 404 ``not_found`` for a memory the library does not hold.
@@ -177,7 +206,7 @@ async def timeline_for_render(
         memory = await _memory(session, project, memory_id)
         stored = await reads.stored_timeline(session, project, memory.entity_key)
         if stored is None:
-            timeline = await _built_on_read(session, project, e, memory)
+            timeline = await _built_on_read(session, project, e, memory, length)
         else:
             timeline = await _as_eligible_now(session, project, e, stored)
         if timeline.preset != preset and timeline.items:
