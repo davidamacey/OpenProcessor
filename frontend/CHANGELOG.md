@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The "Open <workspace>" link at the end of "Send to project" preloads on tap, not on hover: it names another project, and a hover would bind that project in the background.
 - Picking a project of the other kind in the project picker (opened by the space switch) or the project dropdown opens that kind's home (`/dashboard` for a workspace, `/library` for a library), not the current section, which the server refuses on the other kind ("This project is not a photo library"). The same section is kept only when the kind does not change. One function, `switchTargetHref` in `$lib/projects/spaceSwitch`, decides.
 
 ### Changed
