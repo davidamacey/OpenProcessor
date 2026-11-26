@@ -15,18 +15,9 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getSystemStatus } from '$lib/api_stats';
   import { formatTime } from '$lib/format/time';
+  import { apiRow, serviceRow, vlmRow, type StatusRow } from '$lib/settings/systemRows';
   import type { SystemServiceRow } from '$lib/types_health';
   import { healthStore } from '$stores/health.svelte';
-
-  interface Row {
-    id: string;
-    name: string;
-    up: boolean;
-    /** What the API said about it. */
-    detail: string | null;
-    /** The state is a connection (online or not) rather than a check (fine or a problem). */
-    connection: boolean;
-  }
 
   const health = $derived(healthStore.health);
   const reachable = $derived(
@@ -54,39 +45,10 @@
     return () => ctrl.abort();
   });
 
-  const rows = $derived.by((): Row[] => {
+  const rows = $derived.by((): StatusRow[] => {
     if (!health || !reachable) return [];
-    const out: Row[] = [
-      {
-        id: 'api',
-        name: 'API',
-        up: healthStore.ok,
-        detail: healthStore.ok
-          ? health.version
-            ? `Version ${health.version}`
-            : null
-          : 'The API answers that it is down.',
-        connection: true,
-      },
-      ...(services ?? []).map((s): Row => ({
-        id: s.key,
-        name: s.label,
-        up: s.ok,
-        detail: s.detail,
-        connection: false,
-      })),
-    ];
-    if (health.vlm) {
-      const vlm = health.vlm;
-      out.push({
-        id: 'vlm',
-        name: 'Labelling model (VLM)',
-        up: vlm.reachable,
-        detail:
-          [vlm.model, vlm.last_error ?? vlm.detail].filter(Boolean).join(': ') || null,
-        connection: true,
-      });
-    }
+    const out = [apiRow(health, healthStore.ok), ...(services ?? []).map(serviceRow)];
+    if (health.vlm) out.push(vlmRow(health.vlm));
     return out;
   });
   let checking = $state(false);
@@ -131,14 +93,9 @@
             <div class="min-w-0">
               <h2 class="text-body font-medium text-fg-1">{row.name}</h2>
               {#if row.detail}<p class="text-meta text-fg-2">{row.detail}</p>{/if}
+              {#if row.hint}<p class="text-meta text-fg-3">{row.hint}</p>{/if}
             </div>
-            {#if row.up}
-              <Chip tone="success" icon="check">{row.connection ? 'Online' : 'OK'}</Chip>
-            {:else}
-              <Chip tone="danger" icon="triangle-alert"
-                >{row.connection ? 'Not reachable' : 'Problem'}</Chip
-              >
-            {/if}
+            <Chip tone={row.tone} icon={row.icon}>{row.word}</Chip>
           </li>
         {/each}
       </ul>

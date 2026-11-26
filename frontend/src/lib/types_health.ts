@@ -50,6 +50,8 @@ export interface StatsSummary {
  *  an open object; it serves no endpoint name, question A-6). */
 export interface VlmHealth {
   reachable: boolean;
+  /** False when no VLM endpoint is set up (not an outage); absent on older answers. */
+  configured?: boolean;
   model?: string | null;
   last_error?: string | null;
   detail?: string | null;
@@ -70,6 +72,10 @@ export interface SystemServiceRow {
   label: string;
   /** False when the service is down; a service that only informs (faces) is always true. */
   ok: boolean;
+  /** How the row reads: `warning` still works (low disk space), `error` is down or critical. */
+  level: 'ok' | 'warning' | 'error';
+  /** The word for the level to show on the row. */
+  level_label: string;
   /** What the probe said, in words. */
   detail: string;
 }

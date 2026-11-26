@@ -16,18 +16,62 @@ const SERVED: ServedStatus = {
   status: 'ready',
   version: '0.7.0',
   services: [
-    { key: 'database', label: 'Database', ok: true, detail: 'ok' },
-    { key: 'queue', label: 'Task queue', ok: true, detail: 'ok' },
+    {
+      key: 'database',
+      label: 'Database',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'ok',
+    },
+    {
+      key: 'queue',
+      label: 'Task queue',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'ok',
+    },
     {
       key: 'inference',
       label: 'Inference server',
       ok: true,
+      level: 'ok',
+      level_label: 'OK',
       detail: 'is_server_live OK',
     },
-    { key: 'library', label: 'Library store', ok: true, detail: 'ok' },
-    { key: 'models', label: 'Models', ok: true, detail: '6 required models READY' },
-    { key: 'faces', label: 'Faces', ok: true, detail: 'Face recognition is on.' },
-    { key: 'disk', label: 'Disk space', ok: true, detail: 'ok: data volume 62.0% free' },
+    {
+      key: 'library',
+      label: 'Library store',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'ok',
+    },
+    {
+      key: 'models',
+      label: 'Models',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: '6 required models READY',
+    },
+    {
+      key: 'faces',
+      label: 'Faces',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'Face recognition is on.',
+    },
+    {
+      key: 'disk',
+      label: 'Disk space',
+      ok: true,
+      level: 'ok',
+      level_label: 'OK',
+      detail: 'ok: data volume 62.0% free',
+    },
   ],
 };
 
@@ -80,14 +124,26 @@ describe('System status', () => {
       ...SERVED,
       status: 'not_ready',
       services: SERVED.services.map((s) =>
-        s.key === 'database' ? { ...s, ok: false, detail: 'timeout after 2.0s' } : s,
+        s.key === 'database'
+          ? {
+              ...s,
+              ok: false,
+              level: 'error' as const,
+              level_label: 'Problem',
+              detail: 'timeout after 2.0s',
+            }
+          : s,
       ),
     });
     serve({
       health: {
         status: 'degraded',
         triton: { reachable: true },
-        vlm: { reachable: false, detail: 'no VLM endpoint is configured' },
+        vlm: {
+          reachable: false,
+          configured: true,
+          last_error: 'no VLM endpoint is configured',
+        },
       },
     });
     const el = mountUi(SystemStatus);
@@ -99,6 +155,69 @@ describe('System status', () => {
     expect(rowOf(el, 'vlm')!.textContent).toContain('Not reachable');
     expect(rowOf(el, 'vlm')!.textContent).toContain('no VLM endpoint is configured');
     expect(rowOf(el, 'api')!.textContent).toContain('Online');
+  });
+
+  it.each([
+    ['ok', 'ok', 'OK', 'OK'],
+    ['warning', 'low', 'Low', 'low: data volume 6.4% free'],
+    ['error', 'critical', 'Critical', 'critical: data volume 2.0% free'],
+  ] as const)('shows the disk row at level %s as %s', async (level, _s, word, detail) => {
+    vi.mocked(getSystemStatus).mockResolvedValue({
+      ...SERVED,
+      services: SERVED.services.map((s) =>
+        s.key === 'disk'
+          ? { ...s, ok: level !== 'error', level, level_label: word, detail }
+          : s,
+      ),
+    });
+    serve();
+    const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'disk')).not.toBeNull());
+    const chip = rowOf(el, 'disk')!.querySelector('.chip')!;
+    expect(chip.textContent).toContain(word);
+    expect(chip.className).toContain(
+      { ok: 'success', warning: 'warn', error: 'danger' }[level],
+    );
+  });
+
+  it('shows a VLM that is not set up as neutral, with what it is for', async () => {
+    serve({
+      health: {
+        status: 'degraded',
+        triton: { reachable: true },
+        vlm: {
+          reachable: false,
+          configured: false,
+          detail: 'no VLM endpoint is configured',
+        },
+      },
+    });
+    const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
+    const vlm = rowOf(el, 'vlm')!;
+    expect(vlm.textContent).toContain('Not set up');
+    expect(vlm.textContent).not.toContain('Not reachable');
+    expect(vlm.textContent).toContain('Needed only for labelling in projects');
+    expect(vlm.querySelector('.chip')!.className).not.toContain('danger');
+  });
+
+  it('keeps Not reachable for a configured VLM that does not answer', async () => {
+    serve({
+      health: {
+        status: 'degraded',
+        triton: { reachable: true },
+        vlm: {
+          reachable: false,
+          configured: true,
+          model: 'qwen-vl',
+          last_error: 'timeout',
+        },
+      },
+    });
+    const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
+    expect(rowOf(el, 'vlm')!.textContent).toContain('Not reachable');
+    expect(rowOf(el, 'vlm')!.querySelector('.chip')!.className).toContain('danger');
   });
 
   it('says the service list did not load, keeps the rows it has, and reads again on request', async () => {

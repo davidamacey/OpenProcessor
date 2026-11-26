@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings, System status: the Disk space chip follows the served level (green OK, amber Low, red Critical) instead of showing OK while the detail says "low". A labelling model (VLM) that is not set up shows a neutral "Not set up" with a hint that it is needed only for labelling in projects; "Not reachable" stays for a configured endpoint that does not answer.
+
 ### Changed
 
 - The permanent green "API OK" pill is gone from the top bar: a healthy API shows nothing. When the API cannot be reached or answers that it is down, a red link with the reason in its tooltip appears there, and an amber one when the inference server is unreachable (the deployment's `degraded` for a missing optional VLM is not a notice); it opens the new Settings section System status (`/settings/system`), which lists the API, the inference server and the VLM as the API serves them, with Check again. `healthNotice()` replaces `healthChip`. The dashboard's "API unavailable" banner no longer shows before the first poll settles. The page also lists the database, task queue, inference server, library store, models, faces and disk space, one row each, from the new `GET {API_PREFIX}/system/status` (the same readiness probes as `/ready`, always answered 200): a service that is down is a "Problem" row with the probe's words, while the top bar still shows a notice only when the API is unreachable or down or its inference server is unreachable.
