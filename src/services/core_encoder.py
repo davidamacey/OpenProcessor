@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 from src.config.crop_encoder import CROP_ENCODERS
 from src.config.settings import TritonModelConfig
-from src.domain.embedding_spaces import space_key
+from src.domain.embedding_spaces import EmbeddingSpaceError, space_key
 from src.services.embedding_spaces.catalog import load_catalog
 
 
@@ -114,6 +114,38 @@ def _use(row: NewModelVersion, model: str, target: Target) -> EncoderUse:
         width=row.native_dim,
         space=space_key(row.model_key, row.version),
     )
+
+
+def _encoder_name_of_space(space: str) -> str:
+    """``pe`` or ``mobileclip`` for a core frame space key of one of the two families, else the key."""
+    for model_key, name in ((PE_FRAME_KEY, 'pe'), (MOBILECLIP_KEY, 'mobileclip')):
+        if space.startswith(f'{model_key}_v'):
+            return name
+    return space
+
+
+def require_frame_space(stored_space: str) -> None:
+    """Refuse a query of the served core encoder against the stored frame space ``stored_space``.
+
+    The stored space follows the encoder the ``db-migrate`` step ran with; the query vector is made
+    by the encoder this process was started with. When they differ (a half-finished switch) the
+    vectors are of another width or another space, so a search is refused up front with 409
+    ``encoder_mismatch`` naming both, not answered with a 500 or a ranking that means nothing.
+
+    Raises:
+        EmbeddingSpaceError: the stored space is not the served encoder's frame space.
+    """
+    served = core_encoder()
+    if stored_space == served.frame.space:
+        return
+    msg = (
+        f"the core library's frame vectors are of the {_encoder_name_of_space(stored_space)} "
+        f'encoder ({stored_space}), but this API serves OP_CORE_ENCODER={served.key} '
+        f'({served.frame.space}): a query of one cannot be compared with vectors of the other. '
+        'Finish the switch: run the db-migrate step, then recreate api-py, jobs-worker and '
+        'periodic-worker with the same OP_CORE_ENCODER'
+    )
+    raise EmbeddingSpaceError('encoder_mismatch', msg, status=409)
 
 
 def core_encoder() -> CoreEncoder:

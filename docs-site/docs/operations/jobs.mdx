@@ -37,7 +37,8 @@ new-class resolve answer 202 only above `OP_BATCH_SYNC_MAX` matching items
 
 Send an `Idempotency-Key` header on a job-starting route. A repeat with the same
 key returns the first job (project create answers 200); the same key with other
-parameters answers `422 idempotency_key_reused`.
+parameters answers `422 idempotency_key_reused`. A repeated project create whose
+project was deleted since answers `409 idempotency_key_spent`: send a new key.
 
 ## Bulk writes
 

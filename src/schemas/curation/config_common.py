@@ -35,6 +35,8 @@ ErrorCode = Literal[
     'project_busy',
     'slug_taken',
     'slug_retired',
+    # a repeated create whose project was deleted since: the key is spent, send a new one
+    'idempotency_key_spent',
     'last_active_project',
     'project_protected',
     'project_reserved',

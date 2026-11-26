@@ -10,8 +10,8 @@ reads the database; it calls the routes `contracts/openapi/curation.json` lists.
                         [--extensions jpg,heic,...] [--timeout SECONDS]
     ch4_load_library.py [--api URL] send --project SLUG --target SLUG --count N [--dry-run]
 
-`create` makes a project of the kind (POST /curation/projects, with an idempotency key, so a repeat is
-safe) and prints its row. `run` adds a folder source to the project (`--create KIND` makes the project
+`create` makes a project of the kind (POST /curation/projects, with a fresh idempotency key; a project
+that already exists is printed, not created again) and prints its row. `run` adds a folder source to the project (`--create KIND` makes the project
 first if it is missing, and waits up to 300 s for it to be `active`), starts it, waits for its run,
 then prints counts and every failure as JSON: `{"status", "progress", "failures", "failures_total",
 "elapsed_s", "timed_out", "metadata_scan"}`. A library's run starts job `library_metadata_scan` (the videos, GPX tracks and
@@ -102,13 +102,20 @@ def wait_active(
 
 
 def create_project(api: LiveApi, slug: str, kind: str, display_name: str | None) -> dict[str, Any]:
-    """Create `slug`; a repeat with the same slug answers the first job (the idempotency key is the
-    slug and kind), so running this twice is safe."""
-    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f'ch4_load_library:{kind}:{slug}'))
+    """Create `slug` under a fresh Idempotency-Key. A key derived from the slug would replay the first
+    create's job after that project was deleted and the slug made again (409 `idempotency_key_spent`);
+    the caller checks that the project does not exist yet (`project_row`) and that is the rerun
+    safety, the key only covers a retry of this one request."""
+    key = str(uuid.uuid4())
     body = {'slug': slug, 'display_name': display_name or slug, 'kind': kind}
     answer = api.post(f'{API_PREFIX}/projects', body, {'Idempotency-Key': key})
     row: dict[str, Any] = answer['project']
     return row
+
+
+def ensure_project(api: LiveApi, slug: str, kind: str, display_name: str | None) -> dict[str, Any]:
+    """The project `slug` as it is served, made first when it does not exist (a rerun is safe)."""
+    return project_row(api, slug) or create_project(api, slug, kind, display_name)
 
 
 def ensure_source(
@@ -334,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         api = LiveApi(args.api)
         if args.command == 'create':
-            report, code = create_project(api, args.slug, args.kind, args.display_name), 0
+            report, code = ensure_project(api, args.slug, args.kind, args.display_name), 0
         elif args.command == 'run':
             report, code = run_folder(api, args)
         else:
