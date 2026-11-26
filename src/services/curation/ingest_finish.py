@@ -53,6 +53,11 @@ What a photo ends with when a step fails:
 
 A photo of one content as another (byte-identical) answers ``duplicate`` from the first one's
 result; two photos with one ``imohash`` and other bytes finish in separate waves.
+
+A library's request ends by finishing the sidecar imports still marked open for the photos it
+answered ``duplicate`` (:func:`finish_sidecar_imports`, called by ``ingest_one`` and ``ingest_batch``
+on their results, since a batch answers the photos it already holds before this flow starts): a
+request killed between its commit and that import left the mark, and the resend finishes it.
 """
 
 from __future__ import annotations
@@ -65,10 +70,11 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from src.core.logging import get_logger
+from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_index import commit_group
-from src.services.curation.ingest_library import encoder_targets
+from src.services.curation.ingest_library import encoder_targets, is_library
 from src.services.curation.ingest_models import (
     ERROR_KIND_DATABASE_BUSY,
     ERROR_KIND_DETECTOR_INFER,
@@ -77,6 +83,7 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ingest_stage import StagedPhoto, failed_result, stage_engine
 from src.services.curation.ops_metrics import record_ingest_result
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
+from src.services.library.metadata.sidecar_import import finish_pending
 from src.utils.task_group import run_all
 
 
@@ -234,6 +241,17 @@ async def _committer(
             groups += 1
 
 
+async def finish_sidecar_imports(results: Sequence[IngestResult]) -> None:
+    """In a library, the stored photos a request answered ``duplicate`` may be ones an earlier
+    request stored and died before importing their sidecar edits: finish the open marks among them
+    (one lookup for the request; nothing is read for a photo without a mark)."""
+    if not is_library():
+        return
+    stored = sorted({r.image_id for r in results if r.status == 'duplicate' and r.image_id})
+    if stored:
+        await finish_pending(await bound_project_id(), stored)
+
+
 async def finish_photos(
     service: CurationIngestService, jobs: Sequence[PhotoJob]
 ) -> list[IngestResult]:
@@ -268,4 +286,4 @@ async def finish_photos(
     return results
 
 
-__all__ = ['COMMIT_GROUPS', 'PhotoJob', 'finish_photos']
+__all__ = ['COMMIT_GROUPS', 'PhotoJob', 'finish_photos', 'finish_sidecar_imports']

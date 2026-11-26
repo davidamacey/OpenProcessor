@@ -38,7 +38,13 @@ def planner(pg):
         people = seed.seed_people(conn, app_role=pg.settings.user('app'))
         conn.execute('SET enable_seqscan = off')
         keys = people.photo_keys[:200]
-        yield conn, {'project': people.project, 'kind': KIND, 'keys': keys}
+        ids = [
+            str(r[0])
+            for r in conn.execute(
+                'SELECT image_id FROM photos WHERE photo_key = ANY(%s)', (keys,)
+            ).fetchall()
+        ]
+        yield conn, {'project': people.project, 'kind': KIND, 'keys': keys, 'ids': ids}
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
@@ -47,6 +53,12 @@ def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
 
 # (case, index that must appear, tables never scanned, statement)
 CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        'open marks of images',
+        'uq_photos_image_id',
+        ('analysis_ledger', 'photos'),
+        _psycopg(repo._OPEN_OF_IMAGES),
+    ),
     ('settle by primary key', 'pk_analysis_ledger', ('analysis_ledger',), _psycopg(repo._SETTLE)),
 )
 

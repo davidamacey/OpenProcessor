@@ -23,6 +23,7 @@ from src.db.repos.upserts import upsert_distinct
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import EXPOSURE_HIGH, EXPOSURE_LOW, LONG_EDGE
+from src.domain.wire_ids import to_uuid
 
 
 if TYPE_CHECKING:
@@ -283,6 +284,31 @@ async def record_ledger(
         key=('photo_key', 'kind'),
         set_extra={'updated_at': func.now()},
     )
+
+
+_OPEN_OF_IMAGES = text(
+    """
+    SELECT l.photo_key, p.storage_key
+    FROM photos p
+    JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind AND l.state <> 'done'
+    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+    ORDER BY l.photo_key
+    """
+)
+
+
+async def open_ledger_of_images(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, image_ids: Sequence[str]
+) -> list[tuple[int, str]]:
+    """``(photo_key, storage_key)`` of the photos among the wire ``image_ids`` whose ledger row of ``kind`` is
+    not ``done``, in one statement (``uq_photos_image_id``, then ``pk_analysis_ledger``)."""
+    if not image_ids:
+        return []
+    rows = await session.execute(
+        _OPEN_OF_IMAGES,
+        {'kind': kind, 'project': project_id, 'ids': [str(to_uuid(i)) for i in image_ids]},
+    )
+    return [(r.photo_key, r.storage_key) for r in rows]
 
 
 _SETTLE = text(
