@@ -41,6 +41,8 @@ _THIRD_PARTY_WITHOUT_USER = {
     'grafana': 'upstream image default (uid 472); monitoring profile; not audited here',
     'loki': 'upstream image default (uid 10001); monitoring profile; not audited here',
     'alloy': 'upstream image default; monitoring profile; reads host logs; not audited here',
+    's3-local-init': 'one-shot, s3local profile: hands the root-owned data volume of the Silo image '
+    'to OP_UID:OP_GID with the CHOWN capability only, then exits; the server itself runs as that user',
 }
 
 

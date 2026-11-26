@@ -24,8 +24,9 @@ ACCESS_KEY = 'verify-s3-access'
 SECRET_KEY = 'verify-s3-secret'  # nosec B105 - the throwaway credential of the disposable harness
 
 
-def bucket_client() -> tuple[Any, str]:
-    """A boto3 client on the harness MinIO and the allowed bucket (made when missing)."""
+def bucket_client(bucket: str | None = None) -> tuple[Any, str]:
+    """A boto3 client on the harness MinIO and ``bucket`` (made when missing); without one, the
+    allowed bucket of the source tests."""
     port = os.environ.get('S3TEST_PORT', '5392')
     client = boto3.client(
         's3',
@@ -35,7 +36,7 @@ def bucket_client() -> tuple[Any, str]:
         aws_secret_access_key=SECRET_KEY,
         config=Config(s3={'addressing_style': 'path'}, connect_timeout=5, read_timeout=30),
     )
-    name = os.environ.get('S3TEST_BUCKET', 'op-s3-test')
+    name = bucket or os.environ.get('S3TEST_BUCKET', 'op-s3-test')
     try:
         client.head_bucket(Bucket=name)
     except client.exceptions.ClientError:
