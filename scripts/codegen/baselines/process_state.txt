@@ -25,7 +25,7 @@ src/services/detection/profile_registry.py (module container)	1	per-process copy
 src/services/detection/profile_registry.py (module lock)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment
 src/services/detection/segmenter_latency.py (module container)	1	per-process moving average of segmenter latency used only to size local waits
 src/services/embedding_spaces/resolve.py (module container)	2	per-process cache of resolved spaces, invalidated by the polled space epoch
-src/services/engine_inference.py (module container)	1	per-process memo of a detector model's input size, re-read from Triton after 30 s; a model promoted at another size is picked up by every worker within that time, so it is never the truth
+src/services/engine_inference.py (module container)	1	per-process memo of a model's input size and max batch, re-read from Triton after 30 s; a model promoted at another size or batch limit is picked up by every worker within that time, so it is never the truth
 src/services/events/listener.py (create_task)	2	the per-process event listener (catch-up and pubsub loops); every worker must hear every event
 src/services/labeling/vlm_factory.py (create_task)	1	per-process labeler cache and close tasks; labelers hold local HTTP clients, the precheck memo has a TTL
 src/services/labeling/vlm_factory.py (module container)	3	per-process labeler cache and close tasks; labelers hold local HTTP clients, the precheck memo has a TTL

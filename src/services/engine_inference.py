@@ -29,6 +29,7 @@ Mapping, engine output to the answer field (the engine's tensors are in
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from dataclasses import dataclass
@@ -71,6 +72,7 @@ DEFAULT_DETECTOR_SIZE = 640
 FACE_CONFIDENCE = 0.5
 FACE_NMS = 0.4
 MAX_FACES = 128
+#: Faces per recogniser call the plan asks for; :func:`fit_batches` cuts it to the loaded model's limit.
 FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
@@ -84,7 +86,18 @@ _BUSY = frozenset({'gpu_memory'})
 #: Engine statuses that mean the photo is larger than the engine takes.
 _TOO_LARGE = frozenset({'huge', 'over_budget'})
 
-_detector_sizes: dict[str, tuple[float, int]] = {}
+
+@dataclass(frozen=True)
+class _Served:
+    """What a loaded model's Triton config says that the plan needs."""
+
+    input_size: int
+    """A detector's square ``images`` size (:data:`DEFAULT_DETECTOR_SIZE` when dynamic or absent)."""
+    max_batch: int
+    """The most rows one call may carry (a model that does not batch is 1)."""
+
+
+_served: dict[str, tuple[float, _Served]] = {}
 
 
 class ImageRejectedError(ValueError):
@@ -260,33 +273,79 @@ async def detector_spec(
     Raises:
         UpstreamError: Triton cannot say what the model's input is.
     """
-    now = time.monotonic()
-    cached = _detector_sizes.get(model_name)
-    if cached is not None and cached[0] > now:
-        return wire.DetectorSpec(model_name, cached[1], DETECTOR_FILL)
-    if pool is None:
-        from src.app.resources import get_async_triton_pool
+    served = _kept(model_name)
+    if served is None:
+        if pool is None:
+            from src.app.resources import get_async_triton_pool
 
-        pool = get_async_triton_pool()
-    await ensure_loaded(pool, model_name)
+            pool = get_async_triton_pool()
+        await ensure_loaded(pool, model_name)
+        served = await _read_served(model_name)
+    return wire.DetectorSpec(model_name, served.input_size, DETECTOR_FILL)
+
+
+def _kept(model_name: str) -> _Served | None:
+    held = _served.get(model_name)
+    return held[1] if held is not None and held[0] > time.monotonic() else None
+
+
+async def _read_served(model_name: str) -> _Served:
+    """Read ``model_name``'s config from Triton and keep it for :data:`DETECTOR_SIZE_TTL_S`."""
     config = await TritonControlService().get_model_config(model_name)
     if config is None:
-        raise UpstreamError('triton', 'detector_config_unavailable')
+        raise UpstreamError('triton', 'model_config_unavailable')
     size = DEFAULT_DETECTOR_SIZE
     for tensor in config.get('input', []):
         if tensor.get('name') == 'images':
             dims = [int(d) for d in tensor.get('dims', [])]
             if len(dims) >= 3 and dims[-2] > 0:
                 size = dims[-2]
-    _detector_sizes[model_name] = (now + DETECTOR_SIZE_TTL_S, size)
-    return wire.DetectorSpec(model_name, size, DETECTOR_FILL)
+    served = _Served(size, max(1, int(config.get('max_batch_size', 0))))
+    _served[model_name] = (time.monotonic() + DETECTOR_SIZE_TTL_S, served)
+    return served
 
 
 def forget_detector_size(model_name: str) -> None:
-    """Drop the kept input size of ``model_name``: this process just loaded, unloaded or reloaded
-    it, so the next call reads what Triton now serves. Other processes keep theirs until
-    :data:`DETECTOR_SIZE_TTL_S` ends."""
-    _detector_sizes.pop(model_name, None)
+    """Drop the kept input size and max batch of ``model_name``: this process just loaded,
+    unloaded or reloaded it, so the next call reads what Triton now serves. Other processes keep
+    theirs until :data:`DETECTOR_SIZE_TTL_S` ends."""
+    _served.pop(model_name, None)
+
+
+async def model_max_batch(model_name: str) -> int:
+    """The ``max_batch_size`` of the loaded ``model_name`` (a model that does not batch is 1): the
+    most rows one call to it may carry, whatever the GPU profile the deployment's configs were
+    tuned to. Kept for :data:`DETECTOR_SIZE_TTL_S`.
+
+    Raises:
+        UpstreamError: Triton cannot say what the model's limit is.
+    """
+    served = _kept(model_name) or await _read_served(model_name)
+    return served.max_batch
+
+
+async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
+    """``plan`` with the calls of its face recogniser and crop encoder cut to each model's own
+    ``max_batch_size``.
+
+    The engine sends a photo's faces (and boxes) in calls of ``faces.batch`` (``crop_embed.batch``)
+    and Triton refuses a call above the model's limit, which would fail ``face_embed``
+    (``embed_crops``) and leave every face of a crowd photo without a vector. A smaller limit
+    shrinks the calls; everything still goes out.
+
+    Raises:
+        UpstreamError: Triton cannot say what a model's limit is.
+    """
+    changes: dict[str, Any] = {}
+    if (faces := plan.faces) is not None:
+        limit = await model_max_batch(faces.recogniser)
+        if faces.batch > limit:
+            changes['faces'] = dataclasses.replace(faces, batch=limit)
+    if (crops := plan.crop_embed) is not None:
+        limit = await model_max_batch(crops.model)
+        if crops.batch > limit:
+            changes['crop_embed'] = dataclasses.replace(crops, batch=limit)
+    return dataclasses.replace(plan, **changes) if changes else plan
 
 
 async def default_detector() -> wire.DetectorSpec:
@@ -319,6 +378,7 @@ async def run(
         pool = get_frame_engine_pool()
     for model in plan_models(plan):
         await ensure_loaded(pool, model)
+    plan = await fit_batches(plan)
     try:
         photo = await decode_input(photo)
     except RawPreviewError as exc:

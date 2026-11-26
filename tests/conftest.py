@@ -486,11 +486,14 @@ def _no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
 def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Profile validation reads a loaded detector's output names and an OCR model's input type
     from Triton (#362); no test reaches a real server, and a stubbed repository lists usable
-    models. A test of the unusable case passes ``get_model_config`` to ``validate_profile``."""
+    models. A test of the unusable case passes ``get_model_config`` to ``validate_profile``.
+    The config carries the ``max_batch_size`` of the committed configs (128): the engine plan's
+    batches are cut to it (``engine_inference.fit_batches``)."""
     from src.services.models.triton_control import TritonControlService
 
     async def _config(_self: object, _model: str) -> dict[str, object]:
         return {
+            'max_batch_size': 128,
             'output': [{'name': 'output0', 'dims': ['300', '6']}],
             'input': [{'name': 'x', 'data_type': 'TYPE_UINT8', 'dims': ['3', '-1', '-1']}],
         }

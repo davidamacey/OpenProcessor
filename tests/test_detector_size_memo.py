@@ -34,9 +34,9 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, int]]:
         return _config(state['size'])
 
     monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
-    engine_inference._detector_sizes.clear()
+    engine_inference._served.clear()
     yield state
-    engine_inference._detector_sizes.clear()
+    engine_inference._served.clear()
 
 
 async def _size() -> int:
