@@ -3,6 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
+use futures_util::TryStreamExt;
+use object_store::chunked::ChunkedStore;
 use object_store::memory::InMemory;
 use op_config::Env;
 use op_storage::cache::DiskCache;
@@ -10,8 +12,9 @@ use op_storage::derived::{CACHE_MAX_BYTES_KEY, CACHE_ROOT_KEY, Derived};
 use op_storage::durable::{Backend, Durable};
 use op_storage::error::StorageError;
 use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
+use op_storage::originals::ByteRange;
 
-use crate::support::{World, world};
+use crate::support::{World, pattern, sha, world};
 
 const DAY: Duration = Duration::from_secs(86_400);
 
@@ -31,6 +34,19 @@ fn thumb(photo: u128, name: &str) -> StorageKey {
 
 fn cache_file(w: &World, key: &StorageKey) -> std::path::PathBuf {
     w.base.join("cache").join(key.as_str())
+}
+
+#[tokio::test]
+async fn derived_hands_out_the_durable_store_it_was_built_on() {
+    let store = Arc::new(InMemory::new());
+    let durable =
+        Durable::from_store_named(store.clone(), Backend::Streamed, true, Some("b".to_owned()));
+    let d = Derived::new(durable, None);
+    assert_eq!(d.durable().bucket(), Some("b"));
+    assert!(std::ptr::addr_eq(
+        Arc::as_ptr(d.durable().store()),
+        Arc::as_ptr(&store)
+    ));
 }
 
 #[tokio::test]
@@ -428,4 +444,117 @@ async fn processes_writing_reading_and_evicting_in_one_directory_never_see_a_bad
     })
     .unwrap_or(0);
     assert_eq!(leftovers, 0);
+}
+
+/// Derived files in a store that returns its bodies in 64 KiB chunks.
+fn chunked() -> Derived {
+    let store = ChunkedStore::new(Arc::new(InMemory::new()), 64 * 1024);
+    let durable = Durable::from_store(Arc::new(store), Backend::Streamed, true);
+    Derived::new(durable, None)
+}
+
+fn export(name: &str) -> StorageKey {
+    StorageKey::derived(ProjectId(1), DerivedKind::Exports, &image(5), name).unwrap()
+}
+
+#[tokio::test]
+async fn a_20_mib_export_streams_in_chunks_with_its_size_and_a_head_gives_the_size() {
+    let d = chunked();
+    let data = pattern(20 * 1024 * 1024, 6);
+    let key = export("run.zip");
+    d.put(&key, Bytes::from(data.clone())).await.unwrap();
+
+    assert_eq!(d.head(&key).await.unwrap(), data.len() as u64);
+    let stream = d.stream(&key, None).await.unwrap();
+    assert_eq!(stream.total, data.len() as u64);
+    assert_eq!(stream.served, 0..data.len() as u64);
+    let chunks: Vec<Bytes> = stream.body.try_collect().await.unwrap();
+    assert!(chunks.len() >= 100, "{} chunks", chunks.len());
+    assert_eq!(chunks.concat(), data);
+}
+
+#[tokio::test]
+async fn a_range_of_an_export_is_exactly_those_bytes_and_a_start_past_the_end_is_refused() {
+    let d = chunked();
+    let data = pattern(5_000, 1);
+    let key = export("run.zip");
+    d.put(&key, Bytes::from(data.clone())).await.unwrap();
+
+    let stream = d
+        .stream(
+            &key,
+            Some(ByteRange::Span {
+                start: 100,
+                end_inclusive: Some(199),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!((stream.total, stream.served.clone()), (5_000, 100..200));
+    let chunks: Vec<Bytes> = stream.body.try_collect().await.unwrap();
+    assert_eq!(chunks.concat(), data[100..200]);
+
+    let last = d.stream(&key, Some(ByteRange::Suffix(50))).await.unwrap();
+    assert_eq!(last.served, 4_950..5_000);
+
+    let past = ByteRange::Span {
+        start: 5_000,
+        end_inclusive: None,
+    };
+    let err = d.stream(&key, Some(past)).await.unwrap_err();
+    assert!(
+        matches!(err, StorageError::RangeNotSatisfiable { total: 5_000, .. }),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn stream_and_head_of_a_missing_file_are_not_found_and_other_keys_are_refused() {
+    let d = chunked();
+    let missing = export("absent.zip");
+    assert!(matches!(
+        d.head(&missing).await,
+        Err(StorageError::NotFound { .. })
+    ));
+    assert!(matches!(
+        d.stream(&missing, None).await,
+        Err(StorageError::NotFound { .. })
+    ));
+
+    let original = StorageKey::original(ProjectId(1), &sha(b"x"));
+    let landing = StorageKey::landing(ProjectId(1), &sha(b"x"), uuid::Uuid::from_u128(1), 0);
+    for key in [original, landing] {
+        assert!(
+            matches!(d.head(&key).await, Err(StorageError::Refused { .. })),
+            "{key}"
+        );
+        assert!(
+            matches!(
+                d.stream(&key, None).await,
+                Err(StorageError::Refused { .. })
+            ),
+            "{key}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_sidecar_is_stored_read_back_and_deleted_and_an_unknown_kind_is_refused() {
+    let d = chunked();
+    let key =
+        StorageKey::derived(ProjectId(1), DerivedKind::Sidecars, &image(9), "IMG.xmp").unwrap();
+    d.put(&key, Bytes::from_static(b"<xmp/>")).await.unwrap();
+    assert_eq!(d.get(&key).await.unwrap(), "<xmp/>");
+    d.delete_file(&key).await.unwrap();
+    assert!(matches!(
+        d.get(&key).await,
+        Err(StorageError::NotFound { .. })
+    ));
+
+    let unknown =
+        StorageKey::parse(&format!("projects/1/derived/bogus/{}/IMG.xmp", image(9))).unwrap();
+    assert!(matches!(
+        d.put(&unknown, Bytes::from_static(b"x")).await,
+        Err(StorageError::Refused { .. })
+    ));
 }

@@ -22,7 +22,7 @@ reqwest = { workspace = true, features = ["rustls-no-provider"] }
 rustix = { workspace = true, features = ["fs"] }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
-uuid = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 proptest = { workspace = true }
