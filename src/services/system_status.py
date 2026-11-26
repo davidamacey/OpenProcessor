@@ -7,7 +7,7 @@ readiness judged and no client re-derives it.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from src.schemas.curation.system_status import SystemServiceRow, SystemStatus
 
@@ -20,6 +20,14 @@ _PROBED = (
     ('core_library', 'library', 'Library store'),
     ('models', 'models', 'Models'),
 )
+
+
+# disk status (src.core.disk_space levels) -> (row level, word shown)
+_DISK_LEVELS: dict[str, tuple[Literal['ok', 'warning', 'error'], str]] = {
+    'ok': ('ok', 'OK'),
+    'low': ('warning', 'Low'),
+    'critical': ('error', 'Critical'),
+}
 
 
 def _disk_detail(entry: dict[str, Any]) -> str:
@@ -44,6 +52,8 @@ def system_status(payload: dict[str, Any]) -> SystemStatus:
             key=key,
             label=label,
             ok=bool(services[name]['ok']),
+            level='ok' if services[name]['ok'] else 'error',
+            level_label='OK' if services[name]['ok'] else 'Problem',
             detail=str(services[name]['detail']),
         )
         for name, key, label in _PROBED
@@ -51,13 +61,24 @@ def system_status(payload: dict[str, Any]) -> SystemStatus:
     ]
     rows.append(
         SystemServiceRow(
-            key='faces', label='Faces', ok=True, detail=_faces_detail(services['faces'])
+            key='faces',
+            label='Faces',
+            ok=True,
+            level='ok',
+            level_label='OK',
+            detail=_faces_detail(services['faces']),
         )
     )
     disk = services['disk']
+    level, level_label = _DISK_LEVELS[disk['status']]
     rows.append(
         SystemServiceRow(
-            key='disk', label='Disk space', ok=bool(disk['ok']), detail=_disk_detail(disk)
+            key='disk',
+            label='Disk space',
+            ok=bool(disk['ok']),
+            level=level,
+            level_label=level_label,
+            detail=_disk_detail(disk),
         )
     )
     return SystemStatus(status=payload['status'], version=str(payload['version']), services=rows)

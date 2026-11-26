@@ -70,6 +70,29 @@ def test_a_down_service_is_down_with_what_the_probe_said() -> None:
     assert system_status(payload).status == 'not_ready'
 
 
+@pytest.mark.parametrize(
+    ('status', 'ratio', 'ok', 'level', 'label'),
+    [
+        ('ok', 0.62, True, 'ok', 'OK'),
+        ('low', 0.064, True, 'warning', 'Low'),
+        ('critical', 0.02, False, 'error', 'Critical'),
+    ],
+)
+def test_the_disk_row_carries_its_level_and_the_word_for_it(
+    status: str, ratio: float, ok: bool, level: str, label: str
+) -> None:
+    disk = {'ok': ok, 'status': status, 'volumes': {'data': {'free_ratio': ratio, 'level': status}}}
+    row = _by_key(_payload(disk=disk))['disk']
+    assert (row.level, row.level_label) == (level, label)
+
+
+def test_a_probed_row_is_ok_or_a_problem() -> None:
+    rows = _by_key(_payload(database={'ok': False, 'detail': 'down'}))
+    assert (rows['database'].level, rows['database'].level_label) == ('error', 'Problem')
+    assert (rows['queue'].level, rows['queue'].level_label) == ('ok', 'OK')
+    assert rows['faces'].level == 'ok'
+
+
 def test_a_service_readiness_did_not_judge_has_no_row() -> None:
     payload = _payload()
     for name in ('core_library', 'models'):
