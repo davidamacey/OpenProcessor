@@ -25,7 +25,10 @@ The installer then:
    custom comma-separated list. Dependencies are added automatically; an invalid
    answer asks again and the third one exits with a usage error. The plan picks
    the `full` Triton profile only for a card with 40 GB or more free (see
-   [GPU sizing](../deployment/gpu-sizing.mdx));
+   [GPU sizing](../deployment/gpu-sizing.mdx)). It prints the plan: the placement,
+   a `MEM` line per placed service and an `OFF` line for what is left out. An
+   install recorded as 0.6.x or older is refused before anything is changed
+   ("this version cannot upgrade in place; export your datasets and import them");
 3. writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image
    digests from `images.lock`, and the GPU plan. It never
    changes a value you set yourself;

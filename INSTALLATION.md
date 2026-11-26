@@ -24,7 +24,11 @@ What it does, in order:
    anything runs.
 2. Downloads the release bundle and checks every file against `SHA256SUMS`.
 3. Checks Docker, Compose, the GPUs and free disk; asks which tiers you want
-   (or takes `--tiers`), and plans GPU placement. The disk check counts the
+   (or takes `--tiers`), and plans GPU placement; it prints the plan (the placement,
+   one `MEM` line per placed service and an `OFF` line naming what is left out; see
+   [Library, projects, or both](#library-projects-or-both)). An install recorded as
+   0.6.x or older is refused with "this version cannot upgrade in place; export your
+   datasets and import them" before anything is changed. The disk check counts the
    images against Docker's data root and the models, data and caches (20 GB)
    against the install directory's filesystem; when both are one filesystem
    the two add up. On an upgrade the check runs first, before the backup and
