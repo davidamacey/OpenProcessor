@@ -527,13 +527,13 @@ def off_line(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> s
     return found[0]
 
 
-def test_minimal_profile_has_no_ocr_model_and_the_off_line_says_so() -> None:
+def test_minimal_profile_lists_the_ocr_models_and_the_off_line_never_names_ocr() -> None:
+    """Ruling O1 (26 Nov): OCR is installed on every profile (the library plan runs it for every photo)."""
     models = _profile_json('minimal')['models']
-    assert not any('ocr' in m.lower() for m in models)
+    assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(models)
     for name in ('small', 'standard', 'full'):
         assert _profile_json(name)['models'] == 'all'
-    line = off_line([(0, gb(10), 0)], 'core')
-    assert 'ocr (profile minimal)' in line
+    assert 'ocr' not in off_line([(0, gb(10), 0)], 'core')
 
 
 def test_the_off_line_names_every_tier_a_library_only_install_leaves_out() -> None:
@@ -632,10 +632,15 @@ def test_the_planned_memory_lines_equal_the_tables(card_gb: int, profile: str) -
     assert set(mem) == {'Triton models', 'PE encoders', 'Frame engine'}
 
 
-def test_the_minimal_profile_has_no_pe_encoder_memory_line() -> None:
-    mem = _mem_lines(printed_plan([(0, gb(10), 0)], 'core cropwright'))
-    assert 'PE encoders' not in mem
-    assert mem['Triton models'].startswith('8 GB on GPU 0')
+def test_the_pe_line_appears_exactly_when_the_pe_group_is_installed() -> None:
+    cards = [(0, gb(10), 0)]
+    pe = _mem_lines(printed_plan(cards, 'core cropwright'))
+    assert pe['Triton models'].startswith('8 GB on GPU 0')
+    assert 'PE encoders' in pe
+    mobile = _mem_lines(printed_plan(cards, 'core cropwright', 'encoder=mobileclip'))
+    assert 'PE encoders' not in mobile
+    with_curation = _mem_lines(printed_plan(cards, 'core curation', 'encoder=mobileclip'))
+    assert 'PE encoders' in with_curation
 
 
 def test_the_vlm_memory_line_appears_with_its_tier_from_the_catalog() -> None:
@@ -674,8 +679,7 @@ def test_the_plan_for_every_card_shape_this_host_can_show(
     rc, kv, _ = plan(gpus, '', 'force=1')
     assert rc == 0
     assert kv['GPU_PROFILE'] == profile
-    line = off_line(gpus, '', 'force=1')
-    assert ('ocr (profile minimal)' in line) == (profile == 'minimal')
+    assert 'ocr' not in off_line(gpus, '', 'force=1')
 
 
 def test_a_dry_run_prints_the_off_line_and_mutates_nothing(shimmed: Shimmed) -> None:

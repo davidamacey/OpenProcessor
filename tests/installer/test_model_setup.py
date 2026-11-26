@@ -251,7 +251,7 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
     chosen = bash(
         _source('OP_CORE_ENCODER=mobileclip model_setup_groups_for_tiers "core"')
     ).stdout.split()
-    assert chosen == ['preflight', 'base', 'yolo', 'mobileclip', 'faces', 'ocr', 'pe']
+    assert chosen == ['preflight', 'base', 'yolo', 'mobileclip', 'faces', 'ocr']
     explicit = bash(
         _source('OP_CORE_ENCODER=pe model_setup_groups_for_tiers "core"')
     ).stdout.split()
@@ -271,9 +271,8 @@ def test_required_models_follow_the_core_encoder(bash) -> None:
         .stdout.strip()
         .split(',')
     )
-    assert {'pe_image_encoder', 'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= (
-        set(chosen)
-    )
+    assert {'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= set(chosen)
+    assert not {m for m in chosen if m.startswith('pe_')}
 
 
 def test_a_core_encoder_that_is_not_known_fails_the_group_list(bash) -> None:
@@ -570,7 +569,7 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
 
 def test_the_setup_wait_follows_the_core_encoder(bash) -> None:
     """A default install waits for the PE models it builds and not for MobileCLIP, which it
-    does not build; OP_CORE_ENCODER=mobileclip adds both MobileCLIP models."""
+    does not build; OP_CORE_ENCODER=mobileclip waits for both MobileCLIP models instead of PE."""
     script = (
         'set -euo pipefail; PROJECT_DIR=/nonexistent; source scripts/lib/setup_services.sh; '
         '_setup_required_models'
@@ -580,9 +579,8 @@ def test_the_setup_wait_follows_the_core_encoder(bash) -> None:
     assert 'pe_text_encoder' not in default
     assert not {m for m in default if m.startswith('mobileclip2')}
     chosen = bash(f'export OP_CORE_ENCODER=mobileclip; {script}').stdout.split()
-    assert {'pe_image_encoder', 'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= (
-        set(chosen)
-    )
+    assert {'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= set(chosen)
+    assert not {m for m in chosen if m.startswith('pe_')}
 
 
 def test_a_malformed_faces_switch_fails_the_group_list(bash) -> None:

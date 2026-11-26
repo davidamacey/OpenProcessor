@@ -22,8 +22,9 @@ _setup_faces_on() {
 }
 
 # _setup_required_models: the Triton models setup waits for, one per line: the core tier's
-# models from model_setup_required_models (PE always, MobileCLIP only with OP_CORE_ENCODER=mobileclip,
-# the face models only when faces are on) plus the OCR engines the smoke test calls.
+# models from model_setup_required_models (PE with the pe core encoder, MobileCLIP with
+# OP_CORE_ENCODER=mobileclip, the face models only when faces are on) plus the OCR engines the
+# smoke test calls.
 _setup_required_models() {
     local list
     _setup_faces_on || true

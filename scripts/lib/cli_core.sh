@@ -100,6 +100,7 @@ cmd_models_install() {
     [[ ",${profiles}," == *",curation,"* ]] && tiers="core curation"
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
+    OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
     OP_HEALTH_HOST=127.0.0.1
     GPU_PROFILE="$(_env_value GPU_PROFILE)"
     TRITON_GPU_ID="$(_env_value TRITON_GPU_ID)"
@@ -111,11 +112,14 @@ cmd_models_install() {
     MODEL_SETUP_TRITON_DIGEST=""
     if [[ -f "$PROJECT_DIR/.install/state.json" ]]; then
         MODEL_SETUP_TRITON_DIGEST="$(sed -n -E 's/^  "triton_image_digest": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)"
+        # --encoder both was recorded: both engine sets are built whichever one serves.
+        [[ "$(sed -n -E 's/^  "encoders": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)" == both ]] \
+            && MODEL_SETUP_BOTH_ENCODERS=1
     else
         log_info "no .install/state.json (a checkout, not an installed directory): every model group is built"
     fi
-    export OP_DIR OP_FACES_ENABLED OP_HEALTH_HOST GPU_PROFILE MODEL_SETUP_TRITON_DIGEST \
-        TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
+        MODEL_SETUP_TRITON_DIGEST TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
     dc up -d triton-server
     if model_setup_run_groups "$tiers" "$only"; then
         log_success "model groups done"

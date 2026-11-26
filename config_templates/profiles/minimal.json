@@ -16,7 +16,9 @@
     "scrfd_10g_bnkps_uint8",
     "arcface_w600k_r50_uint8",
     "mobileclip2_s2_image_encoder",
-    "mobileclip2_s2_text_encoder"
+    "mobileclip2_s2_text_encoder",
+    "paddleocr_det_trt_uint8",
+    "paddleocr_rec_trt_uint8"
   ],
-  "notes": "Core models only - OCR optional. Reduced batch sizes and parallelism."
+  "notes": "Installed: the detector, the face models, OCR and the library encoder chosen with --encoder (PE-Core where it fits the card, else MobileCLIP2-S2); the list names the smallest set, with MobileCLIP2-S2. Reduced batch sizes and parallelism."
 }
