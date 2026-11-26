@@ -17,7 +17,7 @@ from sqlalchemy import text
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.flip import promote_all
 from src.services.jobs.service import start_job
@@ -330,16 +330,28 @@ async def test_revive_refused_at_the_live_limit(pg_env, catalog) -> None:
             ready_engines=ENGINES,
         )
         await spaces.retire_space(session, project, target=Target.ITEM, key=KEY)  # pending: at once
-        for crop in ('pe_core_l14_crop224', 'pe_core_l14_crop336'):
-            await spaces.register_space(
-                session,
-                project,
-                model_key=crop,
-                version=1,
-                target=Target.ITEM,
-                created_by='test',
-                ready_engines=ENGINES,
+        # the catalog has no third item model, so the two extra live item spaces are written directly
+        # (as test_spaces.test_at_most_three_live_spaces_per_target does)
+        async with project_tx(session, project):
+            version = await session.run_sync(
+                lambda s: repo.get_model_version(s, 'pe_core_l14_336', 1)
             )
+            assert version is not None
+            for extra in ('extra_a_v1', 'extra_b_v1'):
+                await repo.add_space(
+                    session,
+                    repo.NewSpace(
+                        project_id=project,
+                        space_key=extra,
+                        model_version_id=version.id,
+                        target=Target.ITEM,
+                        dim=1024,
+                        role=Role.OPTIONAL,
+                        status=Status.PENDING,
+                        vector_index=VectorIndexSpec(),
+                        created_by='test',
+                    ),
+                )
         with pytest.raises(EmbeddingSpaceError) as err:
             await spaces.revive_space(
                 session, project, target=Target.ITEM, key=KEY, empty=_noop_mapping
