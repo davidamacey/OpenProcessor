@@ -7,11 +7,12 @@ import asyncio
 import json
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import grpc
 import numpy as np
 import pytest
+from fake_clock import FakeClock
 from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine, triton_pool_core
@@ -187,13 +188,9 @@ async def test_an_overload_is_retried_until_the_photos_deadline_not_a_fixed_coun
 
 @pytest.mark.asyncio
 async def test_an_overload_that_outlasts_the_deadline_is_reported_as_overloaded(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, clock: FakeClock
 ) -> None:
-    async def tick(_s: float) -> None:
-        await asyncio.sleep(0.01)
-
-    monkeypatch.setattr(frame_engine, 'DEADLINE_SECONDS', 0.1)
-    monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', tick)
+    monkeypatch.setattr(frame_engine, 'DEADLINE_SECONDS', 20.0)  # the waits between tries use it up
     busy = _status_error(grpc.StatusCode.RESOURCE_EXHAUSTED)
     client = _Client([busy] * 100_000)
     with pytest.raises(frame_engine.EngineCallError) as caught:
@@ -274,3 +271,110 @@ def test_the_engine_answers_every_request_before_this_client_gives_up() -> None:
     defaults = engine['ok']
     assert defaults['triton_timeout_seconds'] < defaults['request_deadline_seconds']
     assert defaults['request_deadline_seconds'] < frame_engine.TIMEOUT_SECONDS
+
+
+# --- the caller's budget ---------------------------------------------------------------------
+
+
+class _SlabClient:
+    """An engine that waits ``wait`` seconds (or until the try's deadline) and answers the slab
+    overload, every time: the 2026-11-26 hang (the engine's own slab wait is 4 s)."""
+
+    def __init__(self, clock: FakeClock, wait: float = 4.0) -> None:
+        self.clock = clock
+        self.wait = wait
+        self.tries: list[tuple[float, float]] = []  # (clock at the call, its deadline)
+
+    async def infer(self, model: str, inputs: list[Any], **kw: Any) -> Any:
+        deadline = kw['client_timeout']
+        self.tries.append((self.clock.now, deadline))
+        self.clock.advance(min(self.wait, deadline))
+        raise InferenceServerException(
+            msg='overload: slab: 2732544 bytes of the region not free in time',
+            status=str(grpc.StatusCode.RESOURCE_EXHAUSTED),
+        )
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    fake = FakeClock()
+    fake.install(monkeypatch)
+    return fake
+
+
+@pytest.mark.asyncio
+async def test_a_request_budget_ends_an_overloaded_call_within_the_budget(clock: FakeClock) -> None:
+    client = _SlabClient(clock)
+    started = clock.now
+    with pytest.raises(frame_engine.EngineCallError) as caught:
+        await frame_engine.process(
+            _pool(cast('Any', client)), b'j', PLAN, deadline_s=frame_engine.SYNC_DEADLINE_SECONDS
+        )
+    assert clock.now - started <= frame_engine.SYNC_DEADLINE_SECONDS
+    error = caught.value
+    assert (error.overloaded, error.budget_spent, error.cause) == (True, True, 'slab')
+    assert error.attempts == len(client.tries) > 1
+    assert error.stage_timeout is not None
+    assert error.stage_timeout.startswith(f'stage=engine cause=slab attempts={error.attempts} ')
+    assert 'waited_s=' in error.stage_timeout
+
+
+@pytest.mark.asyncio
+async def test_no_try_is_given_more_time_than_the_budget_has_left(clock: FakeClock) -> None:
+    client = _SlabClient(clock, wait=100.0)  # a try that would use all it is given
+    started = clock.now
+    with pytest.raises(frame_engine.EngineCallError):
+        await frame_engine.process(_pool(cast('Any', client)), b'j', PLAN, deadline_s=30.0)
+    for at, deadline in client.tries:
+        assert at - started + deadline <= 30.0 + frame_engine.MIN_TRY_SECONDS
+    assert clock.now - started <= 30.0 + frame_engine.MIN_TRY_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_a_worker_keeps_waiting_past_the_request_budget(clock: FakeClock) -> None:
+    client = _SlabClient(clock)
+    started = clock.now
+    with pytest.raises(frame_engine.EngineCallError) as caught:
+        await frame_engine.process(_pool(cast('Any', client)), b'j', PLAN)
+    waited = clock.now - started
+    assert frame_engine.SYNC_DEADLINE_SECONDS < waited <= frame_engine.DEADLINE_SECONDS
+    assert caught.value.budget_spent
+
+
+@pytest.mark.asyncio
+async def test_an_overload_that_clears_inside_the_budget_is_answered(clock: FakeClock) -> None:
+    class Clears(_SlabClient):
+        async def infer(self, model: str, inputs: list[Any], **kw: Any) -> Any:
+            if len(self.tries) == 3:
+                return _ok_result()
+            return await super().infer(model, inputs, **kw)
+
+    answer = await frame_engine.process(
+        _pool(cast('Any', Clears(clock))), b'j', PLAN, deadline_s=30.0
+    )
+    assert answer.ok
+
+
+@pytest.mark.parametrize(
+    ('message', 'cause'),
+    [
+        ('overload: slab: 5 bytes of the region not free in time', 'slab'),
+        ('overload: budget: 9 bytes of device memory', 'budget'),
+        ('overload: 3 requests in flight (cap 3)', 'in_flight'),
+        ('something else', 'overload'),
+    ],
+)
+def test_the_engines_word_for_an_overload_names_the_cause(message: str, cause: str) -> None:
+    error = frame_engine.engine_call_error(
+        InferenceServerException(msg=message, status=str(grpc.StatusCode.RESOURCE_EXHAUSTED)),
+        attempts=2,
+        waited_s=1.0,
+    )
+    assert error.cause == cause
+
+
+def test_a_failure_that_is_not_the_budget_names_no_stage() -> None:
+    error = frame_engine.engine_call_error(
+        InferenceServerException(msg='x', status=str(grpc.StatusCode.UNAVAILABLE)), attempts=4
+    )
+    assert (error.budget_spent, error.stage_timeout) == (False, None)

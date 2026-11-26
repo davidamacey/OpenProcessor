@@ -77,9 +77,18 @@ async def engine_unavailable_response(
     from src.services.models.model_wait import read_models_state
 
     req_id = get_request_id()
-    logger.warning('engine_unavailable', request_id=req_id, path=request.url.path, error=str(exc))
+    logger.warning(
+        'engine_unavailable',
+        request_id=req_id,
+        path=request.url.path,
+        error=str(exc),
+        stage_timeout=exc.stage_timeout,
+    )
+    detail = 'The image engine is temporarily unavailable; retry shortly'
+    if exc.stage_timeout:
+        detail = f'The image engine did not answer in time ({exc.stage_timeout}); retry shortly'
     content: dict[str, object] = {
-        'detail': 'The image engine is temporarily unavailable; retry shortly',
+        'detail': detail,
         'code': 'engine_unavailable',
         'request_id': req_id,
     }

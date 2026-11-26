@@ -110,6 +110,9 @@ class IngestResult(BaseModel):
     n_region_queued: int = 0
     error: str | None = None
     error_kind: str | None = None
+    # ``stage=... cause=... attempts=N waited_s=...`` when the request's budget for a stage ended
+    # the photo (not a wire field: the route answers 503 and names it in the detail).
+    stage_timeout: str | None = None
     # The client-supplied identifier, for a byte-upload ingest
     # where image_path is now the server-persisted path.
     source_identifier: str | None = None
