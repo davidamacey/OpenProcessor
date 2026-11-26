@@ -12,6 +12,7 @@ from typing import Any
 from src.config import get_settings
 from src.config.env import env_str
 from src.config.faces import face_model_names, faces_enabled
+from src.config.installed_tiers import installed_tiers
 from src.services.core_encoder import core_encoder
 
 
@@ -19,8 +20,9 @@ def required_model_names() -> list[str]:
     """Models whose absence makes the API unable to serve its core routes.
 
     ``OP_REQUIRED_MODELS`` (comma list) replaces the default. The default is
-    the always-exported inference set, the models of the core encoder (``OP_CORE_ENCODER``)
-    and the PE image and crop encoders that curation search and scoring need; OCR is left out because the minimal profile skips it.
+    the always-exported inference set, the models of the library encoder (``OP_CORE_ENCODER``)
+    and, when the ``curation`` tier is installed (or the install is unmanaged), the PE image and
+    crop encoders that workspaces need; OCR is left out because the minimal profile skips it.
     With ``OP_FACES_ENABLED=false`` the face models are dropped from either list, so a
     list written before faces were switched off cannot hold readiness hostage.
     """
@@ -37,7 +39,6 @@ def _configured_or_default() -> list[str]:
         return configured
     models = get_settings().models
     core = core_encoder()
-    # The PE models stay: curation and the gallery are PE only whatever the core encoder is.
     wanted = [
         models.YOLO_MODEL,
         models.FACE_DETECT_MODEL,
@@ -45,9 +46,13 @@ def _configured_or_default() -> list[str]:
         core.frame.model,
         core.crop.model,
         core.text_model,
-        models.PE_IMAGE_MODEL,
-        models.PE_CROP_MODEL,
     ]
+    # Workspaces are PE only whatever the library encoder is, and the installer builds the PE
+    # models for them with the curation tier. A library-only install on MobileCLIP has no PE
+    # models to wait for; an install the installer did not manage (no tiers) keeps them.
+    tiers = installed_tiers()
+    if tiers is None or 'curation' in tiers:
+        wanted += [models.PE_IMAGE_MODEL, models.PE_CROP_MODEL]
     return list(dict.fromkeys(wanted))
 
 

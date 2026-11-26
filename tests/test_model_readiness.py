@@ -52,6 +52,40 @@ def test_the_default_list_holds_the_chosen_core_encoders_models_and_keeps_pe_for
     assert len(required) == len(set(required))
 
 
+@pytest.mark.parametrize(
+    ('tiers', 'key', 'pe_required'),
+    [
+        ('core,cropwright,render', 'mobileclip', False),
+        ('core,curation,cropwright,render', 'mobileclip', True),
+        ('core,cropwright,render', 'pe', True),
+        (None, 'mobileclip', True),
+    ],
+)
+def test_the_pe_models_are_required_only_with_the_curation_tier_or_the_pe_encoder(
+    monkeypatch: pytest.MonkeyPatch, tiers: str | None, key: str, pe_required: bool
+) -> None:
+    """A library-only install on MobileCLIP loads no PE model, so none may hold /ready hostage."""
+    monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    if tiers is None:
+        monkeypatch.delenv('OP_TIERS', raising=False)
+    else:
+        monkeypatch.setenv('OP_TIERS', tiers)
+    required = mr.required_model_names()
+    assert ('pe_image_encoder' in required) is pe_required
+    assert ('pe_crop_encoder' in required) is pe_required
+    assert ('mobileclip2_s2_image_encoder' in required) is (key == 'mobileclip')
+    if not pe_required:
+        assert not any(m.startswith('pe_') for m in required)
+
+
+def test_an_installer_written_list_wins_over_the_tier_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_image_encoder')
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    assert mr.required_model_names() == ['pe_image_encoder']
+
+
 def test_env_overrides_the_required_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_REQUIRED_MODELS', ' a_model , b_model ,')
     assert mr.required_model_names() == ['a_model', 'b_model']
