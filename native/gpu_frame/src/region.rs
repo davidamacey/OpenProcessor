@@ -24,7 +24,7 @@ use std::time::Duration;
 use cudarc::driver::{result, sys};
 
 use crate::cuda::{Context, CudaError, DeviceRange};
-use crate::slab::{ALIGN, Slab, SlabUsage, SliceError};
+use crate::slab::{ALIGN, Refused, Slab, SlabUsage, SliceError};
 
 /// The size of a CUDA IPC memory handle (`CU_IPC_HANDLE_SIZE`).
 pub const IPC_HANDLE_BYTES: usize = 64;
@@ -155,6 +155,21 @@ impl Region {
     /// [`SliceError::Overload`] when no room freed within `wait`.
     pub async fn slice(&self, bytes: usize, wait: Duration) -> Result<Slice, SliceError> {
         let offset = self.mem.slab.take(bytes, wait).await?;
+        Ok(Slice {
+            mem: self.mem.clone(),
+            offset,
+            len: bytes,
+        })
+    }
+
+    /// A slice of `bytes` when the region has a block for it now, never waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when `bytes` is larger than the whole region or no block holds it now, with
+    /// the slab's state at the refusal.
+    pub fn slice_now(&self, bytes: usize) -> Result<Slice, Refused> {
+        let offset = self.mem.slab.take_now(bytes)?;
         Ok(Slice {
             mem: self.mem.clone(),
             offset,
