@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { setCrumbName } from '$stores/crumbName.svelte';
 import { curationSettingsStore } from '$stores/curationSettings.svelte';
+import { healthStore } from '$stores/health.svelte';
 
 const state = vi.hoisted(() => ({
   page: { url: new URL('http://x/p/default/dashboard') },
@@ -28,6 +29,22 @@ describe('TopNav', () => {
     expect(header.className).toContain('bg-surface-nav');
     expect(header.className).toContain('shadow-e2');
     expect(header.className).toContain('backdrop-blur');
+  });
+
+  it('opens the About dialog outside the blurred header so it is centred in the viewport', () => {
+    const el = render('/p/default/dashboard');
+    (
+      el.querySelector('button[aria-label="About Cropwright"]') as HTMLButtonElement
+    ).click();
+    flushSync();
+    const dialog = document.querySelector(
+      '[role="dialog"][aria-label="About Cropwright"]',
+    )!;
+    expect(dialog).not.toBeNull();
+    // A backdrop-filter ancestor is the containing block of a fixed descendant (MDN).
+    for (let n: Element | null = dialog; n; n = n.parentElement) {
+      expect(n.tagName === 'HEADER' || /backdrop-blur/.test(n.className)).toBe(false);
+    }
   });
 
   it('the app-name link is a 24px target and the menu button a tooltipped icon', () => {
@@ -210,5 +227,65 @@ describe('TopNav', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('TopNav API status', () => {
+  const notice = (el: HTMLElement) =>
+    el.querySelector<HTMLAnchorElement>('[data-testid="health-notice"]');
+
+  function serve(patch: Partial<typeof healthStore>): void {
+    Object.assign(healthStore, {
+      ok: true,
+      lastChecked: Date.now(),
+      error: null,
+      health: { status: 'ok', triton: { reachable: true } },
+      ...patch,
+    });
+  }
+
+  afterEach(() => {
+    Object.assign(healthStore, {
+      ok: false,
+      lastChecked: null,
+      error: null,
+      health: null,
+    });
+  });
+
+  it('shows no indicator at all while the API is healthy', () => {
+    serve({});
+    const el = render('/p/default/dashboard');
+    expect(notice(el)).toBeNull();
+    expect(el.textContent).not.toMatch(/API OK|API …/);
+  });
+
+  it('shows nothing before the first poll settles', () => {
+    Object.assign(healthStore, { ok: false, lastChecked: null });
+    expect(notice(render('/p/default/dashboard'))).toBeNull();
+  });
+
+  it('shows a named, linked indicator with the reason when the API cannot be reached', () => {
+    serve({ ok: false, error: 'Failed to fetch', health: null });
+    const link = notice(render('/p/default/dashboard'))!;
+    expect(link.getAttribute('aria-label')).toBe('API unreachable. Open system status');
+    expect(link.getAttribute('title')).toContain('Failed to fetch');
+    expect(link.getAttribute('href')).toBe('/p/default/settings/system');
+    expect(link.className).toContain('chip-danger');
+  });
+
+  it('shows an amber indicator when the inference server is unreachable', () => {
+    serve({ health: { status: 'degraded', triton: { reachable: false } } });
+    const link = notice(render('/p/default/dashboard'))!;
+    expect(link.getAttribute('aria-label')).toBe(
+      'Inference server unreachable. Open system status',
+    );
+    expect(link.className).toContain('chip-warn');
+  });
+
+  it('keeps one polite live region so a change is announced', () => {
+    serve({ ok: false, error: 'Failed to fetch', health: null });
+    const region = render('/p/default/dashboard').querySelector('[role="status"]')!;
+    expect(region.querySelector('[data-testid="health-notice"]')).not.toBeNull();
   });
 });

@@ -73,8 +73,9 @@ the API's own Swagger UI at `/docs` (ReDoc at `/redoc`); the top bar's **Resourc
 links to them, to the documentation when it is running, and to any dashboards the backend
 serves. The image runs nginx as a non-root user (uid 101) on port 8080 inside the container.
 
-**Verify it's connected:** the top-bar status chip polls `{PUBLIC_API_PREFIX}/health` and is
-green when the backend answers, or `curl http://localhost:5184/curation/health`.
+**Verify it's connected:** the app polls `{PUBLIC_API_PREFIX}/health` and shows nothing in the top
+bar while the backend answers; a red or amber link appears there when it does not, and
+Settings, **System status** lists the services. Or `curl http://localhost:5184/curation/health`.
 
 ## What each feature needs from the backend
 
@@ -238,7 +239,7 @@ repository root builds and publishes it (see `docs/releases/RELEASE_CHECKLIST.md
 
 | Symptom                                               | Likely cause                                                                                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Top-bar status chip red / "API unavailable"           | Backend not reachable at `API_UPSTREAM` (Docker) or `PUBLIC_TRITON_API_URL` (dev); or `{API_PREFIX}/health` returns 5xx              |
+| Top-bar "API unreachable" link / "API unavailable"    | Backend not reachable at `API_UPSTREAM` (Docker) or `PUBLIC_TRITON_API_URL` (dev); or `{API_PREFIX}/health` returns 5xx              |
 | A write returns 409 "no region profile is configured" | The backend has no region profile set — region-specific actions (confirm/reject a sub-box, etc.) are unavailable until it does       |
 | Upload to `/ingest` fails with 413                    | File(s) exceed `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB` (nginx) or the backend's own configured upload cap — raise the env var, rebuild |
 | Empty cluster grid / review queues                    | The backend's index isn't populated yet — ingest some images first                                                                   |

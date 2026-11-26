@@ -10,7 +10,7 @@
    * from photo to photo and keep it on screen; with Shift (`library.extend_*`) they also extend
    * the selection (`onextend`).
    */
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
   import type { PhotoRef } from '$lib/library/librarySelection.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -19,6 +19,7 @@
   import type { TimelineStore } from '$lib/library/timelineStore.svelte';
   import {
     SECTION_HEADER,
+    anchorScrollTop,
     anchorShift,
     boxRange,
     createLayoutCache,
@@ -59,12 +60,20 @@
     offsets?: number[];
     scrollTop?: number;
     viewport?: number;
+    /** Scroll to this photo once its month is in (the viewer closed): by photo and month, not
+     *  by pixels, because the heights above it change as months load. `offset` is where its
+     *  tile stood below the top of the screen; null puts it in the middle. */
+    restore?: { imageId: string; month: string; offset: number | null } | null;
+    /** The scroll to `restore` is done, or cannot be (the photo or its month is gone). */
+    onrestored?: () => void;
   }
   let {
     store,
     tile,
     monthActions,
     onextend,
+    restore = null,
+    onrestored,
     endSpace = 0,
     scroller = $bindable(null),
     offsets = $bindable([]),
@@ -154,6 +163,50 @@
       scroller.scrollTop += shift;
       scrollTop = scroller.scrollTop;
     }
+  });
+
+  // Restoring: first jump to the photo's month, which asks for its photos; once they are in,
+  // place the tile exactly. Later height changes above are the anchor effect's.
+  let jumped = false;
+  $effect(() => {
+    const target = restore;
+    if (!target) {
+      jumped = false;
+      return;
+    }
+    if (!scroller || viewport === 0 || width === 0) return;
+    const el = scroller;
+    const i = store.buckets.findIndex((b) => b.key === target.month);
+    const section = store.sections[target.month];
+    if (i < 0 || section?.status === 'failed') {
+      onrestored?.();
+      return;
+    }
+    if (section?.status !== 'ready') {
+      untrack(() => {
+        store.ensure(target.month);
+        if (!jumped) {
+          jumped = true;
+          el.scrollTop = laidOut[i]!;
+          scrollTop = el.scrollTop;
+        }
+      });
+      return;
+    }
+    const index = section.photos.findIndex((p) => p.image_id === target.imageId);
+    const box =
+      index < 0 ? undefined : geometry(target.month, section.photos).boxes[index];
+    if (box) {
+      el.scrollTop = anchorScrollTop(
+        laidOut[i]!,
+        box,
+        viewport,
+        total + endSpace,
+        target.offset,
+      );
+      scrollTop = el.scrollTop;
+    }
+    onrestored?.();
   });
 
   function refOf(el: Element | null): PhotoRef | null {

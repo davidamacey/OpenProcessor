@@ -39,8 +39,14 @@ describe('settingsNav', () => {
       'Models and VLM',
       'Curation scores',
     ]);
-    expect(by('deployment')).toEqual(['Serving profiles']);
+    expect(by('deployment')).toEqual(['Serving profiles', 'System status']);
     expect(by('personal')).toEqual(['Keyboard shortcuts']);
+  });
+
+  it('System status is in every kind of project: a library needs to see why it is offline too', () => {
+    expect(sectionsFor('library').map((s) => s.id)).toContain('system');
+    expect(sectionsFor('workspace').map((s) => s.id)).toContain('system');
+    expect(SETTINGS_SECTIONS.find((s) => s.id === 'system')!.needs).toBeUndefined();
   });
 
   it('Keyboard shortcuts is a client preference and never needs a served feature', () => {

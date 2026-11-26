@@ -161,6 +161,34 @@ def test_an_empty_core_follows_the_setting_both_ways(monkeypatch: pytest.MonkeyP
     assert not any(s[3].startswith('mobileclip') for s in back if s[1] == 'primary')
 
 
+def test_a_swap_of_the_core_spaces_advances_the_epoch_every_process_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the bump a running API keeps its cached primary space (the retired one)."""
+
+    async def epoch(project_id: Any) -> int:
+        async with async_session_factory()() as session, deployment_tx(session, 'test'):
+            return int(
+                await session.scalar(
+                    text('SELECT config_epoch FROM projects WHERE id = :p'), {'p': project_id}
+                )
+                or 0
+            )
+
+    async def run() -> tuple[int, int, int]:
+        record = await core_library.ensure_core_library()
+        first = await epoch(record.id)
+        await core_library.ensure_core_library()  # nothing to swap: the epoch stays
+        same = await epoch(record.id)
+        _encoder(monkeypatch, 'mobileclip')
+        await core_library.ensure_core_library()
+        return first, same, await epoch(record.id)
+
+    first, same, swapped = asyncio.run(run())
+    assert same == first
+    assert swapped > first
+
+
 def test_a_core_with_photos_refuses_the_other_encoder_naming_both(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

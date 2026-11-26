@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The permanent green "API OK" pill is gone from the top bar: a healthy API shows nothing. When the API cannot be reached or answers that it is down, a red link with the reason in its tooltip appears there, and an amber one when the inference server is unreachable (the deployment's `degraded` for a missing optional VLM is not a notice); it opens the new Settings section System status (`/settings/system`), which lists the API, the inference server and the VLM as the API serves them, with Check again. `healthNotice()` replaces `healthChip`. The dashboard's "API unavailable" banner no longer shows before the first poll settles. The database, queue, models and disk are not on the served `GET {API_PREFIX}/health`, so they have no row yet.
+
 ### Fixed
 
 - The GPU radios on `/train` are a named group ("GPUs", `role="radiogroup"`), so a screen reader announces what the choice is for.
 - The "Open <workspace>" link at the end of "Send to project" preloads on tap, not on hover: it names another project, and a hover would bind that project in the background.
+- Closing the photo viewer (browser Back or the close control) opened the grid at the top instead of where the person was. The grid now takes back to the photo, not to a pixel offset, because the timeline is laid out from month counts and its heights change as months load: it records the photo it opened (its month and where its tile stood), the viewer records the photo it shows as the person steps on, and the remounted grid scrolls to that photo (`$lib/library/gridAnchor`, `anchorScrollTop`, the `restore` prop of `PhotoGrid`; a photo stepped to has its month served by `GET /library/timeline/locate`). The record is in `sessionStorage` and is taken once, so a later visit opens at the top.
+- The photo viewer's filmstrip showed photos that were not the open photo's neighbours, and a click could open another photo. Three causes, all in `PhotoViewerState` and its callers: a slow answer for an earlier photo replaced the photo opened after it; a neighbour answer read for another list (a filter changed under a read) was kept in the cache of the new one, so the strip skipped and repeated photos; and a list handed the viewer no filter at all, so an album, favourites, keyword or hidden list opened on the whole timeline. Every open now owns an abort signal and writes nothing once a later one began, the kept answers carry the epoch of their context, the filmstrip marks and re-centres on the clicked photo at once (`activeId`), and `LibraryPhotoList` puts its whole filter in the viewer's address (`$lib/library/viewerContext`). The order of Recently added still needs a served `order` on the neighbours route.
+- The About dialog opened from the logo sat in the 48 px top bar instead of the middle of the window: it was rendered inside the header, whose backdrop blur makes the header the containing block of a `position: fixed` descendant. `TopNav` renders it beside the header, like the navigation drawer.
 - Picking a project of the other kind in the project picker (opened by the space switch) or the project dropdown opens that kind's home (`/dashboard` for a workspace, `/library` for a library), not the current section, which the server refuses on the other kind ("This project is not a photo library"). The same section is kept only when the kind does not change. One function, `switchTargetHref` in `$lib/projects/spaceSwitch`, decides.
 
 ### Changed

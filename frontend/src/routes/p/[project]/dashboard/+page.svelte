@@ -91,7 +91,7 @@
     {/snippet}
   </PageHeader>
 
-  {#if !healthStore.ok}
+  {#if healthStore.lastChecked !== null && !healthStore.ok}
     <div
       class="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-body text-danger-text"
     >

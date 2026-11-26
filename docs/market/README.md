@@ -20,6 +20,7 @@ training/MLOps products. Written 2026-10-04 against the release current at that 
 | [08-training-import-export-comparison.md](08-training-import-export-comparison.md) | Training, import and export formats per tool |
 | [09-gap-analysis-and-positioning.md](09-gap-analysis-and-positioning.md) | Differentiation, gaps, risks, roadmap, messaging, target users |
 | [10-sources.md](10-sources.md) | Every URL with access date, plus what is unverified |
+| [11-photo-library-apps-comparison.md](11-photo-library-apps-comparison.md) | The photo library half: Apple Photos, Google Photos, Immich, Ente, PhotoPrism, LibrePhotos and others against the Cropwright gallery, 133 features, with gaps. Written 2026-11-26 (files 01-10 cover annotation and curation tools only) |
 
 ## Executive summary
 

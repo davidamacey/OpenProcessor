@@ -9925,6 +9925,7 @@
               "project_busy",
               "slug_taken",
               "slug_retired",
+              "idempotency_key_spent",
               "last_active_project",
               "project_protected",
               "project_reserved",

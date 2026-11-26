@@ -283,6 +283,12 @@ const MANUAL_OVERRIDES: Array<{
     queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit', 'order'],
   },
   {
+    // The grid asks the month of a photo by its id; `date` is the other way to ask, unused.
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelineLocate(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'image_id', 'granularity'],
+  },
+  {
     file: 'lib/api_libraryMetadata.ts',
     marker: 'export function getPhotoNeighbours(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'context'],
@@ -734,6 +740,11 @@ describe('endpoint catalog: the library filter keys', () => {
   it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
     expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
     expect(members('NeighboursQuery')).toEqual([...LIBRARY_FILTER_KEYS, 'context']);
+    expect(members('TimelineLocateQuery').filter((k) => k !== 'date')).toEqual([
+      ...LIBRARY_FILTER_KEYS,
+      'image_id',
+      'granularity',
+    ]);
   });
 
   it('the playback and search keys are members of the generated PlaybackQuery and SearchQuery', () => {

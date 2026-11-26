@@ -149,7 +149,7 @@
   // A strip tile is named by its place in the context: "Open photo 5 of 1,204".
   function stripLabel(i: number): string {
     const at = viewer.position;
-    const here = viewer.strip.findIndex((t) => t.id === detail?.image_id);
+    const here = viewer.strip.findIndex((t) => t.id === viewer.activeId);
     if (at === null || viewer.total === null || here < 0) return 'Open photo';
     const total = viewer.totalCapped
       ? `${viewer.total.toLocaleString()}+`
@@ -409,7 +409,7 @@
               label: stripLabel(i),
               thumbUrl: resolveApiUrl(t.thumbUrl),
             }))}
-            focusedId={detail?.image_id ?? null}
+            focusedId={viewer.activeId || null}
             navLabel="Photos around this one"
             onSelect={onstep}
           />

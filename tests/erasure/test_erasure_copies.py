@@ -156,6 +156,55 @@ def test_an_erased_library_photo_goes_from_every_workspace_two_levels_down_with_
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_a_photo_sent_to_a_workspace_goes_with_the_library_photo_and_the_dry_run_says_so(
+    pg: Any,
+) -> None:
+    """The send path writes what a combine page writes (the run's job id as the photo's run tag and as
+    the provenance row's ``combine_job_id``), so emptying the trash erases the sent copy unless a
+    trained model saw it. Another library's own photo of the same file (same image id, a provenance row
+    naming another origin) is not a copy of this library's photo and stays untouched. The dry run, the
+    run and the rows left agree: nothing is kept for a model."""
+
+    async def seed() -> tuple[uuid.UUID, list[int], list[uuid.UUID]]:
+        library, keys, ids = await library_world(pg, 2)
+        await trash(library, keys)
+        return library, keys, ids
+
+    library, keys, ids = asyncio.run(seed())
+    lib = slug_of(pg, library)
+    workspace_id, other_library = workspace(pg, 'train'), workspace(pg, 'people')
+    run = combine_run(pg, workspace_id)
+    sent = add_copy(pg, workspace_id, ids[0], (lib, ids[0]), run_tag=str(run), combine_job=run)
+    same_file = add_copy(pg, other_library, ids[1], ('some-other-library', ids[1]))
+
+    subject = runner.TrashedBefore(dt.datetime.now(dt.UTC))
+    dry = asyncio.run(kept.kept_preview(library, subject))
+    result = _erase(pg, library)
+
+    assert dry.n_photos == 0
+    assert result.kept_for_models == dry
+    left = {
+        r[0]
+        for r in rows(
+            pg,
+            'SELECT photo_key FROM photos WHERE photo_key = ANY(%s)',
+            ([sent, same_file],),
+        )
+    }
+    assert left == {same_file}
+    assert rows(
+        pg, 'SELECT count(*) FROM photo_provenance WHERE origin_project_slug = %s', (lib,)
+    ) == [(0,)]
+    assert rows(
+        pg,
+        'SELECT origin_project_slug, origin_image_id FROM photo_provenance WHERE photo_key = %s',
+        (same_file,),
+    ) == [('some-other-library', ids[1])]
+    assert keys
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
 def test_a_photo_combine_only_matched_stays_with_its_labels_and_loses_its_link(pg: Any) -> None:
     async def seed() -> tuple[uuid.UUID, list[int], list[uuid.UUID]]:
         library, keys, ids = await library_world(pg, 1)

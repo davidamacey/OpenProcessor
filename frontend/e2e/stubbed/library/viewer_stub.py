@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 
 # The UX audit loads this module as `library.viewer_stub`; its sibling is imported by plain name,
@@ -428,6 +429,12 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
     def by_content(request: Any, match: Any) -> Any:
         return {'image_id': match.group(1), 'present': True}
 
+    def locate(request: Any, _match: Any) -> Any:
+        image_id = parse_qs(urlparse(request.url).query)['image_id'][0]
+        key, index = split_id(image_id)
+        return {'bucket': key, 'index': index}
+
+    stub.on('GET', r'/library/timeline/locate$', locate)
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
     stub.on('GET', r'/library/photos/by_content/([^/]+)$', by_content)
     stub.on('GET', r'/library/photos/([^/]+)/neighbours$', neighbours)

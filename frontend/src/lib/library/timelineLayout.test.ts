@@ -3,6 +3,7 @@ import {
   SECTION_GAP,
   SECTION_HEADER,
   TILE_GAP,
+  anchorScrollTop,
   anchorShift,
   boxRange,
   createLayoutCache,
@@ -103,6 +104,25 @@ describe('keeping the screen still when a month above it loads', () => {
 
   it('moves nothing when the list of months itself changed', () => {
     expect(anchorShift(prev, offsetsOf([500, 500]), 1200)).toBe(0);
+  });
+});
+
+describe('where the scroll goes to bring a photo back', () => {
+  const box = { top: 400, left: 0, width: 300, height: 200 };
+  // the month starts at 5000: the tile's top is 5000 + heading + 400
+  const tileTop = 5000 + SECTION_HEADER + 400;
+
+  it('puts the tile where it stood when it was opened', () => {
+    expect(anchorScrollTop(5000, box, 900, 20000, 130)).toBe(tileTop - 130);
+  });
+
+  it('puts a tile with no remembered place in the middle of the screen', () => {
+    expect(anchorScrollTop(5000, box, 900, 20000, null)).toBe(tileTop - 350);
+  });
+
+  it('stays inside the page at both ends', () => {
+    expect(anchorScrollTop(0, { ...box, top: 0 }, 900, 20000, 500)).toBe(0);
+    expect(anchorScrollTop(19800, box, 900, 20000, 0)).toBe(19100);
   });
 });
 

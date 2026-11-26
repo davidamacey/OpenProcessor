@@ -38,7 +38,13 @@ from src.services.projects.lifecycle_checks import (
 )
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import get_project_registry
-from src.services.projects.store import create_with_default_spaces, get_row, rejection_for, run_repo
+from src.services.projects.store import (
+    create_with_default_spaces,
+    find_row,
+    get_row,
+    rejection_for,
+    run_repo,
+)
 from src.services.rejections import rejection
 
 
@@ -298,7 +304,8 @@ async def start_project_create(
 
     A taken or retired slug is a 409 and writes nothing, the job included. A repeat with the same
     ``idempotency_key`` and parameters answers the first job (``created`` false) and the stored
-    row. The handler is :func:`build_project`."""
+    row; when that project was deleted since, the key is spent and the answer is 409
+    ``idempotency_key_spent``. The handler is :func:`build_project`."""
     write = building_row_for(slug, display_name=display_name, description=description, kind=kind)
     claimed: list[repo.ProjectRow] = []
 
@@ -331,7 +338,22 @@ async def start_project_create(
         raise rejection(
             409, 'slug_taken', f"project slug '{slug}' is already taken", project=slug
         ) from exc
-    return started, claimed[0] if claimed else await get_row(slug)
+    if claimed:
+        return started, claimed[0]
+    row = await find_row(slug)
+    if row is None:
+        # The key's create finished and its project was deleted since: there is nothing to replay.
+        # The draft "The Idempotency-Key HTTP Header Field" (draft-ietf-httpapi-idempotency-key-header,
+        # 2.6) wants a response consistent with the request having completed; a 404 for a create is
+        # not, and answering a new project would break the key's meaning, so the key is refused.
+        raise rejection(
+            409,
+            'idempotency_key_spent',
+            f"this Idempotency-Key created project '{slug}', which was deleted since; "
+            'send a new key to create it again',
+            project=slug,
+        )
+    return started, row
 
 
 async def finish_building(record: ProjectRecord, *, ok: bool = True) -> ProjectRecord:
