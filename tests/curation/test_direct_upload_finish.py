@@ -93,8 +93,8 @@ def _finish(*files: dict[str, Any]) -> Any:
     return TestClient(curation_test_app(router)).post(FINISH_URL, json={'files': list(files)})
 
 
-def _post_file(index: int, name: str = 'a.jpg') -> dict[str, Any]:
-    return {'index': index, 'name': name}
+def _post_file(index: int, name: str = 'a.jpg', identifier: str | None = None) -> dict[str, Any]:
+    return {'index': index, 'name': name, 'identifier': identifier or f'trip/{name}'}
 
 
 def _multipart_file(index: int, *parts: tuple[int, str]) -> dict[str, Any]:
@@ -436,6 +436,35 @@ def test_a_front_that_cannot_answer_keeps_the_objects(
     assert listed == [], 'the folder of the upload is not touched'
 
 
+def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
+    store: Stubber, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[list[str], list[str | None] | None]] = []
+
+    async def fake_ingest(
+        _service: object, refs: list[ObjectRef], **kw: Any
+    ) -> ObjectIngestOutcome:
+        seen.append(([r.key for r in refs], kw['identifiers']))
+        return ObjectIngestOutcome()
+
+    async def fake_service(_registry: object) -> object:
+        return object()
+
+    monkeypatch.setattr(service, 'ingest_objects', fake_ingest)
+    monkeypatch.setattr(route, 'get_ingest_service', fake_service)
+    _expect_head(store, 0, 1000)
+    _expect_gone(store, 1)  # a rejected file's name is not passed on
+    _expect_head(store, 2, 3000)
+    _expect_delete(store, 0, 1, 2)
+    resp = _finish(
+        _post_file(0, 'a.jpg', 'trip/day 1/a.jpg'),
+        _post_file(1, 'b.jpg', 'trip/b.jpg'),
+        _post_file(2, 'c.jpg', 'c.jpg'),
+    )
+    assert _answer(resp) == [(1, 'not_found')]
+    assert seen == [([_key(0), _key(2)], ['trip/day 1/a.jpg', 'c.jpg'])]
+
+
 # --- the request --------------------------------------------------------------------------------
 
 
@@ -443,15 +472,18 @@ def test_a_front_that_cannot_answer_keeps_the_objects(
     'body',
     [
         {'files': []},
-        {'files': [{'index': -1, 'name': 'a.jpg'}]},
-        {'files': [{'index': 0, 'name': ''}]},
-        {'files': [{'index': 0, 'name': 'x' * 256}]},
-        {'files': [{'index': 0, 'name': 'a.jpg'}, {'index': 0, 'name': 'b.jpg'}]},
-        {'files': [{'index': 0, 'name': 'a.jpg', 'multipart_id': 'm'}]},
-        {'files': [{'index': 0, 'name': 'a.jpg', 'parts': [{'number': 1, 'etag': 'e'}]}]},
+        {'files': [{**_post_file(0), 'index': -1}]},
+        {'files': [{**_post_file(0), 'name': ''}]},
+        {'files': [{**_post_file(0), 'name': 'x' * 256}]},
+        {'files': [_post_file(0), _post_file(0, 'b.jpg')]},
+        {'files': [{**_post_file(0), 'multipart_id': 'm'}]},
+        {'files': [{**_post_file(0), 'parts': [{'number': 1, 'etag': 'e'}]}]},
         {'files': [_multipart_file(0, (65, 'e'))]},
         {'files': [_multipart_file(0, (1, 'e' * 257))]},
-        {'files': [{'index': 0, 'name': 'a.jpg', 'key': 'incoming/other/x/0.jpg'}]},
+        {'files': [{**_post_file(0), 'key': 'incoming/other/x/0.jpg'}]},
+        {'files': [{'index': 0, 'name': 'a.jpg'}]},
+        {'files': [{**_post_file(0), 'identifier': ''}]},
+        {'files': [{**_post_file(0), 'identifier': 'x' * 2049}]},
     ],
     ids=[
         'no files',
@@ -464,6 +496,9 @@ def test_a_front_that_cannot_answer_keeps_the_objects(
         'part number above 64',
         'etag above 256',
         'a key in the request',
+        'no identifier',
+        'empty identifier',
+        'long identifier',
     ],
 )
 def test_a_malformed_request_is_422(store: Stubber, body: dict[str, Any]) -> None:

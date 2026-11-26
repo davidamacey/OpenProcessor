@@ -5,7 +5,7 @@ classification."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _fake_object_store import FakeObjectStore
@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from _object_front_fake import ObjectFront
     from _record_fake import Record
     from fastapi.testclient import TestClient
+
+    from src.services.curation.bulk_ingest.object_store import ObjectRef
+    from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.object_ingest import ObjectIngestOutcome
 
 pytestmark = pytest.mark.integration
 URL = '/curation/projects/default/ingest/objects'
@@ -169,6 +173,56 @@ def test_an_object_over_the_size_cap_fails_alone(
     assert by_status['failed']['error_kind'] == 'too_large'
     assert by_status['success']
     assert 'in/huge.jpg' not in store.get_calls  # rejected from its size, never downloaded
+
+
+@pytest.fixture
+def names(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """The route passes no names (the library source has none); this gives the flow the names a
+    direct upload's finish gives it, by object key, so the real flow runs under them."""
+    named: dict[str, str] = {}
+    real = ingest_objects.ingest_objects
+
+    async def with_names(
+        service: CurationIngestService, refs: list[ObjectRef], **kw: Any
+    ) -> ObjectIngestOutcome:
+        return await real(service, refs, identifiers=[named.get(r.key) for r in refs], **kw)
+
+    monkeypatch.setattr(ingest_objects, 'ingest_objects', with_names)
+    return named
+
+
+def test_a_named_object_is_stored_and_answered_under_its_name(
+    client: TestClient, store: FakeObjectStore, names: dict[str, str], record_rows: Record
+) -> None:
+    names['in/a0.jpg'] = 'trip/a0.jpg'
+    resp = client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
+    assert resp.status_code == 200, resp.text
+    assert [r['source_identifier'] for r in resp.json()['results']] == ['trip/a0.jpg']
+    assert {p.source_identifier for p in record_rows.photos.values()} == {'trip/a0.jpg'}
+
+
+def test_the_same_file_under_the_same_name_is_one_photo(
+    client: TestClient, store: FakeObjectStore, names: dict[str, str], record_rows: Record
+) -> None:
+    store.put('imgs', 'in/copy.jpg', jpeg_bytes(100))  # the bytes of in/a0.jpg
+    names.update({'in/a0.jpg': 'trip/a0.jpg', 'in/copy.jpg': 'trip/a0.jpg'})
+    first = client.post(URL, json={'items': _items(store, 'in/a0.jpg')}).json()
+    second = client.post(URL, json={'items': _items(store, 'in/copy.jpg')}).json()
+    assert second['summary']['duplicates'] == 1
+    assert second['results'][0]['status'] == 'duplicate'
+    assert second['results'][0]['image_id'] == first['results'][0]['image_id']
+    assert second['results'][0]['source_identifier'] == 'trip/a0.jpg'
+    assert len(record_rows.photos) == 1
+
+
+def test_two_different_photos_with_one_name_are_two_photos(
+    client: TestClient, store: FakeObjectStore, names: dict[str, str], record_rows: Record
+) -> None:
+    names.update({'in/a0.jpg': 'IMG_0001.jpg', 'in/a1.jpg': 'IMG_0001.jpg'})
+    client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
+    resp = client.post(URL, json={'items': _items(store, 'in/a1.jpg')})
+    assert resp.json()['results'][0]['status'] == 'success'
+    assert len(record_rows.photos) == 2
 
 
 def test_presign_gives_a_url_only_inside_the_allow_list(

@@ -8,7 +8,8 @@ fetches them from the store's own bucket, hashes them and checks their size agai
 incoming object of the upload is deleted, ingested or rejected.
 
 The key of a file is computed here (``incoming/<bound slug>/<upload id>/<index><ext>``), never
-taken from the request. No URL, key or ``ETag`` reaches a log line or an error text: a store
+taken from the request; the photo's own name (``identifier``) is taken from the request and is what the
+library stores. No URL, key or ``ETag`` reaches a log line or an error text: a store
 failure is logged by its type only.
 
 boto3 documentation used: ``list_parts`` (paginator), ``complete_multipart_upload``,
@@ -75,6 +76,7 @@ class _RejectError(Exception):
 @dataclass
 class _Checked:
     landed: list[ObjectRef] = field(default_factory=list)
+    identifiers: list[str] = field(default_factory=list)
     rejected: list[DirectUploadRejected] = field(default_factory=list)
 
 
@@ -125,6 +127,7 @@ async def finish_direct_upload(
             accepted_extensions=cfg.upload_accepted_extensions,
             source=SOURCE,
             run_id=None,
+            identifiers=checked.identifiers,
         )
     await asyncio.to_thread(_delete_upload, settings, slug, upload_id)
     logger.info(
@@ -177,6 +180,7 @@ def _check_files(
                 int(head['ContentLength']),
             )
         )
+        checked.identifiers.append(file.identifier)
     return checked
 
 
