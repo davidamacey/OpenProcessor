@@ -85,6 +85,12 @@ def _commons_shaped_like_the_public_set(root: Path) -> None:
     (root / 'labels.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
 
 
+def _eligible(root: Path, **ineligible: str) -> dict[str, str | None]:
+    """Eligibility of every identity of the labels: eligible except the ones named with a reason."""
+    ids = {r['identity'] for r in mem.read_labels(root / 'labels.jsonl')}
+    return {i: ineligible.get(i) for i in ids}
+
+
 def _utility(root: Path, n: int) -> None:
     (root / 'images').mkdir(parents=True)
     with (root / 'labels.csv').open('w', newline='') as h:
@@ -122,6 +128,7 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
         tmp_path / 'w',
         2,
         0,
+        _eligible(tmp_path / 'c'),
         lambda p, t: written.update({p.name: t}),
     )
     assert manifest['series'] == 2
@@ -149,12 +156,14 @@ def test_the_default_library_can_place_the_registered_sample_with_meanings_on_an
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
     _utility(tmp_path / 'u', 400)
-    plan = mem.plan_library(
+    plan, dropped = mem.plan_library(
         mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
         mem.utility_paths(tmp_path / 'u'),
         mem.DEFAULT_SERIES,
         0,
+        _eligible(tmp_path / 'c'),
     )
+    assert dropped == {}
     reach = mem.predictions(plan)
     assert reach['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
     assert reach['meanings_off'] >= mem.MIN_MEMORY_PHOTOS
@@ -167,14 +176,24 @@ def test_the_default_library_can_place_the_registered_sample_with_meanings_on_an
 
 
 def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _commons(tmp_path / 'c', 20, 10)  # 200 face photos
     _utility(tmp_path / 'u', 30)
     work = tmp_path / 'w'
     with pytest.raises(mem.SampleTooSmallError, match='registered sample needs 500'):
-        mem.prepare(tmp_path / 'c', tmp_path / 'u', work, 20, 0, lambda p, t: None)
+        mem.prepare(
+            tmp_path / 'c',
+            tmp_path / 'u',
+            work,
+            20,
+            0,
+            _eligible(tmp_path / 'c'),
+            lambda p, t: None,
+        )
     assert not work.exists()
+    monkeypatch.setattr(mem, 'identity_eligibility', lambda path: _eligible(tmp_path / 'c'))
+    (tmp_path / 'c' / 'commons_faces.npz').write_bytes(b'')
     code = mem.main(
         ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
          '--work', str(work), '--series', '20']
@@ -190,7 +209,13 @@ def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
     _commons_shaped_like_the_public_set(tmp_path / 'c')
     _utility(tmp_path / 'u', 400)
     manifest = mem.prepare(
-        tmp_path / 'c', tmp_path / 'u', tmp_path / 'w', mem.DEFAULT_SERIES, 0, lambda p, t: None
+        tmp_path / 'c',
+        tmp_path / 'u',
+        tmp_path / 'w',
+        mem.DEFAULT_SERIES,
+        0,
+        _eligible(tmp_path / 'c'),
+        lambda p, t: None,
     )
     assert manifest['series'] == mem.DEFAULT_SERIES
     assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == mem.DEFAULT_SERIES
@@ -637,3 +662,31 @@ def test_run_judges_time_and_beats_together() -> None:
     assert api.posted == 3
     late = _tl([0.0] + [2.0 * k + 0.3 for k in range(1, 60)], [2.0 * k for k in range(1, 60)])
     assert rb.run(Renders(['done'] * 3, late), 'm', 'p', 'cpu', 3)[1] == 1
+
+
+def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops_are_counted(
+    tmp_path: Path,
+) -> None:
+    _commons_shaped_like_the_public_set(tmp_path / 'c')
+    rows = mem.read_labels(tmp_path / 'c' / 'labels.jsonl')
+    series = mem.series_by_author(rows, mem.DEFAULT_SERIES, 0)
+    everyone, _ = mem.excluded_identities(series, 0, _eligible(tmp_path / 'c'))
+    assert len(everyone) > 4
+    barred = sorted(everyone)[:4]
+    eligibility = _eligible(
+        tmp_path / 'c',
+        **dict.fromkeys(barred[:2], 'too_few_gated_faces'),
+        **dict.fromkeys(barred[2:], 'no_linked_group'),
+    )
+    excluded, dropped = mem.excluded_identities(series, 0, eligibility)
+    assert not excluded & set(barred)
+    assert excluded == everyone - set(barred)  # the cut of the others does not move
+    assert dropped == {'too_few_gated_faces': 2, 'no_linked_group': 2}
+    plan, plan_dropped = mem.plan_library(rows, [], mem.DEFAULT_SERIES, 0, eligibility)
+    assert plan_dropped == dropped
+    assert not {p['identity'] for p in plan if p['excluded']} & set(barred)
+
+
+def test_an_identity_missing_from_the_face_set_is_not_excluded() -> None:
+    series = [[{'identity': 'x', 'path': f'p{i}'} for i in range(6)]]
+    assert mem.excluded_identities(series, 0, {}) == (set(), {'not_in_face_set': 1})
