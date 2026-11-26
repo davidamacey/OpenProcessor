@@ -8,6 +8,7 @@ one store call (``create_multipart_upload``) is a ``Stubber`` response.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import os
@@ -17,12 +18,14 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import structlog
 from _curation_app import SCOPED, curation_test_app
 from botocore.stub import ANY, Stubber
 from fastapi.testclient import TestClient
 
 from src.clients.s3_client import make_s3_client
 from src.config.storage import store_s3_settings
+from src.core import logging as app_logging
 from src.routers.curation._common import router
 from src.services.curation import direct_upload as service
 
@@ -102,6 +105,26 @@ def signed_params(direct_on: None, monkeypatch: pytest.MonkeyPatch) -> list[dict
 
     monkeypatch.setattr(signer, 'generate_presigned_url', recording)
     return seen
+
+
+@pytest.fixture
+def app_logs() -> Iterator[io.StringIO]:
+    """Every line the application's own logging (``configure_logging`` at DEBUG) renders while the
+    test runs, botocore's included."""
+    root = logging.getLogger()
+    botocore = logging.getLogger('botocore')
+    handlers, level, botocore_level = list(root.handlers), root.level, botocore.level
+    structlog.reset_defaults()
+    app_logging.configure_logging(json_logs=True, log_level='DEBUG')
+    buffer = io.StringIO()
+    tap = logging.StreamHandler(buffer)
+    tap.setFormatter(root.handlers[0].formatter)
+    root.addHandler(tap)
+    yield buffer
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    botocore.setLevel(botocore_level)
+    structlog.reset_defaults()
 
 
 def _sign_client() -> TestClient:
@@ -286,25 +309,22 @@ def test_a_large_file_is_a_multipart_upload_with_one_signed_url_per_part(
 
 @pytest.mark.usefixtures('direct_on')
 def test_a_store_that_refuses_the_multipart_upload_is_a_502_naming_no_key(
-    store_calls: Stubber, caplog: pytest.LogCaptureFixture
+    store_calls: Stubber, app_logs: io.StringIO
 ) -> None:
-    caplog.set_level(logging.DEBUG)
     store_calls.add_client_error(
         'create_multipart_upload', 'AccessDenied', 'denied', http_status_code=403
     )
     resp = _sign(_file(size=100 * MIB))
     assert resp.status_code == 502, resp.text
     assert 'incoming/' not in resp.text
-    assert 'incoming/' not in caplog.text
+    logged = app_logs.getvalue()
+    assert 'router_5xx' in logged, 'nothing was rendered: the test checked nothing'
+    assert 'incoming/' not in logged
 
 
 def test_signing_logs_no_url_field_or_key(
-    store_calls: Stubber,
-    signed_params: list[dict[str, Any]],
-    caplog: pytest.LogCaptureFixture,
-    capsys: pytest.CaptureFixture[str],
+    store_calls: Stubber, signed_params: list[dict[str, Any]], app_logs: io.StringIO
 ) -> None:
-    caplog.set_level(logging.DEBUG)
     _expect_multipart(store_calls)
     resp = _sign(_file(size=MIB), _file(size=100 * MIB))
     assert resp.status_code == 200, resp.text
@@ -318,8 +338,8 @@ def test_signing_logs_no_url_field_or_key(
         *(parse_qs(urlsplit(p['url']).query)['X-Amz-Signature'][0] for p in multipart['parts']),
         resp.json()['upload_id'],
     ]
-    logged = caplog.text + capsys.readouterr().out
-    assert 'direct_upload_signed' in logged
+    logged = app_logs.getvalue()
+    assert 'direct_upload_signed' in logged, 'nothing was rendered: the test checked nothing'
     leaked = [s for s in secrets if s in logged]
     assert leaked == []
 

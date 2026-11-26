@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import logging
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -60,9 +59,6 @@ EXPIRES_S = 900
 _SIGNING_POOL = 1
 
 logger = get_logger(__name__)
-# At DEBUG botocore logs each canonical request and its signature, which together are the
-# presigned URL: its loggers never go below INFO in a process that signs uploads.
-logging.getLogger('botocore').setLevel(logging.INFO)
 
 
 class DirectUploadStoreError(RuntimeError):
