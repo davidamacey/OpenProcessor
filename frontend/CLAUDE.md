@@ -307,6 +307,11 @@ Under `src/lib/contract/`:
     and the whole group is stopped on exit; never leave one running.
   - A failed test writes a screenshot, console, request log, stub lists and DOM to
     `artifacts_local/e2e-failures/<test id>/`; read those first when a test flakes.
+  - A worktree does not install its own packages: it links `frontend/node_modules` and
+    `frontend/e2e/.venv` to the main checkout's. `vite.config.ts` allows the link's real path in
+    `server.fs.allow` (Vite otherwise answers "Denied ID" for the maplibre worker import), and `tsconfig.json` sets
+    `rootDirs` itself because SvelteKit writes its generated `node_modules/$app/tsconfig.json` with
+    paths relative to the install that is shared.
   - `test_a11y_axe.py` runs axe-core (devDependency, injected from `node_modules`) on the main
     pages and fails on any violation. A new page or page state adds a row to its `PAGES` list.
     Controls need accessible names, no interactive element nests inside another, and an
