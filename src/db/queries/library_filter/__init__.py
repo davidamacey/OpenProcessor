@@ -356,15 +356,23 @@ def page_sql(
 
 
 def row_sql(
-    where: Sequence[str], sort: SortSpec, seg: Segment, *, reverse: bool, ordered: bool = True
+    where: Sequence[str],
+    sort: SortSpec,
+    seg: Segment,
+    *,
+    reverse: bool,
+    ordered: bool = True,
+    limit_param: str | None = None,
 ) -> str:
-    """One photo of ``where`` with the sort's columns ``k0..``: the first of segment ``seg`` in the
-    order of ``sort`` (``reverse``: read backwards, the row right before another), or, when not
-    ``ordered``, the one row ``where`` names (a photo by its key)."""
+    """The photos of ``where`` with the sort's columns ``k0..``: the first ``:limit_param`` of
+    segment ``seg`` in the order of ``sort`` (``reverse``: read backwards, the rows right before
+    another, nearest first), one when no parameter is named, or, when not ``ordered``, the one row
+    ``where`` names (a photo by its key)."""
     order = f' ORDER BY {segment_order(sort, seg, reverse=reverse)}' if ordered else ''
+    limit = '1' if limit_param is None else f':{limit_param}'
     return (
         f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
-        f'WHERE {" AND ".join(where)}{order} LIMIT 1'
+        f'WHERE {" AND ".join(where)}{order} LIMIT {limit}'
     )
 
 

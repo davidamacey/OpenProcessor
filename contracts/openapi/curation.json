@@ -30681,7 +30681,10 @@
         "additionalProperties": false,
         "examples": [
           {
-            "next_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "after": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ],
+            "before": [],
             "position": 0,
             "total": 412,
             "total_capped": false,
@@ -30689,16 +30692,21 @@
           }
         ],
         "properties": {
-          "next_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Image Id"
+          "after": {
+            "description": "Up to `reach` photo ids after the photo in the list, nearest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "description": "Up to `reach` photo ids before the photo in the list, nearest first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
           },
           "position": {
             "anyOf": [
@@ -30711,17 +30719,6 @@
             ],
             "description": "Null when the photo is not in this context.",
             "title": "Position"
-          },
-          "previous_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Image Id"
           },
           "total": {
             "title": "Total",
@@ -30739,8 +30736,8 @@
           }
         },
         "required": [
-          "previous_image_id",
-          "next_image_id",
+          "before",
+          "after",
           "position",
           "total",
           "total_capped",
@@ -73991,7 +73988,7 @@
     },
     "/curation/projects/{project}/library/photos/{image_id}/neighbours": {
       "get": {
-        "description": "The photo before and after this one in `context` (in `order`), its position and the\ncontext's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does.",
+        "description": "Up to `reach` photos before and after this one in `context` (in `order`), nearest first, in\none answer, with its position and the context's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does.",
         "operationId": "get_photo_neighbours_curation_projects__project__library_photos__image_id__neighbours_get",
         "parameters": [
           {
@@ -74433,6 +74430,20 @@
               ],
               "title": "Order",
               "type": "string"
+            }
+          },
+          {
+            "description": "How many photos to return on each side of the photo (1: the previous and next).",
+            "in": "query",
+            "name": "reach",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "How many photos to return on each side of the photo (1: the previous and next).",
+              "maximum": 25,
+              "minimum": 1,
+              "title": "Reach",
+              "type": "integer"
             }
           }
         ],

@@ -64,7 +64,7 @@ router depends on `require_library` (P2a-0). Models in `src/schemas/curation/lib
 | `GET {L}/timeline/photos` | `bucket`, `cursor`, `limit ≤ 500`, `order`, `LibraryFilter` | `TimelinePhotos {bucket, photos: list[PhotoTile], next_cursor, count}` | `search_after` on (`taken_local`, `image_id`) |
 | `GET {L}/timeline/locate` | `date` or `image_id`, `granularity`, `LibraryFilter` | `TimelineLocate {bucket, index}` | |
 | `GET {L}/photos/{image_id}` | | `PhotoDetail {image_id, file_name, folder, source_state, width, height, capture: CaptureWire (effective) and its sources, place, objects: list[{class_name, count}], text: {ocr, available}, title, caption, keywords, albums, annotations, signals: dict[str, {value, model, version}], track_id, near_dup_group_id, preview_url, file_url}` | positions omitted when the policy forbids serving them |
-| `GET {L}/photos/{image_id}/neighbours` | `context` (`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>`, `track:<id>`), `LibraryFilter` | `PhotoNeighbours {previous_image_id, next_image_id, position, total}` | |
+| `GET {L}/photos/{image_id}/neighbours` | `context` (`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>`, `track:<id>`), `LibraryFilter` | `PhotoNeighbours {before, after, position, total}` (`reach` 1-25 photos each side) | |
 | `GET {L}/photos/{image_id}/preview` | | bytes, immutable cache headers | N3 |
 | `POST {L}/photos/annotations` | `{selection, set: {favourite?, pick?, archived?, hidden?}, dry_run}` | `LibraryOpResponse` | write-through with the revision rule of 00 section 3.1 |
 | `POST {L}/photos/trash`, `/restore` | `{selection, dry_run}` | `LibraryOpResponse` | |

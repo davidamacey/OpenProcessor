@@ -2808,7 +2808,7 @@ inlines its rule.
 | GET | `{L}/timeline/buckets` | `TimelineBucketsQuery` (`granularity`, `LibraryFilter`) | `TimelineBuckets` (newest first; `undated` last when it holds a photo; `revision` changes exactly when a count does) | `400` |
 | GET | `{L}/timeline/photos` | `TimelinePhotosQuery` (`bucket`, `order`, `cursor`, `limit` at most 500, `LibraryFilter`) | `TimelinePhotos` | `400` (a cursor of another order) |
 | GET | `{L}/timeline/locate` | `TimelineLocateQuery` (`date` or `image_id`, `granularity`, `LibraryFilter`) | `TimelineLocate` | `404` (a photo the list leaves out), `400` |
-| GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<smart_album_id>`, `LibraryFilter`) | `PhotoNeighbours` | `404`, `400` (an unknown context) |
+| GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<smart_album_id>`, `reach` 1-25, `LibraryFilter`) | `PhotoNeighbours` (`before`, `after`: ids nearest first) | `404`, `400` (an unknown context) |
 | GET | `{L}/rules/schema` | | `RuleSchema` (`library_rule/1`, the served fields with `value_kind`, operators and `value_source_url`, `max_depth` 3, `max_conditions` 50) | |
 | GET | `{L}/smart_albums` | `PageQuery` | `SmartAlbums` (oldest first; each `count`, `count_capped`, `count_unknown` and `cover_url` from one statement per page; on a timeout every row is `count_unknown` with no cover) | `400` (a cursor this list did not serve) |
 | POST | `{L}/smart_albums` | `SmartAlbumWrite` | `201 SmartAlbum` (revision 1) | `422 rule_invalid` (`detail` is a `RuleInvalidDetail` with the JSON path) |

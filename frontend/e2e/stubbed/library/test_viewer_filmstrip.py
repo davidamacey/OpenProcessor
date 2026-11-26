@@ -76,6 +76,22 @@ def test_clicking_tile_after_tile_opens_exactly_the_photo_clicked(stub, page, ap
         _expect_open(page, app_url, first, index)
 
 
+def test_the_strip_is_read_a_window_at_a_time_not_a_photo_at_a_time(stub, page, app_url):
+    v = serve_viewer(stub)
+    page.set_viewport_size(DESKTOP)
+    first = v.lib.months[0].key
+    page.goto(f'{app_url}{LIBRARY_URL}/photo/{photo_id(first, 10)}')
+    _expect_open(page, app_url, first, 10)
+    reaches = [int(q['reach'][0]) for q in v.neighbour_queries]
+    # the first window, then the one the measured width asks for: never a read per tile
+    assert len(reaches) <= 2, reaches
+    assert 3 < max(reaches) <= 25, reaches
+    opened = len(v.neighbour_queries)
+    _tile(page, 12).click()
+    _expect_open(page, app_url, first, 12)
+    assert len(v.neighbour_queries) - opened <= 1, v.neighbour_queries[opened:]
+
+
 def test_two_clicks_in_a_row_end_on_the_last_one_clicked(stub, page, app_url):
     first = _open(stub, page, app_url, 10)
     _expect_open(page, app_url, first, 10)
