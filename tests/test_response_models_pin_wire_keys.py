@@ -138,6 +138,7 @@ def _client_for(router_module: Any) -> Any:
 
 def test_single_class_status_branches_keep_exactly_their_keys(tmp_path: Path, monkeypatch) -> None:
     from src.routers.curation import export_single_class as mod
+    from src.services.curation.export_models import MANIFEST_FILENAME
 
     client = _client_for(mod)
     monkeypatch.setattr(
@@ -155,7 +156,7 @@ def test_single_class_status_branches_keep_exactly_their_keys(tmp_path: Path, mo
         'profile_name': 'single_class',
         'export_name': tmp_path.name,
     }
-    (tmp_path / mod.MANIFEST_FILENAME).write_text(
+    (tmp_path / MANIFEST_FILENAME).write_text(
         json.dumps({'dataset_sha': 'abc', 'finished_at': 't', 'split_counts': {'train': 1}})
     )
     body = client.get('/export/single_class/status').json()

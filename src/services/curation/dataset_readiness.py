@@ -11,6 +11,7 @@ export is current. Each check links to the items that need work.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -39,11 +40,11 @@ from src.schemas.curation.quality import (
 from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
 from src.services.curation.export_choice import resolve_export_choice
+from src.services.curation.export_manifest import read_export_manifest_of
 from src.services.curation.region_class import item_classes
 from src.services.training.preflight_checks import (
     PreflightCheck,
     class_balance_check,
-    read_export_manifest,
     test_holdout_check,
 )
 
@@ -326,7 +327,9 @@ async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[s
     from src.services.curation.export import resolve_current_export_dir
 
     try:
-        manifest = read_export_manifest(str(resolve_current_export_dir()))
+        manifest = await asyncio.to_thread(
+            read_export_manifest_of, await asyncio.to_thread(resolve_current_export_dir)
+        )
     except FileNotFoundError:
         return None
     if not manifest:

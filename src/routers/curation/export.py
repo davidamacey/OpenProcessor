@@ -260,7 +260,7 @@ async def list_export_datasets(
     against the row's own ``current`` symlink (the multi-class root's, or
     that single-class profile's).
     """
-    datasets = scan_export_datasets()
+    datasets = await asyncio.to_thread(scan_export_datasets)
     if kind is not None:
         datasets = [d for d in datasets if d['kind'] == kind]
     if profile_name is not None:
@@ -424,11 +424,12 @@ async def export_status(session: DbSessionDep) -> ExportStatusResponse:
         'n_objects': now.objects.n,
         'n_objects_capped': now.objects.capped,
     }
-    status = _last_export_status()
+    status = await asyncio.to_thread(_last_export_status)
     return status.model_copy(update=readiness)
 
 
 def _last_export_status() -> ExportStatusResponse:
+    """Blocking: the pointer and the manifest are files or store requests."""
     try:
         target = _resolve_current_export_dir()
     except FileNotFoundError:
