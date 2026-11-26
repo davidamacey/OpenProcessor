@@ -194,6 +194,7 @@ paths = [
   "/curation/projects/{project}/bakeoff/*",
   "/curation/projects/{project}/health",
   "/curation/health",
+  "/curation/system/status",
   "/curation/embedding/models",
   "/curation/projects/{project}/ingest/config",
   "/curation/projects/{project}/ingest/policy/*",
