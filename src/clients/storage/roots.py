@@ -240,6 +240,17 @@ class RootedStore:
             raise ValueError(f'{prefix!r} is in a local root: nothing is downloaded from it')
         return store.tree_size(rel, skip)
 
+    def delete_project_incoming(self, project_slug: str) -> int:
+        """Remove the unfinished direct uploads of the project being erased: exactly
+        ``incoming/<project_slug>/`` and nothing else. A slug that is empty or holds ``/``, ``\\`` or
+        ``..`` is refused (``ValueError``). A folder store has no ``incoming`` root, so it answers 0.
+        Returns how many objects went."""
+        make_key(INCOMING_ROOT, project_slug)
+        store = self._stores.get(INCOMING_ROOT)
+        if store is None:
+            return 0
+        return store.delete_prefix(project_slug)
+
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
     if paths.s3 is not None and paths.store is not None:

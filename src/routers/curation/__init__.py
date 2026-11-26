@@ -35,6 +35,7 @@ import src.routers.curation.config_vocabulary
 import src.routers.curation.datasets
 import src.routers.curation.detections
 import src.routers.curation.direct_upload
+import src.routers.curation.direct_upload_finish
 
 
 import src.routers.curation.label_undo  # isort: skip

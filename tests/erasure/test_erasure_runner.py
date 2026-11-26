@@ -114,6 +114,83 @@ async def test_the_pictures_of_erased_raws_are_removed_by_path_and_the_entries_c
     assert cleared == [sorted([f'rawpreview:{SHA}', f'rawpreview:{other}'])]
 
 
+class _FakeIncoming:
+    """The bucket's ``incoming`` root in memory: project slug to the objects it holds. It answers
+    only the one call the project step makes."""
+
+    def __init__(self, calls: list[str], held: dict[str, list[str]]) -> None:
+        self.calls = calls
+        self.held = held
+        self.fail_next = False
+
+    def delete_project_incoming(self, slug: str) -> int:
+        self.calls.append(f'incoming {slug}')
+        if self.fail_next:
+            self.fail_next = False
+            raise OSError('the store is down')
+        return len(self.held.pop(slug, []))
+
+
+@pytest.fixture
+def project_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[str], _FakeIncoming]:
+    """The calls ``erase_project_files`` makes, in order, on a fake front and a fake bucket."""
+    calls: list[str] = []
+
+    async def forget_originals(project_key: int, keys: object = None) -> int:
+        calls.append(f'originals {project_key} {keys}')
+        return 1
+
+    async def forget_derived(project_key: int, *args: object, **kwargs: object) -> int:
+        calls.append(f'derived {project_key} {args} {kwargs}')
+        return 1
+
+    client = SimpleNamespace(forget_originals=forget_originals, forget_derived=forget_derived)
+    incoming = _FakeIncoming(
+        calls, {SLUG: ['incoming/cars/0123/0.jpg'], 'vans': ['incoming/vans/4567/0.jpg']}
+    )
+    monkeypatch.setattr(runner, 'get_photo_path_client', lambda: client)
+    monkeypatch.setattr(runner, 'storage_root_paths', lambda: None)
+    monkeypatch.setattr(runner, 'build_rooted_store', lambda _paths: incoming)
+    return calls, incoming
+
+
+@pytest.mark.asyncio
+async def test_a_project_erase_sends_all_to_the_front_then_clears_only_its_own_incoming_folder(
+    project_step: tuple[list[str], _FakeIncoming],
+) -> None:
+    calls, incoming = project_step
+    await runner.erase_project_files(PROJECT_KEY, SLUG)
+    assert calls == [
+        f'originals {PROJECT_KEY} None',
+        f'derived {PROJECT_KEY} () {{}}',
+        f'incoming {SLUG}',
+    ]
+    assert incoming.held == {'vans': ['incoming/vans/4567/0.jpg']}
+
+
+@pytest.mark.asyncio
+async def test_a_project_erase_that_failed_at_the_bucket_repeats_every_call_when_resumed(
+    project_step: tuple[list[str], _FakeIncoming],
+) -> None:
+    calls, incoming = project_step
+    incoming.fail_next = True
+    with pytest.raises(OSError, match='store is down'):
+        await runner.erase_project_files(PROJECT_KEY, SLUG)
+    assert incoming.held[SLUG], 'the failed step removed nothing'
+
+    await runner.erase_project_files(PROJECT_KEY, SLUG)
+
+    one_run = [
+        f'originals {PROJECT_KEY} None',
+        f'derived {PROJECT_KEY} () {{}}',
+        f'incoming {SLUG}',
+    ]
+    assert calls == one_run + one_run
+    assert SLUG not in incoming.held
+
+
 def test_an_original_of_another_project_is_not_ours() -> None:
     assert (
         storage_keys.original_sha(f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}', PROJECT_KEY)

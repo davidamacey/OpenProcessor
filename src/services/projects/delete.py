@@ -19,9 +19,11 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from botocore.exceptions import BotoCoreError
 from sqlalchemy import text
 
 from src.clients.photo_path import PhotoPathCallError, PhotoPathUnavailableError
+from src.clients.s3_client import ObjectStoreError
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.projects import DEFAULT_SLUG, new_project_record
@@ -505,18 +507,24 @@ async def purge_project_rows(
 
 async def _forget_in_store(record: ProjectRecord) -> None:
     """Remove the project's kept originals and derived files through the erasure runner (Python
-    never deletes in the store). A failed call leaves the row ``deleting``; the call is
-    repeatable."""
+    never deletes a kept file itself), and its unfinished direct uploads. A failed call leaves the
+    row ``deleting``; the call is repeatable."""
     if record.lock_key is None:
         raise ProjectHasNoKeyError(f"project '{record.slug}' has no lock_key")
     try:
-        await erase_project_files(record.lock_key)
-    except (PhotoPathCallError, PhotoPathUnavailableError) as exc:
+        await erase_project_files(record.lock_key, record.slug)
+    except (
+        PhotoPathCallError,
+        PhotoPathUnavailableError,
+        ObjectStoreError,
+        BotoCoreError,
+        OSError,
+    ) as exc:
         raise rejection(
             409,
             'project_busy',
-            f"'{record.slug}' delete failed to remove the kept originals and derived files ({exc}); "
-            'retry the delete',
+            f"'{record.slug}' delete failed to remove the kept originals, derived files and "
+            f'unfinished uploads ({exc}); retry the delete',
             project=record.slug,
         ) from exc
 

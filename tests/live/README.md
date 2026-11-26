@@ -65,6 +65,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_crop_space | a | `ingest_project('cropspace')` |
 | test_live_derived_files | a | `ingest_project('derived')`; reads its own project's folder of the store; `compose('exec', ...)` only removes that folder's files |
 | test_live_detector_class | a | module `ingest_project('detcls')` |
+| test_live_direct_upload | a | `ingest_project('direct')` and `ingest_project('directcap')`; reads only their `projects/<key>/` and `incoming/<slug>/` prefixes of the bucket; needs both S3 overlays and `OP_UPLOAD_DIRECT=true` with a public S3 address the test host reaches (skipped with that reason otherwise) |
 | test_live_ingest | a | module `ingest_project('ingest')`; the events stream is the project's own (`{project.prefix}/events`) |
 | test_live_preset_documents | a | `ingest_project('preset')`; the one deployment-wide kind uses a unique name |
 | test_live_region_drain_narrowed | a | `ingest_project('narrow')`; `/ingest/region_drain` of its project |

@@ -10,6 +10,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.ingest_dispatch': TaskQueues.PERIODIC,
     'op.periodic.open_vocab_sweep': TaskQueues.PERIODIC,
     'op.periodic.upload_sweep': TaskQueues.PERIODIC,
+    'op.periodic.direct_upload_sweep': TaskQueues.PERIODIC,
     'op.periodic.job_stats': TaskQueues.PERIODIC,
     'op.periodic.reload_promoted': TaskQueues.PERIODIC,
     'op.periodic.serving_inventory': TaskQueues.PERIODIC,
