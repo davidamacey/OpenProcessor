@@ -89,10 +89,12 @@ from src.services.curation.export_support import (
     label_content_sha,
     source_frozen_test_sha,
 )
+from src.services.curation.export_test_split import eval_summary
 from src.services.curation.export_writers import (
     copy_single_class_images,
     render_data_yaml,
     render_label,
+    single_class_id_map,
     write_class_registry,
     write_label_stats_from_disk,
 )
@@ -257,6 +259,9 @@ class SingleClassExportService:
             test_label_sha = await asyncio.to_thread(
                 label_content_sha, resolved_dir, None, truncate=16, split='test'
             )
+            test_split = await asyncio.to_thread(
+                eval_summary, resolved_dir, names, single_class_id_map(self.profile)
+            )
             finished = datetime.now(UTC)
 
             manifest = {
@@ -269,6 +274,7 @@ class SingleClassExportService:
                 'class_name': names[0] if len(names) == 1 else '',
                 'class_names': names,
                 'class_ids': list(self.profile.class_ids),
+                'eval_summary': test_split,
                 'excluded_detectors': list(self.collector.excluded_detectors),
                 'box_source': self.profile.box_source,
                 'image_mode': image_mode,

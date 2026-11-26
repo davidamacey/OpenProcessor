@@ -106,6 +106,7 @@ from src.services.curation.export_support import (
     frozen_test_sha_of,
     label_content_sha,
 )
+from src.services.curation.export_test_split import eval_summary
 from src.services.curation.export_writers import (
     WrittenLabels,
     class_split_rows,
@@ -359,6 +360,7 @@ class GenericYoloExportService:
                 resolved_export_dir, registry_file, id_map, exported_at=finished_at
             )
 
+            test_split = await asyncio.to_thread(eval_summary, resolved_export_dir, names, id_map)
             exported_unlabeled = [unlabeled.get(im.image_id, 0) for im in images]
             partial = {
                 'require_fully_labeled_images': require_fully_labeled_images,
@@ -382,6 +384,7 @@ class GenericYoloExportService:
                 'split_counts': written.counts.to_dict(),
                 'split_object_counts': written.object_counts.to_dict(),
                 'class_split_counts': class_split_rows(written.per_class, id_map, names),
+                'eval_summary': test_split,
                 'class_count': len(names),
                 'classes_with_objects': classes_with_objects,
                 **partial,

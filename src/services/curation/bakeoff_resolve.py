@@ -23,12 +23,12 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from scripts.curation.bakeoff import class_map as cmap
 from src.config import get_curation_config
 from src.config.env import env_path
 from src.core.logging import get_logger
 from src.schemas.bakeoff.models import BaselineModel
 from src.schemas.curation.exports import ExportRef
+from src.services.curation.export_manifest import read_export_names, read_export_registry_ids
 from src.services.curation.export_support import ExportNotFoundError, resolve_export
 from src.services.training import job_manifest, jobs as train_jobs
 from src.services.training.class_remap import resolve_class_remap
@@ -164,12 +164,20 @@ class RunModel:
     trainer_map50_split: str | None
 
 
-def _model_names(remap: ClassRemapResult, train_dir: Path | None) -> dict[int, str]:
+def _train_export_classes(train_dir: Path | None) -> tuple[dict[int, str], dict[int, int]]:
+    """The dense class names and the registry id map of the export a run trained on, read through
+    the store (a file, or a bucket's object); empty when the run names no export. Blocking."""
+    if train_dir is None:
+        return {}, {}
+    return read_export_names(train_dir), read_export_registry_ids(train_dir)
+
+
+def _model_names(
+    remap: ClassRemapResult, train_names: dict[int, str], id_map: dict[int, int]
+) -> dict[int, str]:
     if remap.names:
         return dict(enumerate(remap.names))
-    train_names = cmap.read_names(train_dir / 'data.yaml') if train_dir else {}
     if remap.mapping:
-        id_map = cmap.read_export_id_map(train_dir) if train_dir else {}
         return {
             new: train_names.get(id_map.get(orig, -1), f'class_{orig}')
             for orig, new in remap.mapping.items()
@@ -229,6 +237,7 @@ async def resolve_run_model(run_id: str) -> RunModel:
         raise BakeoffRequestError(422, f'training run {run_id!r}: {exc}') from exc
 
     train_dir, train_id = await _trained_export(lineage.get('export'))
+    train_names, train_id_map = await asyncio.to_thread(_train_export_classes, train_dir)
     run_eval = status.eval or {}
     hyper = spec.get('hyperparameters') or {}
     return RunModel(
@@ -242,10 +251,10 @@ async def resolve_run_model(run_id: str) -> RunModel:
         single_cls=bool(lineage.get('single_cls') or remap.single_cls),
         include_classes=lineage.get('include_classes') or remap.include_classes,
         remap=remap,
-        class_names=_model_names(remap, train_dir),
+        class_names=_model_names(remap, train_names, train_id_map),
         train_export_dir=train_dir,
         train_export_id=train_id,
-        train_export_id_map=cmap.read_export_id_map(train_dir) if train_dir else {},
+        train_export_id_map=train_id_map,
         dataset_sha=lineage.get('dataset_sha'),
         frozen_test_sha=lineage.get('frozen_test_sha'),
         trainer_map50=run_eval.get('map50'),

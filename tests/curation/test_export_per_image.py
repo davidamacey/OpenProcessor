@@ -222,6 +222,10 @@ async def test_image_with_three_objects_is_one_image_file_and_one_label_file(
     assert manifest['object_count'] == 3
     assert manifest['image_copy']['attempted'] == 1
     assert manifest['image_copy']['copied'] == 1
+    summary = manifest['eval_summary']  # what a bucket's bake-off listing reads
+    assert summary['class_names'] == ['alpha', 'beta']
+    assert summary['export_id_map'] == {'1': 0, '2': 1}
+    assert summary['test']['images'] == manifest['split_counts']['test']
     stats = json.loads((export_dir / 'label_stats.json').read_text())
     assert stats == {'alpha': 2, 'beta': 1}
 
