@@ -110017,7 +110017,7 @@
     },
     "/curation/projects/{project}/train/artifacts/{job_id}/{name}": {
       "get": {
-        "description": "Serve one whitelisted metrics/plot artifact from a run's directory.\n\nThis is the only sanctioned way to reach these files -- the server\nfilesystem path itself never appears on the wire (``eval.\nconfusion_matrix_url`` on ``{api_prefix}/train/status*``/``manifest``\npoints here instead). 404 alike for an unwhitelisted name, an unknown\njob, or a file that hasn't been written yet — nothing here\ndistinguishes those cases to a caller.",
+        "description": "Serve one whitelisted metrics/plot artifact from a run's directory (the front sends the\nstored file this route names).\n\nThis is the only sanctioned way to reach these files -- the server\nfilesystem path itself never appears on the wire (``eval.\nconfusion_matrix_url`` on ``{api_prefix}/train/status*``/``manifest``\npoints here instead). 404 alike for an unwhitelisted name, an unknown\njob, or a file that hasn't been written yet — nothing here\ndistinguishes those cases to a caller.",
         "operationId": "get_run_artifact_curation_projects__project__train_artifacts__job_id___name__get",
         "parameters": [
           {

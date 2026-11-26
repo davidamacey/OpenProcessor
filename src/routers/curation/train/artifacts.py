@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path as PathParam
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Path as PathParam, Response
 
+from src.core.store_response import store_response
 from src.core.wire_json import WireJSONResponse
 from src.routers.curation.train._manifest_models import RunManifest
 from src.services.training import job_manifest
-from src.services.training.job_wire import artifact_media_type
 
 
 router = APIRouter()
@@ -39,7 +38,7 @@ async def get_manifest(
 # =============================================================================
 
 
-@router.get('/artifacts/{job_id}/{name}', response_class=FileResponse)
+@router.get('/artifacts/{job_id}/{name}', response_class=Response)
 async def get_run_artifact(
     job_id: Annotated[str, PathParam(description='Training job_id from {api_prefix}/train/runs')],
     name: Annotated[
@@ -52,8 +51,9 @@ async def get_run_artifact(
             )
         ),
     ],
-) -> FileResponse:
-    """Serve one whitelisted metrics/plot artifact from a run's directory.
+) -> Response:
+    """Serve one whitelisted metrics/plot artifact from a run's directory (the front sends the
+    stored file this route names).
 
     This is the only sanctioned way to reach these files -- the server
     filesystem path itself never appears on the wire (``eval.
@@ -63,9 +63,9 @@ async def get_run_artifact(
     distinguishes those cases to a caller.
     """
     try:
-        path = await job_manifest.read_artifact(job_id, name)
+        stored = await job_manifest.read_artifact(job_id, name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if path is None:
+    if stored is None:
         raise HTTPException(status_code=404, detail=f'no artifact {name!r} for job {job_id!r}')
-    return FileResponse(path, media_type=artifact_media_type(name))
+    return store_response(stored)

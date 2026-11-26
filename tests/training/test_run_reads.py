@@ -205,7 +205,7 @@ async def test_artifacts_are_served_from_the_run_prefix_and_only_whitelisted(run
     run_env.store.write_atomic(f'{prefix}/best.pt', b'weights')
     served = await job_manifest.read_artifact(job_id, 'confusion_matrix.png')
     assert served is not None
-    assert served.read_bytes() == b'png'
+    assert (served.key, served.media_type) == (f'{prefix}/confusion_matrix.png', 'image/png')
     assert await job_manifest.read_artifact(job_id, 'best.pt') is None  # not whitelisted
     assert await job_manifest.read_artifact(job_id, 'results.csv') is None  # never written
     assert await job_manifest.read_artifact(str(uuid.uuid4()), 'results.png') is None
