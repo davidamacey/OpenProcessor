@@ -3150,6 +3150,10 @@ do_install() {
     # shellcheck disable=SC2034
     MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
     local group_rc=0
+    # A text-only fix of a config an older install damaged; no engine is built, so --skip-models keeps it.
+    # shellcheck source=scripts/lib/uint8_config_heal.sh
+    source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"
+    heal_uint8_engine_configs "${OP_DIR}/models"
     if [[ "$OP_SKIP_MODELS" == 1 ]]; then
         log_info "--skip-models: engines are not exported; run ./openprocessor models install later"
     else
