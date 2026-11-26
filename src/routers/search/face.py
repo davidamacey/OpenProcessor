@@ -4,6 +4,7 @@ from fastapi import Depends, File, HTTPException, Query, UploadFile, status
 
 from src.config.faces import require_faces
 from src.core.db_session import DbSessionDep
+from src.domain.person_identity import AUTO_COSINE
 from src.routers.search._router import router
 from src.schemas.search import FaceSearchResponse
 from src.services import core_search
@@ -34,10 +35,10 @@ async def search_by_face(
         description='Maximum number of results to return',
     ),
     min_score: float = Query(
-        0.7,
+        AUTO_COSINE,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score (0.7 recommended for identity matching)',
+        description='Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)',
     ),
 ) -> FaceSearchResponse:
     """
@@ -54,16 +55,17 @@ async def search_by_face(
     - Face identification (1:N matching)
     - Photo organization by face
 
-    Threshold guidelines:
-    - 0.7+: High confidence identity match
-    - 0.6: Balanced precision/recall
-    - 0.5: More permissive (may include siblings/lookalikes)
+    The score is the raw cosine of two ArcFace vectors. Threshold guidelines (the library's
+    measured rule, docs/research/face_identity_eval.md):
+    - 0.45+: same person (precision 0.995 on held-out identities); the default
+    - 0.30 to 0.45: possibly the same person (siblings, lookalikes, poor photos)
+    - below 0.30: a different person
 
     Args:
         image: Query image file containing a face (JPEG/PNG)
         face_index: Which detected face to use as query (0 = most confident)
         top_k: Maximum number of results to return (1-100)
-        min_score: Minimum similarity score threshold (0.7 recommended)
+        min_score: Minimum ArcFace cosine (0.0-1.0, default 0.45)
 
     Returns:
         FaceSearchResponse with query face info and similar faces.

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from src.config.faces import require_faces
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
+from src.domain.person_identity import AUTO_COSINE
 from src.routers.core_binding import bind_core
 from src.schemas.detection import ImageMetadata
 from src.services import core_face_search, engine_inference
@@ -363,10 +364,10 @@ async def search_faces(
         description='Number of results to return',
     ),
     min_score: float = Query(
-        0.7,
+        AUTO_COSINE,
         ge=0.0,
         le=1.0,
-        description='Minimum similarity score (0.7 recommended for identity)',
+        description='Minimum ArcFace cosine (0.45 is a same-person match, 0.30 a possible one)',
     ),
     confidence: float = Query(
         0.5,
@@ -387,7 +388,7 @@ async def search_faces(
         image: Image file with face to search
         face_index: Which detected face to use as query (0-indexed)
         top_k: Number of results to return
-        min_score: Minimum similarity score threshold
+        min_score: Minimum ArcFace cosine (default 0.45, the library's same-person cosine)
         confidence: Minimum face detection confidence
 
     A face in a photo in the trash or hidden is never a match.
@@ -432,10 +433,10 @@ async def identify_faces(
         description='Number of matches to return per face',
     ),
     threshold: float = Query(
-        0.6,
+        AUTO_COSINE,
         ge=0.0,
         le=1.0,
-        description='Similarity threshold for positive identification',
+        description='ArcFace cosine for a positive identification (0.45 is a same-person match)',
     ),
     confidence: float = Query(
         0.5,
@@ -455,7 +456,7 @@ async def identify_faces(
     Args:
         image: Image file with faces to identify
         top_k: Number of matches to return per face
-        threshold: Similarity threshold for positive identification
+        threshold: ArcFace cosine for a positive identification (default 0.45)
         confidence: Minimum face detection confidence
 
     Use cases:

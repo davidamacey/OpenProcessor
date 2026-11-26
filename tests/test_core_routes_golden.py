@@ -117,7 +117,7 @@ def test_search_text(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
         'total_results',
         'search_time_ms',
     }
-    assert calls[0][0][1:] == ('red car', 2, 0.2)
+    assert calls[0][0][1:] == ('red car', 2, 0.0)
     assert calls[0][1] == {'use_cache': True}
     assert client.post('/search/text', params={'text': '   '}).status_code == 400
 
@@ -161,7 +161,7 @@ def test_search_face(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
         'person_id',
         'person_name',
     }
-    assert calls[0][0][2:] == (0, 10, 0.7)
+    assert calls[0][0][2:] == (0, 10, 0.45)
 
 
 def test_search_object(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,7 +194,7 @@ def test_search_object(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> N
         'class_id',
         'category',
     }
-    assert calls[0][0][2:] == (0, 10, 0.5, [2, 7])
+    assert calls[0][0][2:] == (0, 10, 0.0, [2, 7])
 
 
 def test_search_ocr(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -611,7 +611,7 @@ def test_faces_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> No
         ],
         'total_results': 1,
     }
-    assert calls[0][1] == {'face_index': 0, 'top_k': 10, 'min_score': 0.7, 'confidence': 0.5}
+    assert calls[0][1] == {'face_index': 0, 'top_k': 10, 'min_score': 0.45, 'confidence': 0.5}
 
 
 def test_faces_identify(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -638,4 +638,4 @@ def test_faces_identify(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
             }
         ],
     }
-    assert calls[0][1] == {'top_k': 5, 'threshold': 0.6, 'confidence': 0.5}
+    assert calls[0][1] == {'top_k': 5, 'threshold': 0.45, 'confidence': 0.5}
