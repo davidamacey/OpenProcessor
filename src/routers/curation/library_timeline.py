@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
@@ -24,6 +24,7 @@ from src.domain.library_rules import RuleError
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.routers.curation._search_params import ready_text_encoder, search_executor
 from src.schemas.curation.library_organise import (
     Facets,
     FacetsQuery,
@@ -46,7 +47,7 @@ from src.schemas.curation.library_rules import (
     SmartAlbums,
     SmartAlbumWrite,
 )
-from src.services.library import facets, smart_albums, timeline
+from src.services.library import facets, neighbours, search, smart_albums, timeline
 from src.services.library.scope import require_library
 
 
@@ -138,11 +139,23 @@ async def get_timeline_locate(
     dependencies=_LIBRARY,
 )
 async def get_photo_neighbours(
-    session: DbSessionDep, image_id: str, q: Annotated[NeighboursQuery, Query()]
+    request: Request,
+    session: DbSessionDep,
+    image_id: str,
+    q: Annotated[NeighboursQuery, Query()],
 ) -> PhotoNeighbours:
-    """The photo before and after this one in `context`, its position and the context's total."""
+    """The photo before and after this one in `context` (in `order`), its position and the
+    context's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does."""
     try:
-        return await timeline.neighbours(session, current_project_id(), image_id, q)
+        return await neighbours.neighbours(
+            session,
+            current_project_id(),
+            image_id,
+            q,
+            search.TextEncoder(
+                lambda: ready_text_encoder(request, 'the library search'), search_executor()
+            ),
+        )
     except timeline.PhotoNotInLibraryError as exc:
         raise _not_found(exc) from exc
     except ValueError as exc:

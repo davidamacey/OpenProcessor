@@ -4,7 +4,12 @@
 import { apiFetch, globalApi, qs, scoped } from '$lib/api';
 import { apiErrorText } from '$lib/api_errors';
 import type { ClassThresholds } from '$lib/types_classes';
-import type { ApiHealth, GlobalHealth, StatsSummary } from '$lib/types_health';
+import type {
+  ApiHealth,
+  GlobalHealth,
+  StatsSummary,
+  SystemStatus,
+} from '$lib/types_health';
 import type { SortOption } from '$lib/types_cursor';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
 
@@ -18,6 +23,14 @@ export function getHealth(signal?: AbortSignal): Promise<ApiHealth> {
  *  the top-bar API status chip. */
 export function getGlobalHealth(signal?: AbortSignal): Promise<GlobalHealth> {
   return apiFetch<GlobalHealth>(`${globalApi()}/health`, {}, signal, { global: true });
+}
+
+/** `GET {globalApi()}/system/status` — the services readiness judges (database, queue, inference
+ *  server, library store, models, faces, disk), one row each. Feeds Settings, System status. */
+export function getSystemStatus(signal?: AbortSignal): Promise<SystemStatus> {
+  return apiFetch<SystemStatus>(`${globalApi()}/system/status`, {}, signal, {
+    global: true,
+  });
 }
 
 /**

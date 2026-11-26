@@ -115,6 +115,12 @@ class Viewer:
     # What the metadata edits changed, per photo, and the recorded operations to undo them.
     edits: dict[str, dict[str, Any]] = field(default_factory=dict)
     ops: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = field(default_factory=dict)
+    # The photos of a list other than the timeline, in the order its screen shows them, by
+    # `list_key` (`search:<words>`, `album:<id>`, `track:<id>`); the neighbours of a photo asked
+    # in such a context are read from it, as the server reads the same list.
+    lists: dict[str, list[str]] = field(default_factory=dict)
+    # Every query the neighbours route was asked, to check which list the viewer asked for.
+    neighbour_queries: list[dict[str, list[str]]] = field(default_factory=list)
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
@@ -280,6 +286,23 @@ class Viewer:
         for image_id in ids:
             self.edits[image_id] = before[image_id]
 
+    def neighbours_in(self, image_id: str, query: dict[str, list[str]]) -> dict[str, Any]:
+        """The neighbours in the list the query names: a served list when the test gave one, else
+        the timeline."""
+        self.neighbour_queries.append(query)
+        ids = self.lists.get(list_key(query))
+        if ids is None:
+            return self.neighbours(image_id)
+        at = ids.index(image_id) if image_id in ids else None
+        return {
+            'previous_image_id': ids[at - 1] if at else None,
+            'next_image_id': ids[at + 1] if at is not None and at + 1 < len(ids) else None,
+            'position': at,
+            'total': len(ids),
+            'total_capped': False,
+            'total_unknown': False,
+        }
+
     def neighbours(self, image_id: str) -> dict[str, Any]:
         if not in_timeline(image_id):
             return {
@@ -299,6 +322,19 @@ class Viewer:
             'total_capped': False,
             'total_unknown': False,
         }
+
+
+def list_key(query: dict[str, list[str]]) -> str:
+    """The list a neighbours query names, as `Viewer.lists` keys it: a search by its words, a
+    track by its id, and an album (a timeline narrowed by `album`) by its id."""
+    context = query.get('context', ['timeline'])[0]
+    if context == 'search':
+        return f'search:{query.get("q", [""])[0]}'
+    if context.startswith('track:'):
+        return context
+    if 'album' in query:
+        return f'album:{query["album"][0]}'
+    return context
 
 
 def _change(
@@ -387,7 +423,7 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
         return v.metadata(match.group(1))
 
     def neighbours(request: Any, match: Any) -> Any:
-        return v.neighbours(match.group(1))
+        return v.neighbours_in(match.group(1), parse_qs(urlparse(request.url).query))
 
     def preview(request: Any, match: Any) -> Any:
         return (200, picture(match.group(1)), 'image/svg+xml')

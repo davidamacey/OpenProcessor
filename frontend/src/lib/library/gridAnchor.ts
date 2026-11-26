@@ -70,6 +70,23 @@ function write(record: Remembered | null): void {
   }
 }
 
+/**
+ * The scroll position that brings a tile of a plain scrolling list back (the search results; the
+ * month grids have their own, `anchorScrollTop`). `scroller` is where it is scrolled to and where
+ * it sits on the screen, `tile` where the tile sits on the screen now. With `offset` the tile's
+ * top lands that far below the top of the scroller (where it was when it was opened); without,
+ * the tile is in the middle. Never above the top.
+ */
+export function scrollTopForTile(
+  scroller: { scrollTop: number; top: number; height: number },
+  tile: { top: number; height: number },
+  offset: number | null,
+): number {
+  const now = tile.top - scroller.top;
+  const wanted = offset === null ? (scroller.height - tile.height) / 2 : offset;
+  return Math.max(0, Math.round(scroller.scrollTop + now - wanted));
+}
+
 /** The grid opens a photo in the viewer. */
 export function rememberOpened(opened: OpenedPhoto): void {
   write({ opened, viewing: opened.imageId });

@@ -42,7 +42,9 @@
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
+  import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
   import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
+  import { photoHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -52,7 +54,7 @@
   /** Photos read per page of results. */
   const PAGE_SIZE = 100;
   /** The month a searched photo is selected under (the selection keys photos by month). */
-  const SCOPE = 'search';
+  const SCOPE = SEARCH_SCOPE;
   /** The facet field that names the values of a suggestion's filter term. */
   const NAMED_BY: Record<'place' | 'person', string> = {
     place: 'place_country',
@@ -111,6 +113,8 @@
       : 'Done',
   );
 
+  let resultsEl = $state<HTMLDivElement | null>(null);
+  const searchReturn = new SearchReturn(() => resultsEl);
   const selection = new LibrarySelection({ buckets: [], photosOf: () => null });
   let busy = $state<string | null>(null);
   let filtersOpen = $state(false);
@@ -149,11 +153,32 @@
     go(withFilter(toggleFacet(search.filter, field, value)));
   }
 
+  // The viewer walks the ranked results: it asks the server for the same search.
   function open(photo: SearchTile): void {
+    searchReturn.opened(photo.image_id);
     void goto(
-      resolve(libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/'),
+      resolve(
+        photoHref(photo.image_id, {
+          context: 'search',
+          filter: search.filter,
+          ...(search.q ? { q: search.q } : {}),
+        }) as '/',
+      ),
     );
   }
+
+  // Back from the viewer: read on until the photo it was left on is in the list, then scroll to it.
+  $effect(() => {
+    if (!results.loaded || results.items.length === 0) return;
+    untrack(
+      () =>
+        void searchReturn.settle(
+          (id) => results.items.some((p) => p.image_id === id),
+          () => results.hasMore,
+          () => results.loadMore(),
+        ),
+    );
+  });
 
   function press(photo: SearchTile, e: MouseEvent): void {
     const ref = { id: photo.image_id, month: SCOPE };
@@ -255,6 +280,7 @@
 
   <div class="flex min-h-0 flex-1">
     <div
+      bind:this={resultsEl}
       class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
       style:padding-bottom={clearPadding()}
       data-testid="search-results"

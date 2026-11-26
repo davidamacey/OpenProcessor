@@ -279,7 +279,7 @@ const MANUAL_OVERRIDES: Array<{
   {
     file: 'lib/api_libraryMetadata.ts',
     marker: 'export function getPhotoNeighbours(',
-    queryParams: [...LIBRARY_FILTER_KEYS, 'context'],
+    queryParams: [...LIBRARY_FILTER_KEYS, 'context', 'order', 'q', 'example_image_id'],
   },
   {
     file: 'lib/api_libraryPlaces.ts',
@@ -734,7 +734,9 @@ function members(name: string): string[] {
 describe('endpoint catalog: the library filter keys', () => {
   it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
     expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
-    expect(members('NeighboursQuery')).toEqual([...LIBRARY_FILTER_KEYS, 'context']);
+    expect(members('NeighboursQuery').sort()).toEqual(
+      [...LIBRARY_FILTER_KEYS, 'context', 'order', 'q', 'example_image_id'].sort(),
+    );
     expect(members('TimelineLocateQuery').filter((k) => k !== 'date')).toEqual([
       ...LIBRARY_FILTER_KEYS,
       'image_id',

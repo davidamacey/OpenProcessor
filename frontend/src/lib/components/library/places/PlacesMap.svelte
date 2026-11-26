@@ -19,6 +19,7 @@
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { photoHref } from '$lib/library/viewerContext';
   import type { GeoBox, MapCellCollection, MapViewQuery } from '$lib/types_map';
   import { goto } from '$app/navigation';
 
@@ -28,7 +29,10 @@
   let cellsError = $state<string | null>(null);
   let cellsCtrl: AbortController | null = null;
 
-  async function onview(view: MapViewQuery): Promise<void> {
+  let view: MapViewQuery = { zoom: 0 };
+
+  async function onview(next: MapViewQuery): Promise<void> {
+    view = next;
     cellsCtrl?.abort();
     const ctrl = (cellsCtrl = new AbortController());
     try {
@@ -54,10 +58,15 @@
     );
   }
 
-  const onpin = (imageId: string): void =>
-    void goto(
-      resolve(libraryHref(`/library/photo/${encodeURIComponent(imageId)}`) as '/'),
-    );
+  // The viewer walks the photos inside the area the map shows when a pin is pressed.
+  const onpin = (imageId: string): void => {
+    const box = view.bbox?.split(',').map(Number);
+    const filter =
+      box?.length === 4 && box.every(Number.isFinite)
+        ? { ...NO_FILTER, geo_bbox: box }
+        : NO_FILTER;
+    void goto(resolve(photoHref(imageId, { context: 'timeline', filter }) as '/'));
+  };
 
   $effect(() => {
     untrack(() => void mapMeta.load());

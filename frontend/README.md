@@ -75,7 +75,8 @@ serves. The image runs nginx as a non-root user (uid 101) on port 8080 inside th
 
 **Verify it's connected:** the app polls `{PUBLIC_API_PREFIX}/health` and shows nothing in the top
 bar while the backend answers; a red or amber link appears there when it does not, and
-Settings, **System status** lists the services. Or `curl http://localhost:5184/curation/health`.
+Settings, **System status** lists the services (read from `{PUBLIC_API_PREFIX}/system/status`). Or
+`curl http://localhost:5184/curation/health`.
 
 ## What each feature needs from the backend
 

@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import re
 
+from collections_stub import PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from people_stub import serve_people
 from playwright.sync_api import Page, expect
-from stub_data import LIBRARY_URL, photo_id
-from viewer_stub import serve_viewer
+from stub_data import LIBRARY_URL, Library, months, photo_id
+from stub_places_search import RESULTS, TRACK_CARDS, serve_search, serve_tracks
+from viewer_stub import photo_at, serve_viewer
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -62,6 +65,78 @@ def test_two_clicks_in_a_row_end_on_the_last_one_clicked(stub, page, app_url):
     _tile(page, 13).click()
     _tile(page, 12).click(timeout=ACTION_TIMEOUT_MS)
     _expect_open(page, app_url, first, 12)
+
+
+def test_a_search_result_opens_the_viewer_on_the_ranked_list(stub, page, app_url):
+    v = serve_viewer(stub)
+    serve_search(stub)
+    v.lists['search:beach'] = [photo_id('2019-06', i) for i in range(RESULTS)]
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/search?q=beach')
+    page.get_by_test_id('search-grid').get_by_test_id('photo-tile').nth(2).click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(r'/photo/p201906-00002\?context=search&q=beach$'))
+    # the list is the search's, not the 1,204 photos of the timeline
+    expect(page.get_by_test_id('viewer-position')).to_have_text(f'3 of {RESULTS}')
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('viewer-position')).to_have_text(f'4 of {RESULTS}')
+    assert v.neighbour_queries
+    assert all(q['context'] == ['search'] and q['q'] == ['beach'] for q in v.neighbour_queries), (
+        v.neighbour_queries
+    )
+
+
+def test_an_album_opens_the_viewer_on_its_own_photos(stub, page, app_url):
+    v = serve_viewer(stub)
+    serve_collections(stub)  # the album's own months, over the timeline the viewer serves
+    album = Library(months(120, 6))
+    v.lists[f'album:{PORTUGAL_ID}'] = [photo_at(album, i) for i in range(album.total)]
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/albums/{PORTUGAL_ID}')
+    page.get_by_test_id('photo-tile').first.click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(rf'\?album={PORTUGAL_ID}$'))
+    expect(page.get_by_test_id('viewer-position')).to_have_text('1 of 120')
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('viewer-position')).to_have_text('2 of 120')
+    assert all(q['album'] == [PORTUGAL_ID] for q in v.neighbour_queries), v.neighbour_queries
+
+
+def test_a_persons_photo_opens_the_viewer_on_that_persons_photos(stub, page, app_url):
+    v = serve_viewer(stub)
+    ana = serve_people(stub).person('Ana')
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/people/{ana.id}')
+    page.get_by_test_id('photo-tile').first.click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert v.neighbour_queries
+    assert all(q['person'] == [ana.id] for q in v.neighbour_queries), v.neighbour_queries
+
+
+def test_a_photo_along_a_track_opens_the_viewer_on_that_track(stub, page, app_url):
+    v = serve_viewer(stub)
+    serve_tracks(stub)
+    track = TRACK_CARDS[0]['track_id']
+    v.lists[f'track:{track}'] = ['along-1', 'along-3', 'along-4']
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/tracks/{track}')
+    page.get_by_test_id('photo-along').nth(1).click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-position')).to_have_text('2 of 3')
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('viewer-position')).to_have_text('3 of 3')
+    assert all(q['context'] == [f'track:{track}'] for q in v.neighbour_queries)
+
+
+def test_recently_added_asks_for_the_added_order(stub, page, app_url):
+    v = serve_viewer(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/recent')
+    page.get_by_test_id('photo-tile').first.click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(r'\?order=added$'))
+    assert v.neighbour_queries
+    assert all(q['order'] == ['added'] for q in v.neighbour_queries), v.neighbour_queries
 
 
 def test_the_first_photo_has_no_tiles_before_it(stub, page, app_url):

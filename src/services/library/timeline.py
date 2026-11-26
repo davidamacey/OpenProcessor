@@ -5,8 +5,9 @@ Every read goes through :func:`src.services.library.query.build`. A page holds a
 tiles and its total is counted once, on the first page, then carried in the cursor. The neighbours of
 a photo are read one row each way on the order's index: the next with the keyset of
 :mod:`src.db.queries.keyset`, the previous one segment at a time with ``before_segments`` (never an
-``ORDER BY`` over a NULL expression). A context is a line of :data:`NEIGHBOUR_CONTEXTS`; a later lane
-adds its own (``album:<id>`` L-A5, ``search:<token>`` L-A6, ``track:<id>`` L-M1b).
+``ORDER BY`` over a NULL expression), in the order of the list (a key of ``ORDERS``). A context a
+filter describes is a line of :data:`NEIGHBOUR_CONTEXTS`; the search and a track are read by
+:mod:`src.services.library.neighbours`.
 
 Each public function opens the bound project's transaction (``project_tx``) on the request session
 and builds the library scope once.
@@ -89,37 +90,42 @@ async def scope_for(
     )
 
 
-def _timeline(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
+def _timeline(arg: str | None, f: LibraryFilterSpec, order: str) -> query.ListSpec:
     if arg is not None:
         msg = 'context: timeline takes no id'
         raise ValueError(msg)
-    return query.ListSpec(f)
+    return query.ListSpec(f, order)
 
 
-def _smart_album(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
+def _smart_album(arg: str | None, f: LibraryFilterSpec, order: str) -> query.ListSpec:
     if arg is None:
         msg = 'context: smart_album takes a smart_album_id'
         raise ValueError(msg)
     if f.smart_album not in (None, arg):
         msg = 'context: the filter names another smart album'
         raise ValueError(msg)
-    return query.ListSpec(with_fields(f, smart_album=arg))
+    return query.ListSpec(with_fields(f, smart_album=arg), order)
 
 
-NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec], query.ListSpec]] = {
+# A list the library filter alone describes (an album, a person, a place, Hidden, a keyword) is the
+# ``timeline`` context with that filter, so its neighbours are the photos its grid shows. Only a
+# list the filter cannot describe has a context of its own: ``smart_album`` (a stored rule),
+# ``search`` (ranked, :mod:`src.services.library.neighbours`) and ``track:<id>``.
+NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec, str], query.ListSpec]] = {
     'timeline': _timeline,
     'smart_album': _smart_album,
 }
 
 
-def context_spec(context: str, f: LibraryFilterSpec) -> query.ListSpec:
-    """The list a neighbour context names. Raises ``ValueError`` (400) for an unknown context."""
+def context_spec(context: str, f: LibraryFilterSpec, order: str = 'taken') -> query.ListSpec:
+    """The list a filter-described neighbour context names, in ``order`` (a key of ``ORDERS``).
+    Raises ``ValueError`` (400) for an unknown context."""
     name, _, arg = context.partition(':')
     make = NEIGHBOUR_CONTEXTS.get(name)
     if make is None:
         msg = f'context: {context!r} is not one of {", ".join(NEIGHBOUR_CONTEXTS)}'
         raise ValueError(msg)
-    return make(arg or None, f)
+    return make(arg or None, f, order)
 
 
 async def timeline_photos(
@@ -170,7 +176,12 @@ async def _own_row(
     return None if row is None else dict(row)
 
 
-async def _photo_key(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> int:
+async def photo_key(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> int:
+    """The key of a photo of the library by its wire id.
+
+    Raises:
+        PhotoNotInLibraryError: a malformed id, or a photo of no such library (404).
+    """
     try:
         found = await photo_keys_by_image_id(session, project_id, [image_id])
     except WireIdError as exc:
@@ -191,7 +202,7 @@ async def _target(
     if q.image_id is not None:
         whole = query.build(scope, query.ListSpec(f))
         own = await _own_row(
-            session, whole, await _photo_key(session, query.project_of(scope), q.image_id)
+            session, whole, await photo_key(session, query.project_of(scope), q.image_id)
         )
         if own is None:
             raise PhotoNotInLibraryError(q.image_id)
@@ -271,11 +282,11 @@ async def neighbours(
         ValueError, FilterNotMovedError: an unknown context or a pending field (400).
     """
     f = filter_of(q)
-    spec = context_spec(q.context, f)
+    spec = context_spec(q.context, f, q.order)
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, spec.filter)
         built = query.build(scope, spec)
-        own_key = await _photo_key(session, project_id, image_id)
+        own_key = await photo_key(session, project_id, image_id)
         total = await query.count(session, scope, spec)
         own = await _own_row(session, built, own_key)
         if own is None:
@@ -440,6 +451,7 @@ __all__ = [
     'filter_of',
     'locate',
     'neighbours',
+    'photo_key',
     'scope_for',
     'timeline_buckets',
     'timeline_photos',

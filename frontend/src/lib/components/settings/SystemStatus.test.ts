@@ -1,11 +1,37 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { getSystemStatus } from '$lib/api_stats';
+import type { SystemStatus as ServedStatus } from '$lib/types_health';
 import { healthStore } from '$stores/health.svelte';
 import SystemPage from '../../../routes/p/[project]/settings/system/+page.svelte';
 import SystemStatus from './SystemStatus.svelte';
 
-function serve(patch: Partial<typeof healthStore>): void {
+vi.mock('$lib/api_stats', async (importActual) => ({
+  ...(await importActual<typeof import('$lib/api_stats')>()),
+  getSystemStatus: vi.fn(),
+}));
+
+const SERVED: ServedStatus = {
+  status: 'ready',
+  version: '0.7.0',
+  services: [
+    { key: 'database', label: 'Database', ok: true, detail: 'ok' },
+    { key: 'queue', label: 'Task queue', ok: true, detail: 'ok' },
+    {
+      key: 'inference',
+      label: 'Inference server',
+      ok: true,
+      detail: 'is_server_live OK',
+    },
+    { key: 'library', label: 'Library store', ok: true, detail: 'ok' },
+    { key: 'models', label: 'Models', ok: true, detail: '6 required models READY' },
+    { key: 'faces', label: 'Faces', ok: true, detail: 'Face recognition is on.' },
+    { key: 'disk', label: 'Disk space', ok: true, detail: 'ok: data volume 62.0% free' },
+  ],
+};
+
+function serve(patch: Partial<typeof healthStore> = {}): void {
   Object.assign(healthStore, {
     ok: true,
     lastChecked: Date.now(),
@@ -20,38 +46,75 @@ function serve(patch: Partial<typeof healthStore>): void {
   });
 }
 
+beforeEach(() => {
+  vi.mocked(getSystemStatus).mockResolvedValue(SERVED);
+});
+
 afterEach(() => {
   Object.assign(healthStore, { ok: false, lastChecked: null, error: null, health: null });
   vi.restoreAllMocks();
+  vi.mocked(getSystemStatus).mockReset();
 });
 
 const rowOf = (el: HTMLElement, id: string) =>
   el.querySelector<HTMLElement>(`[data-service="${id}"]`);
 
 describe('System status', () => {
-  it('lists the API, the inference server and the VLM, each with its state', () => {
-    serve({});
+  it('lists the API, every service readiness judges and the VLM, each with its state', async () => {
+    serve();
     const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'disk')).not.toBeNull());
     expect(rowOf(el, 'api')?.textContent).toContain('Version 0.7.0');
     expect(rowOf(el, 'api')?.textContent).toContain('Online');
-    expect(rowOf(el, 'inference')?.textContent).toContain('Online');
+    for (const row of SERVED.services) {
+      const shown = rowOf(el, row.key)!;
+      expect(shown.textContent).toContain(row.label);
+      expect(shown.textContent).toContain(row.detail);
+      expect(shown.textContent).toContain('OK');
+    }
     expect(rowOf(el, 'vlm')?.textContent).toContain('qwen-vl');
   });
 
-  it('marks a service that does not answer, with what the API said about it', () => {
+  it('marks a service that is down, with what the API said about it', async () => {
+    vi.mocked(getSystemStatus).mockResolvedValue({
+      ...SERVED,
+      status: 'not_ready',
+      services: SERVED.services.map((s) =>
+        s.key === 'database' ? { ...s, ok: false, detail: 'timeout after 2.0s' } : s,
+      ),
+    });
     serve({
       health: {
         status: 'degraded',
-        triton: { reachable: false, detail: 'connection refused' },
+        triton: { reachable: true },
         vlm: { reachable: false, detail: 'no VLM endpoint is configured' },
       },
     });
     const el = mountUi(SystemStatus);
-    const inference = rowOf(el, 'inference')!;
-    expect(inference.textContent).toContain('Not reachable');
-    expect(inference.textContent).toContain('connection refused');
+    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
+    const database = rowOf(el, 'database')!;
+    expect(database.textContent).toContain('Problem');
+    expect(database.textContent).toContain('timeout after 2.0s');
+    expect(rowOf(el, 'queue')!.textContent).toContain('OK');
+    expect(rowOf(el, 'vlm')!.textContent).toContain('Not reachable');
     expect(rowOf(el, 'vlm')!.textContent).toContain('no VLM endpoint is configured');
     expect(rowOf(el, 'api')!.textContent).toContain('Online');
+  });
+
+  it('says the service list did not load, keeps the rows it has, and reads again on request', async () => {
+    vi.mocked(getSystemStatus).mockRejectedValueOnce(new Error('Server error'));
+    serve();
+    const el = mountUi(SystemStatus);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="system-services-failed"]')).not.toBeNull(),
+    );
+    expect(rowOf(el, 'api')).not.toBeNull();
+    expect(rowOf(el, 'vlm')).not.toBeNull();
+    expect(rowOf(el, 'database')).toBeNull();
+    [...el.querySelectorAll('button')]
+      .find((b) => b.textContent?.includes('Retry'))!
+      .click();
+    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
   });
 
   it('says the API cannot be reached, with the reason, and names no other service', () => {
@@ -60,7 +123,8 @@ describe('System status', () => {
     const down = el.querySelector('[data-testid="system-status-unreachable"]')!;
     expect(down.textContent).toContain('Failed to fetch');
     expect(down.textContent).toContain('Unreachable');
-    expect(rowOf(el, 'inference')).toBeNull();
+    expect(rowOf(el, 'database')).toBeNull();
+    expect(getSystemStatus).not.toHaveBeenCalled();
   });
 
   it('shows a skeleton, not a verdict, before the first poll settles', () => {
@@ -70,21 +134,25 @@ describe('System status', () => {
     expect(el.querySelector('[data-testid="system-status-unreachable"]')).toBeNull();
   });
 
-  it('checks again on request', async () => {
-    serve({});
+  it('checks again on request: the health poll and the service list are read again', async () => {
+    serve();
     const poll = vi.spyOn(healthStore, 'poll').mockResolvedValue();
     const el = mountUi(SystemStatus);
+    await vi.waitFor(() => expect(rowOf(el, 'disk')).not.toBeNull());
+    expect(getSystemStatus).toHaveBeenCalledTimes(1);
     [...el.querySelectorAll('button')]
       .find((b) => b.textContent?.includes('Check again'))!
       .click();
     flushSync();
     expect(poll).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(getSystemStatus).toHaveBeenCalledTimes(2));
   });
 
-  it('is the page of the System status section of Settings', () => {
-    serve({});
+  it('is the page of the System status section of Settings', async () => {
+    serve();
     const el = mountUi(SystemPage);
     expect(el.querySelector('h1')?.textContent).toBe('System status');
     expect(rowOf(el, 'api')).not.toBeNull();
+    await vi.waitFor(() => expect(rowOf(el, 'database')).not.toBeNull());
   });
 });

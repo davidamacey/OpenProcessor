@@ -150,6 +150,15 @@ fresh, and a successful poll seeds the region slot. The top bar shows nothing wh
 healthy; `healthNotice()` (`$stores/health.svelte`) says when it is down or degraded and links to
 Settings, System status (`/settings/system`), which lists the served services.
 
+### Viewer context
+
+A grid that opens a photo hands the viewer its list through `photoHref(id, ctx)`
+(`$lib/library/viewerContext`), never a bare `/library/photo/<id>`: the viewer's arrows and filmstrip
+are the served neighbours of that list. A list the library filter describes (Photos, an album, a
+person, a keyword, Hidden, a map area) is `context: 'timeline'` with its filter and its `order`;
+Search is `context: 'search'` with `q`; a track is `track:<id>`. The grid also records the photo it
+opened so Back returns to it (`GridReturn` for month grids, `SearchReturn` for the results).
+
 ### Served per-tab filters
 
 `GET {prefix}/review/tabs` serves each tab's `filters`, `filter_defaults` and

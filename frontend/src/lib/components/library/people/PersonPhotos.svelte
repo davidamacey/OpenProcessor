@@ -16,9 +16,11 @@
   import { plural } from '$lib/format/plural';
   import { barClearance } from '$lib/library/barClearance.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
+  import { GridReturn } from '$lib/library/gridReturn.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
   import { NO_FILTER, TimelineStore } from '$lib/library/timelineStore.svelte';
+  import { photoHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
   interface Props {
@@ -51,17 +53,23 @@
   });
 
   let busy = $state<string | null>(null);
+  let scroller = $state<HTMLDivElement | null>(null);
+  const gridReturn = new GridReturn(
+    () => filter,
+    () => scroller,
+  );
+
+  // The viewer walks the photos of this person, in the order the grid shows them.
+  function open(photo: Tile, month: string): void {
+    gridReturn.opened(photo.image_id, month);
+    void goto(resolve(photoHref(photo.image_id, { context: 'timeline', filter }) as '/'));
+  }
 
   function press(photo: Tile, month: string, e: MouseEvent): void {
     const ref = { id: photo.image_id, month };
     if (e.shiftKey) selection.extendTo(ref);
     else if (e.ctrlKey || e.metaKey || !selection.empty) selection.toggle(ref);
-    else
-      void goto(
-        resolve(
-          libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/',
-        ),
-      );
+    else open(photo, month);
   }
 
   async function act(id: string, chosen: Act): Promise<void> {
@@ -133,7 +141,13 @@
       </EmptyState>
     </div>
   {:else}
-    <PhotoGrid {store} endSpace={barClearance.height}>
+    <PhotoGrid
+      {store}
+      bind:scroller
+      restore={gridReturn.restore}
+      onrestored={() => (gridReturn.restore = null)}
+      endSpace={barClearance.height}
+    >
       {#snippet tile(photo, box, month)}
         <PhotoTile
           {photo}
