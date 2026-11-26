@@ -3,7 +3,7 @@ real photo is ever used), today's featured photos, each memory's slideshow timel
 library and renders that finish after a few reads.
 
 Bodies are built from the examples of the generated library wire models
-(`contracts/openapi/library_models.json`) through `stub_video.model`: an override key a model lacks
+(`contracts/openapi/library_models.json`) through `fixtures.wire.library_model`: an override key a model lacks
 raises, so a backend rename fails the stub instead of leaving it speaking the old wire.
 
 `serve_memories(stub)` serves the library shell (`stub_data.serve_library`) and the memory, featured,
@@ -23,8 +23,9 @@ from urllib.parse import parse_qs, urlparse
 
 # The shared library stubs sit beside this file; the audit loads this module as `library.memories_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.wire import library_model as model
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL, serve_library
-from stub_video import MEDIA, _ranged, model
+from stub_video import MEDIA, _ranged
 
 
 L = f'{LIBRARY_PREFIX}/library'
