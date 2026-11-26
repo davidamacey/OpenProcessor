@@ -3140,6 +3140,10 @@ do_install() {
         ctx="$(vlm_catalog_field "$VLM_PICK" served_context)"
         env_set VLM_CATALOG_ID "$VLM_PICK"
         env_set VLM_MODEL "$(vlm_catalog_field "$VLM_PICK" hf_repo)"
+        local vlm_pin
+        vlm_pin="$(vlm_catalog_field "$VLM_PICK" revision)"
+        [[ "$vlm_pin" =~ ^[0-9a-f]{40}$ ]] || die "the catalog row ${VLM_PICK} has no 40-hex revision; a model is only served at a pinned commit" "$EXIT_GPU"
+        env_set VLM_REVISION "$vlm_pin"
         env_set VLM_SERVED_MODEL_NAME local-vlm
         env_set OP_VLM_MODEL local-vlm
         env_set OP_VLM_URL "http://vlm:8000/v1"

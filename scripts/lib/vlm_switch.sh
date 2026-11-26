@@ -266,9 +266,12 @@ _vlm_switch() {
     [[ -n "$id" ]] || { log_error "usage: openprocessor vlm use <id> [--force] [--yes]"; return 2; }
     [[ -f "${PROJECT_DIR}/.env" ]] || { log_error "no .env in ${PROJECT_DIR}"; return 1; }
 
-    local hf_repo vram_gb gated image_key
+    local hf_repo vram_gb gated image_key revision
     hf_repo="$(vlm_catalog_field "$id" hf_repo)" \
         || { log_error "'${id}' is not in the catalog (openprocessor vlm list)"; return 1; }
+    revision="$(vlm_catalog_field "$id" revision)"
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] \
+        || { log_error "the catalog row '${id}' has no 40-hex revision; a model is only served at a pinned commit"; return 1; }
     vram_gb="$(vlm_catalog_field "$id" vram_gb)"
     gated="$(vlm_catalog_field "$id" gated)"
     image_key="$(vlm_catalog_field "$id" vllm_image_key)"
@@ -394,6 +397,7 @@ _vlm_write_env() {
     util="$(vlm_gpu_memory_utilization "$(vlm_catalog_field "$id" vram_gb)" "$total_gb")"
     _vlm_env_set VLM_CATALOG_ID "$id" \
         && _vlm_env_set VLM_MODEL "$hf_repo" \
+        && _vlm_env_set VLM_REVISION "$(vlm_catalog_field "$id" revision)" \
         && _vlm_env_set VLM_IMAGE "$image" \
         && _vlm_env_set VLM_REASONING_PARSER "$(vlm_catalog_field "$id" reasoning_parser)" \
         && _vlm_env_set VLM_CHAT_TEMPLATE "$(vlm_catalog_field "$id" chat_template)" \

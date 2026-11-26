@@ -92,6 +92,7 @@ def test_use_rewrites_env_recreates_the_vlm_probes_and_unpauses(
 
     assert env_value(stack, 'VLM_CATALOG_ID') == QWEN
     assert env_value(stack, 'VLM_MODEL') == QWEN_REPO
+    assert env_value(stack, 'VLM_REVISION') == 'ebb281ec70b05090aa6165b016eac8ec08e71b17'
     assert (env_value(stack, 'VLM_IMAGE') or '').startswith('vllm/vllm-openai')
     assert '@sha256:' in (env_value(stack, 'VLM_IMAGE') or '')
     assert env_value(stack, 'VLM_REASONING_PARSER') == ''  # set but empty: no parser
