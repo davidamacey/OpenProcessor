@@ -38,6 +38,7 @@
   import { page } from '$app/state';
   import { kindOf } from '$lib/projects/projectKind';
   import { switchProjectHref } from '$lib/projectPaths';
+  import { switchTargetHref } from '$lib/projects/spaceSwitch';
   import { keymapStore } from '$stores/keymap.svelte';
   import { projectPauseStore } from '$stores/projectPause.svelte';
   import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
@@ -142,7 +143,21 @@
       picker.recents.find((r) => r.slug === slug);
     if (picked) picker.remember(picked);
     if (slug === current?.slug) return;
-    void goto(resolve(switchProjectHref(page.url, slug)));
+    const from = current ? kindOf(current) : null;
+    const go = (to: ProjectKind | null) =>
+      void goto(
+        resolve(
+          to
+            ? switchTargetHref(page.url, from, to, slug)
+            : switchProjectHref(page.url, slug),
+        ),
+      );
+    const known = picker.kindOfSlug(slug);
+    if (known) go(known);
+    else
+      void projectsStore.resolve(slug).then((r) => {
+        go(r.kind === 'not_found' ? null : kindOf(r.project));
+      });
   }
 
   function onWindowPointer(e: PointerEvent): void {

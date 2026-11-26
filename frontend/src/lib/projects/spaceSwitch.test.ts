@@ -9,7 +9,12 @@ vi.mock('$lib/api_projects', () => ({
   getProject: (...a: unknown[]) => api.getProject(...a),
 }));
 
-import { createKindOf, createProjectHref, planSpaceSwitch } from './spaceSwitch';
+import {
+  createKindOf,
+  createProjectHref,
+  planSpaceSwitch,
+  switchTargetHref,
+} from './spaceSwitch';
 import { rememberLastUsed } from './lastUsedProject';
 import { projectsStore } from '$stores/projects.svelte';
 import { testProject, testProjectsResponse } from '$lib/test/fixtures/projects';
@@ -95,5 +100,38 @@ describe('the create link', () => {
   it('ignores a kind it does not know', () => {
     expect(createKindOf(new URLSearchParams('create=banana'))).toBeNull();
     expect(createKindOf(new URLSearchParams(''))).toBeNull();
+  });
+});
+
+describe('switchTargetHref', () => {
+  const at = (path: string) => new URL(`http://x${path}`);
+
+  it("goes to the other kind's home when the kind changes", () => {
+    expect(
+      switchTargetHref(
+        at('/p/gate-photos/library'),
+        'library',
+        'workspace',
+        'gate-train',
+      ),
+    ).toBe('/p/gate-train/dashboard');
+    expect(
+      switchTargetHref(at('/p/cars/dashboard'), 'workspace', 'library', 'photos'),
+    ).toBe('/p/photos/library');
+  });
+
+  it('keeps the section when the kind is the same', () => {
+    expect(
+      switchTargetHref(at('/p/a/library?view=x&focus=1'), 'library', 'library', 'b'),
+    ).toBe('/p/b/library?view=x');
+    expect(switchTargetHref(at('/p/a/workspace'), 'workspace', 'workspace', 'b')).toBe(
+      '/p/b/workspace',
+    );
+  });
+
+  it('keeps the section when the current kind is unknown', () => {
+    expect(switchTargetHref(at('/p/a/workspace'), null, 'library', 'b')).toBe(
+      '/p/b/workspace',
+    );
   });
 });

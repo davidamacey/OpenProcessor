@@ -118,6 +118,13 @@ export class ProjectPickerController {
     this.active = Math.max(0, this.shown.length - 1);
   }
 
+  /** The served kind of a loaded row, or `null` when the slug is not among the loaded rows
+   *  (a recent that has scrolled out of the page). */
+  kindOfSlug(slug: string): ProjectKind | null {
+    const row = this.projects.find((p) => p.slug === slug);
+    return row ? kindOf(row) : null;
+  }
+
   /** Back to every kind, keeping the loaded rows. */
   showAll(): void {
     this.kind = null;

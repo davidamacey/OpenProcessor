@@ -11,7 +11,7 @@
  * `next_cursor`); on a longer list the answer is the picker, never a guess.
  */
 import { getProjects } from '$lib/api_projects';
-import { defaultSectionFor, projectHref } from '$lib/projectPaths';
+import { defaultSectionFor, projectHref, switchProjectHref } from '$lib/projectPaths';
 import { lastUsedSlug } from '$lib/projects/lastUsedProject';
 import { kindOf } from '$lib/projects/projectKind';
 import type { ProjectKind } from '$lib/types';
@@ -45,6 +45,22 @@ export async function planSpaceSwitch(kind: ProjectKind): Promise<SpacePlan> {
 /** The page a project of `kind` opens on. */
 export function spaceHomeHref(kind: ProjectKind, slug: string): string {
   return projectHref(`/${defaultSectionFor(kind)}`, slug);
+}
+
+/**
+ * Where the project switcher and the picker go when `slug` (of kind `to`) is chosen: the same
+ * section when the kind does not change, else that kind's home, because a section of one kind
+ * is refused on the other. With the current kind unknown the same-section rule applies.
+ */
+export function switchTargetHref(
+  url: Pick<URL, 'pathname' | 'search'>,
+  from: ProjectKind | null,
+  to: ProjectKind,
+  slug: string,
+): string {
+  return from !== null && from !== to
+    ? spaceHomeHref(to, slug)
+    : switchProjectHref(url, slug);
 }
 
 const CREATE_PARAM = 'create';

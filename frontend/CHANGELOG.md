@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Picking a project of the other kind in the project picker (opened by the space switch) or the project dropdown opens that kind's home (`/dashboard` for a workspace, `/library` for a library), not the current section, which the server refuses on the other kind ("This project is not a photo library"). The same section is kept only when the kind does not change. One function, `switchTargetHref` in `$lib/projects/spaceSwitch`, decides.
+
 ### Changed
 
 - A labelled space switch, "Library | Workspace", sits in the top bar before the project switcher (and at the top of the mobile drawer). It is the `Segmented` radio group (WAI-ARIA APG radio group: the checked radio is the tab stop, arrows, Home and End move and check) and its checked option is the active project's served `kind`. Choosing the other space opens the project of that kind this tab used last (`sessionStorage`, a UI-only per-tab preference that is checked against the served list before use), else the only project of that kind, else the project switcher opened on that kind (with "Show all projects"), else `/projects?create=<kind>`, which opens the create dialog on that kind. "Only one" and "none" are claimed only from a page the server says is the whole list (no `next_cursor`); on a longer list the answer is the picker. To make room the bar is icons only for the switch below 1280 px (each radio named by its tooltip), the kind chip on the project button is left out between 768 and 1023 px, the app name shows from 1280 px, and the nav and bar padding tighten below 1280 px; a stubbed test measures that nothing overlaps or is cut at 768, 900, 1024 and 1280 px.
