@@ -41,8 +41,7 @@ from src.schemas.search import (
     SearchResponse,
     SearchResult,
 )
-from src.services import engine_inference
-from src.services.embedding_spaces.encoder_guard import require_encoder_for
+from src.services import core_encoder, engine_inference
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.inference import InferenceService
 from src.services.vector_index.search import search_space
@@ -112,8 +111,8 @@ async def _decode_guard[T](call: Awaitable[T]) -> T:
 async def _frame_matches(
     session: AsyncSession, vector: np.ndarray, top_k: int
 ) -> list[tuple[reads.PhotoRow, float]]:
-    await require_encoder_for(Target.FRAME)
     space = await embedding_space(Target.FRAME)
+    core_encoder.require_frame_space(space.space_key)
     project = current_project_id()
     literal = vector_literal(vector.tolist())
     async with project_tx(session, project):

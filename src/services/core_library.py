@@ -198,6 +198,9 @@ async def _align_spaces(
             old=old.space_key if old else None,
             encoder=encoder.key,
         )
+    # Every running API and worker caches the primary spaces by this epoch: without the bump a
+    # process started before the swap keeps serving the old space (and its retired vector table).
+    await spaces_repo.bump_config_epoch(session, record.id)
 
 
 async def ensure_core_library() -> ProjectRecord:
