@@ -14,6 +14,15 @@ import type {
   BatchIngestResponse,
   BatchIngestSummary,
   DetectorError,
+  DirectUploadFinishFile,
+  DirectUploadFinishRequest,
+  DirectUploadFinishResponse,
+  DirectUploadMultipartFile,
+  DirectUploadPostFile,
+  DirectUploadRejected,
+  DirectUploadSignFile,
+  DirectUploadSignRequest,
+  DirectUploadSignResponse,
   IngestImageResult,
   IngestItemStatus,
   RegionDependencyStatus,
@@ -160,5 +169,59 @@ describe('ingest contract', () => {
       'stall_reason',
     ] satisfies (keyof RegionDrain)[];
     expect([...DRAIN_KEYS].sort()).toEqual(keysOf('IngestRegionDrainResponse'));
+  });
+
+  it('the direct upload sign and finish types have exactly the served properties', () => {
+    const exact = <T extends object>(keys: (keyof T)[], schema: string): void =>
+      expect([...keys].sort()).toEqual(keysOf(schema));
+    exact<DirectUploadSignFile>(
+      ['name', 'size', 'content_type'],
+      'DirectUploadFileRequest',
+    );
+    exact<DirectUploadSignRequest>(['files'], 'DirectUploadSignRequest');
+    exact<DirectUploadPostFile>(['index', 'key', 'post'], 'DirectUploadPostFile');
+    exact<DirectUploadPostFile['post']>(['url', 'fields'], 'DirectUploadPost');
+    exact<DirectUploadMultipartFile>(
+      ['index', 'key', 'multipart_id', 'part_size', 'parts'],
+      'DirectUploadMultipartFile',
+    );
+    exact<DirectUploadMultipartFile['parts'][number]>(
+      ['number', 'url'],
+      'DirectUploadPart',
+    );
+    exact<DirectUploadSignResponse>(
+      ['upload_id', 'expires_at', 'files'],
+      'DirectUploadSignResponse',
+    );
+    exact<DirectUploadFinishFile>(
+      ['index', 'name', 'multipart_id', 'parts'],
+      'DirectUploadFinishFile',
+    );
+    exact<NonNullable<DirectUploadFinishFile['parts']>[number]>(
+      ['number', 'etag'],
+      'DirectUploadFinishPart',
+    );
+    exact<DirectUploadFinishRequest>(['files'], 'DirectUploadFinishRequest');
+    exact<DirectUploadRejected>(['index', 'name', 'error'], 'DirectUploadRejected');
+    exact<DirectUploadFinishResponse>(
+      ['ingest', 'rejected'],
+      'DirectUploadFinishResponse',
+    );
+  });
+
+  it('the finish rejection codes equal the served enum', () => {
+    const served = (
+      schemas['DirectUploadRejected'] as unknown as {
+        properties: { error: { enum: string[] } };
+      }
+    ).properties.error.enum;
+    const client: DirectUploadRejected['error'][] = [
+      'not_found',
+      'too_large',
+      'bad_type',
+      'bad_parts',
+      'failed',
+    ];
+    expect([...served].sort()).toEqual([...client].sort());
   });
 });

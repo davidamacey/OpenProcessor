@@ -8,6 +8,7 @@
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
+  import { directUpload } from '$lib/ingest/directUpload';
   import type { IngestFile } from '$lib/ingest/fileSource';
   import {
     DEFAULT_UPLOAD_CONCURRENCY,
@@ -60,7 +61,7 @@
   const run = untrack(() =>
     createIngestRun({
       lookup: ingestPathLookup,
-      upload: ingestUpload,
+      upload: config.uploadDirect ? directUpload : ingestUpload,
       config,
       concurrency,
       onChunkDone,

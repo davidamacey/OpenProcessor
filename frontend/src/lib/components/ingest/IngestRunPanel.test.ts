@@ -4,13 +4,17 @@ import IngestRunPanel from './IngestRunPanel.svelte';
 import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
 import { resolveIngestConfig } from '$lib/ingest/ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
+import { directUpload } from '$lib/ingest/directUpload';
 import type { IngestFile } from '$lib/ingest/fileSource';
+import type { BatchIngestResponse } from '$lib/types_ingest';
 
 vi.mock('$lib/api_ingest', async () => {
   const actual =
     await vi.importActual<typeof import('$lib/api_ingest')>('$lib/api_ingest');
   return { ...actual, ingestPathLookup: vi.fn(), ingestUpload: vi.fn() };
 });
+
+vi.mock('$lib/ingest/directUpload', () => ({ directUpload: vi.fn() }));
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -325,5 +329,84 @@ describe('IngestRunPanel', () => {
       target.querySelector('[data-testid="ingest-not-embedded-chip"]'),
     ).not.toBeNull();
     expect(target.textContent).toContain('embedded 3 / not embedded 2');
+  });
+
+  describe('the upload function follows the served upload.direct', () => {
+    const answer: BatchIngestResponse = {
+      status: 'partial',
+      summary: {
+        successful: 0,
+        duplicates: 0,
+        failed: 1,
+        crops_indexed: 0,
+        n_embedded: 0,
+        n_not_embedded: 0,
+        n_embed_failed: 0,
+        n_filtered: 0,
+        detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
+      },
+      results: [
+        {
+          status: 'failed',
+          image_id: '',
+          image_path: 'upload/a.jpg',
+          imohash: '',
+          n_crops: 0,
+          n_regions: 0,
+          n_embedded: 0,
+          n_not_embedded: 0,
+          n_embed_failed: 0,
+          n_filtered: 0,
+          detector_errors: [],
+          error: 'decode failed',
+          error_kind: 'decode_failed',
+          source_identifier: 'upload/a.jpg',
+        },
+      ],
+    };
+
+    async function runPanel(direct: boolean): Promise<void> {
+      vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+      vi.mocked(ingestUpload).mockResolvedValue(answer);
+      vi.mocked(directUpload).mockResolvedValue(answer);
+      const base = servedIngestConfig();
+      instance = mount(IngestRunPanel, {
+        target,
+        props: {
+          files: [mkFile('a.jpg')],
+          config: resolveIngestConfig({
+            ...base,
+            upload: { ...base.upload, direct },
+          }),
+        },
+      });
+      flushSync();
+      [...target.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Start')
+        ?.click();
+      await vi.waitFor(() => {
+        flushSync();
+        expect(target.textContent).toContain('decode failed');
+      });
+    }
+
+    it('calls ingestUpload when direct is false', async () => {
+      await runPanel(false);
+      expect(ingestUpload).toHaveBeenCalledTimes(1);
+      expect(directUpload).not.toHaveBeenCalled();
+    });
+
+    it('calls the direct upload when direct is true and shows the same results', async () => {
+      await runPanel(true);
+      expect(directUpload).toHaveBeenCalledTimes(1);
+      expect(ingestUpload).not.toHaveBeenCalled();
+      expect(target.textContent).toContain('decode failed');
+    });
   });
 });

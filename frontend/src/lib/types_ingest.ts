@@ -163,6 +163,67 @@ export interface IngestUploadRequest {
   source: string;
 }
 
+/** `DirectUploadFileRequest`: one file the browser will send straight to the bucket. */
+export interface DirectUploadSignFile {
+  name: string;
+  size: number;
+  content_type: string;
+}
+
+/** `DirectUploadSignRequest` (`POST {API_PREFIX}/uploads/direct`). */
+export interface DirectUploadSignRequest {
+  files: DirectUploadSignFile[];
+}
+
+/** `DirectUploadPostFile`: a file small enough for one presigned POST. */
+export interface DirectUploadPostFile {
+  index: number;
+  key: string;
+  post: { url: string; fields: Record<string, string> };
+}
+
+/** `DirectUploadMultipartFile`: a file sent as presigned `PUT` parts. */
+export interface DirectUploadMultipartFile {
+  index: number;
+  key: string;
+  multipart_id: string;
+  part_size: number;
+  parts: { number: number; url: string }[];
+}
+
+/** `DirectUploadSignResponse`. */
+export interface DirectUploadSignResponse {
+  upload_id: string;
+  expires_at: string;
+  files: (DirectUploadPostFile | DirectUploadMultipartFile)[];
+}
+
+/** `DirectUploadFinishFile`: `multipart_id` and `parts` are both set or both null. */
+export interface DirectUploadFinishFile {
+  index: number;
+  name: string;
+  multipart_id: string | null;
+  parts: { number: number; etag: string }[] | null;
+}
+
+/** `DirectUploadFinishRequest`. */
+export interface DirectUploadFinishRequest {
+  files: DirectUploadFinishFile[];
+}
+
+/** `DirectUploadRejected`: a file that did not reach the ingest, with the served reason code. */
+export interface DirectUploadRejected {
+  index: number;
+  name: string;
+  error: 'not_found' | 'too_large' | 'bad_type' | 'bad_parts' | 'failed';
+}
+
+/** `DirectUploadFinishResponse`: the `/ingest/objects` answer plus the files refused before it. */
+export interface DirectUploadFinishResponse {
+  ingest: BatchIngestResponse;
+  rejected: DirectUploadRejected[];
+}
+
 /**
  * BA-2 (landed, c5c606f): `GET {API_PREFIX}/ingest/config`'s served
  * shape — real, enforced limits, not client-guessed constants. Field
