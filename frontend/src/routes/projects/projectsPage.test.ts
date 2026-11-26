@@ -6,6 +6,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+const pageState = vi.hoisted(() => ({
+  page: { url: new URL('http://x/projects') },
+}));
+vi.mock('$app/state', () => pageState);
+
 import Page from './+page.svelte';
 import { API_PREFIX } from '$lib/api';
 import { projectPauseStore } from '$stores/projectPause.svelte';
@@ -119,6 +124,7 @@ class FakeEventSource {
 }
 
 beforeEach(() => {
+  pageState.page.url = new URL('http://x/projects');
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   listed = [DEFAULT, ALPHA, OLD, WIP];
@@ -249,6 +255,31 @@ describe('row actions follow served flags only', () => {
 });
 
 describe('create', () => {
+  it('opens the create dialog on the kind a /projects?create=<kind> link asks for', async () => {
+    pageState.page.url = new URL('http://x/projects?create=library');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    const checked = q('create-project-kind')!.querySelector(
+      '[role="radio"][aria-checked="true"]',
+    );
+    expect(checked!.textContent!.trim()).toBe('Photo library');
+  });
+
+  it('stays closed without the link, and a workspace link opens on a workspace', async () => {
+    await render();
+    expect(q('create-project-dialog')).toBeNull();
+    unmount(instance!);
+    instance = null;
+    target.remove();
+    pageState.page.url = new URL('http://x/projects?create=workspace');
+    await render();
+    await vi.waitFor(() => expect(q('create-project-dialog')).not.toBeNull());
+    const checked = q('create-project-kind')!.querySelector(
+      '[role="radio"][aria-checked="true"]',
+    );
+    expect(checked!.textContent!.trim()).toBe('Labelling workspace');
+  });
+
   it('renders a served refusal verbatim in the dialog', async () => {
     handler = () =>
       json(

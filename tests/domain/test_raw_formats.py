@@ -36,7 +36,15 @@ def test_the_suffixes_are_lower_case_with_a_dot_and_tiff_is_a_candidate_not_a_ra
     assert all(s.startswith('.') and s == s.lower() for s in RAW_CANDIDATE_SUFFIXES)
     assert {'.tif', '.tiff'} <= set(RAW_CANDIDATE_SUFFIXES)
     assert not {'.tif', '.tiff'} & set(RAW_SUFFIXES)
-    assert set(RAW_CANDIDATE_SUFFIXES) == {*RAW_SUFFIXES, '.tif', '.tiff'}
+    assert set(RAW_CANDIDATE_SUFFIXES) == {*RAW_SUFFIXES, *TIFF_SUFFIXES}
+
+
+def test_a_sinar_sti_is_listed_as_the_tiff_it_is() -> None:
+    # ExifTool reads a Sinar back's .sti as File:FileType TIFF (a TIFF with the sensor image in a later
+    # directory), so the name is a TIFF candidate, never a RAW name the front would refuse as no RAW
+    assert '.sti' in TIFF_SUFFIXES
+    assert '.sti' not in RAW_SUFFIXES
+    assert is_raw_candidate('source/root/scan - f3 (4:3).STI')
 
 
 @pytest.mark.parametrize(

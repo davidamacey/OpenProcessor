@@ -83,12 +83,17 @@ def test_the_switcher_lists_libraries_first_with_an_icon(stub, page, app_url):
         expect(page.get_by_test_id(f'project-kind-library-{slug}')).to_be_visible()
     expect(page.get_by_test_id('project-kind-workspace-cars')).to_be_visible()
     expect(page.get_by_test_id('project-kind-library-cars')).to_have_count(0)
+    # two labelled groups: the library rows under "Photo libraries", the rest under "Workspaces"
+    libraries = page.get_by_role('group', name='Photo libraries')
+    workspaces = page.get_by_role('group', name='Workspaces')
+    expect(libraries.get_by_role('option')).to_have_count(2)
+    expect(workspaces.get_by_role('option')).to_have_count(2)
     shot(page, 'switcher', widths=WIDTHS)
 
     page.keyboard.press('Enter')
     page.wait_for_url(re.compile(rf'/p/{LIBRARY_SLUG}/'), timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('project-switcher-current-icon')).to_be_visible(
-        timeout=ACTION_TIMEOUT_MS
+    expect(page.get_by_test_id('project-switcher-kind')).to_have_text(
+        'Library', timeout=ACTION_TIMEOUT_MS
     )
 
 

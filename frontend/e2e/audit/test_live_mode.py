@@ -41,6 +41,8 @@ WRITER = (
     "fetch('/curation/projects/lib/library/photos/trash',{method:'POST'}).catch(()=>{})"
     '">Trash</button></main>'
 )
+HASHED_ASSETS = '/_app/immutable/'
+BOOTED = '<main><h1>A screen</h1><script src="/_app/immutable/app.js"></script></main>'
 
 
 def projects_payload() -> dict[str, Any]:
@@ -277,10 +279,14 @@ class Deployment:
                     body, kind = json.dumps(answers[path]), 'application/json'
                 elif path.startswith('/curation/'):
                     body, kind = '{}', 'application/json'
+                elif path.startswith(HASHED_ASSETS):
+                    body, kind = 'window.booted = true;', 'text/javascript'
                 else:
                     body, kind = pages.get(path, PAGE), 'text/html'
                 self.send_response(200)
                 self.send_header('Content-Type', kind)
+                if path.startswith(HASHED_ASSETS):  # as nginx.conf serves SvelteKit's hashed files
+                    self.send_header('Cache-Control', 'public, max-age=31536000')
                 self.end_headers()
                 self.wfile.write(body.encode())
 
@@ -390,9 +396,8 @@ def test_a_live_run_of_the_words_script_collects_the_words_of_the_deployments_sc
 def test_a_press_that_would_write_is_refused_before_it_leaves_and_is_not_a_failure(
     page, tmp_path, login_env
 ):
-    login = {'username': 'op', 'password': 's3cret'}
     with Deployment({}, {'/p/lib/writer': WRITER}, login_env) as site:
-        context = page.context.browser.new_context(http_credentials=login)
+        context = collect_controls.audit_context(page.context.browser, 1440)
         live_page = context.new_page()
         log = collect_controls.PageLog(live_page)
         view = live_views.states.View('writer', '/p/lib/writer', ())
@@ -407,6 +412,109 @@ def test_a_press_that_would_write_is_refused_before_it_leaves_and_is_not_a_failu
     assert press_controls.press_failures(press) == []
     assert log.failed_requests == []
     assert site.writes() == []
+
+
+def live_session(browser, site):
+    view = live_views.states.View('booted', '/p/lib/booted', ())
+    state = live_views.states.State('full', live_views.no_stub)
+    return collect_controls.Session(browser, site.url, view, state, 1440, live=True)
+
+
+def test_a_live_state_opened_again_takes_the_hashed_files_from_the_browsers_cache(page, login_env):
+    # Playwright turns the browser's HTTP cache off for a page with a route or a login, so every
+    # reopen of a press run fetched and compiled the whole bundle again.
+    with Deployment({}, {'/p/lib/booted': BOOTED}, login_env) as site:
+        session = live_session(page.context.browser, site)
+        try:
+            session.reopen()
+            session.reopen()
+            session.reopen()
+        finally:
+            session.close()
+    answered = [r for r in site.requests if r[1].startswith(HASHED_ASSETS) and r[2]]
+    assert len(answered) == 1
+
+
+def test_a_press_that_leaves_the_screen_records_where_the_reopen_took_its_time(page, login_env):
+    leaving = '<main><h1>A screen</h1><a href="/p/lib/other">Away</a></main>'
+    with Deployment({}, {'/p/lib/booted': leaving}, login_env) as site:
+        session = live_session(page.context.browser, site)
+        try:
+            session.reopen()
+
+            def reopen():
+                session.reopen()
+                return session.page, session.log
+
+            records = press_controls.press_all(session.page, session.log, reopen)
+        finally:
+            session.close()
+    away = next(r for r in records if r['name'] == 'Away')
+    assert set(away['reopen_parts_ms']) == {'goto', 'mounted', 'loaded', 'idle'}
+    assert away['reopen_parts_ms']['idle'] >= 400  # Playwright's own quiet period of 500 ms
+    assert sum(away['reopen_parts_ms'].values()) <= away['reopen_ms']
+
+
+def test_the_write_guard_still_refuses_a_write_while_the_cache_is_on(page, login_env):
+    with Deployment({}, {'/p/lib/booted': WRITER}, login_env) as site:
+        session = live_session(page.context.browser, site)
+        try:
+            session.reopen()
+            session.reopen()
+            records = press_controls.press_all(session.page, session.log)
+        finally:
+            session.close()
+    press = next(r for r in records if r['name'] == 'Trash')
+    assert press['blocked_writes'] == [
+        f'POST {site.url}/curation/projects/lib/library/photos/trash'
+    ]
+    assert site.writes() == []
+
+
+def test_a_live_state_opened_again_is_a_new_page_in_the_same_browser_context(page, login_env):
+    with Deployment({}, {'/p/lib/booted': BOOTED}, login_env) as site:
+        session = live_session(page.context.browser, site)
+        try:
+            session.reopen()
+            context, first = session.context, session.page
+            first.evaluate("sessionStorage.setItem('view', 'left over')")
+            session.reopen()
+            assert session.context is context
+            assert session.page is not first
+            assert first.is_closed()
+            assert session.page.evaluate("sessionStorage.getItem('view')") is None
+        finally:
+            session.close()
+
+
+def test_the_guard_reads_the_contract_once_for_all_the_pages_of_a_run(page, monkeypatch):
+    calls: list[int] = []
+    real = live_views.read_only_posts.load_read_only_post_patterns
+    monkeypatch.setattr(
+        live_views.read_only_posts,
+        'load_read_only_post_patterns',
+        lambda *a, **k: calls.append(1) or real(*a, **k),
+    )
+    live_views.guard_patterns.cache_clear()
+    log = collect_controls.PageLog(page)
+    for _ in range(3):
+        live_views.guard_live_page(page, 'http://127.0.0.1:9', log)
+    assert calls == [1]
+
+
+def test_the_login_goes_to_the_apps_own_origin_and_to_no_other(page, login_env):
+    elsewhere = '<main><h1>Elsewhere</h1></main>'
+    with Deployment({}, {'/p/lib/other': elsewhere}, login_env) as other:
+        framed = f'<main><h1>Home</h1><img src="{other.url}/p/lib/other"></main>'
+        with Deployment({}, {'/p/lib/booted': framed}, login_env) as site:
+            session = live_session(page.context.browser, site)
+            try:
+                session.reopen()
+            finally:
+                session.close()
+    assert any(authed for _m, p, authed in site.requests if p == '/p/lib/booted')
+    assert other.requests
+    assert not any(authed for _m, _p, authed in other.requests)
 
 
 def test_a_read_only_post_the_contract_names_is_let_through(page, login_env):

@@ -251,6 +251,28 @@ def test_low_disk_error_names_the_install_dir_even_in_a_dry_run(shimmed: Shimmed
     assert 'have 4 GB' in result.stderr
 
 
+def test_a_fresh_dir_needs_the_full_estimate(shimmed: Shimmed) -> None:
+    shimmed.flag('free_kib', str(30 * 1024 * 1024))
+    shimmed.flag('du_kib', str(15 * 1024 * 1024))
+    result = dry(shimmed)
+    assert result.returncode != 0
+    assert 'need ~67 GB' in result.stderr
+    assert 'already installed' not in result.stderr
+
+
+def test_an_upgrade_gets_credit_for_what_the_install_already_holds(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    shimmed.flag('free_kib', str(30 * 1024 * 1024))
+    # the du shim answers per directory; four install dirs exist (models, pytorch_models, data, cache)
+    shimmed.flag('du_kib', str(2 * 1024 * 1024))
+    low = dry(shimmed)
+    assert low.returncode != 0
+    assert 'estimate 67 GB, already installed 8 GB' in low.stderr
+    shimmed.flag('du_kib', str(15 * 1024 * 1024))
+    ok = dry(shimmed)
+    assert ok.returncode == 0, ok.stderr
+
+
 def test_a_dry_run_checks_free_disk_on_the_target_filesystem(shimmed: Shimmed) -> None:
     # The dry run works on a scratch copy under TMPDIR; the free space that
     # matters is the install dir's own filesystem (#363).

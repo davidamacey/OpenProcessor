@@ -61,7 +61,7 @@ VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
 
 INSPECT_JS = """
-() => {
+(lean) => {
   const SELECTOR = [
     'button', 'a[href]', 'input:not([type=hidden])', 'select', 'textarea', 'summary',
     '[role=button]', '[role=link]', '[role=tab]', '[role=menuitem]', '[role=menuitemradio]',
@@ -161,6 +161,19 @@ INSPECT_JS = """
   };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
+    // Pressing needs only what it acts on; the measurements below (boxes, styles, the pixel scan of
+    // a stretched target) cost more the more controls a page has and are the look audit's.
+    if (lean) {
+      return {
+        audit_id: index,
+        element: describe(el),
+        role: roleOf(el),
+        name: nameOf(el),
+        scroll_region: scrollRegion(el),
+        pressed: el.getAttribute('aria-pressed') === 'true',
+        enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+      };
+    }
     const own = el.getBoundingClientRect();
     // Pressing a field's label presses the field, so the target is the larger of the two boxes.
     const wrap = el.labels && el.labels[0] && visible(el.labels[0])
@@ -199,6 +212,7 @@ INSPECT_JS = """
       clipped: clipped(el),
     };
   });
+  if (lean) return { controls };
   const clippedText = [...document.querySelectorAll('body *')]
     .filter((el) => visible(el) && !visuallyHidden(el) && text(el) && !el.children.length
       && clipped(el))
@@ -225,15 +239,20 @@ FOCUS_REVEAL_WAIT_MS = 600
 """How long a control hidden at rest may take to show after focus (a CSS opacity transition)."""
 
 
-def inspect_page(page: Any, *, focus_reveal: bool = True) -> dict[str, Any]:
+def inspect_page(page: Any, *, focus_reveal: bool = True, lean: bool = False) -> dict[str, Any]:
     """What the page's controls look like and sound like; no judgment.
 
     `focus_reveal=False` skips the keyboard-focus check of controls hidden at rest, which costs up
     to a second and a half for each kind of hidden control; only the audit of how the controls look
     needs its answer (`hover_only`), pressing them does not.
+
+    `lean=True` returns only the controls, each with the fields pressing reads (`audit_id`,
+    `element`, `role`, `name`, `scroll_region`, `pressed`, `enabled`): no sizes, no clipped text, no
+    focus check. Pressing reads the page again after every screen it leaves, and the full
+    measurement of a page with a thousand controls took seconds each time.
     """
-    data: dict[str, Any] = page.evaluate(INSPECT_JS)
-    if focus_reveal:
+    data: dict[str, Any] = page.evaluate(INSPECT_JS, lean)
+    if focus_reveal and not lean:
         _clear_focus_revealed(page, data['controls'])
     return data
 
@@ -507,6 +526,7 @@ class PageLog:
         self.failed_requests: list[str] = []
         self.stub_gaps: list[str] = []
         self.blocked_writes: list[str] = []  # writes the live write guard refused (live mode)
+        self.open_ms: dict[str, int] = {}  # where opening the page took its time (live mode)
         self.stub: Any = None
         page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
@@ -764,20 +784,16 @@ def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str
     return [by_index[index] for index in sorted(by_index)]
 
 
-def audit_context(browser: Any, width: int, credentials: tuple[str, str] | None = None) -> Any:
+def audit_context(browser: Any, width: int) -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
     width it emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on hover is
-    shown as it is on a phone. The app is dark only, so the colour scheme is never varied.
-    `credentials` is the deployment's basic-auth login in live mode."""
-    login: dict[str, Any] = {}
-    if credentials is not None:
-        login['http_credentials'] = {'username': credentials[0], 'password': credentials[1]}
+    shown as it is on a phone. The app is dark only, so the colour scheme is never varied. The
+    deployment's login is not a context option: `live_views.guard_live_page` answers it."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
         color_scheme='dark',
         has_touch=width <= NARROW,
-        **login,
     )
 
 
@@ -823,9 +839,18 @@ class Session:
                     raise
 
     def _open(self) -> None:
-        self.close()
-        login = live_views.credentials() if self.live else None
-        self.context = audit_context(self.browser, self.width, login)
+        # A live state is opened again on a new page of the same context, as a returning user opens
+        # a tab: the browser's cache keeps the app's hashed files and thumbnails, so a reopen does
+        # not fetch and compile the bundle again. Nothing else carries over: the app keeps no
+        # localStorage or cookie, and sessionStorage belongs to the page. A stubbed state keeps a
+        # context of its own: the harness serves every file through a route (nothing to cache) and
+        # each state must start from clean storage.
+        if self.live and self.context is not None:
+            with contextlib.suppress(PlaywrightError):
+                self.page.close()
+        else:
+            self.close()
+            self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)

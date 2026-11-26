@@ -122,6 +122,10 @@ project_is_library` on the workspace routes that read photos. The nav reads the 
   What a library lacks inside Ingest and Settings (the Test panels, the import tab, the
   clustering panels, the scores page) is the one table in `$lib/projects/projectPanels`
   (`panelFor`, `pageFor`, `pageRedirect`); no component asks the kind itself.
+- The top bar's space switch (`components/shell/SpaceSwitch.svelte`, "Library | Workspace") checks the
+  active project's served `kind` and picks where the other kind goes in `$lib/projects/spaceSwitch`
+  (last used in this tab from `sessionStorage`, the only one, the project switcher on that kind,
+  or `/projects?create=<kind>`); the switcher groups its list by `kindOf`. No other client source of kind.
 - Combine projects and model sharing show served refusals and `class_mapping` verbatim.
   Class identity is the name, never an index.
 

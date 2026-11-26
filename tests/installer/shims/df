@@ -7,6 +7,10 @@ if [[ -f "${SHIM_STATE:-/nonexistent}/low_disk_path" ]]; then
     prefix="$(cat "${SHIM_STATE}/low_disk_path")"
     [[ "${*: -1}" == "${prefix}"* ]] && low=1
 fi
+if [[ -f "${SHIM_STATE:-/nonexistent}/free_kib" ]]; then
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 4000000000 1000000000 %s 33%% /\n' "$(<"${SHIM_STATE}/free_kib")"
+    exit 0
+fi
 if (( low )); then
     printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nshimfs 100000000 96000000 4194304 96%% /\n'
     exit 0

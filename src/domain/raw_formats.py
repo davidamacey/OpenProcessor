@@ -19,8 +19,10 @@ RAW_SUFFIXES: Final[tuple[str, ...]] = (
     '.iiq', '.kdc', '.mef', '.mos', '.mrw', '.nef', '.nrw', '.orf', '.ori', '.pef', '.raf',
     '.raw', '.rw2', '.rwl', '.sr2', '.srf', '.srw', '.x3f',
 )  # fmt: skip
-#: Suffixes of files that are a RAW only sometimes: a TIFF is a RAW when its content says so.
-TIFF_SUFFIXES: Final[tuple[str, ...]] = ('.tif', '.tiff')
+#: Suffixes of files that are a RAW only sometimes: a TIFF is a RAW when its content says so. A
+#: Sinar back's ``.sti`` is a TIFF by ExifTool's ``File:FileType`` (the sensor image sits in a later
+#: directory), so it is named here and decoded as the TIFF it is.
+TIFF_SUFFIXES: Final[tuple[str, ...]] = ('.tif', '.tiff', '.sti')
 RAW_CANDIDATE_SUFFIXES: Final[tuple[str, ...]] = (*RAW_SUFFIXES, *TIFF_SUFFIXES)
 
 

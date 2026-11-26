@@ -7,8 +7,6 @@
    * copied, with a way into the project. The library itself is not changed.
    */
   import { untrack } from 'svelte';
-  import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -26,8 +24,8 @@
     type SendCounts,
     type SendTarget,
   } from '$lib/library/sendToProject';
-  import { projectHref } from '$lib/projectPaths';
   import { projectsStore } from '$stores/projects.svelte';
+  import SendDone from './SendDone.svelte';
 
   interface Props {
     /** The selection, as the grid holds it: single photos and chosen months. */
@@ -174,11 +172,6 @@
             ? 'Fix what the message above says'
             : undefined,
   );
-
-  function openProject(slugOf: string): void {
-    onclose();
-    void goto(resolve(projectHref('/workspace', slugOf) as '/'));
-  }
 </script>
 
 <Modal
@@ -356,28 +349,13 @@
       </p>
     </div>
   {:else if phase.name === 'done'}
-    <div data-testid="send-done">
-      <p class="text-body text-fg-1 tabular-nums" role="status">
-        Sent {plural(phase.result.n_photos_copied, 'photo')}{includeItems
-          ? ` and ${plural(phase.result.n_items_copied, 'object')}`
-          : ''} to {targetName}.
-      </p>
-      {#if phase.result.n_left_out_by_rules > 0}
-        <p class="mt-1 text-meta text-warn-text">
-          {plural(phase.result.n_left_out_by_rules, 'photo')} left out by your rules.
-        </p>
-      {/if}
-    </div>
-    <div class="mt-4 flex justify-end gap-2">
-      <Button class="max-md:min-h-11" onclick={onclose}>Close</Button>
-      <Button
-        class="max-md:min-h-11"
-        variant="primary"
-        data-testid="send-open"
-        onclick={() => openProject(phase.name === 'done' ? phase.slug : '')}
-        >Open {targetName}</Button
-      >
-    </div>
+    <SendDone
+      result={phase.result}
+      {includeItems}
+      {targetName}
+      slug={phase.slug}
+      {onclose}
+    />
   {:else}
     <p class="text-meta text-danger-text" role="alert" data-testid="send-failed">
       {phase.message}

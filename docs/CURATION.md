@@ -107,7 +107,9 @@ ExifTool reads as a JPEG, PNG, GIF, BMP, WebP or HEIF (a Raspberry Pi `.raw`, a 
 JPEG) is that picture. A file ExifTool does not read as a
 camera RAW, or a RAW that carries no JPEG, is not made a photo: the run's failures name the file with the
 kind `not_a_raw` or `no_embedded_jpeg` and the reason, and a RAW stays an orphan file of the media pass.
-Erasing the photo erases the picture kept for it.
+So does a RAW whose JPEG, or a TIFF whose picture, no decoder of the engine can read (the kind
+`undecodable_picture`: some Leaf `.MOS` files carry a preview whose bytes were damaged when the file was
+written, so its Huffman tables are invalid). Erasing the photo erases the picture kept for it.
 
 ## Exclusion rules
 

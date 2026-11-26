@@ -67,6 +67,7 @@
   ],
   "tiff_suffixes": [
     ".tif",
-    ".tiff"
+    ".tiff",
+    ".sti"
   ]
 }

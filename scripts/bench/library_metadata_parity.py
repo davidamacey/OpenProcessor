@@ -13,7 +13,10 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
                A RAW with no JPEG inside is an orphan by design (its ingest names it
                ``no_embedded_jpeg``): it is reported apart as ``not_served_by_design``, never
                scored, and counts toward n only when ``--ingest-run`` (the saved ingest report) or
-               ``--run-id`` (the run status route) names it with that kind.
+               ``--run-id`` (the run status route) names it with that kind. A file whose picture the
+               engine cannot decode (``undecodable_picture``) is reported the same way only when
+               Pillow cannot decode that picture either (``library_picture_check.py``); a picture
+               Pillow reads stays a failure of the bar.
     tracks    on every video fixture that has a track: point count, first fix and last fix equal
                the ExifTool reference (``-j -n -G3:4 -ee3 -a``: every fix of every sample, thinned
                by the registered rule of one point per second and the last; coordinates within
@@ -108,14 +111,16 @@ from scripts.bench.library_parity_api import (
     SourceHosts,
     read_ingest_failures,
 )
+from scripts.bench.library_picture_check import verified_undecodable
 from scripts.validation.ch4_live_api import ApiError, LiveApi
 from src.domain.capture_metadata import local_datetime, parse_location
 from src.domain.raw_formats import RAW_SUFFIXES
+from src.services.curation.ingest_models import ERROR_KIND_UNDECODABLE_PICTURE
 from src.services.curation.raw_preview import NO_EMBEDDED_JPEG
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 logger = logging.getLogger('library_metadata_parity')
@@ -238,6 +243,23 @@ def run_exiftool(args: list[str], *, env_tz_utc: bool = False) -> str:
         raise ParityError(f'exiftool did not run: {exc}') from exc
     if proc.returncode not in {0, 1} or (proc.returncode == 1 and not proc.stdout.strip()):
         raise ParityError(f'exiftool exit {proc.returncode}: {proc.stderr.strip()[:300]}')
+    return proc.stdout
+
+
+def read_tag_bytes(path: Path, tag: str) -> bytes:
+    """The bytes of one binary tag (``Group:Tag``) of ``path`` as the reference ExifTool prints them
+    with ``-b``; raise :class:`ParityError` when it prints nothing."""
+    try:
+        proc = subprocess.run(  # nosec B603 B607  fixed argv, no shell
+            _runner.command(['-b', f'-{tag}', str(path)]),
+            capture_output=True,
+            timeout=EXIFTOOL_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ParityError(f'exiftool did not run: {exc}') from exc
+    if proc.returncode not in {0, 1} or not proc.stdout:
+        raise ParityError(f'exiftool gave no {tag} of {path}: {proc.stderr.decode()[:300]}')
     return proc.stdout
 
 
@@ -366,16 +388,32 @@ def has_no_picture_inside(row: dict[str, Any]) -> bool:
     )
 
 
-def refused_no_picture(failures: Sequence[dict[str, Any]]) -> frozenset[str]:
-    """The host paths of the files an ingest run refused with ``no_embedded_jpeg``, from its failure
-    list (``path``, ``error_kind``). A failure's path is the stack's (``/data/source/...``) with the
-    file's fingerprint after a unit separator; ``--exiftool-path-map`` turns it into the host path
-    the reference is keyed by."""
+def _failed_with(failures: Sequence[dict[str, Any]], kind: str) -> frozenset[str]:
+    """The host paths of the failures of ``kind`` (``path``, ``error_kind``). A failure's path is the
+    stack's (``/data/source/...``) with the file's fingerprint after a unit separator;
+    ``--exiftool-path-map`` turns it into the host path the reference is keyed by."""
     return frozenset(
         _runner.to_host(str(f['path']).split('\x1f', 1)[0])
         for f in failures
-        if f.get('error_kind') == NO_EMBEDDED_JPEG
+        if f.get('error_kind') == kind
     )
+
+
+def refused_no_picture(failures: Sequence[dict[str, Any]]) -> frozenset[str]:
+    """The host paths of the files an ingest run refused with ``no_embedded_jpeg``."""
+    return _failed_with(failures, NO_EMBEDDED_JPEG)
+
+
+def refused_undecodable(
+    failures: Sequence[dict[str, Any]],
+    reference: dict[str, dict[str, Any]],
+    read_tag: Callable[[Path, str], bytes] = read_tag_bytes,
+) -> frozenset[str]:
+    """The host paths of the files an ingest run refused with ``undecodable_picture`` that a second
+    decoder (Pillow) cannot read either (:mod:`scripts.bench.library_picture_check`). The product's
+    word alone does not make a refusal by design: a picture Pillow decodes stays a failure of the bar."""
+    named = sorted(_failed_with(failures, ERROR_KIND_UNDECODABLE_PICTURE))
+    return verified_undecodable([Path(p) for p in named], reference, read_tag)
 
 
 def compare_fields(
@@ -383,6 +421,7 @@ def compare_fields(
     served: dict[str, dict[str, Any]],
     root: Path,
     refused: frozenset[str] = frozenset(),
+    undecodable: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Field-by-field parity over every file the product is meant to serve; a present reference
     field with no served value fails. A lone camera RAW is served as a photo (made from the JPEG
@@ -394,7 +433,10 @@ def compare_fields(
     (:func:`refused_no_picture`), so a RAW the product silently lost is not a sample. A file in
     ``refused`` is by design whatever the reference's tags say (ExifTool can list a picture that is
     no JPEG); a file only the reference's tags predict has no picture is ``unverified``: not in the
-    sample, not scored."""
+    sample, not scored.
+
+    A file whose picture the engine cannot decode (``undecodable_picture``) is by design the same way
+    only in ``undecodable``, the host paths :func:`refused_undecodable` verified with a second decoder."""
     checked = Counter[str]()
     failed = Counter[str]()
     not_served = Counter[str]()
@@ -402,11 +444,12 @@ def compare_fields(
     served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
-    files = verified = 0
+    files = verified = verified_undecodable_files = 0
     unverified: list[str] = []
     for source, row in sorted(reference.items()):
         rel = Path(source).relative_to(root).as_posix()
-        is_refused = source in refused and rel not in served
+        is_undecodable = source in undecodable and rel not in served
+        is_refused = (source in refused and rel not in served) or is_undecodable
         no_picture = is_refused or has_no_picture_inside(row)
         if no_picture:
             by_design[Path(rel).suffix.lower() or '(none)'] += 1
@@ -416,6 +459,7 @@ def compare_fields(
         ref = reference_fields(row)
         files += 1
         verified += no_picture
+        verified_undecodable_files += is_undecodable
         if 'camera_model' in ref:
             models.add(f'{ref.get("camera_make", "")}|{ref["camera_model"]}')
         if no_picture:
@@ -438,7 +482,8 @@ def compare_fields(
         'files': files,
         'reference_files': files - verified + sum(by_design.values()),
         'not_served_by_design': dict(by_design),
-        'verified_no_embedded_jpeg': verified,
+        'verified_no_embedded_jpeg': verified - verified_undecodable_files,
+        'verified_undecodable': verified_undecodable_files,
         'unverified_no_picture': unverified[:50],
         'unverified_no_picture_total': len(unverified),
         'models': len(models),
@@ -874,8 +919,15 @@ def run(args: argparse.Namespace) -> int:
         ok = res['failed'] == 0 and not res['source_changes']
     elif args.mode == 'fields':
         root = args.root.resolve()
-        refused = refused_no_picture(ingest_failures(args))
-        res = compare_fields(reference_json(list_files(root, False)), _served(args), root, refused)
+        failures = ingest_failures(args)
+        reference = reference_json(list_files(root, False))
+        res = compare_fields(
+            reference,
+            _served(args),
+            root,
+            refused_no_picture(failures),
+            refused_undecodable(failures, reference),
+        )
         short = res['files'] < MIN_FILES or res['models'] < MIN_MODELS
         ok = res['parity'] >= FIELD_PARITY_BAR
     elif args.mode == 'tracks':

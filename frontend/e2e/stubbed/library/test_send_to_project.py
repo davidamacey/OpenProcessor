@@ -8,6 +8,7 @@ import re
 
 from collections_stub import PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from viewer_stub import serve_sends
@@ -86,7 +87,11 @@ def test_sending_follows_the_job_and_ends_with_what_was_copied(stub, page, app_u
         timeout=ACTION_TIMEOUT_MS,
     )
     assert len(sends.jobs) == 1
-    expect(dialog.get_by_test_id('send-open')).to_have_text('Open Street cars')
+    # the way into the workspace is a real link, inside the success message
+    link = done.get_by_test_id('send-open')
+    expect(link).to_have_text('Open Street cars')
+    expect(link).to_have_attribute('href', '/p/cars/workspace')
+    shot(page, 'send-done', widths=(1440, 430))
 
 
 def test_a_new_project_is_named_and_made_by_the_send(stub, page, app_url):

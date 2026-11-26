@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import PurePosixPath
+from typing import TypeGuard
 
 from src.clients import photo_path
 from src.clients.storage.roots import build_rooted_store
@@ -73,6 +74,11 @@ def _error(photo: PhotoFile, answer: photo_path.PhotoPathError) -> RawPreviewErr
     return RawPreviewError(UNAVAILABLE, text)
 
 
+def is_raw_candidate_file(photo: bytes | PhotoFile) -> TypeGuard[PhotoFile]:
+    """Whether ``photo`` is a file whose name may be a camera RAW's (bytes from a client never are)."""
+    return isinstance(photo, PhotoFile) and is_raw_candidate(photo.key)
+
+
 async def decode_input(photo: bytes | PhotoFile) -> bytes | PhotoFile:
     """What to hand the engine for ``photo``: the picture inside a camera RAW as bytes, else
     ``photo`` itself (bytes the client sent, or a file the engine reads by its key).
@@ -80,7 +86,7 @@ async def decode_input(photo: bytes | PhotoFile) -> bytes | PhotoFile:
     Raises:
         RawPreviewError: ``photo`` is a RAW candidate and gave no picture (see its ``kind``).
     """
-    if not isinstance(photo, PhotoFile) or not is_raw_candidate(photo.key):
+    if not is_raw_candidate_file(photo):
         return photo
     project = current_project_key()
     kept = await asyncio.to_thread(_read, raw_preview_key(project, photo.content.sha256))
