@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from src.db.repos.library_track_reads import PHOTOS_ALONG_MAX, photos_along, track_by_id
 from src.db.session import project_tx
 from src.domain.list_totals import Total
+from src.domain.neighbour_window import around
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import PhotoNeighbours
 from src.services.library import search, timeline
@@ -38,7 +39,8 @@ async def neighbours(
     q: NeighboursQuery,
     encoder: search.TextEncoder,
 ) -> PhotoNeighbours:
-    """The previous and next photo of ``image_id`` in ``q.context``, its position and the list's total.
+    """The ``q.reach`` photos before and after ``image_id`` in ``q.context``, its position and the
+    list's total.
 
     Raises:
         PhotoNotInLibraryError: the photo is not in the library (404).
@@ -49,7 +51,7 @@ async def neighbours(
     if name == SEARCH and not arg:
         return await search.search_neighbours(session, project_id, image_id, q, encoder)
     if name == TRACK:
-        return await track_neighbours(session, project_id, image_id, arg)
+        return await track_neighbours(session, project_id, image_id, arg, q.reach)
     return await timeline.neighbours(session, project_id, image_id, q)
 
 
@@ -62,10 +64,10 @@ def _track_uuid(track_id: str) -> uuid.UUID:
 
 
 async def track_neighbours(
-    session: AsyncSession, project_id: uuid.UUID, image_id: str, track_id: str
+    session: AsyncSession, project_id: uuid.UUID, image_id: str, track_id: str, reach: int
 ) -> PhotoNeighbours:
-    """The photos before and after ``image_id`` among those taken along the track, oldest first. A
-    photo taken elsewhere has no position and no neighbours.
+    """The ``reach`` photos before and after ``image_id`` among those taken along the track, oldest
+    first. A photo taken elsewhere has no position and no neighbours.
 
     Raises:
         PhotoNotInLibraryError: ``image_id`` is not an id of a photo (404).
@@ -91,13 +93,7 @@ async def track_neighbours(
     ids = [to_wire(r['image_id']) for r in along]
     total = Total(len(ids), capped=len(ids) >= PHOTOS_ALONG_MAX)
     if own not in ids:
-        return PhotoNeighbours(
-            previous_image_id=None, next_image_id=None, position=None, **total.as_wire()
-        )
+        return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
     at = ids.index(own)
-    return PhotoNeighbours(
-        previous_image_id=ids[at - 1] if at > 0 else None,
-        next_image_id=ids[at + 1] if at + 1 < len(ids) else None,
-        position=at,
-        **total.as_wire(),
-    )
+    before, after = around(ids, at, reach)
+    return PhotoNeighbours(before=before, after=after, position=at, **total.as_wire())

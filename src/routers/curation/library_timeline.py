@@ -3,8 +3,8 @@
 ``GET {L}/timeline/buckets`` gives the month (year, day) counts first, newest first and the photos
 with no date last; ``GET {L}/timeline/photos`` serves one bucket (a month, a year, a day or ``undated``) page by page;
 ``GET {L}/timeline/locate`` says in which bucket a date or a photo sits and at which index;
-``GET {L}/photos/{image_id}/neighbours`` gives the photo before and after one in the list it was
-opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, and the
+``GET {L}/photos/{image_id}/neighbours`` gives the photos before and after one (up to ``reach`` each
+way, one answer) in the list it was opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, and the
 ``{L}/smart_albums`` routes store, list, evaluate and preview saved rules; ``GET {L}/facets`` counts
 the photos each value of a field would leave. Every route needs a
 library project (409 ``project_not_library``) and the list routes take the library
@@ -144,8 +144,8 @@ async def get_photo_neighbours(
     image_id: str,
     q: Annotated[NeighboursQuery, Query()],
 ) -> PhotoNeighbours:
-    """The photo before and after this one in `context` (in `order`), its position and the
-    context's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does."""
+    """Up to `reach` photos before and after this one in `context` (in `order`), nearest first, in
+    one answer, with its position and the context's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does."""
     try:
         return await neighbours.neighbours(
             session,

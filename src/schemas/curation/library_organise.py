@@ -42,6 +42,7 @@ FacetField = Literal[
 MAX_SELECTION_IDS = 5_000
 MAX_PAGE = 500
 DEFAULT_PAGE = 200
+MAX_REACH = 25
 
 IMAGE_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6'
 PERSON_ID = '5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11'
@@ -595,20 +596,30 @@ class NeighboursQuery(LibraryFilter, SearchTerms):
         default='taken',
         description='The order of a `timeline` or `smart_album` list, as its grid sorts it.',
     )
+    reach: int = Field(
+        default=1,
+        ge=1,
+        le=MAX_REACH,
+        description='How many photos to return on each side of the photo (1: the previous and next).',
+    )
 
 
 class PhotoNeighbours(LibraryResponse):
     model_config = example(
-        previous_image_id=None,
-        next_image_id=IMAGE_ID,
+        before=[],
+        after=[IMAGE_ID],
         position=0,
         total=412,
         total_capped=False,
         total_unknown=False,
     )
 
-    previous_image_id: str | None
-    next_image_id: str | None
+    before: list[str] = Field(
+        description='Up to `reach` photo ids before the photo in the list, nearest first.'
+    )
+    after: list[str] = Field(
+        description='Up to `reach` photo ids after the photo in the list, nearest first.'
+    )
     position: int | None = Field(description='Null when the photo is not in this context.')
     total: int
     total_capped: bool = False

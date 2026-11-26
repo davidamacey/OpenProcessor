@@ -455,6 +455,7 @@ export interface NeighboursQuery {
   visibility: string;
   context: string;
   order: string;
+  reach: number;
 }
 
 export interface NewProject {
@@ -635,8 +636,8 @@ export interface PhotoFileWire {
 }
 
 export interface PhotoNeighbours {
-  previous_image_id: string | null;
-  next_image_id: string | null;
+  before: string[];
+  after: string[];
   position: number | null;
   total: number;
   total_capped: boolean;

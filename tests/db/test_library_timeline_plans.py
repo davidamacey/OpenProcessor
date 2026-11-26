@@ -72,18 +72,21 @@ def _page(
     return lambda p: _built(p, order, **f).statement(seg, after, limit)
 
 
-def _previous(p: Any) -> Statement:
-    built = _built(p)
-    seg, keyset = before_segments(built.sort, [JUNE, 10**12])[0]
-    sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
-    return sql, {**built.params, **keyset.params}
+REACH = 25  # the most photos the viewer's neighbours read asks for each side
 
 
-def _previous_added(p: Any) -> Statement:
-    built = _built(p, order='added')
-    seg, keyset = before_segments(built.sort, [10**12])[0]
-    sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
-    return sql, {**built.params, **keyset.params}
+def _before(order: str, values: list[Any], read: int = 0) -> Callable[[Any], Statement]:
+    """The ``REACH`` photos before the row holding ``values``: the ``read``-th segment read."""
+
+    def make(p: Any) -> Statement:
+        built = _built(p, order=order)
+        seg, keyset = before_segments(built.sort, values)[read]
+        sql = row_sql(
+            [*built.where, keyset.sql], built.sort, seg, reverse=True, limit_param='reach'
+        )
+        return sql, {**built.params, **keyset.params, 'reach': REACH}
+
+    return make
 
 
 def _position_added(p: Any) -> Statement:
@@ -177,10 +180,14 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('added', 'ix_photo_state_added', _page(order='added')),
     ('trashed', 'ix_photo_state_trashed', _page(order='trashed', visibility='trash')),
     ('selection walk', 'ix_photo_state_taken', _page(limit=1001, max_key=10**12)),
-    ('previous photo', 'ix_photo_state_taken', _previous),
+    ('photos before a dated one', 'ix_photo_state_taken', _before('taken', [JUNE, 10**12])),
+    ('photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, 10**12])),
+    ('dated photos before an undated one', 'ix_photo_state_taken', _before('taken', [None, 10**12], 1)),
+    ('photos after, one window', 'ix_photo_state_taken', _page(after=[JUNE, 10**12], limit=REACH)),
     ('locate in a month', 'ix_photo_state_taken', _locate),
     ('neighbour position', 'ix_photo_state_taken', _position),
-    ('previous photo, added order', 'ix_photo_state_added', _previous_added),
+    ('photos before, added order', 'ix_photo_state_added', _before('added', [10**12])),
+    ('photos after, added order, one window', 'ix_photo_state_added', _page(order='added', after=[10**12], limit=REACH)),
     ('neighbour position, added order', 'ix_photo_state_added', _position_added),
     ('favourite count', 'ix_photo_state_favourite', _count),
     ('grouped buckets', 'ix_photo_state_favourite', _grouped),
