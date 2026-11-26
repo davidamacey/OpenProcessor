@@ -22,12 +22,15 @@ use serde_json::{Value, json};
 use crate::photo_fingerprint::{Store, results};
 use crate::support::{Answer, Front, bounded, request, send, start_front_with};
 
+mod files;
+
 const PROJECT: i64 = 12;
 const OTHER_PROJECT: i64 = 13;
 
 /// A front over a local landing folder whose durable store is `bucket`.
 struct Bucketed {
     front: Front,
+    state: AppState,
     bucket: Arc<InMemory>,
     store: Store,
 }
@@ -49,6 +52,7 @@ impl Bucketed {
             start_front_with(store.settings.clone(), Some(photo_path::router(&state))).await;
         Self {
             front,
+            state,
             bucket,
             store,
         }
