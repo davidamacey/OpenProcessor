@@ -60,6 +60,13 @@ class LocalFsStore:
             if p.is_file() and not (p.name.startswith('.') and p.name.endswith('.tmp'))
         )
 
+    def list_folders(self, prefix: str) -> list[str]:
+        """The names of the real sub-folders of ``prefix`` (a symlink such as ``current`` is not one)."""
+        base = self.local_path(prefix)
+        if not base.is_dir():
+            return []
+        return sorted(p.name for p in base.iterdir() if p.is_dir() and not p.is_symlink())
+
     def delete_prefix(self, prefix: str) -> int:
         """Remove every file under ``prefix`` (any area, listed anywhere or not); return the count."""
         base = self.local_path(prefix)

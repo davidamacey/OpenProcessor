@@ -48,7 +48,7 @@ from src.services.curation.export_retention import (
     collect_export_pins,
     plan_export_prune,
 )
-from src.services.curation.export_support import export_path, exports_key
+from src.services.curation.export_support import export_store, exports_key
 
 
 if TYPE_CHECKING:
@@ -58,18 +58,18 @@ if TYPE_CHECKING:
 def _run_one_project(args: argparse.Namespace) -> int:
     """Prune exports for whatever project is currently bound.
     The pins come from the bound project's own training runs."""
-    export_root = export_path(exports_key())
+    exports = exports_key()
 
     pins = collect_export_pins()
-    plan = plan_export_prune(export_root, args.keep_last, pins)
+    plan = plan_export_prune(export_store().list_folders(exports), args.keep_last, pins)
 
     if not plan:
-        print(f'Nothing to prune under {export_root} (keep_last={args.keep_last}).')
+        print(f'Nothing to prune under {exports} (keep_last={args.keep_last}).')
         return 0
 
     print(f'{len(plan)} export dir(s) planned for removal (keep_last={args.keep_last}):')
-    for path in plan:
-        print(f'  {path}')
+    for name in plan:
+        print(f'  {name}')
 
     if not args.apply:
         print('Dry-run only. Pass --apply to remove.')

@@ -143,6 +143,12 @@ def scratch_root() -> Path:
     return Path(value)
 
 
+def scratch_exports_dir(project_key: int) -> Path:
+    """Where a project's export is built while the store is a bucket: ``<scratch root>/projects/
+    <project key>/exports``. A building place only; the finished export lives in the bucket."""
+    return scratch_root() / 'projects' / str(project_key) / 'exports'
+
+
 def store_bucket() -> str | None:
     """The bucket of an ``s3://`` ``OP_STORAGE_URL``; ``None`` with a local or unset store.
 

@@ -9,6 +9,7 @@ page. The narrowed single-class export lives in
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
@@ -27,6 +28,7 @@ from src.routers.curation._common import RegistryDep, logger, router
 from src.routers.curation._export_models import ExportYoloRequest
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
+from src.services.curation.export_current import ArtifactMissingError, current_artifact_key
 from src.services.curation.export_datasets import (
     MULTI_CLASS_DATASET_KIND,
     SINGLE_CLASS_DATASET_KIND,
@@ -36,7 +38,6 @@ from src.services.curation.export_datasets import (
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
 from src.services.curation.export_readiness import NothingToExportError, export_readiness_now
 from src.services.curation.export_source import DbExportSource
-from src.services.curation.export_support import export_path, exports_key
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
@@ -458,40 +459,28 @@ async def export_registry_artifact(artifact: str) -> Response:
 
     ``artifact`` is deliberately a plain ``str`` (not a ``Literal``) so an
     unknown value gets a clean 404 here rather than FastAPI's 422. The
-    whitelist check happens before any filesystem path is built, and the
-    resolved path is re-verified to be inside the real export directory as
-    defense-in-depth against a future whitelist-loosening mistake.
+    whitelist check happens before any key is built, and the key is built
+    only from the current export's folder name and that whitelisted name.
     """
     content_type = REGISTRY_ARTIFACT_CONTENT_TYPES.get(artifact)
     if content_type is None:
         raise HTTPException(status_code=404, detail=f'unknown export artifact: {artifact!r}')
 
     try:
-        folder = _resolve_current_export_dir()
+        key = await asyncio.to_thread(current_artifact_key, artifact)
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
             detail='no export available — run POST /curation/export/yolo first',
         ) from exc
-
-    candidate = (folder / artifact).resolve()
-    key = _artifact_key(folder, artifact)
-    if key is None or (folder not in candidate.parents and candidate != folder):
-        # Defense-in-depth: even though `artifact` came from a fixed
-        # whitelist above, never serve anything that resolves outside the
-        # export root.
-        raise HTTPException(status_code=404, detail=f'unknown export artifact: {artifact!r}')
-
-    if not candidate.is_file():
+    except ArtifactMissingError as exc:
         logger.warning(
-            'export_registry_artifact_missing',
-            artifact=artifact,
-            export_name=folder.name,
+            'export_registry_artifact_missing', artifact=artifact, export_name=exc.export_name
         )
         raise HTTPException(
             status_code=404,
             detail=f'export exists but is missing artifact: {artifact}',
-        )
+        ) from exc
 
     return store_response(
         StoredFile(
@@ -500,14 +489,3 @@ async def export_registry_artifact(artifact: str) -> Response:
             {'Cache-Control': 'no-store', 'Content-Disposition': content_disposition(artifact)},
         )
     )
-
-
-def _artifact_key(folder: Path, artifact: str) -> str | None:
-    """The store key of ``artifact`` in the export ``folder``, from the folder's place under the bound
-    project's exports; ``None`` for a folder that is not under them."""
-    exports = export_path(exports_key()).resolve()
-    try:
-        inside = folder.relative_to(exports)
-    except ValueError:
-        return None
-    return exports_key(*inside.parts, artifact)

@@ -39,6 +39,10 @@ class BlobStore(Protocol):
 
     def delete_prefix(self, prefix: str) -> int: ...
 
+    def list_folders(self, prefix: str) -> list[str]:
+        """The names of the immediate sub-folders of ``prefix`` (none when it holds no folder)."""
+        ...
+
     def local_path(self, key: str) -> Path: ...
 
     def reserve_path(self, key: str) -> Path:

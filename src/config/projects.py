@@ -150,11 +150,14 @@ def _is_store_export_path(resolved: Path) -> bool:
 
 def _export_root(slug: str, lock_key: int | None) -> Path:
     """The folder of a project's exports: in the store for a project with a key (and a local
-    store), else under the projects data root."""
+    store), the scratch folder where an export is built for a bucket store, else under the
+    projects data root."""
     if lock_key is not None:
-        from src.config.storage import storage_root_paths
+        from src.config.storage import scratch_exports_dir, storage_root_paths, store_is_bucket
         from src.domain.storage_keys import store_kind_key
 
+        if store_is_bucket():
+            return scratch_exports_dir(lock_key)
         store = storage_root_paths().store
         if store is not None:
             return store / store_kind_key(str(lock_key), 'exports').removeprefix('store/')
