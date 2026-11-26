@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING
 
 from fastapi import Response
 
-from src.config.storage import store_is_bucket
 from src.core.store_response import store_response
 from src.domain import accel_paths
-from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.domain.stored_file import StoredFile
 from src.routers.curation._range_send import SingleRangeFileResponse
+from src.services.library.job_scratch import in_bucket
 
 
 if TYPE_CHECKING:
@@ -58,7 +57,7 @@ def send_stored_file(
     Raises:
         ValueError: ``key`` is not a safe storage key (a redirect is only built for a key that is).
     """
-    by_key = path is None or (store_is_bucket() and parse_key(key).root == STORE_ROOT)
+    by_key = path is None or in_bucket(key)
     # FileResponse reads the file when it is sent, never in __init__: for a key it only builds the headers.
     streamed = SingleRangeFileResponse(
         key if path is None or by_key else path,
