@@ -7,6 +7,7 @@ table (and show which checks ran). ``POST /train/preflight`` returns the report;
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
@@ -16,6 +17,7 @@ from src.db.session import project_tx
 from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_cuda_visible_devices
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export_choice import resolve_export_choice
+from src.services.curation.export_fetch import readable_export
 from src.services.curation.export_readiness import (
     export_class_split_check,
     export_size_check,
@@ -422,7 +424,24 @@ async def _data_checks(
 
 
 async def run_preflight(spec: TrainJobSpec, session: AsyncSession) -> PreflightReport:
-    """Run every preflight check and return the bundled report."""
+    """Run every preflight check and return the bundled report.
+
+    With a bucket store the checks that read the export (manifest, class registry, label scan)
+    run on a labels-only copy in a scratch folder that is removed when the report is built, also
+    when a check raises. The run itself keeps the logical ``dataset_export_dir``.
+    """
+    async with readable_export(
+        spec.dataset_export_dir, owner=f'preflight-{uuid.uuid4().hex}', labels_only=True
+    ) as folder:
+        local = (
+            spec
+            if folder == spec.dataset_export_dir
+            else spec.model_copy(update={'dataset_export_dir': folder})
+        )
+        return await _run_checks(local, session)
+
+
+async def _run_checks(spec: TrainJobSpec, session: AsyncSession) -> PreflightReport:
     checks: list[PreflightCheck] = []
     if (missing := _dataset_export_check(spec)) is not None:
         checks.append(missing)

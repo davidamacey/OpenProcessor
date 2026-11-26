@@ -27,6 +27,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._promote_start_fake import install as install_start_fake
+from src.clients.storage.roots import RootedStore
+from src.domain.training_keys import run_prefix
+from src.services.training.jobs import store_registry_snapshot
 
 
 if TYPE_CHECKING:
@@ -87,22 +90,25 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
     # 1. The registry snapshot pinned at submit time (P1-12) — class_id=5
     #    was 'suv' when this job was submitted.
-    snapshot_path = tmp_path / f'{job_id}.registry_snapshot.json'
-    snapshot_path.write_text(
+    store = RootedStore({'store': tmp_path / 'store'})
+    monkeypatch.setattr('src.services.training.jobs.run_store', lambda: store)
+    monkeypatch.setattr('src.services.training.promote_gate.run_store', lambda: store)
+    snapshot_key = store_registry_snapshot(
+        run_prefix(1, job_id),
         json.dumps(
             {
                 'version': 1,
                 'updated_at': '2026-09-01T00:00:00Z',
                 'classes': [{'class_id': 5, 'class_name': 'suv', 'deprecated': False}],
             }
-        )
+        ),
     )
 
-    # 2. the stored spec carries the pin's location, as start_run would have stored it.
+    # 2. the stored spec carries the pin's store key, as start_run would have stored it.
     run_fakes.specs[job_id] = {
         'job_id': job_id,
         'dataset_export_dir': '/data/exports/x',
-        'registry_snapshot_path': str(snapshot_path),
+        'registry_snapshot_path': snapshot_key,
         'registry_sha': 'irrelevant-for-this-test',
     }
 
