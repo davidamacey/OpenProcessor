@@ -1,5 +1,6 @@
-"""Characterization of ``download_model`` flow: skip-if-present, source fallback, verification."""
+"""Characterization of ``download_model`` flow: skip-if-pinned, source fallback, checksum and ONNX checks."""
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -11,17 +12,21 @@ if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
 import download_paddleocr as dl
+from hub_pins import HubFilePin
+
+
+DOWNLOADED = b'x' * 2048
 
 
 @pytest.fixture
 def calls(monkeypatch, tmp_path):
     monkeypatch.setattr(dl, 'OUTPUT_DIR', tmp_path)
     log: dict[str, list] = {'download': [], 'verify': []}
-    state = {'verify': True}
+    state = {'verify': True, 'payload': DOWNLOADED}
 
     def fake_download(url, path, _name):
         log['download'].append(url)
-        path.write_bytes(b'x' * 2048)
+        path.write_bytes(state['payload'])
         return True
 
     def fake_verify(path):
@@ -34,49 +39,62 @@ def calls(monkeypatch, tmp_path):
     return log
 
 
-def _cfg(filename='m.onnx', urls=('http://a/m.onnx',), **extra):
-    return {'filename': filename, 'description': 'd', 'urls': list(urls), **extra}
+def _pin(data: bytes = DOWNLOADED, repo: str = 'a') -> HubFilePin:
+    return HubFilePin(repo, 'm.onnx', 'abc123', hashlib.sha256(data).hexdigest(), len(data))
 
 
-def test_existing_onnx_verified_is_skipped(calls, tmp_path):
-    (tmp_path / 'm.onnx').write_bytes(b'x' * 300_000)
+def _cfg(pins=None, **extra):
+    return {'filename': 'm.onnx', 'description': 'd', 'pins': pins or [_pin()], **extra}
+
+
+def test_existing_pinned_onnx_verified_is_skipped(calls, tmp_path):
+    (tmp_path / 'm.onnx').write_bytes(DOWNLOADED)
     assert dl.download_model('m', _cfg(size_mb=1)) is True
     assert calls['download'] == []
 
 
-def test_existing_dictionary_is_skipped(calls, tmp_path):
-    (tmp_path / 'd.txt').write_text('abc' * 100_000)
-    assert dl.download_model('d', _cfg('d.txt', size_mb=1)) is True
-    assert calls['download'] == []
+def test_existing_file_that_is_not_the_pin_is_downloaded_again(calls, tmp_path):
+    (tmp_path / 'm.onnx').write_bytes(b'an older unpinned download')
+    assert dl.download_model('m', _cfg(size_mb=1)) is True
+    assert calls['download'] == [_pin().url]
 
 
-def test_existing_without_size_mb_skipped_when_nonempty(calls, tmp_path):
-    (tmp_path / 'd.txt').write_text('abc' * 100_000)
-    assert dl.download_model('d', _cfg('d.txt')) is True
-    assert calls['download'] == []
+def test_existing_pinned_file_that_is_not_valid_onnx_is_downloaded_again(calls, tmp_path):
+    (tmp_path / 'm.onnx').write_bytes(DOWNLOADED)
+    calls['state']['verify'] = False
+    assert dl.download_model('m', _cfg(size_mb=1)) is False
+    assert calls['download'] == [_pin().url]
 
 
 def test_force_redownloads(calls, tmp_path):
-    (tmp_path / 'm.onnx').write_bytes(b'x' * 300_000)
+    (tmp_path / 'm.onnx').write_bytes(DOWNLOADED)
     assert dl.download_model('m', _cfg(), force=True) is True
-    assert calls['download'] == ['http://a/m.onnx']
+    assert calls['download'] == [_pin().url]
 
 
-def test_tar_source_skipped_then_next_used(calls):
-    cfg = _cfg(urls=('http://a/m.tar', 'http://b/m.onnx'))
+def test_the_download_url_names_the_pinned_commit(calls):
+    assert dl.download_model('m', _cfg()) is True
+    assert calls['download'] == ['https://huggingface.co/a/resolve/abc123/m.onnx']
+
+
+def test_a_download_with_the_wrong_checksum_is_refused_and_the_next_source_used(calls, tmp_path):
+    cfg = _cfg(pins=[_pin(b'other bytes', repo='a'), _pin(repo='b')])
     assert dl.download_model('m', cfg) is True
-    assert calls['download'] == ['http://b/m.onnx']
+    assert calls['download'] == [p.url for p in cfg['pins']]
+    assert (tmp_path / 'm.onnx').read_bytes() == DOWNLOADED
+    assert calls['verify'] == ['m.onnx']  # the refused download never reached the ONNX check
+
+
+def test_every_source_refused_leaves_no_file(calls, tmp_path):
+    calls['state']['payload'] = b'tampered'
+    assert dl.download_model('m', _cfg()) is False
+    assert not (tmp_path / 'm.onnx').exists()
+    assert calls['verify'] == []
 
 
 def test_failed_verification_falls_through_and_removes_file(calls, tmp_path):
     calls['state']['verify'] = False
-    cfg = _cfg(urls=('http://a/m.onnx', 'http://b/m.onnx'))
+    cfg = _cfg(pins=[_pin(repo='a'), _pin(repo='b')])
     assert dl.download_model('m', cfg) is False
-    assert calls['download'] == ['http://a/m.onnx', 'http://b/m.onnx']
+    assert calls['download'] == [p.url for p in cfg['pins']]
     assert not (tmp_path / 'm.onnx').exists()
-
-
-def test_dictionary_download_succeeds(calls, tmp_path):
-    (tmp_path / 'd.txt').unlink(missing_ok=True)
-    assert dl.download_model('d', _cfg('d.txt', urls=('http://a/d.txt',))) is True
-    assert calls['verify'] == []

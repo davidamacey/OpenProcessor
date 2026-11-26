@@ -40,7 +40,15 @@ if TYPE_CHECKING:
 log = logging.getLogger('segmenter')
 
 SAM3_REPO = 'facebook/sam3'
-"""The gated Hugging Face repo ``sam3.model_builder`` downloads the checkpoint from."""
+"""The gated Hugging Face repo the checkpoint comes from."""
+
+SAM3_CHECKPOINT = 'sam3.pt'
+"""The file of ``SAM3_REPO`` that ``build_sam3_image_model`` loads (3,450,062,241 bytes)."""
+
+SAM3_REVISION = '3c879f39826c281e95690f02c7821c4de09afae7'
+"""The commit of ``SAM3_REPO`` the checkpoint is fetched at (read from the hub on 26 Nov 2026), never
+``main``. The repo is gated, so the hub hides the file's SHA-256 from a client without access; the
+commit fixes the content, and a shared cache holding it serves ``HF_HUB_OFFLINE=1``."""
 
 
 class CredentialError(RuntimeError):
@@ -217,6 +225,7 @@ def load_one_instance(device: str) -> tuple[Any, Any]:
         ``(model, processor)``. Callers that only need the processor can
         discard the model reference — the processor holds it.
     """
+    from huggingface_hub import hf_hub_download
     from sam3.model.sam3_image_processor import Sam3Processor
     from sam3.model_builder import build_sam3_image_model
 
@@ -230,7 +239,17 @@ def load_one_instance(device: str) -> tuple[Any, Any]:
     )
     t0 = time.perf_counter()
     try:
-        model = build_sam3_image_model(compile=use_compile, enable_segmentation=enable_masks)
+        # The builder's own download follows main; handing it the pinned file is its documented
+        # ``checkpoint_path`` argument.
+        checkpoint = hf_hub_download(
+            repo_id=SAM3_REPO, filename=SAM3_CHECKPOINT, revision=SAM3_REVISION
+        )
+        model = build_sam3_image_model(
+            checkpoint_path=checkpoint,
+            load_from_HF=False,
+            compile=use_compile,
+            enable_segmentation=enable_masks,
+        )
     except Exception as exc:
         if _refused_by_hub(exc):
             raise CredentialError(_credential_message()) from None

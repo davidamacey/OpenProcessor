@@ -1,0 +1,9 @@
+tests/test_pe_download_weights.py::TestVerify::test_matching_file_passes	python: tests/test_hub_pins.py::TestVerify::test_matching_file_passes
+tests/test_pe_download_weights.py::TestVerify::test_sha_mismatch_raises	python: tests/test_hub_pins.py::TestVerify::test_sha_mismatch_raises
+tests/test_pe_download_weights.py::TestVerify::test_truncated_file_fails_fast_on_size	python: tests/test_hub_pins.py::TestVerify::test_truncated_file_fails_fast_on_size
+tests/test_pe_download_weights.py::TestVerify::test_streaming_hash_matches_hashlib	python: tests/test_hub_pins.py::TestVerify::test_streaming_hash_matches_hashlib
+tests/test_download_paddleocr_flow.py::test_existing_onnx_verified_is_skipped	python: tests/test_download_paddleocr_flow.py::test_existing_pinned_onnx_verified_is_skipped
+tests/test_download_paddleocr_flow.py::test_existing_dictionary_is_skipped	gone: no PP-OCR model is a dictionary download (the dictionary is committed to git), so the dictionary branches of download_paddleocr.py are deleted (lane FX-PIN)
+tests/test_download_paddleocr_flow.py::test_existing_without_size_mb_skipped_when_nonempty	gone: an existing file is reused only when it matches a pinned sha256, not by size or non-emptiness (lane FX-PIN; test_existing_file_that_is_not_the_pin_is_downloaded_again)
+tests/test_download_paddleocr_flow.py::test_tar_source_skipped_then_next_used	gone: a source is a pinned .onnx file of a Hub repo, so the .tar skip is deleted (lane FX-PIN)
+tests/test_download_paddleocr_flow.py::test_dictionary_download_succeeds	gone: no PP-OCR model is a dictionary download (the dictionary is committed to git), so the dictionary branches of download_paddleocr.py are deleted (lane FX-PIN)

@@ -5,10 +5,10 @@ Download PP-OCRv6 models for text detection and recognition.
 Models:
 - PP-OCRv6 small detection: ~10MB
 - PP-OCRv6 small recognition: ~21MB
-- Character dictionaries for Chinese/English
 
 Sources:
-- PaddlePaddle ONNX repos on Hugging Face (PP-OCRv6_small_det_onnx, PP-OCRv6_small_rec_onnx)
+- PaddlePaddle ONNX repos on Hugging Face (PP-OCRv6_small_det_onnx, PP-OCRv6_small_rec_onnx), each
+  pinned to a commit and checked against the file's SHA-256 (``hub_pins.py``)
 
 Usage:
     # From api container:
@@ -25,6 +25,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import urlretrieve
 
+from hub_pins import ChecksumMismatchError, HubFilePin, matches_any, verify_file
+
 
 # =============================================================================
 # Model Configuration
@@ -38,8 +40,14 @@ from urllib.request import urlretrieve
 MODELS: dict[str, dict[str, Any]] = {
     # Input: [B, 3, H, W], dynamic H and W. Output: text probability map.
     'ppocrv6_det_small': {
-        'urls': [
-            'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/main/inference.onnx',
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_small_det_onnx',
+                filename='inference.onnx',
+                revision='28fe5895c24fd108c19eb3e8479f4ab385fbfc62',
+                sha256='d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e',
+                size_bytes=9_880_512,
+            ),
         ],
         'filename': 'ppocrv6_det_small.onnx',
         'size_mb': 10,
@@ -50,8 +58,14 @@ MODELS: dict[str, dict[str, Any]] = {
     },
     # Input: [B, 3, 48, W], dynamic W. Output: [B, T, 18710] (18708 dictionary + blank + space).
     'ppocrv6_rec_small': {
-        'urls': [
-            'https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx',
+        'pins': [
+            HubFilePin(
+                repo_id='PaddlePaddle/PP-OCRv6_small_rec_onnx',
+                filename='inference.onnx',
+                revision='b8f84f0b80c529de40b4fbb3544b84fa7233a513',
+                sha256='5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634',
+                size_bytes=21_159_378,
+            ),
         ],
         'filename': 'ppocrv6_rec_small.onnx',
         'size_mb': 21,
@@ -171,49 +185,32 @@ def _print_model_banner(model_id: str, config: dict, output_path: Path) -> None:
 
 
 def _existing_file_is_usable(output_path: Path, config: dict) -> bool:
-    """True when a previously downloaded file can stand in for a fresh download."""
-    actual_size = get_file_size_mb(output_path)
-
-    if 'size_mb' in config:
-        expected_size = config['size_mb']
-        # Allow 50% tolerance for size (ONNX sizes vary)
-        if abs(actual_size - expected_size) / expected_size < 0.5 or actual_size > 0.1:
-            print(f'  Already exists: {actual_size:.2f} MB')
-            if output_path.suffix == '.onnx':
-                if verify_onnx_model(output_path):
-                    print('  Skipping download (use --force to re-download)')
-                    return True
-            else:
-                # For dictionaries, just check file exists
-                print('  Skipping download (use --force to re-download)')
-                return True
-    # Dictionary file
-    elif actual_size > 0:
-        print(f'  Already exists: {actual_size:.2f} MB')
+    """True when a previously downloaded file is the pinned file and a valid ONNX graph."""
+    if not matches_any(output_path, config['pins']):
+        print('  Existing file is not the pinned file, re-downloading...')
+        return False
+    print(f'  Already exists and is the pinned file: {get_file_size_mb(output_path):.2f} MB')
+    if verify_onnx_model(output_path):
         print('  Skipping download (use --force to re-download)')
         return True
     return False
 
 
-def _fetch_from_source(url: str, output_path: Path, config: dict) -> bool:
-    """Download one source and validate it; False means try the next source."""
-    if not download_with_progress(url, output_path, config.get('filename', '')):
+def _fetch_from_source(pin: HubFilePin, output_path: Path, config: dict) -> bool:
+    """Download one pinned source and validate it; False means try the next source."""
+    if not download_with_progress(pin.url, output_path, config['filename']):
         return False
-    actual_size = get_file_size_mb(output_path)
-    print(f'  Downloaded: {actual_size:.2f} MB')
-
-    if output_path.suffix == '.onnx':
-        if verify_onnx_model(output_path):
-            return True
-        print('  Model verification failed, trying next source...')
+    print(f'  Downloaded: {get_file_size_mb(output_path):.2f} MB')
+    try:
+        verify_file(output_path, pin)
+    except ChecksumMismatchError as exc:
+        print(f'  Refused: {exc}')
         output_path.unlink(missing_ok=True)
-    # Dictionary file - just check it's not empty
-    elif actual_size > 0:
-        # Count lines for dictionary
-        with Path(output_path).open(encoding='utf-8') as f:
-            lines = len(f.readlines())
-        print(f'  Dictionary: {lines} characters')
+        return False
+    if verify_onnx_model(output_path):
         return True
+    print('  Model verification failed, trying next source...')
+    output_path.unlink(missing_ok=True)
     return False
 
 
@@ -225,15 +222,9 @@ def download_model(model_id: str, config: dict, force: bool = False) -> bool:
     if output_path.exists() and not force and _existing_file_is_usable(output_path, config):
         return True
 
-    for i, url in enumerate(config['urls']):
-        print(f'\n  Trying source {i + 1}/{len(config["urls"])}...')
-
-        # Handle tar files (need extraction)
-        if url.endswith('.tar'):
-            print('  Note: .tar format not supported, trying next source...')
-            continue
-
-        if _fetch_from_source(url, output_path, config):
+    for i, pin in enumerate(config['pins']):
+        print(f'\n  Trying source {i + 1}/{len(config["pins"])}...')
+        if _fetch_from_source(pin, output_path, config):
             return True
 
     print(f'\n  Failed to download {model_id} from all sources')

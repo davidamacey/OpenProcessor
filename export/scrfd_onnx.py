@@ -7,7 +7,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scrfd_constants import ALL_OUTPUT_NAMES, DOWNLOAD_URLS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
+from hub_pins import ChecksumMismatchError, matches_any, verify_file
+from scrfd_constants import ALL_OUTPUT_NAMES, DOWNLOAD_PINS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
 
 
 if TYPE_CHECKING:
@@ -18,32 +19,34 @@ logger = logging.getLogger(__name__)
 
 
 def download_onnx(output_path: Path, force: bool = False) -> bool:
-    """Download SCRFD ONNX model from HuggingFace."""
+    """Download the pinned SCRFD ONNX model from HuggingFace; a file that is not the pin is refused."""
     from urllib.error import HTTPError, URLError
     from urllib.request import urlretrieve
 
     if output_path.exists() and not force:
-        size_mb = output_path.stat().st_size / (1024 * 1024)
-        if 15 < size_mb < 20:  # Expected ~17MB
-            logger.info(f'ONNX already exists: {output_path} ({size_mb:.1f} MB)')
+        if matches_any(output_path, DOWNLOAD_PINS):
+            logger.info(f'ONNX already exists and is the pinned file: {output_path}')
             return True
-        logger.info(f'Existing file wrong size ({size_mb:.1f} MB), re-downloading')
+        logger.info(f'Existing file is not the pinned SCRFD model: {output_path}, re-downloading')
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    for i, url in enumerate(DOWNLOAD_URLS):
-        logger.info(f'Downloading from source {i + 1}/{len(DOWNLOAD_URLS)}...')
-        logger.info(f'  URL: {url[:80]}...')
+    for i, pin in enumerate(DOWNLOAD_PINS):
+        logger.info(f'Downloading from source {i + 1}/{len(DOWNLOAD_PINS)}...')
+        logger.info(f'  URL: {pin.url}')
         try:
             start = time.time()
-            urlretrieve(url, output_path)  # nosec B310  URL comes from the hardcoded DOWNLOAD_URLS list
+            urlretrieve(pin.url, output_path)  # nosec B310  URL comes from the pinned DOWNLOAD_PINS list
             elapsed = time.time() - start
             size_mb = output_path.stat().st_size / (1024 * 1024)
             logger.info(f'  Downloaded: {size_mb:.1f} MB in {elapsed:.1f}s')
+            verify_file(output_path, pin)
             return True
         except (URLError, HTTPError) as e:
             logger.warning(f'  Failed: {e}')
-            continue
+        except ChecksumMismatchError as e:
+            logger.warning(f'  Refused: {e}')
+            output_path.unlink(missing_ok=True)
 
     logger.error('Failed to download from all sources')
     return False

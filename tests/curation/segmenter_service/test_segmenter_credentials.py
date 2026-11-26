@@ -27,11 +27,16 @@ class _GatedRepoError(Exception):
 
 @pytest.fixture
 def fake_sam3(monkeypatch: pytest.MonkeyPatch) -> list[Exception]:
-    """Install a ``sam3`` whose model builder raises what the test appends to the returned list."""
+    """Install a ``sam3`` whose model builder raises what the test appends to the returned list.
+
+    The checkpoint download is faked too (it answers a path), so no test reaches the hub.
+    """
     failures: list[Exception] = []
 
     def build_sam3_image_model(**_kwargs: Any) -> Any:
         raise failures[0]
+
+    monkeypatch.setattr('huggingface_hub.hf_hub_download', lambda **_kwargs: '/cache/sam3.pt')
 
     builder = types.ModuleType('sam3.model_builder')
     builder.build_sam3_image_model = build_sam3_image_model  # type: ignore[attr-defined]
