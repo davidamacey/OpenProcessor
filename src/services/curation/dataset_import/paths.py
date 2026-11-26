@@ -18,16 +18,23 @@ one place that decides what a dataset may reach:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.config.projects import is_project_export_path
-from src.services.curation.export_support import ExportNotFoundError, resolve_export
+from src.config.storage import store_is_bucket
+from src.services.curation.export_fetch import downloaded_export
+from src.services.curation.export_support import ExportNotFoundError, exports_key, resolve_export
 from src.services.projects.registry import get_project_registry
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from src.schemas.curation.exports import ExportSourceRef
     from src.services.curation.dataset_import.options import DatasetSource
 
 
@@ -72,10 +79,62 @@ def source_root(source: DatasetSource) -> Path:
     if source.export is None:
         assert source.path is not None  # nosec B101 - DatasetSource requires one of the two
         return Path(source.path)
-    owner = get_project_registry().get(source.export.project)
+    return resolve_export(source.export, project_key=_owner_key(source.export, source))
+
+
+def _owner_key(ref: ExportSourceRef, source: DatasetSource) -> int:
+    owner = get_project_registry().get(ref.project)
     if owner is None or owner.status not in {'active', 'archived'} or owner.lock_key is None:
         raise ExportNotFoundError(source_label(source))
-    return resolve_export(source.export, project_key=owner.lock_key)
+    return owner.lock_key
+
+
+def source_store_key(source: DatasetSource) -> str | None:
+    """The store key of the export a source names, when the store is a bucket; ``None`` for a typed
+    path and for a folder store (an export there is a folder). Builds the key only: whether the
+    export exists is :func:`source_root`'s answer."""
+    if source.export is None or not store_is_bucket():
+        return None
+    ref = source.export
+    names = (ref.export_name,) if ref.profile_name is None else (ref.profile_name, ref.export_name)
+    return exports_key(*names, project_key=_owner_key(ref, source))
+
+
+@asynccontextmanager
+async def local_source(source: DatasetSource, *, owner: str) -> AsyncIterator[Path | None]:
+    """The local copy of the dataset ``source`` for the block; ``None`` when it needs none.
+
+    Only an export of a bucket is copied: the whole export is downloaded into the scratch folder
+    named ``owner`` (a job owns its folder, a preview its own) after a free-space check, and the
+    folder is removed when the block ends, whatever way it ends. A typed path and a folder store's
+    export are read in place.
+
+    Raises:
+        ExportNotFoundError: the project or the export is not there.
+        ScratchSpaceError: the scratch volume lacks the room for the export.
+    """
+    key = source_store_key(source)
+    if key is None:
+        yield None
+        return
+    await asyncio.to_thread(source_root, source)
+    async with downloaded_export(key, owner=owner) as folder:
+        yield folder
+
+
+def allow_under(guard: PathGuard, folder: Path) -> PathGuard:
+    """``guard``, widened to also accept a path that, symlinks resolved, lies under ``folder`` (the
+    scratch folder this run downloaded a dataset into)."""
+    base = folder.resolve()
+
+    def widened(path: Path) -> bool:
+        try:
+            path.resolve().relative_to(base)
+        except (OSError, RuntimeError, ValueError):
+            return guard(path)
+        return True
+
+    return widened
 
 
 def source_label(source: DatasetSource) -> str:
@@ -118,8 +177,11 @@ def dataset_path_guard(*extra_roots: Path | None) -> PathGuard:
 __all__ = [
     'DatasetPathNotAllowedError',
     'PathGuard',
+    'allow_under',
     'dataset_path_guard',
+    'local_source',
     'resolve_ref',
     'source_label',
     'source_root',
+    'source_store_key',
 ]

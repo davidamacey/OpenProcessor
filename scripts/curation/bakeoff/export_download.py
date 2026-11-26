@@ -14,7 +14,7 @@ from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.clients.storage.roots import build_rooted_store
-from src.clients.storage.scratch import ScratchFolder, require_free_space
+from src.clients.storage.scratch import ScratchFolder, download_tree
 from src.config.storage import storage_root_paths
 
 
@@ -47,8 +47,7 @@ def local_exports(
         def local(key: str) -> str:
             if key not in folders:
                 scratch = stack.enter_context(ScratchFolder(f'bakeoff-{job_id}-{len(folders)}'))
-                require_free_space(scratch.path, store.tree_size(key))
-                store.fetch_tree(key, scratch.path)
+                download_tree(store, key, scratch.path)
                 folders[key] = scratch.path
             return str(folders[key])
 

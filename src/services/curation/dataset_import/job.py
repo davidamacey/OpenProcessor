@@ -23,7 +23,7 @@ from src.services.curation.dataset_import.holdout_record import (
     persist_import_freeze,
 )
 from src.services.curation.dataset_import.options import DatasetImportRequest
-from src.services.curation.dataset_import.paths import dataset_path_guard
+from src.services.curation.dataset_import.paths import dataset_path_guard, local_source
 from src.services.curation.dataset_import.prepare import (
     mapping_to_dict,
     materialize_created_classes,
@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from src.clients.pe_encoder import PEEncoder
     from src.clients.triton_pool_core import AsyncTritonPool
+    from src.services.curation.dataset_import.scan import ScanEntry
     from src.tasks.runtime.context import JobContext
 
 
@@ -124,13 +125,28 @@ async def _load(ctx: JobContext) -> rows.ImportRecord:
 
 async def run_import(ctx: JobContext, runtime: IngestRuntime) -> Any:
     record = await _load(ctx)
-    cfg = get_curation_config()
     request = DatasetImportRequest(**record.request)
-    entries = await rescan(
-        request,
-        record.scan.get('source_sha'),
-        path_guard=dataset_path_guard(cfg.export_root),
-    )
+    # An export of a bucket is downloaded into this job's own scratch folder for the whole run (the
+    # images are read from it) and removed when the run ends: finished, failed or cancelled.
+    async with local_source(request.source, owner=f'import-{ctx.job_id}') as local:
+        entries = await rescan(
+            request,
+            record.scan.get('source_sha'),
+            path_guard=dataset_path_guard(get_curation_config().export_root),
+            local=local,
+        )
+        return await _import_entries(ctx, runtime, record, request, entries, local)
+
+
+async def _import_entries(
+    ctx: JobContext,
+    runtime: IngestRuntime,
+    record: rows.ImportRecord,
+    request: DatasetImportRequest,
+    entries: list[ScanEntry],
+    local: Path | None,
+) -> Any:
+    cfg = get_curation_config()
     resolved, profile, parents = load_pinned(record.mapping)
     # a start that died after creating some classes but before recording them
     await materialize_created_classes(resolved, get_class_registry())
@@ -150,7 +166,7 @@ async def run_import(ctx: JobContext, runtime: IngestRuntime) -> Any:
         parents=parents,
         source_sha=str(record.scan['source_sha']),
         source_format=str(record.scan.get('source_format', '')),
-        source_root=Path(str(record.scan.get('source_root', ''))),
+        source_root=local or Path(str(record.scan.get('source_root', ''))),
         service=service,
         upload_root=Path(cfg.upload_root),
         export_root=Path(cfg.export_root) if cfg.export_root else None,

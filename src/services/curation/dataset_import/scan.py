@@ -16,7 +16,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError, source_root
+from src.services.curation.dataset_import.paths import (
+    DatasetPathNotAllowedError,
+    allow_under,
+    source_root,
+)
 
 
 if TYPE_CHECKING:
@@ -235,12 +239,16 @@ def _scan_path_reader(
 
 
 def _scan_once(
-    source: DatasetSource, path_guard: PathGuard, missing_label: str, sizes: ImageSizes
+    source: DatasetSource,
+    path_guard: PathGuard,
+    missing_label: str,
+    sizes: ImageSizes,
+    local: Path | None,
 ) -> DatasetScan:
     from src.services.curation.dataset_import.coco import scan_coco
     from src.services.curation.dataset_import.yolo import scan_yolo
 
-    root = source_root(source)
+    root = local or source_root(source)
     if not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     fmt: DatasetFormat = source.format if source.format != 'auto' else _auto_format(source, root)
@@ -296,9 +304,14 @@ async def scan_dataset(
     *,
     path_guard: PathGuard,
     missing_label: str = 'unlabeled',
+    local: Path | None = None,
 ) -> DatasetScan:
     """Scan ``source`` (YOLO, COCO, Pascal VOC, Open Images, CVAT, Label Studio,
     KITTI, CreateML, LabelMe or an OpenProcessor export) into a :class:`DatasetScan`.
+
+    ``local`` is the folder an export of a bucket was downloaded into
+    (:func:`~src.services.curation.dataset_import.paths.local_source`); it is read instead of
+    the folder ``source`` names, and ``path_guard`` accepts what lies under it.
 
     Raises :class:`DatasetPathNotAllowedError` when the root (or an explicit
     COCO annotation/images path) fails ``path_guard``, and
@@ -311,11 +324,13 @@ async def scan_dataset(
     from src.services.curation.dataset_import.native_common import ImageSizes
 
     sizes = ImageSizes()
-    scan = await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes)
+    if local is not None:
+        path_guard = allow_under(path_guard, local)
+    scan = await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes, local)
     if not sizes.wanted:
         return scan
     await _fill_sizes(sizes)
-    return await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes)
+    return await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes, local)
 
 
 def _auto_format(source: DatasetSource, root: Path) -> DatasetFormat:
