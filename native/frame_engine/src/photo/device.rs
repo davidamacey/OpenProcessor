@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::{CallError, CancelToken, JobError, JobHandle, OutputTensor, SliceError};
+use gpu_frame::{CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError};
 use tokio::time::Instant;
 
 use crate::branches::InputSpec;
@@ -185,6 +185,13 @@ pub trait Device: Send + Sync + 'static {
         bytes: usize,
         wait: Duration,
     ) -> impl Future<Output = Result<Self::Input, SliceError>> + Send;
+
+    /// A slice of the registered region when a block holds it now, never waiting.
+    ///
+    /// # Errors
+    ///
+    /// The region has no block for it now or is smaller than it, with what the region held then.
+    fn slice_now(&self, bytes: usize) -> Result<Self::Input, Refused>;
 
     /// Decodes on a lane and writes the round-1 inputs.
     ///

@@ -130,6 +130,17 @@ async def view(
     return _present(row)
 
 
+async def view_of_video(
+    session: AsyncSession, project: uuid.UUID, video_id: uuid.UUID, mode: str
+) -> PlayableView | None:
+    """:func:`view` of the video ``video_id`` names, in the same statement that finds the video;
+    ``None`` when the library holds no such video."""
+    found = await repo.view_by_video_id(
+        session, project, video_id, mode, grace_s=PLAYABLE_START_GRACE_S
+    )
+    return None if found is None else _present(found[1])
+
+
 async def record_play(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
     """Record a play (``last_played_at`` only), so the cache keeps what is being watched."""
     return await repo.mark_played(session, project, video_key, mode)

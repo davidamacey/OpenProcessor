@@ -67,6 +67,7 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    report_ingest_failures,
     wait_job,
     write_exif_time,
 )
@@ -117,9 +118,13 @@ def list_sources(coco: Path, utility: Path) -> list[dict[str, Any]]:
     return photos + [{'file': p, 'set': 'utility'} for p in utility_paths(utility)]
 
 
-def ingest_sources(api: Api, photos: list[dict[str, Any]], roots: dict[str, str]) -> None:
+def ingest_sources(
+    api: Api, photos: list[dict[str, Any]], roots: dict[str, str]
+) -> list[dict[str, str]]:
+    failed: list[dict[str, str]] = []
     for name, root in roots.items():
-        ingest(api, [p for p in photos if p['set'] == name], root, SOURCE)
+        failed += ingest(api, [p for p in photos if p['set'] == name], root, SOURCE)
+    return failed
 
 
 def local_path(p: dict[str, Any], roots: dict[str, Path]) -> Path:
@@ -433,7 +438,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     args.work.mkdir(parents=True, exist_ok=True)
     if args.ingest:
         photos = list_sources(args.coco, args.utility)
-        ingest_sources(
+        failed = ingest_sources(
             client,
             photos,
             {
@@ -441,19 +446,20 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
                 'utility': args.utility_api_root or str(args.utility),
             },
         )
-        (args.work / 'library.json').write_text(json.dumps({'photos': photos}))
-        print(json.dumps({'photos': len(photos)}))
-        return 0
+        stored = [p for p in photos if p.get('image_id')]
+        (args.work / 'library.json').write_text(json.dumps({'photos': stored}))
+        print(json.dumps({'photos': len(stored), 'failed': len(failed)}))
+        return report_ingest_failures(failed, len(photos))
     if args.groups:
         library = json.loads((args.work / 'library.json').read_text())['photos']
         groups = make_groups(client, library, roots, args.work)
         flat = [ph for g in groups for ph in g['photos']]
-        ingest(client, flat, args.groups_api_root or str(args.work / 'groups'), SOURCE)
+        failed = ingest(client, flat, args.groups_api_root or str(args.work / 'groups'), SOURCE)
         job = client.post('/library/events/rebuild', {'scope': 'full'})
         wait_job(client, job['id'], JOB_TIMEOUT_SECONDS)
         (args.work / 'groups.json').write_text(json.dumps(groups))
-        print(json.dumps({'groups': len(groups), 'photos': len(flat)}))
-        return 0
+        print(json.dumps({'groups': len(groups), 'photos': len(flat), 'failed': len(failed)}))
+        return report_ingest_failures(failed, len(flat))
     rows, code = run_score(client, args.work, roots, args.verdicts)
     print_rows(rows)
     return code

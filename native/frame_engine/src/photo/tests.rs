@@ -797,6 +797,8 @@ mod late_round;
 mod quality;
 #[path = "region_tests.rs"]
 mod region;
+#[path = "tests_region_fit.rs"]
+mod region_fit;
 #[path = "tests_sources.rs"]
 mod sources;
 #[path = "text_tests.rs"]

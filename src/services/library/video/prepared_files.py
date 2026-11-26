@@ -18,7 +18,6 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import library_video_reads as reads
 from src.db.session import project_tx
 from src.domain import video_keys
 from src.services.library.job_scratch import in_bucket
@@ -51,10 +50,7 @@ async def _view(
     mode: str,
 ) -> lifecycle.PlayableView | None:
     async with session_factory() as session, project_tx(session, project):
-        video = await reads.video_by_id(session, project, video_id)
-        if video is None:
-            return None
-        return await lifecycle.view(session, project, video['video_key'], mode)
+        return await lifecycle.view_of_video(session, project, video_id, mode)
 
 
 async def _answer(key: str, *, retry: bool = False) -> PreparedFile:

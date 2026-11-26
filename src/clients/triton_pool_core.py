@@ -24,9 +24,9 @@ from typing import Any
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_residency import ensure_loaded
+from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, ensure_loaded
 from src.clients.triton_router import NoServerError, TritonRouter
-from src.utils.retry import is_retryable_error
+from src.utils.retry import RetryExhaustedError, is_retryable_error
 
 
 logger = logging.getLogger(__name__)
@@ -337,8 +337,17 @@ class AsyncTritonPool:
     ) -> Any:
         await ensure_loaded(self._channels(server_url)[0], model_name)
 
-        # Acquire semaphore (backpressure)
-        await semaphore.acquire()
+        # Backpressure, bounded: a call that finds no free slot within its own timeout fails like
+        # an exhausted retry (503) instead of waiting behind the others without limit.
+        try:
+            async with asyncio.timeout(timeout):
+                await semaphore.acquire()
+        except TimeoutError as exc:
+            msg = (
+                f'stage=triton_pool cause=semaphore waited_s={timeout:.1f} '
+                f'all {self.max_concurrent} call slots are busy'
+            )
+            raise RetryExhaustedError(msg) from exc
 
         # Track active requests
         self._stats.active_requests += 1
@@ -462,14 +471,18 @@ class AsyncTritonPool:
             logger.error(f'Health check failed: {e}')
             return False
 
-    async def is_model_ready(self, model_name: str) -> bool:
+    async def is_model_ready(
+        self, model_name: str, *, client_timeout: float = READY_TIMEOUT_S
+    ) -> bool:
         """Is ``model_name`` READY on the server -- ``False`` on any error
-        (not initialized, unreachable, unknown model) rather than raising,
-        so a startup gate can treat "can't tell" the same as "not ready"."""
+        (not initialized, unreachable, unknown model, no answer within ``client_timeout``) rather
+        than raising, so a startup gate can treat "can't tell" the same as "not ready"."""
         if not self._initialized:
             return False
         try:
-            return bool(await self._first_server().is_model_ready(model_name))
+            return bool(
+                await self._first_server().is_model_ready(model_name, client_timeout=client_timeout)
+            )
         except (InferenceServerException, OSError) as e:
             logger.warning(f'is_model_ready({model_name!r}) failed: {e}')
             return False
@@ -496,11 +509,12 @@ class AsyncTritonPool:
             await clients[channel % len(clients)].is_model_ready(model_name, client_timeout=timeout)
         )
 
-    async def load_model(self, model_name: str) -> None:
-        """Ask the server (explicit model control) to load ``model_name``; raises on failure."""
+    async def load_model(self, model_name: str, *, client_timeout: float = LOAD_TIMEOUT_S) -> None:
+        """Ask the server (explicit model control) to load ``model_name``; raises on failure,
+        and when the server does not answer within ``client_timeout``."""
         if not self._initialized:
             raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        await self._first_server().load_model(model_name)
+        await self._first_server().load_model(model_name, client_timeout=client_timeout)
 
     async def close(self) -> None:
         """Close all client connections."""

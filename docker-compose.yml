@@ -1215,10 +1215,25 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       # ffmpeg's CUDA filters ship as PTX that the driver compiles at start; its on-disk cache is
       # `~/.nv/ComputeCache` and the child process has no HOME (`ffmpeg.child_env`), so every run
-      # paid the compile. A named path (CUDA_* reaches the child) keeps it for the container's life.
+      # paid the compile. A named path (CUDA_* reaches the child) keeps it for the container's life,
+      # and the `openprocessor-cuda-cache` volume below for the install's: a create, recreate or
+      # upgrade started cold and the first HDR clip after it waited 4 s or more. The cache is a few
+      # MB, so the default size limit (1 GiB) stays.
       # https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html
       CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
       CUDA_CACHE_MAXSIZE: "1073741824"
+    # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
+    # The media image creates the path owned by appuser, so the new volume inherits that ownership
+    # (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container); only
+    # this service mounts it, so no volumes-init step is needed.
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_transcode"]
       interval: 30s
@@ -2654,6 +2669,8 @@ volumes:
   openprocessor-store:
   # The front's local copy of bucket objects (OP_STORAGE_CACHE_ROOT); empty with a local store.
   openprocessor-store-cache:
+  # The driver's compiled CUDA filter kernels of the transcode worker (see media-transcode-worker).
+  openprocessor-cuda-cache:
   openprocessor-pg:
   openprocessor-queue:
   mlflow_data:

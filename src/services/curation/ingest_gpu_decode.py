@@ -71,10 +71,11 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.engine_inference import FACE_CONFIDENCE, face_spec, fit_batches, ocr_spec
 from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
@@ -186,6 +187,8 @@ class EngineFailure:
 
     reason: str
     detail: str
+    stage_timeout: str | None = None
+    """``stage=engine cause=... attempts=N waited_s=...`` when the caller's budget ended the call."""
 
 
 #: A camera RAW's refusals by the front, as the ingest error kinds they are.
@@ -353,6 +356,29 @@ async def engine_ready(service: CurationIngestService) -> bool:
     return True
 
 
+def _call_failure(exc: frame_engine.EngineCallError, caller: str) -> EngineFailure:
+    """Why one engine call gave no answer, logged once; a refused photo keeps the engine marked
+    ready, any other failure makes the next batch ask the engine again."""
+    if not exc.refused:  # a refused photo says nothing of the engine's health
+        _READY.clear()
+    logger.warning(
+        'frame_engine_call_failed',
+        caller=caller,
+        overloaded=exc.overloaded,
+        code=exc.code,
+        attempts=exc.attempts,
+        error=str(exc),
+    )
+    if exc.refused:
+        return EngineFailure(BRANCH_FAILED, str(exc))
+    reason = OVERLOADED if exc.overloaded else CALL_FAILED
+    if (stage_timeout := exc.stage_timeout) is None:
+        return EngineFailure(reason, str(exc))
+    return EngineFailure(
+        reason, f'the image engine did not answer in time: {stage_timeout}', stage_timeout
+    )
+
+
 async def call_engine(
     pool: Any,
     photo: bytes | PhotoFile,
@@ -362,32 +388,29 @@ async def call_engine(
     caller: str,
     derived: wire.DerivedSpec | None = None,
     tolerate: frozenset[str] = frozenset(),
+    deadline_s: float | None = None,
 ) -> frame_engine.EngineAnswer | EngineFailure:
     """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
     key): the answer when the image was decoded and every branch ran, else why not. With
     ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
-    named in ``tolerate`` may fail: the caller reads its state from the answer."""
+    named in ``tolerate`` may fail: the caller reads its state from the answer. ``deadline_s`` is
+    the caller's whole budget for the engine (:func:`frame_engine.process`); a worker leaves it."""
     original = photo
     try:
         photo = await decode_input(original)
     except RawPreviewError as exc:
         return _raw_failure(exc)
     try:
-        answer = await frame_engine.process(pool, photo, plan, boxes, derived)
-    except frame_engine.EngineCallError as exc:
-        if not exc.refused:  # a refused photo says nothing of the engine's health
-            _READY.clear()  # the next batch asks the engine again
-        logger.warning(
-            'frame_engine_call_failed',
-            caller=caller,
-            overloaded=exc.overloaded,
-            code=exc.code,
-            attempts=exc.attempts,
-            error=str(exc),
+        plan = await fit_batches(plan)
+    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
+        logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
+        return EngineFailure(CALL_FAILED, str(exc))
+    try:
+        answer = await frame_engine.process(
+            pool, photo, plan, boxes, derived, deadline_s=deadline_s
         )
-        if exc.refused:
-            return EngineFailure(BRANCH_FAILED, str(exc))
-        return EngineFailure(OVERLOADED if exc.overloaded else CALL_FAILED, str(exc))
+    except frame_engine.EngineCallError as exc:
+        return _call_failure(exc, caller)
     if answer.status != wire.STATUS_OK:
         if answer.status in UNREADABLE_PICTURE_STATUSES and is_raw_candidate_file(original):
             return _undecodable(original, photo, answer.status)
@@ -526,11 +549,15 @@ def ingest_derived_spec(image_id: str) -> wire.DerivedSpec:
 
 
 async def run_engine_stage(
-    service: CurationIngestService, photo: PhotoFile, image_id: str
+    service: CurationIngestService,
+    photo: PhotoFile,
+    image_id: str,
+    *,
+    deadline_s: float | None = None,
 ) -> EngineStaged | EngineFailure:
     """The engine's products and the detected items for one photo, which the engine reads by its
     key, or why it has none. The engine writes the photo's crops and grid thumbnail to the store
-    (``image_id`` names them)."""
+    (``image_id`` names them). ``deadline_s`` is the request's budget for the engine call."""
     library = is_library()
     answer = await call_engine(
         service.frame_engine,
@@ -539,6 +566,7 @@ async def run_engine_stage(
         caller='ingest',
         derived=ingest_derived_spec(image_id),
         tolerate=LIBRARY_BRANCHES if library else frozenset(),
+        deadline_s=deadline_s,
     )
     if isinstance(answer, EngineFailure):
         return answer

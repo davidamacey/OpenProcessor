@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from src.services.library.video import encoder_check, ffmpeg
+from src.services.library.video import encoder_check, ffmpeg, transcode
+
+
+if TYPE_CHECKING:
+    from src.domain.video_codec import VideoFacts
 
 
 class FakeRunner:
@@ -18,7 +23,15 @@ class FakeRunner:
 
     def __call__(self, argv: list[str], *, timeout_s: float, **_: object) -> ffmpeg.RunResult:
         self.calls.append((argv, timeout_s))
-        step = 'version' if argv == ['-version'] else 'decode' if '-hwaccel' in argv else 'encode'
+        step = (
+            'version'
+            if argv == ['-version']
+            else 'warm'
+            if '-vf' in argv
+            else 'decode'
+            if '-hwaccel' in argv
+            else 'encode'
+        )
         if step == 'encode' and step not in self.failing:
             Path(argv[-1]).write_bytes(b'mp4')
         failed = step in self.failing
@@ -68,7 +81,8 @@ def test_an_encode_that_exits_zero_but_writes_nothing_is_not_nvenc(
 
 def test_each_step_is_bounded_and_the_decode_goes_through_input_args(runner: FakeRunner) -> None:
     encoder_check.self_test()
-    assert [timeout for _, timeout in runner.calls] == [encoder_check.STEP_TIMEOUT_S] * 3
+    timeouts = [timeout for _, timeout in runner.calls]
+    assert timeouts[:3] == [encoder_check.STEP_TIMEOUT_S] * 3
     assert encoder_check.STEP_TIMEOUT_S <= 20
     decode = next(argv for argv, _ in runner.calls if '-hwaccel' in argv)
     assert decode[decode.index('-protocol_whitelist') : decode.index('-i') + 1] == [
@@ -80,6 +94,70 @@ def test_each_step_is_bounded_and_the_decode_goes_through_input_args(runner: Fak
     ]
     encode = next(argv for argv, _ in runner.calls if 'h264_nvenc' in argv)
     assert 'lavfi' in encode  # the one input that is not a file
+
+
+def _warm_calls(runner: FakeRunner) -> list[tuple[list[str], float]]:
+    return [call for call in runner.calls if '-vf' in call[0]]
+
+
+def test_the_warm_up_runs_the_products_own_filter_chain(
+    runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[str] = []
+    real = transcode.video_filter
+
+    def spy(facts: VideoFacts, *, hardware_decode: bool) -> str:
+        chain = real(facts, hardware_decode=hardware_decode)
+        built.append(chain)
+        return chain
+
+    monkeypatch.setattr(transcode, 'video_filter', spy)
+    encoder_check.self_test()
+    chains = [argv[argv.index('-vf') + 1] for argv, _ in _warm_calls(runner)]
+    assert chains
+    assert chains == built
+    joined = ','.join(chains)
+    for kernel in ('hwupload_cuda', 'transpose_cuda', 'tonemap_cuda', 'scale_cuda'):
+        assert kernel in joined
+    assert 'format=p010le' in joined
+    assert 'format=nv12' in joined  # both upload paths: 10-bit HDR and 8-bit SDR
+
+
+def test_the_warm_up_is_bounded_and_runs_one_frame(runner: FakeRunner) -> None:
+    encoder_check.self_test()
+    warm = _warm_calls(runner)
+    assert warm
+    for argv, timeout in warm:
+        assert timeout == encoder_check.WARM_TIMEOUT_S
+        assert argv[argv.index('-frames:v') + 1] == '1'
+    assert encoder_check.WARM_TIMEOUT_S <= 60
+
+
+@pytest.mark.parametrize('failure', ['boom', 'timeout'])
+def test_a_failed_warm_up_keeps_the_capability(
+    runner: FakeRunner, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    if failure == 'boom':
+        runner.failing = {'warm'}
+    else:
+
+        def slow(argv: list[str], *, timeout_s: float, **kw: object) -> ffmpeg.RunResult:
+            if '-vf' in argv:
+                return ffmpeg.RunResult(-9, 'killed', True, False, '')
+            return runner(argv, timeout_s=timeout_s, **kw)
+
+        monkeypatch.setattr(ffmpeg, 'run', slow)
+    assert encoder_check.self_test() == {
+        'ffmpeg': 'ffmpeg version 7.1',
+        'nvenc': True,
+        'nvdec': True,
+    }
+
+
+def test_no_warm_up_when_the_encoder_does_not_open(runner: FakeRunner) -> None:
+    runner.failing = {'encode'}
+    encoder_check.self_test()
+    assert not _warm_calls(runner)
 
 
 def test_a_missing_ffmpeg_gives_all_false(monkeypatch: pytest.MonkeyPatch) -> None:

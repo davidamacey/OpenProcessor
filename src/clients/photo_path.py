@@ -63,6 +63,9 @@ API_PREFIX = '/internal/photo-path/v1'
 #: The front refuses a call of more items (422); longer lists are sent in several calls.
 MAX_ITEMS = 512
 CONNECT_TIMEOUT_SECONDS = 5.0
+#: The wait for a free connection of the pool (``MAX_CONNECTIONS``). httpx sets it to the single
+#: value of ``Timeout(120)`` as well, so a full pool would hold a request for the whole read timeout.
+POOL_TIMEOUT_SECONDS = 5.0
 #: Hashing or reading 512 photos; a fetch of objects (``land``) gets its own, longer bound.
 READ_TIMEOUT_SECONDS = 120.0
 LAND_READ_TIMEOUT_SECONDS = 600.0
@@ -431,6 +434,12 @@ class _BusyError(Exception):
     """The front answered 503."""
 
 
+def _timeout(read_seconds: float) -> httpx.Timeout:
+    """httpx timeouts (https://www.python-httpx.org/advanced/timeouts/): the read and write of a
+    call, a short connect, and a short wait for a free connection of the pool."""
+    return httpx.Timeout(read_seconds, connect=CONNECT_TIMEOUT_SECONDS, pool=POOL_TIMEOUT_SECONDS)
+
+
 class PhotoPathClient:
     """One async client of the front's internal photo calls (``OP_PHOTO_PATH_URL``)."""
 
@@ -456,7 +465,7 @@ class PhotoPathClient:
             self._http = httpx.AsyncClient(
                 base_url=self.base_url,
                 transport=self._transport,
-                timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
+                timeout=_timeout(READ_TIMEOUT_SECONDS),
                 limits=httpx.Limits(max_connections=MAX_CONNECTIONS),
             )
             self._loop = loop
@@ -473,9 +482,7 @@ class PhotoPathClient:
         self, call: str, body: dict[str, Any], *, read_timeout: float | None = None
     ) -> dict[str, Any]:
         """One call: refused connections and a 503 are retried (jittered backoff, ``RETRIES`` times)."""
-        timeout = httpx.Timeout(
-            read_timeout or READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS
-        )
+        timeout = _timeout(read_timeout or READ_TIMEOUT_SECONDS)
         try:
             async for attempt in AsyncRetrying(
                 retry=retry_if_exception_type(

@@ -17,10 +17,10 @@ class _AioClient:
         self.fail = fail
         self.loads: list[str] = []
 
-    async def is_model_ready(self, name: str) -> bool:
+    async def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
         return name in self.ready
 
-    async def load_model(self, name: str) -> None:
+    async def load_model(self, name: str, client_timeout: float | None = None) -> None:
         await asyncio.sleep(0.01)
         self.loads.append(name)
         if self.fail == name:
@@ -140,9 +140,9 @@ async def test_the_pool_loads_before_it_infers(monkeypatch: pytest.MonkeyPatch) 
     order: list[str] = []
 
     class Client(_AioClient):
-        async def load_model(self, name: str) -> None:
+        async def load_model(self, name: str, client_timeout: float | None = None) -> None:
             order.append('load')
-            await super().load_model(name)
+            await super().load_model(name, client_timeout)
 
         async def infer(self, *_a: Any, **_k: Any) -> str:
             order.append('infer')

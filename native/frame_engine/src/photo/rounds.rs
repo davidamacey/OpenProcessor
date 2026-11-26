@@ -392,11 +392,14 @@ impl<D: Device> Work<'_, D> {
         let mut batch = Vec::new();
         let mut staged = Vec::new();
         while let Some(next) = chunks.peek() {
-            let bytes = next.input.bytes();
-            if !batch.is_empty() && !self.calls.within_window(bytes) {
+            let (bytes, more) = (next.input.bytes(), !batch.is_empty());
+            let Some(slice) = self
+                .calls
+                .stage_next(self.clock, bytes, EMBED_CROPS, more)
+                .await?
+            else {
                 break;
-            }
-            let slice = self.calls.stage(self.clock, bytes, EMBED_CROPS).await?;
+            };
             if let Some(chunk) = chunks.next() {
                 staged.push(Write {
                     input: slice,

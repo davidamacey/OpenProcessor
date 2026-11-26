@@ -78,11 +78,19 @@ class FakeEngine:
         self.branch_states: dict[str, tuple[wire.BranchState, str]] = {}
         self.error: Exception | None = None
         self.calls: list[tuple[Any, wire.EnginePlan, np.ndarray | None]] = []
+        self.deadlines: list[float | None] = []
 
     async def process(
-        self, pool: Any, photo: Any, plan: wire.EnginePlan, boxes: np.ndarray | None = None
+        self,
+        pool: Any,
+        photo: Any,
+        plan: wire.EnginePlan,
+        boxes: np.ndarray | None = None,
+        *,
+        deadline_s: float | None = None,
     ) -> frame_engine.EngineAnswer:
         self.calls.append((photo, plan, boxes))
+        self.deadlines.append(deadline_s)
         if self.error is not None:
             raise self.error
         branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(

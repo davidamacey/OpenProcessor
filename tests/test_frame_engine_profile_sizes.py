@@ -59,12 +59,13 @@ SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
 #: Region, pool cap, frame budget, lanes, workers: what the formulas below give for one photo of
-#: ``POOL_SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``).
-SMALLEST = (16, 727, 630, 1, 1)
+#: ``POOL_SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``), and the
+#: region that holds the largest first round the product sends (``_largest_first_round_bytes``).
+SMALLEST = (64, 727, 630, 1, 1)
 #: The documented overrun of the minimal profile's model budget by the engine at the smallest sizes
 #: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
 #: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
-MINIMAL_ALLOWANCE_MIB = 1978
+MINIMAL_ALLOWANCE_MIB = 2026
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 RENDITIONS_GOLDEN = ROOT / 'native/frame_engine/tests/golden/renditions.json'
 ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
@@ -133,6 +134,64 @@ def _worst_photo_need_bytes(megapixels: float) -> int:
         worst = max(worst, _need_bytes(w, h, 1, SIDES), _need_bytes(w, h, 6, SIDES))
         worst = max(worst, _need_bytes(h, w, 1, SIDES), _need_bytes(h, w, 6, SIDES))
     return worst
+
+
+def _src_const(path: str, pattern: str) -> int:
+    m = re.search(pattern, (ROOT / path).read_text(), re.M)
+    assert m, f'{pattern} not found in {path}'
+    return int(m.group(1))
+
+
+def _widest_encoder_side() -> int:
+    """The largest square input of an available row of the embedding catalogue (frame, crop or
+    face encoder)."""
+    rows = [
+        line.split('\t')
+        for line in (ROOT / 'examples/embedding/catalog.tsv').read_text().splitlines()
+        if line and not line.startswith('#')
+    ]
+    head, body = rows[0], rows[1:]
+    spec, status = head.index('input_spec'), head.index('status')
+    return max(max(json.loads(r[spec])['image']['size']) for r in body if r[status] == 'available')
+
+
+def _aligned(n: int) -> int:
+    """``gpu_frame::slab::aligned``: every slice starts on a 256-byte boundary."""
+    return -(-n // 256) * 256
+
+
+def _largest_first_round_bytes() -> int:
+    """The first round of model inputs of the largest plan the product sends: its inputs are staged together for one
+    decode, so the region must hold them at once. The default count of ingest detectors at the
+    largest input a profile accepts, the widest frame encoder, the face detector, and the text
+    detector at its largest side (``det_limit`` ``min`` keeps a photo above ``det_side`` at its
+    own size up to ``det_max_side``, so a square photo of at least that side is the worst; the
+    photo's megapixels change nothing else, every other input is resized to a fixed size)."""
+    detectors = _src_const('src/config/curation.py', r'ingest_max_detectors: int = (\d+)')
+    detector_side = _src_const(
+        'src/services/config_store/profile_field_checks.py', r"'input_size': \(\d+, (\d+)\)"
+    )
+    face_side = _src_const('src/services/engine_inference.py', r'^FACE_INPUT_SIZE = (\d+)')
+    ocr_side = _src_const('src/domain/frame_engine_wire.py', r'^OCR_MAX_DET_SIDE = (\d+)')
+    sides = [detector_side] * detectors + [_widest_encoder_side(), face_side, ocr_side]
+    return sum(_aligned(3 * s * s) for s in sides)
+
+
+def _largest_chunk_bytes() -> int:
+    """The largest single input sent after the first round: a chunk of crops or faces at the widest
+    encoder, or a batch of text lines at the recogniser's widest line."""
+    side = _widest_encoder_side()
+    batch = max(
+        _src_const('src/services/engine_inference.py', r'^CROP_BATCH = (\d+)'),
+        _src_const('src/services/engine_inference.py', r'^FACE_BATCH = (\d+)'),
+    )
+    lines = _src_const('src/domain/frame_engine_wire.py', r'^OCR_MAX_BATCH = (\d+)')
+    line_bytes = (
+        3
+        * _read_const('branches/ocr/lines.rs', r'REC_HEIGHT: i64 = (\d+);')
+        * _read_const('branches/ocr/mod.rs', r'REC_MAX_WIDTH: i64 = (\d+);')
+    )
+    return max(batch * 3 * side * side, lines * line_bytes)
 
 
 def _smallest_budget_mib() -> int:
@@ -234,6 +293,22 @@ def test_every_profiles_pool_holds_the_largest_photo_the_engine_decodes(name: st
     need = _worst_photo_need_bytes(POOL_SIZED_FOR_MEGAPIXELS)
     assert budget * lane_budget.MIB * 100 >= need * (100 + lane_budget.HEADROOM_PERCENT)
     assert pool >= budget + DEFAULT_COLOUR_TABLES * COLOUR_TABLE_MIB + WEIGHTS_MIB
+
+
+@pytest.mark.parametrize('name', NAMES)
+def test_every_profiles_region_holds_the_largest_first_round_and_chunk_the_product_sends(
+    name: str,
+) -> None:
+    """A photo stages its first round of inputs together and every later chunk alone; one that
+    does not fit the region even with the region to itself answers ``over_budget``
+    (``native/frame_engine/src/photo/calls.rs``). With one worker the window is the whole region,
+    so the region alone must hold the largest first round and the largest chunk of a plan the
+    product sends. The smallest region is that need rounded up to a power of two."""
+    region = _sizes(name)[0] * lane_budget.MIB
+    need = max(_largest_first_round_bytes(), _largest_chunk_bytes())
+    assert region >= need
+    if name != 'full':
+        assert region == 1 << (need - 1).bit_length()
 
 
 @pytest.mark.parametrize('name', ['minimal', 'small', 'standard'])

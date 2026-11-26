@@ -64,6 +64,7 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    report_ingest_failures,
     wait_job,
     write_exif_time,
 )
@@ -413,8 +414,11 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     if args.ingest_root:
-        ingest(client, manifest['photos'], args.ingest_root, SOURCE)
+        failed = ingest(client, manifest['photos'], args.ingest_root, SOURCE)
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
+        if failed:
+            print('not scored: run again with --ingest-root to retry the failed photos')
+            return report_ingest_failures(failed, len(manifest['photos']))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     persons, no_person = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)

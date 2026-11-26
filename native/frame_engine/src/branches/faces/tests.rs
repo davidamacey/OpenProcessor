@@ -251,6 +251,16 @@ fn the_recogniser_calls_take_the_usable_faces_in_chunks_of_the_batch() {
 }
 
 #[test]
+fn a_crowd_photo_goes_to_the_recogniser_in_calls_no_larger_than_the_batch_and_loses_no_face() {
+    let plan = embed::plan(&faces(40, 0), 16).expect("plan");
+    let calls: Vec<i64> = plan.chunks.iter().map(|c| c.input.shape[0]).collect();
+    assert_eq!(calls, [16, 16, 8]);
+    assert_eq!(plan.embedded, vec![true; 40]);
+    let sent: usize = plan.chunks.iter().map(|c| c.warps.taps.len()).sum();
+    assert_eq!(sent, 40, "every face is in a call");
+}
+
+#[test]
 fn the_vectors_are_stacked_in_call_order_and_each_row_unit_length() {
     let a = fp32("output", vec![2, 2], &[3.0, 4.0, 0.0, 0.0]);
     let b = fp32("output", vec![1, 2], &[0.0, -2.0]);
