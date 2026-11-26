@@ -1696,7 +1696,7 @@ encoder_sets_union() {
 
 # resolve_encoder_request: ENC_CURRENT (the encoder serving now: OP_CORE_ENCODER from the environment, else
 # the install's .env), ENC_REQUEST (the sets asked for: --encoder, else the current one, else none) and
-# ENC_ACTIVE (the one that serves; --encoder both keeps the current one, else pe). An encoder already in
+# ENC_ACTIVE (the one that serves; --encoder both serves --serve, else keeps the current one, else pe). An encoder already in
 # the environment or .env counts as chosen, MobileCLIP's licence included.
 resolve_encoder_request() {
     ENC_CURRENT="${OP_CORE_ENCODER:-$(read_env_var "$ENV_FILE" OP_CORE_ENCODER || true)}"
@@ -1706,7 +1706,7 @@ resolve_encoder_request() {
     esac
     ENC_REQUEST="${ENCODER_FLAG:-$ENC_CURRENT}"
     case "$ENCODER_FLAG" in
-        both) ENC_ACTIVE="${ENC_CURRENT:-pe}" ;;
+        both) ENC_ACTIVE="${SERVE_FLAG:-${ENC_CURRENT:-pe}}" ;;
         "") ENC_ACTIVE="$ENC_CURRENT" ;;
         *) ENC_ACTIVE="$ENCODER_FLAG" ;;
     esac
@@ -2536,6 +2536,9 @@ Usage: setup-openprocessor.sh [options]
                           the library's image encoder (OP_CORE_ENCODER): pe is PE-Core L/14-336 (Apache-2.0,
                           the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research licence,
                           apple-amlr: this option is your acceptance of it), both builds both engine sets
+  --serve pe|mobileclip   which encoder serves when --encoder both builds both (with pe or mobileclip
+                          it must name that encoder); without it the encoder already in use serves, else pe.
+                          Changing the serving encoder of an installed library is a re-embed
   --vlm-remote URL --vlm-model NAME [--vlm-key-file PATH]
   --vlm-model-id ID       choose a VLM catalog entry explicitly
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
@@ -2590,6 +2593,7 @@ parse_args() {
     OP_GPU_PLAN="${OP_GPU_PLAN:-}"
     GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
     ENCODER_FLAG=""
+    SERVE_FLAG=""
     OP_VLM_URL="${OP_VLM_URL:-}"
     OP_VLM_MODEL="${OP_VLM_MODEL:-}"
     OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
@@ -2621,6 +2625,7 @@ parse_args() {
             --gpu-plan) need_arg "$@"; OP_GPU_PLAN="$2"; shift 2 ;;
             --profile) need_arg "$@"; GPU_PROFILE_FLAG="$2"; shift 2 ;;
             --encoder) need_arg "$@"; ENCODER_FLAG="$2"; shift 2 ;;
+            --serve) need_arg "$@"; SERVE_FLAG="$2"; shift 2 ;;
             --vlm-remote) need_arg "$@"; OP_VLM_URL="$2"; shift 2 ;;
             --vlm-model) need_arg "$@"; OP_VLM_MODEL="$2"; shift 2 ;;
             --vlm-key-file) need_arg "$@"; OP_VLM_KEY_FILE="$2"; shift 2 ;;
@@ -2683,6 +2688,13 @@ parse_args() {
     fi
     if [[ -n "$ENCODER_FLAG" && ! "$ENCODER_FLAG" =~ ^(pe|mobileclip|both)$ ]]; then
         die "--encoder must be pe, mobileclip or both" "$EXIT_USAGE"
+    fi
+    if [[ -n "$SERVE_FLAG" ]]; then
+        [[ "$SERVE_FLAG" =~ ^(pe|mobileclip)$ ]] || die "--serve must be pe or mobileclip" "$EXIT_USAGE"
+        [[ -n "$ENCODER_FLAG" ]] || die "--serve needs --encoder (use --encoder both to build both and choose which serves)" "$EXIT_USAGE"
+        if [[ "$ENCODER_FLAG" != both && "$ENCODER_FLAG" != "$SERVE_FLAG" ]]; then
+            die "--serve ${SERVE_FLAG} does not match --encoder ${ENCODER_FLAG}: only --encoder both can build one encoder and serve the other" "$EXIT_USAGE"
+        fi
     fi
     if [[ -n "$OP_IMAGE_TAG" && ! "$OP_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
         die "--image-tag is not a valid Docker tag" "$EXIT_USAGE"

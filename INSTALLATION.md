@@ -152,8 +152,10 @@ near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curat
 `--encoder mobileclip` is MobileCLIP2-S2, the small encoder for a card that cannot hold PE; its weights are
 Apple's research licence (`apple-amlr`, [ATTRIBUTION.md](ATTRIBUTION.md)), so the option is your acceptance
 of that licence and the installer never picks it silently. `--encoder both` builds both engine sets (the
-licence applies) so a later switch is a re-embed with no install; PE keeps serving unless
-`OP_CORE_ENCODER=mobileclip` is in the environment or `.env`. With no `--encoder`, PE is used where it fits
+licence applies) so a later switch is a re-embed with no install. `--serve pe|mobileclip` chooses which one
+serves (`./setup-openprocessor.sh --encoder both --serve mobileclip`); without it PE serves unless
+`OP_CORE_ENCODER=mobileclip` is in the environment or `.env`. `--serve` with `--encoder pe` or `mobileclip` must
+name that same encoder, else the installer stops with exit 2. With no `--encoder`, PE is used where it fits
 the Triton card next to the profile's models; where it does not, an unattended run stops with exit 9 and the
 words of the licence (`--yes` is not consent) and an interactive run asks you to type `accept`.
 `--encoder pe` on a card where PE does not fit is refused. A re-run keeps the encoder in `.env`. Changing it
@@ -205,6 +207,7 @@ Every flag also has an environment variable (the flag wins).
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
+| `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
 | `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research licence for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
 | `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
