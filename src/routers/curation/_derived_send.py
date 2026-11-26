@@ -1,16 +1,26 @@
-"""The one sender of a derived file: the image routes and the library preview both answer through it."""
+"""The one sender of a stored picture: the image routes and the library preview both answer through it.
+
+A derived file or a kept original is named to the Rust front by key (``store_response``); the front sends
+the object from a folder or a bucket, so no route here holds a path or the bytes.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
 
 from src.core.logging import get_logger
+from src.core.store_response import store_response
+from src.domain.stored_file import StoredFile
 from src.routers._errors import server_error
-from src.services.curation.derived_files import DerivedBusyError, DerivedRenderError, served_file
-from src.services.curation.image_serving import source_missing_detail_for
+from src.services.curation.derived_files import (
+    DerivedBusyError,
+    DerivedRenderError,
+    derived_stored_file,
+)
+from src.services.curation.image_serving import source_missing_detail_for, stored_original_present
 
 
 if TYPE_CHECKING:
@@ -22,6 +32,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _BUSY_DETAIL = 'the image engine is busy; retry shortly'
+# A kept original is named by its content hash: the file has no extension to say what it is.
+_ORIGINAL_MEDIA_TYPE = 'application/octet-stream'
 
 
 def source_missing(image_path: str) -> HTTPException:
@@ -48,4 +60,12 @@ async def send_derived(
         ) from exc
     except DerivedRenderError as exc:
         raise server_error(500, failure, exc) from exc
-    return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
+    return store_response(derived_stored_file(key, headers))
+
+
+async def send_stored_original(key: str, image_path: str, headers: dict[str, str]) -> Response:
+    """Send the kept original ``key`` names; the typed ``source_missing`` 404 when the store no
+    longer holds it."""
+    if not await asyncio.to_thread(stored_original_present, key):
+        raise source_missing(image_path)
+    return store_response(StoredFile(key, _ORIGINAL_MEDIA_TYPE, headers))

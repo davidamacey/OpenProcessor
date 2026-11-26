@@ -6,11 +6,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from src.domain.stored_file import StoredFile
 from src.services.training.job_models import TrainJobStatus
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from types import SimpleNamespace
 
     from fastapi.testclient import TestClient
@@ -148,17 +148,19 @@ def test_presets_endpoint(app_client: TestClient) -> None:
 
 
 def test_get_run_artifact_serves_whitelisted_file(
-    app_client: TestClient, train_fake: SimpleNamespace, tmp_path: Path
+    app_client: TestClient, train_fake: SimpleNamespace
 ) -> None:
     job_id = str(uuid.uuid4())
-    artifact = tmp_path / 'confusion_matrix.png'
-    artifact.write_bytes(b'\x89PNG-fake-bytes')
-    train_fake.artifacts[(job_id, 'confusion_matrix.png')] = artifact
+    key = f'store/projects/1/derived/training/{job_id}/confusion_matrix.png'
+    train_fake.artifacts[(job_id, 'confusion_matrix.png')] = StoredFile(key, 'image/png')
 
     r = app_client.get(f'/curation/projects/default/train/artifacts/{job_id}/confusion_matrix.png')
 
     assert r.status_code == 200, r.text
-    assert r.content == b'\x89PNG-fake-bytes'
+    assert r.content == b''  # the front sends the object named by the header
+    assert (
+        r.headers['x-op-store-key'] == f'projects/1/derived/training/{job_id}/confusion_matrix.png'
+    )
     assert r.headers['content-type'] == 'image/png'
 
 

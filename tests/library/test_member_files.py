@@ -19,9 +19,12 @@ from src.services.library.member_files import find_member_file, media_type_of
 
 
 class _Store:
+    """A store whose ``source`` root is a folder (``/data``) and whose ``store`` root is a bucket: a
+    ``store/...`` key has no path, so the code must never ask for one."""
+
     def local_path_for(self, key: str) -> Path:
-        if not key.startswith('store/'):
-            msg = f'not under a configured root: {key}'
+        if not key.startswith('source/'):
+            msg = f'not a path of this store: {key}'
             raise ValueError(msg)
         return Path('/data') / key
 
@@ -42,15 +45,23 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
 @pytest.mark.asyncio
 @pytest.mark.parametrize('role', get_args(FileRole))
 async def test_every_role_opens(keys: dict[str, list[str]], role: str) -> None:
-    keys[role] = [f'store/x/IMG_0042.{role}']
+    keys[role] = [f'store/projects/1/originals/ab/IMG_0042.{role}']
     found = await find_member_file(None, uuid.uuid4(), 1, role, 0)  # type: ignore[arg-type]
-    assert found.path == Path(f'/data/store/x/IMG_0042.{role}')
+    assert found.key == f'store/projects/1/originals/ab/IMG_0042.{role}'
+    assert found.path is None  # a file of the store is named by its key, never opened here
     assert found.display_name == f'IMG_0042.{role}'
 
 
 @pytest.mark.asyncio
+async def test_a_file_read_in_place_has_its_path(keys: dict[str, list[str]]) -> None:
+    keys['edited'] = ['source/source_root/IMG_E1.JPG']
+    found = await find_member_file(None, uuid.uuid4(), 1, 'edited', 0)  # type: ignore[arg-type]
+    assert found.path == Path('/data/source/source_root/IMG_E1.JPG')
+
+
+@pytest.mark.asyncio
 async def test_n_picks_among_two_files_and_past_the_end_is_404(keys: dict[str, list[str]]) -> None:
-    keys['raw'] = ['store/a.RAF', 'store/b.RAF']
+    keys['raw'] = ['store/projects/1/a.RAF', 'store/projects/1/b.RAF']
     second = await find_member_file(None, uuid.uuid4(), 1, 'raw', 1)  # type: ignore[arg-type]
     assert second.display_name == 'b.RAF'
     with pytest.raises(RequestRejectedError) as caught:
@@ -109,7 +120,9 @@ async def test_a_gone_file_is_the_typed_404_and_a_present_one_is_sent_inline(
 
     async def find_member(*_a: Any) -> Any:
         path = target['path']
-        return member_files.MemberFile(path, path.name, media_type_of(path.name))
+        return member_files.MemberFile(
+            f'source/source_root/{path.name}', path.name, media_type_of(path.name), path
+        )
 
     monkeypatch.setattr(library_photos, 'async_session_factory', lambda: _Sessions)
     monkeypatch.setattr(library_photos, 'project_tx', tx)
@@ -126,3 +139,69 @@ async def test_a_gone_file_is_the_typed_404_and_a_present_one_is_sent_inline(
     response = await library_photos.get_member_file('a' * 32, 'edited', 0)
     assert response.headers['content-disposition'] == 'inline; filename="IMG_E1.JPG"'
     assert response.media_type == 'image/jpeg'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('present', [True, False])
+async def test_a_file_of_the_store_is_named_to_the_front_when_the_store_holds_it(
+    monkeypatch: pytest.MonkeyPatch, present: bool
+) -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tx(*_a: Any):
+        yield
+
+    async def found(*_a: Any) -> Any:
+        return SimpleNamespace(photo_key=1)
+
+    key = 'store/projects/3/originals/ab/' + 'ab' * 32
+
+    async def find_member(*_a: Any) -> Any:
+        return member_files.MemberFile(key, 'IMG 0001.MOV', 'video/quicktime', None)
+
+    asked: list[str] = []
+
+    def held(member: member_files.MemberFile) -> bool:
+        asked.append(member.key)
+        return present
+
+    monkeypatch.setattr(library_photos, 'async_session_factory', lambda: _Sessions)
+    monkeypatch.setattr(library_photos, 'project_tx', tx)
+    monkeypatch.setattr(library_photos, 'current_project_id', uuid.uuid4)
+    monkeypatch.setattr(library_photos, 'find_photo', found)
+    monkeypatch.setattr(library_photos, 'find_member_file', find_member)
+    monkeypatch.setattr(library_photos, 'member_present', held)
+
+    if not present:
+        with pytest.raises(HTTPException) as caught:
+            await library_photos.get_member_file('a' * 32, 'motion', 0)
+        assert caught.value.detail['error'] == 'source_missing'  # type: ignore[index]
+        return
+    response = await library_photos.get_member_file('a' * 32, 'motion', 0)
+    assert asked == [key]
+    assert response.body == b''
+    assert response.headers['x-op-store-key'] == 'projects/3/originals/ab/' + 'ab' * 32
+    assert response.headers['content-disposition'] == "inline; filename*=utf-8''IMG%200001.MOV"
+    assert response.headers['content-type'] == 'video/quicktime'
+
+
+@pytest.mark.parametrize('in_store', [True, False])
+def test_a_member_is_present_when_the_store_or_the_folder_holds_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, in_store: bool
+) -> None:
+    class _Held:
+        def exists(self, key: str) -> bool:
+            return key.endswith('/held')
+
+    monkeypatch.setattr(member_files, 'build_rooted_store', lambda _paths: _Held())
+    monkeypatch.setattr(member_files, 'storage_root_paths', lambda: None)
+    if in_store:
+        held = member_files.MemberFile('store/projects/1/held', 'held', 'x/y', None)
+        gone = member_files.MemberFile('store/projects/1/gone', 'gone', 'x/y', None)
+    else:
+        (tmp_path / 'held').write_bytes(b'x')
+        held = member_files.MemberFile('source/source_root/held', 'held', 'x/y', tmp_path / 'held')
+        gone = member_files.MemberFile('source/source_root/gone', 'gone', 'x/y', tmp_path / 'gone')
+    assert member_files.member_present(held) is True
+    assert member_files.member_present(gone) is False

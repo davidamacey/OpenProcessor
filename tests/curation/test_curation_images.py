@@ -259,6 +259,21 @@ def test_a_key_no_root_serves_is_a_404(photo_front: Any) -> None:
     assert exc.value.status_code == 404
 
 
+def test_a_photo_in_a_bucket_has_its_key_for_a_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bucket object has no local path: the key names it (the route asks the store, the front sends it)."""
+    from src.clients.storage.s3 import NoLocalPathError
+
+    class _Bucket:
+        def local_path_for(self, key: str) -> Any:
+            raise NoLocalPathError(key)
+
+    monkeypatch.setattr(svc, 'build_rooted_store', lambda _paths: _Bucket())
+    monkeypatch.setattr(svc, 'storage_root_paths', lambda: None)
+    key = f'store/projects/3/originals/ab/{"ab" * 32}'
+    photo = svc.derived_photo(_source(storage_key=key))
+    assert (photo.storage_key, photo.image_path) == (key, key)
+
+
 @pytest.mark.parametrize('lookup', ['find_photo', 'find_crop'])
 def test_an_id_that_is_not_a_wire_id_is_a_404_before_any_query(lookup: str) -> None:
     import uuid

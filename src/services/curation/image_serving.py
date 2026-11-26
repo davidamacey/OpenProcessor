@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import originals_dir
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
+from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
 from src.config.storage import configured_source_roots, storage_root_paths
@@ -25,6 +26,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
 from src.db.session import project_tx
 from src.domain.content_ref import ContentRef
+from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.curation.derived_files import DerivedPhoto
 
@@ -236,6 +238,8 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
         RequestRejectedError: 404 when the key names no reachable root on this host."""
     try:
         path = str(build_rooted_store(storage_root_paths()).local_path_for(source.storage_key))
+    except NoLocalPathError:
+        path = source.storage_key  # a bucket object has no path; its key names it
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(
             status_code=404, detail=f'image file not reachable: {source.image_id}'
@@ -248,6 +252,22 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
         )
     )
     return DerivedPhoto(source.image_id, path, storage_key=source.storage_key, content=content)
+
+
+def stored_original_key(photo: DerivedPhoto) -> str | None:
+    """The ``store/...`` key of the photo's kept original, or ``None`` for a file read in place from a
+    source folder (that one a route sends itself)."""
+    key = photo.storage_key
+    return key if key is not None and parse_key(key).root == STORE_ROOT else None
+
+
+def stored_original_present(key: str) -> bool:
+    """Whether the store holds the kept original ``key`` (blocking: a bucket asks the network; callers
+    off the loop use a thread). A root with no store here is "not there"."""
+    try:
+        return build_rooted_store(storage_root_paths()).exists(key)
+    except RootNotConfiguredError:
+        return False
 
 
 async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> PhotoSource:

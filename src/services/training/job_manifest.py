@@ -7,19 +7,21 @@ the run ends); the metric artifacts are blobs under the run's ``artifact_prefix`
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from src.config.project_context import current_project_id
 from src.core.logging import get_logger
 from src.db.repos import training_runs as runs_repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.storage_keys import STORE_ROOT, parse_key
+from src.domain.stored_file import StoredFile
 from src.domain.training_keys import RUN_ARTIFACT_WHITELIST, run_object_key
-from src.services.training.job_wire import _public_mlflow_url, _rewrite_eval_for_wire
+from src.services.training.job_wire import (
+    _public_mlflow_url,
+    _rewrite_eval_for_wire,
+    artifact_media_type,
+)
 from src.services.training.jobs import parse_run_id, run_store
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 logger = get_logger(__name__)
@@ -53,12 +55,13 @@ async def read_manifest(job_id: str) -> dict[str, Any] | None:
     return manifest
 
 
-async def read_artifact(job_id: str, name: str) -> Path | None:
-    """The local path of a whitelisted run artifact, or ``None``.
+async def read_artifact(job_id: str, name: str) -> StoredFile | None:
+    """The store file of a whitelisted run artifact, or ``None``.
 
     ``None`` covers every "don't serve this" case alike (name not in
-    :data:`RUN_ARTIFACT_WHITELIST`, unknown run, missing file); the router turns any of them into
-    a plain 404 so a probe can learn no more than "nothing there".
+    :data:`RUN_ARTIFACT_WHITELIST`, unknown run, missing file, a run kept outside the ``store``
+    root); the router turns any of them into a plain 404 so a probe can learn no more than
+    "nothing there". The bytes are never read here: the route names the key to the front.
     """
     if name not in RUN_ARTIFACT_WHITELIST:
         return None
@@ -66,13 +69,10 @@ async def read_artifact(job_id: str, name: str) -> Path | None:
     if run is None:
         return None
     key = run_object_key(run.artifact_prefix, name)
-    store = run_store()
-
-    def _do() -> Path | None:
-        # The one path a caller still gets: the trainer side-car serves the file itself and cannot take a key.
-        return store.local_path(key) if store.exists(key) else None
-
-    return await asyncio.to_thread(_do)
+    if parse_key(key).root != STORE_ROOT:
+        return None
+    present = await asyncio.to_thread(run_store().exists, key)
+    return StoredFile(key, artifact_media_type(name)) if present else None
 
 
 async def read_job_spec(job_id: str) -> dict[str, Any] | None:

@@ -29,7 +29,7 @@ from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
-from src.routers.curation._derived_send import send_derived
+from src.routers.curation._derived_send import send_derived, send_stored_original
 from src.schemas.curation.images import CropPreviewBox
 from src.services.curation.derived_files import (
     DerivedPhoto,
@@ -46,6 +46,7 @@ from src.services.curation.image_serving import (
     resolve_crop_root,
     resolve_safe_path,
     source_missing_detail,
+    stored_original_key,
 )
 
 
@@ -136,8 +137,11 @@ async def image_file(
     typed `source_missing` 404."""
     photo, _size = await _photo(session, image_id)
     if max_dim is None:
+        kept = stored_original_key(photo)
+        if kept is not None:
+            return await send_stored_original(kept, photo.image_path, _IMAGE_CACHE_HEADERS)
         path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
-        return FileResponse(path, headers=_IMAGE_CACHE_HEADERS)
+        return FileResponse(path, headers=_IMAGE_CACHE_HEADERS)  # a source folder read in place
     return await send_derived(
         whole_frame_store_key(photo, max_dim),
         photo.image_path,

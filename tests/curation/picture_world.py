@@ -42,6 +42,7 @@ class PictureWorld:
         return SimpleNamespace(
             image_id=image_id,
             image_path=doc['image_path'],
+            storage_key=doc.get('storage_key'),
             width=doc.get('width') or 0,
             height=doc.get('height') or 0,
         )
@@ -83,6 +84,8 @@ def picture_client(world: PictureWorld, monkeypatch: pytest.MonkeyPatch) -> Test
     monkeypatch.setattr(images_mod, 'find_region_box', world.find_region_box)
     monkeypatch.setattr(images_mod, 'current_project_id', lambda: PROJECT)
     monkeypatch.setattr(
-        images_mod, 'derived_photo', lambda s: DerivedPhoto(s.image_id, s.image_path)
+        images_mod,
+        'derived_photo',
+        lambda s: DerivedPhoto(s.image_id, s.image_path, storage_key=s.storage_key),
     )
     return TestClient(app)

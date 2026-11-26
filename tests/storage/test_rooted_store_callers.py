@@ -19,7 +19,6 @@ EXPORT_ROOT = re.compile(r'export_root')
 ALLOWED = {
     'clients/storage/': 'the store itself',
     'config/projects.py': 'builds export_root from the project key',
-    'services/training/job_manifest.py': 'the trainer side-car serves a run artifact itself and cannot take a key',
     'services/projects/delete_paths.py': 'project delete removes the folders it has checked',
     'services/curation/derived_files.py': 'served_file: the one function that hands the picture routes a local path',
 }

@@ -4,9 +4,9 @@ The engine writes every derived file (``INTERFACE.md`` section 7); Python only n
 ``*_store_key`` function computes the key (:mod:`src.domain.derived_keys`), checks the file in the
 store and, when it is not there, has the engine write it once (the plan with no branch and a
 ``derived`` input holding just that cut or thumbnail). They return keys, never a path or bytes:
-:func:`served_file` is the one place that turns a derived key into a path (a later chapter that puts
-the store in a bucket changes it alone) and :func:`derived_bytes` reads the file for a caller that
-sends the picture on.
+a route answers :func:`derived_stored_file` and the front sends the object, :func:`served_file` turns
+a key into a local path for a job that feeds a tool, and :func:`derived_bytes` reads the file for a
+caller that sends the picture on.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
+from src.domain.stored_file import StoredFile
 from src.services.curation.ingest_gpu_decode import (
     CALL_FAILED,
     DERIVED_FAILED,
@@ -34,7 +35,7 @@ from src.services.curation.ingest_gpu_decode import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Mapping, Sequence
     from pathlib import Path
 
     from src.clients.triton_pool_core import AsyncTritonPool
@@ -284,9 +285,23 @@ def derived_bytes(key: str) -> bytes:
         return handle.read()
 
 
+def derived_stored_file(
+    key: str, headers: Mapping[str, str], media_type: str = 'image/jpeg'
+) -> StoredFile:
+    """The derived file ``key`` names, as a route answers it (``store_response`` names it to the front,
+    which sends the object from a folder or a bucket).
+
+    Raises:
+        ValueError: ``key`` is not a derived file key.
+    """
+    _check_derived_key(key)
+    return StoredFile(key, media_type, headers)
+
+
 def served_file(key: str) -> Path:
-    """The file of a derived key, for a route to send. The only caller of ``local_path`` for a
-    derived file."""
+    """The file of a derived key on the local store, for a job that hands it to a tool (a slideshow
+    render). The only caller of ``local_path`` for a derived file; a route answers
+    :func:`derived_stored_file`."""
     _check_derived_key(key)
     return build_rooted_store(storage_root_paths()).local_path(key)
 
@@ -311,6 +326,7 @@ __all__ = [
     'crop_store_keys',
     'crop_thumbnail_store_key',
     'derived_bytes',
+    'derived_stored_file',
     'rendition_for',
     'rendition_store_key',
     'served_file',

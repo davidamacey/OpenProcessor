@@ -6,11 +6,16 @@ the key's parts, each percent-encoded, so no byte of it comes from the request a
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
 import pytest
 
 from src.domain import accel_paths
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 VIDEO_DIR = 'store/projects/7/derived/video/0b1c2d3e/transcode-3'
@@ -20,6 +25,25 @@ def test_a_store_key_maps_under_the_store_prefix() -> None:
     assert (
         accel_paths.internal_uri(f'{VIDEO_DIR}/seg_00012.m4s')
         == '/_op_store/projects/7/derived/video/0b1c2d3e/transcode-3/seg_00012.m4s'
+    )
+
+
+def test_with_a_bucket_nginx_holds_no_store_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cropwright's store mount is empty when the store is a bucket: no internal path for a store key."""
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://photos')
+    assert accel_paths.internal_uri(f'{VIDEO_DIR}/seg_00012.m4s') is None
+    assert (
+        accel_paths.internal_uri('source/source_root/phone/IMG_0001.MOV')
+        == '/_op_source/phone/IMG_0001.MOV'
+    )
+
+
+def test_with_a_folder_the_store_key_still_maps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}')
+    assert accel_paths.internal_uri(f'{VIDEO_DIR}/seg_00012.m4s') == (
+        '/_op_store/projects/7/derived/video/0b1c2d3e/transcode-3/seg_00012.m4s'
     )
 
 

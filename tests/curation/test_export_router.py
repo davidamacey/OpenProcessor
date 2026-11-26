@@ -270,10 +270,18 @@ def test_export_registry_route_is_mounted(app_client: TestClient) -> None:
         assert response.status_code != 405
 
 
+EXPORT_NAME = '20260912T000000Z_v7-test'
+
+
+def _exports_folder(export_store: Path) -> Path:
+    """The bound project's exports folder in the local store (the project has the key 1)."""
+    return export_store / 'projects' / '1' / 'derived' / 'exports'
+
+
 @pytest.fixture
-def fake_export_dir(tmp_path: Path) -> Path:
-    export_dir = tmp_path / '20260912T000000Z_v7-test'
-    export_dir.mkdir()
+def fake_export_dir(export_store: Path) -> Path:
+    export_dir = _exports_folder(export_store) / EXPORT_NAME
+    export_dir.mkdir(parents=True)
     (export_dir / 'class_registry.json').write_text('{"classes": ["car", "truck"]}\n')
     (export_dir / 'data.yaml').write_text('nc: 2\nnames: [car, truck]\n')
     (export_dir / 'manifest.json').write_text('{"dataset_sha": "deadbeef"}\n')
@@ -305,7 +313,10 @@ def test_registry_artifact_happy_path(
     response = app_client.get(f'/curation/projects/default/export/registry/{artifact}')
 
     assert response.status_code == 200
-    assert response.content == (fake_export_dir / artifact).read_bytes()
+    assert response.content == b''  # the front sends the object named by the header
+    assert response.headers['x-op-store-key'] == (
+        f'projects/1/derived/exports/{EXPORT_NAME}/{artifact}'
+    )
     assert response.headers['content-type'].startswith(content_type)
     assert f'filename="{artifact}"' in response.headers['content-disposition']
     assert response.headers['content-disposition'].startswith('attachment')
@@ -379,10 +390,10 @@ def test_registry_artifact_no_current_export_returns_actionable_404(
 def test_registry_artifact_missing_file_in_valid_export_dir(
     app_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    export_store: Path,
 ) -> None:
-    export_dir = tmp_path / '20260912T000000Z_v7-partial'
-    export_dir.mkdir()
+    export_dir = _exports_folder(export_store) / '20260912T000000Z_v7-partial'
+    export_dir.mkdir(parents=True)
     (export_dir / 'manifest.json').write_text('{}\n')
     # class_registry.json deliberately absent.
 
@@ -395,6 +406,25 @@ def test_registry_artifact_missing_file_in_valid_export_dir(
 
     assert response.status_code == 404
     assert 'class_registry.json' in response.json()['detail']
+
+
+def test_registry_artifact_of_a_folder_outside_the_exports_is_a_404(
+    app_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    export_store: Path,
+    tmp_path: Path,
+) -> None:
+    """The key is built from the folder's place under the project's exports: a folder anywhere else
+    has no key and is never named to the front."""
+    outside = tmp_path / 'elsewhere'
+    outside.mkdir()
+    (outside / 'manifest.json').write_text('{}\n')
+    monkeypatch.setattr('src.routers.curation.export._resolve_current_export_dir', lambda: outside)
+
+    response = app_client.get('/curation/projects/default/export/registry/manifest.json')
+
+    assert response.status_code == 404
+    assert 'x-op-store-key' not in response.headers
 
 
 # =============================================================================
