@@ -67,7 +67,10 @@ def _docs_behind(client: TestClient, module: Any) -> dict[str, dict[str, Any]]:
 def test_region_thumbnail_renders_a_rejected_box(app_client: TestClient) -> None:
     r = _get(app_client, 'rejected_only', box_id='b1')
     assert r.status_code == 200, r.text
-    assert r.content.startswith(b'\xff\xd8'), 'must be JPEG magic bytes'
+    # Python names the stored file; the front sends its bytes (``x-op-store-key``, empty body).
+    assert r.content == b''
+    assert r.headers['content-type'] == 'image/jpeg'
+    assert r.headers['x-op-store-key'].startswith('projects/')
 
 
 def test_region_thumbnail_renders_the_named_box_not_the_first(
