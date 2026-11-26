@@ -6,14 +6,15 @@ and its ingest refuses (``project_predates_record``), never a silent create at w
 
 Each space's statements run in one transaction (PostgreSQL DDL is transactional), so a crash midway
 leaves either the whole table, with its row security, policy and grant, or nothing; a re-run of the
-create skips a table that exists and checks it again. ``SET LOCAL lock_timeout`` bounds the wait for
-the lock the foreign key takes on ``projects`` (the role's own ``lock_timeout`` is 0, for the long
-index builds of a later lane): https://www.postgresql.org/docs/18/sql-set.html,
-https://www.postgresql.org/docs/18/explicit-locking.html.
+create skips a table that exists and checks it again. The lock the foreign key takes on ``projects``
+is waited for in short tries (the role's own ``lock_timeout`` is 0, for the long index builds of a
+later lane): :func:`src.db.lock_retry.run_ddl_with_lock_retry` runs each space's transaction with
+``SET LOCAL lock_timeout`` and again after a ``lock_not_available``, and names the blockers when it gives up.
 """
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
@@ -21,6 +22,7 @@ from sqlalchemy import text
 from src.config.database import DatabaseSettings
 from src.db import vector_ddl
 from src.db.engine import new_vector_async_engine
+from src.db.lock_retry import run_ddl_with_lock_retry
 
 
 if TYPE_CHECKING:
@@ -30,7 +32,6 @@ if TYPE_CHECKING:
 
     from src.db.repos.embedding_spaces import SpaceRow
 
-CREATE_LOCK_TIMEOUT = '30s'
 APPLICATION_NAME = 'op-vector-ddl'
 
 
@@ -45,24 +46,32 @@ async def create_space_tables(lock_key: int, spaces: Sequence[SpaceRow]) -> list
     engine = new_vector_async_engine(APPLICATION_NAME)
     created: list[str] = []
     try:
-        in_tx = engine.execution_options(isolation_level='READ COMMITTED')
         for space in sorted(spaces, key=lambda s: (s.target, s.space_key)):
             table = vector_ddl.qualified_of(lock_key, space)
-            async with in_tx.begin() as conn:
-                if await _exists(conn, table):
-                    await _require_row_security(conn, lock_key, space)
-                    await _ensure_size_triggers(conn, lock_key, space)
-                    continue
-                await conn.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_TIMEOUT}'"))
-                for statement in vector_ddl.create_statements(
-                    lock_key, space.target, space.space_key, space.dim, app_role=app_role
-                ):
-                    await conn.execute(text(statement))
-                await _require_row_security(conn, lock_key, space)
-            created.append(table)
+            make = partial(_make_space_table, lock_key=lock_key, space=space, app_role=app_role)
+            if await run_ddl_with_lock_retry(engine, make, what=f'create {table}'):
+                created.append(table)
     finally:
         await engine.dispose()
     return created
+
+
+async def _make_space_table(
+    conn: AsyncConnection, lock_key: int, space: SpaceRow, app_role: str
+) -> bool:
+    """One space inside a transaction the lock retry may run again: it looks before it creates, so
+    a try that was rolled back leaves nothing and a try after another process made the table only
+    checks it. ``True`` when this call made the table."""
+    if await _exists(conn, vector_ddl.qualified_of(lock_key, space)):
+        await _require_row_security(conn, lock_key, space)
+        await _ensure_size_triggers(conn, lock_key, space)
+        return False
+    for statement in vector_ddl.create_statements(
+        lock_key, space.target, space.space_key, space.dim, app_role=app_role
+    ):
+        await conn.execute(text(statement))
+    await _require_row_security(conn, lock_key, space)
+    return True
 
 
 async def _exists(conn: AsyncConnection, table: str) -> bool:
@@ -83,7 +92,6 @@ async def _ensure_size_triggers(conn: AsyncConnection, lock_key: int, space: Spa
         {'name': table},
     )
     if statements and held.scalar_one() < len(statements):
-        await conn.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_TIMEOUT}'"))
         for statement in statements:
             await conn.execute(text(statement))
 
