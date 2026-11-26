@@ -111,6 +111,17 @@ cancel_project_jobs() {
     done <<< "$jobs"
 }
 
+# wait_project_gone: DELETE answers 202 and removes the project in the background (job
+# project_delete); the documented end signal is GET /projects/{project} -> 404. Bounded;
+# HTTP_CODE keeps the last answer for the caller's message.
+wait_project_gone() {
+    _gone() { api GET "${PROJECT_API}"; [[ "$HTTP_CODE" == 404 ]]; }
+    poll "${GONE_TIMEOUT}" _gone && return 0
+    GONE_MSG="project ${SLUG} still resolves after ${GONE_TIMEOUT}s (last HTTP ${HTTP_CODE}); DELETE answered 202 and the project_delete job has not finished"
+    echo "acceptance_run.sh: ${GONE_MSG}" >&2
+    return 1
+}
+
 cleanup_resources() {
     [[ "$(st_get cleaned)" == 1 ]] && return 0
     local rc=0 m
@@ -148,8 +159,7 @@ cleanup_resources() {
     fi
     if [[ "$(st_get project_created)" == 1 && $rc == 0 ]]; then
         # project delete is asynchronous (status "deleting"): wait for 404
-        _gone() { api GET "${PROJECT_API}"; [[ "$HTTP_CODE" == 404 ]]; }
-        poll 120 _gone || rc=1
+        wait_project_gone || rc=1
     fi
     stop_evaluator || rc=1
     ((rc == 0)) && st_set cleaned 1

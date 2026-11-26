@@ -50,7 +50,7 @@ ph_exclusion_rule() {
     local lib_api rule_id photos n_excluded
     lib_api="$(library_api)"
     photos="$(st_get library_photos)"
-    api_json POST "${lib_api}/exclusions" \
+    api_json POST "${lib_api}/library/exclusions" \
         "$(jq -nc --arg c "$EXCLUDE_CLASS" '{subject_kind:"class", subject:{class_name:$c}, level:"block"}')"
     expect 200
     rule_id="$(jqb '.rule.rule_id')"
@@ -58,7 +58,7 @@ ph_exclusion_rule() {
     ev "block rule ${rule_id} on class '${EXCLUDE_CLASS}' created"
     # n_excluded is null while the count is unknown; the rule is read back until it is a number
     _rule_counted() {
-        api GET "${lib_api}/exclusions"
+        api GET "${lib_api}/library/exclusions"
         [[ "$HTTP_CODE" == 200 ]] || return 1
         n_excluded="$(jq -r --arg r "$rule_id" '.rules[] | select(.rule_id == $r) | .n_excluded // empty' "$BODY" 2>/dev/null)"
         [[ "$n_excluded" =~ ^[0-9]+$ ]]

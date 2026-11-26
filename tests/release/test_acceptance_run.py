@@ -203,7 +203,7 @@ class Fake:
 
 
 def run(
-    fake: Fake, tmp_path: Path, *args: str, path_prefix: str = ''
+    fake: Fake, tmp_path: Path, *args: str, path_prefix: str = '', extra_env: dict | None = None
 ) -> tuple[subprocess.CompletedProcess, dict]:
     report = tmp_path / 'r.json'
     proc = subprocess.run(
@@ -212,7 +212,7 @@ def run(
             '--report', str(report), '--workdir', str(tmp_path / 'work'), *args,
         ],
         capture_output=True, text=True, timeout=120, check=False,
-        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path)},
+        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), **(extra_env or {})},
     )  # fmt: skip
     data = json.loads(report.read_text()) if report.exists() else {}
     return proc, data
@@ -577,6 +577,48 @@ def test_cleanup_cancels_running_jobs_so_project_busy_does_not_block_teardown(fa
     assert f.count('POST', f'{P}/train/cancel/tr1') == 1, f.requests
     assert deletes['real'] == 2
     assert 'WARNING: cleanup' not in proc.stderr, proc.stderr
+
+
+def _async_delete_routes(resolving_polls: int | None):
+    # DELETE answers 202 and the project keeps resolving (`deleting`) for `resolving_polls`
+    # GETs, then 404; None means it never goes away.
+    routes = _happy_routes()
+    state = {'deleted': False, 'gets': 0}
+    get_project = cast('Callable[[str], tuple[int, object]]', routes[('GET', P)][1])
+
+    def get(payload):
+        if not state['deleted']:
+            return get_project(payload)
+        state['gets'] += 1
+        if resolving_polls is not None and state['gets'] > resolving_polls:
+            return 404, {'detail': 'nf'}
+        return 200, {'slug': SLUG, 'status': 'deleting'}
+
+    def delete(_payload: str):
+        state['deleted'] = True
+        return 202, {'project': {'slug': SLUG, 'status': 'deleting'}, 'job_id': 'pd1'}
+
+    routes[('GET', P)] = (200, get)
+    routes[('DELETE', P)] = (202, delete)
+    return routes
+
+
+def test_teardown_waits_for_the_async_delete_to_reach_404(fake, tmp_path):
+    f = fake(_async_delete_routes(resolving_polls=3))
+    proc, data = run(f, tmp_path, '--only', 'project_create,teardown')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert by_name(data)['teardown']['status'] == 'pass', by_name(data)['teardown']
+
+
+def test_teardown_fails_with_the_last_state_when_the_project_never_goes(fake, tmp_path):
+    f = fake(_async_delete_routes(resolving_polls=None))
+    proc, data = run(
+        f, tmp_path, '--only', 'project_create,teardown', extra_env={'ACC_GONE_S': '1'}
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    ph = by_name(data)['teardown']
+    assert ph['status'] == 'fail', ph
+    assert 'still resolves after 1s (last HTTP 200)' in ph['message'], ph
 
 
 def test_list_prints_every_phase():
