@@ -206,6 +206,9 @@ def test_api_has_a_healthcheck() -> None:
 _WITHOUT_HEALTHCHECK = {
     'volumes-init': 'one-shot job; others wait for service_completed_successfully',
     'db-migrate': 'one-shot job; others wait for service_completed_successfully',
+    's3-local-init': 's3local profile one-shot (chown of the data volume); the server waits for '
+    'service_completed_successfully',
+    's3-local-setup': 's3local profile one-shot (bucket, user, rules, probes); nothing waits on it',
     'model-export': 'one-shot toolchain container run with `run --rm`; never started by `up`',
     'triton-sdk': 'benchmark client; never started by `up`, nothing waits on it',
     'curation-trainer': 'training profile job runner started on demand; nothing waits on it',

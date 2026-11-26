@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 
 HARNESS_DIR = REPO_ROOT / 'docker' / 'test'
 PROFILE = 's3local'
-SERVER, INIT = 's3-local', 's3-local-init'
+SERVER, INIT, SETUP = 's3-local', 's3-local-init', 's3-local-setup'
+RUN_AS = '${OP_UID:-1000}:${OP_GID:-1000}'
 IMAGE_ROW = re.compile(r'"s3_local\|S3_LOCAL_IMAGE\|third\|([^"|]+)"')
 # The actions the product's store needs (BK5a's start check reads the versioning state).
 BUCKET_ACTIONS = ('s3:ListBucket', 's3:GetBucketLocation', 's3:GetBucketVersioning')
@@ -54,13 +55,15 @@ def _script(name: str) -> str:
 
 
 def test_both_services_are_in_the_off_by_default_profile() -> None:
+    """The names are kept from the first commit (the parity ledger sees a rename as a delete): the
+    profile holds the server, its volume one-shot and its setup one-shot."""
     services = _services()
-    for name in (SERVER, INIT):
+    for name in (SERVER, INIT, SETUP):
         assert services[name]['profiles'] == [PROFILE]
     users = [
         name
         for name, spec in services.items()
-        if name not in (SERVER, INIT) and SERVER in str(spec.get('depends_on', ''))
+        if name not in (SERVER, INIT, SETUP) and SERVER in str(spec.get('depends_on', ''))
     ]
     assert users == [], 'a service of the default stack would pull the local server in'
 
@@ -72,17 +75,34 @@ def test_the_server_port_is_published_on_the_bind_address() -> None:
 
 
 def test_the_init_runs_once_after_the_server_is_healthy() -> None:
-    init = _services()[INIT]
-    assert init['depends_on'] == {SERVER: {'condition': 'service_healthy'}}
-    assert init['restart'] == 'no'
+    """The one-shot that waits for the server is the setup (`s3-local-setup`)."""
+    setup = _services()[SETUP]
+    assert setup['depends_on'] == {SERVER: {'condition': 'service_healthy'}}
+    assert setup['restart'] == 'no'
     assert _services()[SERVER]['healthcheck']['test'][0] == 'CMD'
+
+
+def test_only_the_volume_init_is_root_and_the_server_waits_for_it() -> None:
+    """The image's /data is root-owned, so a one-shot hands the new volume to the installing user
+    (OP_UID/OP_GID, the way valkey runs) before the server, which runs as that user, starts."""
+    services = _services()
+    init = services[INIT]
+    assert init['user'] == '0:0'
+    assert init['cap_add'] == ['CHOWN']
+    assert init['restart'] == 'no'
+    assert init['volumes'] == ['openprocessor-s3-local:/data']
+    assert init['command'] == [f'chown {RUN_AS} /data']
+    assert services[SERVER]['depends_on'][INIT] == {'condition': 'service_completed_successfully'}
+    for name in (SERVER, SETUP):
+        assert services[name]['user'] == RUN_AS, name
+        assert not services[name].get('cap_add'), name
 
 
 def test_the_default_image_is_the_row_of_the_image_table_and_the_harness_runs_the_same_release() -> (
     None
 ):
     ref = _row_image()
-    for name in (SERVER, INIT):
+    for name in (SERVER, INIT, SETUP):
         assert _services()[name]['image'] == f'${{S3_LOCAL_IMAGE:-{ref}}}'
     harness = _load_yaml(HARNESS_DIR / 'compose.s3.yml')['services']['minio']['image']
     assert harness.split('@', 1)[0] == ref, (
@@ -126,7 +146,7 @@ def test_the_server_allows_the_cropwright_origin() -> None:
 
 
 def test_the_servers_are_hardened() -> None:
-    for name in (SERVER, INIT):
+    for name in (SERVER, INIT, SETUP):
         spec = _services()[name]
         assert 'no-new-privileges:true' in spec['security_opt']
         assert spec['cap_drop'] == ['ALL']
@@ -135,8 +155,8 @@ def test_the_servers_are_hardened() -> None:
 
 
 def test_the_init_makes_the_bucket_the_limited_user_the_lifecycle_rule_and_the_cors_rule() -> None:
-    spec = _services()[INIT]
-    script = _script(INIT)
+    spec = _services()[SETUP]
+    script = _script(SETUP)
     mounts = spec['volumes']
     assert '${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3_app:ro' in mounts
     assert '${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro' in mounts
@@ -146,7 +166,7 @@ def test_the_init_makes_the_bucket_the_limited_user_the_lifecycle_rule_and_the_c
     assert 'alias set' not in script
     assert 'S3_LOCAL_STORE_URL' in script
     assert (
-        _services()[INIT]['environment'][0]
+        _services()[SETUP]['environment'][0]
         == 'S3_LOCAL_STORE_URL=${OP_STORAGE_URL:-file:///data/store}'
     )
     for verb in (
@@ -165,7 +185,7 @@ def test_the_init_makes_the_bucket_the_limited_user_the_lifecycle_rule_and_the_c
 
 
 def test_the_init_fails_closed_and_probes_the_server_features_other_lanes_need() -> None:
-    script = _script(INIT)
+    script = _script(SETUP)
     assert 'set -euo pipefail' in script
     assert script.count('-s "/run/secrets/') >= 1 or '[[ -s ' in script, 'an empty key file refuses'
     assert 'If-None-Match: *' in script, 'create-only put (lane BK1)'

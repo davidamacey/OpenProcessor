@@ -2466,8 +2466,9 @@ services:
   # s3local is enabled; the default store stays a local folder. Settings: lane BK8b in env.template.
   # Silo's pages do not document MINIO_ROOT_USER_FILE, so the wrapper reads the two key files itself
   # (MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are documented) and refuses an empty file: an empty
-  # root user would fall back to the published default key. The image runs as root and its /data
-  # is root-owned, so the server keeps root with only DAC_OVERRIDE (to read the mode-600 key files).
+  # root user would fall back to the published default key. The server runs as the installing user
+  # (OP_UID/OP_GID, the way valkey does: that user owns the mode-600 key files), after
+  # s3-local-init has handed the fresh /data volume (root-owned in this image) to that user.
   # https://silo.pgsty.com/reference/minio-server/settings/root-credentials/
   s3-local:
     image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
@@ -2479,8 +2480,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - DAC_OVERRIDE
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -2506,6 +2506,35 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 12
+    depends_on:
+      s3-local-init:
+        condition: service_completed_successfully
+    networks:
+      - triton_net
+
+  # One-shot, the only root container of the profile and only for one command: a new named volume
+  # takes the owner of the image's mount point (root for this image), so the server, which runs as
+  # the installing user, could not write it. It hands /data to OP_UID:OP_GID and exits; CHOWN is the
+  # one capability it keeps. Safe to run again.
+  # https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container
+  s3-local-init:
+    image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    logging: *default-logging
+    restart: "no"
+    profiles:
+      - s3local
+    user: "0:0"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - chown ${OP_UID:-1000}:${OP_GID:-1000} /data
+    volumes:
+      - openprocessor-s3-local:/data
     networks:
       - triton_net
 
@@ -2519,23 +2548,22 @@ services:
   # short-lived container. Credentials must not hold ':', '@' or '/' (the installer's are
   # alphanumeric). mcli pages: https://silo.pgsty.com/reference/minio-mc/ (mb, cors, ilm rule add)
   # and https://silo.pgsty.com/reference/minio-mc-admin/ (user add, policy create, policy attach).
-  s3-local-init:
+  s3-local-setup:
     image: ${S3_LOCAL_IMAGE:-docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
     logging: *default-logging
     restart: "no"
     profiles:
       - s3local
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - DAC_OVERRIDE
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
         set -euo pipefail
-        fail() { echo "s3-local-init: $$*" >&2; exit 1; }
+        fail() { echo "s3-local-setup: $$*" >&2; exit 1; }
         for f in op_s3_local/root_user op_s3_local/root_password op_s3_app/access_key_id op_s3_app/secret_access_key; do
           [[ -s "/run/secrets/$$f" ]] || fail "/run/secrets/$$f is empty (secrets/storage_s3_local and secrets/storage_s3 hold the keys)"
         done
@@ -2582,7 +2610,7 @@ services:
         [[ "$$header" == *"access-control-allow-origin: $$origin"* ]] || fail "probe CORS: the preflight for $$origin was not allowed (lane BK11)"
         stored="$$(mcli cors get "local/$$bucket")"
         [[ "$$stored" == *ETag* ]] || fail "probe CORS: the stored rule does not expose ETag (lane BK11)"
-        echo "s3-local-init: bucket $$bucket, user $$app_key and the lifecycle and CORS rules are in place"
+        echo "s3-local-setup: bucket $$bucket, user $$app_key and the lifecycle and CORS rules are in place"
     environment:
       # Not named OP_STORAGE_URL: this container is not a store service (tests/compose/test_store_volume.py).
       - S3_LOCAL_STORE_URL=${OP_STORAGE_URL:-file:///data/store}
