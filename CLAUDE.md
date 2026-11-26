@@ -68,6 +68,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `src/schemas/` | Wire models (`curation/`, `bakeoff/`, `embed`, `ingest`, ...); routers and services import them, they import neither |
 | `native/` | Rust workspace of the native frame engine: `gpu_frame` (general GPU parts), `frame_engine` (product part); `frame_engine/kernels/*.cu` is the one copy of the CUDA kernel sources, read by this Rust engine. Gates: `cargo fmt/clippy/test/deny` hooks scoped to `^native/`, CI job `native` |
 | `native/` server crates | The backend in Rust (plan `docs/design/v070_rebuild/18a_backend_rust_port_slices.md`), built slice by slice: `op_config` (the `Env` settings helper, `retired`: the refusal of the variables in `contracts/json/retired_env.json`, the TLS provider install), `op_local_file` (the key rule, the canonical-prefix resolve and the content claim the server and the frame engine share), `op_storage` (the object store over local disk and S3, the derived-file cache), `op_media` (the ExifTool reader), `op_engine_client` (calls to the frame engine and the model server), `op_db` (the PostgreSQL client), `op_jobs` (the job runner on PostgreSQL), `op_ingest` (the upload receiver, not mounted in the front yet), `op_api` (the front on the API port: owned routes in `routes.rs`, `middleware`, `cors`, `errors`, `health`, `metrics`, `forward` to the Python API, `serve`), `op_server` (binary `op-server`: roles `api` and `health`), `op_upload_loadgen`. Allowed dependencies between crates: `CRATE_DEPENDENCIES` in `scripts/codegen/check_layering.py` (`--crates`) |
+| `frontend/` | Cropwright, the Svelte 5 web app (the photo library and the project screens); built into the `cropwright` image |
 | `scripts/curation/` | Worker entry points, ingest walkers, import client, backfills, `bakeoff/` |
 | `scripts/` | `setup.sh`, `lib/` (shell libraries, VLM catalog reader), `release/`, `codegen/`, `datasets/`, `docs/`, `examples/`, `bench/`, `research/`, `validation/` |
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
@@ -109,7 +110,16 @@ connection pooler for PostgreSQL.
 | `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
 | Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 | Opt in: `make up-monitoring` |
 | `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
+| `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
 | `triton-sdk` | `benchmark` | | Benchmark client |
+
+**Tiers.** The installer's `--tiers` (`OP_TIERS`, written to `.env`) picks the compose profiles. The photo
+library alone is `core,cropwright,render` (no `curation`, `vlm`, `segmenter`, `trainer`; `cropwright` and
+`render` imply `core` only); `curation,vlm,trainer` added by a second installer run turn the project side on
+with no re-ingest. With the project tiers off a workspace create answers 409 `project_tiers_off`. Model
+downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (`--model-cache DIR`, default
+`./cache`); engines (`./models`) and data stay per install. See "Library, projects, or both" in
+[INSTALLATION.md](INSTALLATION.md#library-projects-or-both).
 
 GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`,
 `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`, `VLM_GPU_ID`); the compose files pin no

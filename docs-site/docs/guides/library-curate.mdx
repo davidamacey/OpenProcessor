@@ -1,0 +1,38 @@
+---
+sidebar_position: 22
+title: Curate your library
+---
+
+# Curate your library
+
+Tools to keep a library tidy without touching your source files. Everything here can be undone from
+the library's operations list.
+
+## What you can do, in order
+
+1. **Browse by meaning (Things).** The Things screen (`/p/<project>/library/things`) groups photos by what
+   they show (themes, settings, screenshots, documents). Run the build once; open a thing to see its
+   photos; take a photo out of a thing if it is wrong. A shipped set of things is used until you edit it.
+2. **Exclusions.** Keep a person, a kind of object, a text, a date range, a yearly date (a holiday by
+   name), a place or an album out of the library. Each rule has a level:
+   - `hide`: gone from every view;
+   - `block`: still in the views, but out of memories, featured photos, slideshows and send to project;
+   - `show_less`: less likely as a memory's cover.
+
+   Preview a rule before saving it; see what it covers and what still waits. A person rule also
+   searches for the person in more photos (small, turned away) and lists candidates for you to
+   decide.
+3. **Stacks.** Exact copies and near-copies show as one tile on the timeline. Pick the photo that
+   stands for the stack, make a stack by hand, break one, or keep the top and move the rest to the
+   trash. The photo chosen by default is the sharpest, best exposed, with the larger faces; the
+   reasons are shown.
+4. **Culling.** Suggested picks and rejects (screenshots, blurry photos, near-copies that are not the
+   top). Nothing is applied until you apply it.
+5. **Undo.** Every change above is an operation; undo takes it back.
+
+## Good to know
+
+- A photo hidden by a rule stays reachable by its own link, but is in no list, count or suggestion.
+- A text rule needs a word it can match.
+- A place rule needs a location policy that stores places.
+- Developer view: [Curate, for developers](../developer-guide/library-curate-dev.mdx).

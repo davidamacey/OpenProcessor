@@ -25,7 +25,10 @@ The installer then:
    custom comma-separated list. Dependencies are added automatically; an invalid
    answer asks again and the third one exits with a usage error. The plan picks
    the `full` Triton profile only for a card with 40 GB or more free (see
-   [GPU sizing](../deployment/gpu-sizing.mdx));
+   [GPU sizing](../deployment/gpu-sizing.mdx)). It prints the plan: the placement,
+   a `MEM` line per placed service and an `OFF` line for what is left out. An
+   install recorded as 0.6.x or older is refused before anything is changed
+   ("this version cannot upgrade in place; export your datasets and import them");
 3. writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image
    digests from `images.lock`, and the GPU plan. It never
    changes a value you set yourself;
@@ -52,13 +55,44 @@ Not sure which tiers to pick? See [Choose your path](./choose-your-path.mdx).
 | `segmenter` | SAM 3 segmenter | + ~8 GB | 2-8 GB VRAM; a HuggingFace token with SAM 3 access (gated); implies `curation` |
 | `vlm` | local vLLM serving a model from the VLM catalog | + ~19 GB | ~23 GB VRAM for the default; implies `curation` |
 | `trainer` | training service + MLflow | + ~9 GB | at least 16 GB free VRAM while training; implies `curation` |
-| `cropwright` | the Cropwright web UI (a profile of the same compose project) | + ~65 MB | implies `curation` |
+| `cropwright` | the Cropwright web UI (a profile of the same compose project) | + ~65 MB | implies `core` only: the library needs no `curation` |
 | `render` | the render worker (`library-render`): memory slideshows as MP4 files with music beats | + its own image (CPU PyTorch, FFmpeg) | NVENC on the media card when it can, else libx264 on the CPU; implies `core` |
 
 Monitoring (Prometheus, Grafana, Loki, Alloy) is not a tier: add
 `--with-monitoring`. Its dashboards are default-open, so it is off unless you
 ask. See [Compose profiles](./compose-profiles.mdx) for what each profile
 starts.
+
+## Library, projects, or both
+
+The **photo library** (gallery, timeline, people, places, memories, search) works on its own, like a
+self-hosted photo app. The **projects** side (label your own classes, train a model) adds `curation`,
+`vlm` and `trainer`. Pick one now; widen later.
+
+| You want | `--tiers` |
+|---|---|
+| The photo library only | `core,cropwright,render` |
+| Library and projects | `core,curation,vlm,trainer,cropwright,render` |
+
+```bash
+./setup-openprocessor.sh --tiers core,cropwright,render                      # the library alone
+./setup-openprocessor.sh --tiers core,curation,vlm,trainer,cropwright,render # later: add the project tiers
+```
+
+Widening starts only the new containers and models; nothing is ingested again. Add `--dry-run` to see the GPU
+plan first: each `MEM` line is the planned card memory of one service, and the `OFF` line names what the plan
+leaves out (for example `curation (tier off), vlm (tier off)`). A card under 12 GB free gets the `minimal`
+profile: MobileCLIP2-S2 only, **no OCR and no PE encoders**, so no plate text and no PE search.
+
+With the project tiers off, creating a workspace is refused (HTTP 409 `project_tiers_off`) with one sentence
+that names the tiers and the installer command to run.
+
+**One folder for the model files.** `--model-cache DIR` (or `OP_MODEL_CACHE_DIR`) holds the Hugging Face
+hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`);
+installs that name the same folder share one copy, and it may sit on a NAS. The built engines (`./models`)
+and the data (`./data`) stay per install. Models are pinned to a commit; with all of them cached,
+`--offline-models` starts the stack with no call to the Hugging Face hub. Details:
+[INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
 
 ## Unattended install
 

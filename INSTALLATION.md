@@ -24,7 +24,11 @@ What it does, in order:
    anything runs.
 2. Downloads the release bundle and checks every file against `SHA256SUMS`.
 3. Checks Docker, Compose, the GPUs and free disk; asks which tiers you want
-   (or takes `--tiers`), and plans GPU placement. The disk check counts the
+   (or takes `--tiers`), and plans GPU placement; it prints the plan (the placement,
+   one `MEM` line per placed service and an `OFF` line naming what is left out; see
+   [Library, projects, or both](#library-projects-or-both)). An install recorded as
+   0.6.x or older is refused with "this version cannot upgrade in place; export your
+   datasets and import them" before anything is changed. The disk check counts the
    images against Docker's data root and the models, data and caches (20 GB)
    against the install directory's filesystem; when both are one filesystem
    the two add up. On an upgrade the check runs first, before the backup and
@@ -106,6 +110,60 @@ See [README: Verify the download yourself](README.md#verify-the-download-yoursel
 catch a truncated or corrupted download and a release whose files disagree
 with each other. They come from the same origin as the files they cover, so
 they do not prove **authenticity**. Signing is follow-up work.
+
+### Library, projects, or both
+
+OpenProcessor has two sides. The **photo library** (the gallery, timeline, people, places, memories, search)
+is what many people want on its own, like a self-hosted photo app. The **projects** side is for labelling
+your own classes and training a model; it adds a vision-language model (VLM), the segmenter and the trainer.
+You pick one at install time and can widen it later.
+
+| You want | `--tiers` | Left off |
+|---|---|---|
+| The photo library only | `core,cropwright,render` (`render` is only for slideshow videos) | `curation`, `segmenter`, `vlm`, `trainer` |
+| Library and projects | `core,curation,vlm,trainer,cropwright,render` (add `segmenter` for text-prompted regions) | nothing |
+
+```bash
+# the library alone
+./setup-openprocessor.sh --tiers core,cropwright,render
+# later: turn the project tiers on, same install folder, same photos
+./setup-openprocessor.sh --tiers core,curation,vlm,trainer,cropwright,render
+```
+
+Nothing is ingested again when you widen: the second run starts only the new containers and loads only the
+new models, and the photos, faces, places and memories you already have stay. `cropwright` and `render` need
+`core` only; `curation` needs `core`; `vlm`, `trainer` and `segmenter` need `core` and `curation`. Add
+`--dry-run` to either command to see the plan first.
+
+**What the plan says.** Before it starts anything the installer prints the GPU plan. Each `MEM` line is the
+planned card memory of one service (Triton models, the PE encoders, the frame engine, and the VLM only when
+its tier is on); these are planned figures, not measured peaks. The `OFF` line names what the plan leaves
+out and why, for example `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
+The profile follows the free memory of the Triton card (`full` at 40 GB or more free, `standard` at 16 GB,
+`small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
+12 GB free gets `minimal`: seven models, MobileCLIP2-S2 as the only image encoder, **no OCR and no PE encoders**.
+So on `minimal` the plan shows `ocr (profile minimal)` on the `OFF` line, and plate text and PE search are
+not available; move to a bigger card for them.
+
+**Encoders.** PE-Core is the library's and the projects' encoder where it is installed (`standard` and
+larger). MobileCLIP2-S2 is the small encoder; it is the only one on `minimal`, and a deployment can serve
+it on the core routes with `OP_CORE_ENCODER=mobileclip` (see below the flag table).
+
+**Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409
+`project_tiers_off` and one sentence in the dialog: "This install has the photo library only. Workspaces for
+labelling and training need the tiers curation, vlm, trainer: run the installer again with --tiers ...",
+followed by the exact list to pass for your install.
+
+**One folder for the model files.** The downloaded model files (the Hugging Face hub cache, the vLLM cache and
+the source weights) are large and the same for every install. Name one folder once with
+`--model-cache DIR` (or `OP_MODEL_CACHE_DIR` in `.env`) and every install that names the same folder shares
+one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
+`DIR/pytorch_models`. The folder may be on a NAS; it must be writable by the user who runs the installer.
+What stays beside each install: the built TensorRT engines (`./models`, since an engine belongs to one
+card and one TensorRT version) and the data (`./data`). Every downloaded model has a pinned revision (a
+commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
+every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
+call to the Hugging Face hub.
 
 ### Installer flags
 
