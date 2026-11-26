@@ -154,7 +154,9 @@ def ingest(
                 'skip_duplicates': 'true',
             },
         )
-        resp.raise_for_status()
+        if resp.is_error:
+            msg = f'/ingest/batch {resp.status_code}: {resp.text[:500]}'
+            raise RuntimeError(msg)
         body = resp.json()
         done += int(body['processed']) + int(body['duplicates'])
         if image_ids is not None:

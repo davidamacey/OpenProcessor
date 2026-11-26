@@ -7,12 +7,26 @@ cannot be compared with. Every writer asks :func:`require_encoder_for` before it
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from _embedding_registry_fake import new_space
 
-from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL
-from src.domain.embedding_spaces import EmbeddingSpaceError, EncoderBuild, Target, require_encoder
-from src.services.embedding_spaces.encoder_guard import require_encoder_for
+from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, served_encoder_for
+from src.config.projects import CORE_SLUG
+from src.config.settings import TritonModelConfig
+from src.domain.embedding_spaces import (
+    EmbeddingSpaceError,
+    EncoderBuild,
+    ResolvedSpace,
+    Target,
+    image_input_size,
+    require_encoder,
+)
+from src.services import core_encoder as ce
+from src.services.embedding_spaces import encoder_guard
+from src.services.embedding_spaces.catalog import load_catalog
+from src.services.embedding_spaces.encoder_guard import require_encoder_for, served_build_for
 
 
 CROP = EncoderBuild(PE_CROP_MODEL, PE_CROP_SIZE)
@@ -78,3 +92,75 @@ async def test_only_the_asked_targets_are_checked(embedding_registry) -> None:
     await require_encoder_for(Target.ITEM)
     with pytest.raises(EmbeddingSpaceError):
         await require_encoder_for(Target.ITEM, Target.BOX)
+
+
+def _core_space(target: Target) -> ResolvedSpace:
+    """The space ``db-migrate`` registers for core's ``target`` from ``core_encoder()``."""
+    enc = ce.core_encoder()
+    key = enc.frame.space if target is Target.FRAME else enc.crop.space
+    row = next(r for r in load_catalog() if f'{r.model_key}_v{r.version}' == key)
+    return ResolvedSpace(
+        space_key=key,
+        target=target,
+        vector_field='v',
+        dim=row.native_dim,
+        model_key=row.model_key,
+        model_version=row.version,
+        triton_image_model=row.triton_image_model,
+        triton_text_model=row.triton_text_model,
+        vector_table='t',
+        input_size=image_input_size(row.input_spec),
+    )
+
+
+def _bind(monkeypatch: pytest.MonkeyPatch, slug: str, space: ResolvedSpace | None) -> None:
+    async def embedding_space(_target: Target) -> ResolvedSpace:
+        assert space is not None
+        return space
+
+    monkeypatch.setattr(encoder_guard, 'embedding_space', embedding_space)
+    monkeypatch.setattr(
+        encoder_guard, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(slug=slug))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('key', ['pe', 'mobileclip'])
+@pytest.mark.parametrize('target', [Target.FRAME, Target.ITEM, Target.BOX])
+async def test_core_accepts_the_space_aligned_to_the_served_core_encoder(
+    monkeypatch: pytest.MonkeyPatch, key: str, target: Target
+) -> None:
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    _bind(monkeypatch, CORE_SLUG, _core_space(target))
+    await require_encoder_for(target)
+
+
+@pytest.mark.asyncio
+async def test_core_refuses_a_pe_space_once_the_core_encoder_is_mobileclip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pe_space = _core_space(Target.ITEM)  # built under pe
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    _bind(monkeypatch, CORE_SLUG, pe_space)
+    with pytest.raises(EmbeddingSpaceError):
+        await require_encoder_for(Target.ITEM)
+
+
+@pytest.mark.parametrize('target', [Target.FRAME, Target.ITEM, Target.BOX, Target.FACE])
+def test_other_projects_and_face_stay_pe_under_mobileclip(
+    monkeypatch: pytest.MonkeyPatch, target: Target
+) -> None:
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    assert served_build_for(target, core=False) == served_encoder_for(target)
+    if target is Target.FACE:
+        assert served_build_for(target, core=True) == served_encoder_for(target)
+    else:
+        assert served_build_for(target, core=True) != served_encoder_for(target)
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_keeps_its_pe_spaces_under_mobileclip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)
