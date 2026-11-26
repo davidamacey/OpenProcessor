@@ -17,6 +17,7 @@ from src.config import DetectionProfile
 from src.config.project_context import bind_project
 from src.db.repos import analysers
 from src.domain import frame_engine_wire as wire
+from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
@@ -724,3 +725,44 @@ async def test_a_workspace_ingest_checks_the_item_encoder_only(
     monkeypatch: pytest.MonkeyPatch, bound_workspace
 ) -> None:
     assert await _targets_checked(monkeypatch) == (Target.ITEM,)
+
+
+SIDECAR_EDITS = {
+    'origin': 'a2f1c4d8-0000-4000-8000-000000000001',
+    'title': 'Sunset',
+    'keywords': ['Trip'],
+}
+
+
+def _edited(seed: str, edits: dict[str, Any] | None) -> PreparedImage:
+    photo = _photo(seed, _library_answer())
+    photo.ctx.capture = CaptureMetadata(exif_status='ok', exported_edits=edits)
+    return photo
+
+
+@pytest.mark.asyncio
+async def test_a_photo_with_sidecar_edits_is_marked_pending_in_its_group_before_the_import(
+    record_rows: Any, writes: LibraryWrites, bound_library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The edits are imported after the commit; a process killed in between must leave the mark."""
+    project = uuid.uuid4()
+
+    async def bound() -> uuid.UUID:
+        return project
+
+    monkeypatch.setattr(ingest_index, 'bound_project_id', bound)
+    seen: list[dict[int, tuple[str, str | None]]] = []
+
+    async def import_edits(_project: Any, edits: Any) -> None:
+        seen.append(_ledger(record_rows, 'sidecar_import'))
+        assert len(edits) == 2  # the import skips a library's own export itself
+
+    monkeypatch.setattr(ingest_index, 'import_after_commit', import_edits)
+    edited = _edited('edited', SIDECAR_EDITS)
+    plain = _edited('plain', None)
+    own = _edited('own', {**SIDECAR_EDITS, 'origin': str(project)})
+    await commit_group(_service(), [edited, plain, own])
+    key = record_rows.photo_keys[edited.ctx.image_id]
+    assert seen == [{key: ('pending', None)}]  # marked when the import starts; no other photo
+    analyser = record_rows.analysers[('import', 'sidecar_import', '1')]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'sidecar_import'} == {analyser}

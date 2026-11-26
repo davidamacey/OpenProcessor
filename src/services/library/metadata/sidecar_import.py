@@ -20,6 +20,15 @@ finished by the next call, never duplicated.
 operation services open their own transactions). :func:`import_after_commit` retries a database
 failure a few times and then raises it; the ingest reruns the group photo by photo on such a failure
 and the rerun imports again, safely, because of the operation id.
+
+**Durable by a mark.** A process killed between the group's commit and the import would leave the
+photo stored with its edits unread, and a resend answers ``duplicate`` without reading the sidecar.
+So the group transaction itself marks every photo that carries edits from another library
+(:func:`pending_marks`: the ``sidecar_import`` row of the analysis ledger, ``pending``) and
+:func:`import_exported_edits` clears the mark when the photo's edits are in. A request that meets a
+stored photo whose mark is still open (:func:`finish_pending`) reads its sidecar again from the
+photo's stored file and imports it, the same idempotent import. A read that failed for a reason of
+its own (the reader or the front is down) leaves the mark for the next resend.
 """
 
 from __future__ import annotations
@@ -33,7 +42,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.clients import photo_path
 from src.core.logging import get_logger
+from src.db.repos.analysers import (
+    LedgerEntry,
+    open_ledger_of_images,
+    settle_ledger,
+    sidecar_import_analyser,
+)
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.records import get_label_operation
 from src.db.session import async_session_factory, project_tx
@@ -52,6 +68,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 KIND = 'sidecar_import'
+LEDGER_KIND: Final = 'sidecar_import'
+"""The analysis-ledger kind of the mark: ``pending`` until the photo's edits are imported."""
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_URL, 'openprocessor:sidecar_import')
 ATTEMPTS: Final = 3
 """Tries of :func:`import_after_commit` (the first and two retries)."""
@@ -163,6 +181,23 @@ async def _import_photo(
     return wrote
 
 
+async def pending_marks(
+    session: AsyncSession, project: uuid.UUID, edits: Mapping[int, Mapping[str, Any]]
+) -> list[LedgerEntry]:
+    """The ``pending`` ledger rows of the photos of ``edits`` that carry edits from another library,
+    for the ingest to record in the transaction that stores the photos."""
+    foreign = foreign_edits(project, edits)
+    if not foreign:
+        return []
+    analyser = await sidecar_import_analyser(session)
+    return [LedgerEntry(key, LEDGER_KIND, analyser, 'pending') for key in sorted(foreign)]
+
+
+async def _settle(project: uuid.UUID, photo_keys: list[int]) -> None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        await settle_ledger(session, project, LEDGER_KIND, photo_keys)
+
+
 async def import_exported_edits(
     project: uuid.UUID, edits: Mapping[int, Mapping[str, Any]]
 ) -> ImportOutcome:
@@ -172,6 +207,7 @@ async def import_exported_edits(
     foreign = foreign_edits(project, edits)
     own = len(edits) - len(foreign)
     if not foreign:
+        await _settle(project, sorted(edits))
         return ImportOutcome(0, own)
     image_ids = await _image_ids(project, sorted(foreign))
     imported = already = 0
@@ -182,6 +218,7 @@ async def import_exported_edits(
             imported += 1
         else:
             already += 1
+    await _settle(project, sorted(edits))  # every photo is in, or has nothing to import
     return ImportOutcome(imported, own, already)
 
 
@@ -202,3 +239,45 @@ async def import_after_commit(
             logger.warning('sidecar_import_retry', attempt=attempt, error=type(exc).__name__)
             await pause(PAUSE_S * attempt)
     return await import_exported_edits(project, edits)
+
+
+async def _open_marks(project: uuid.UUID, image_ids: Sequence[str]) -> list[tuple[int, str]]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await open_ledger_of_images(session, project, LEDGER_KIND, image_ids)
+
+
+#: The front's item error for a read that failed for a reason of its own (ExifTool down), not the file's.
+_READ_OUTAGE = 'failed'
+
+
+async def finish_pending(project: uuid.UUID, image_ids: Sequence[str]) -> ImportOutcome:
+    """Import the edits of the photos among the wire ``image_ids`` whose mark is still open: the photos
+    an ingest stored and then died before their import. The sidecar is read again from the photo's
+    stored file, as at its ingest, and imported by :func:`import_after_commit`, which clears the mark.
+    A file that is gone, or whose sidecar no longer carries edits, has nothing to import and its mark
+    is cleared; a read that failed for a reason of its own leaves the mark for the next resend."""
+    marks = await _open_marks(project, image_ids)
+    if not marks:
+        return ImportOutcome(0, 0)
+    try:
+        answers = await photo_path.get_photo_path_client().capture([key for _, key in marks])
+    except photo_path.PhotoPathUnavailableError as exc:
+        logger.warning('sidecar_resend_unavailable', n_photos=len(marks), error=str(exc))
+        return ImportOutcome(0, 0)
+    edits: dict[int, Mapping[str, Any]] = {}
+    nothing: list[int] = []
+    for (photo_key, _), answer in zip(marks, answers, strict=True):
+        if isinstance(answer, photo_path.PhotoPathError):
+            if answer.kind != _READ_OUTAGE:
+                nothing.append(photo_key)
+        elif answer.parser is None:  # an unknown capture: the read failed, not the file
+            continue
+        elif answer.exported_edits:
+            edits[photo_key] = answer.exported_edits
+        else:
+            nothing.append(photo_key)
+    if nothing:
+        await _settle(project, nothing)
+    if not edits:
+        return ImportOutcome(0, 0)
+    return await import_after_commit(project, edits)

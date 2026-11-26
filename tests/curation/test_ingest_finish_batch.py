@@ -25,7 +25,7 @@ from curation.ingest_session_fakes import Sessions, count_sessions
 from src.config import CurationConfig, DetectionProfile
 from src.domain.content_ref import imohash_hex
 from src.services.clustering import assign
-from src.services.curation import ingest_index
+from src.services.curation import ingest_finish, ingest_index
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_policy import IngestPolicy
 from src.services.near_duplicates.content_key import content_image_id
@@ -104,6 +104,12 @@ async def _ingest(tmp_path: Path, n: int, ensurer: Any = None, *, seed0: int = 1
     result = await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(n)])
     assert [r.status for r in result.results] == ['success'] * n
     return result
+
+
+async def _ingest_again(tmp_path: Path, n: int) -> Any:
+    svc = _service(tmp_path)
+    images = [_jpeg_bytes(seed=1 + i) for i in range(n)]
+    return await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(n)])
 
 
 @pytest.mark.asyncio
@@ -240,3 +246,54 @@ def test_photos_of_one_imohash_never_share_a_round() -> None:
     hashes = ['a', 'b', 'a', 'c', 'a', 'b']
     assert _rounds([0, 1, 2, 3, 4, 5], hashes) == [[0, 1, 3], [2, 5], [4]]
     assert _rounds([], hashes) == []
+
+
+@pytest.mark.asyncio
+async def test_a_library_request_finishes_the_open_sidecar_imports_of_the_duplicates_it_answers(
+    sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resend after a kill between the commit and the import answers ``duplicate``; the photos it
+    names are the ones whose pending mark is looked for."""
+    first = await _ingest(tmp_path, 2)
+    stored = sorted(r.image_id for r in first.results)
+    asked: list[tuple[uuid.UUID, list[str]]] = []
+    project = uuid.uuid4()
+
+    async def finish(bound: uuid.UUID, image_ids: list[str]) -> None:
+        asked.append((bound, image_ids))
+
+    async def bound() -> uuid.UUID:
+        return project
+
+    monkeypatch.setattr(ingest_finish, 'is_library', lambda: True)
+    monkeypatch.setattr(ingest_finish, 'bound_project_id', bound)
+    monkeypatch.setattr(ingest_finish, 'finish_pending', finish)
+    again = await _ingest_again(tmp_path, 2)
+    assert [r.status for r in again.results] == ['duplicate', 'duplicate']
+    assert asked == [(project, stored)]
+    asked.clear()
+    monkeypatch.setattr(ingest_finish, 'is_library', lambda: False)
+    await _ingest_again(tmp_path, 2)
+    assert asked == []  # a workspace imports no sidecars
+
+
+@pytest.mark.asyncio
+async def test_a_single_photo_resend_finishes_its_open_sidecar_import_too(
+    sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await _ingest(tmp_path, 1)
+    asked: list[list[str]] = []
+
+    async def finish(_bound: uuid.UUID, image_ids: list[str]) -> None:
+        asked.append(image_ids)
+
+    async def bound() -> uuid.UUID:
+        return uuid.uuid4()
+
+    monkeypatch.setattr(ingest_finish, 'is_library', lambda: True)
+    monkeypatch.setattr(ingest_finish, 'bound_project_id', bound)
+    monkeypatch.setattr(ingest_finish, 'finish_pending', finish)
+    [file] = offline_files([_jpeg_bytes(seed=1)])
+    again = await _service(tmp_path).ingest_one(file, '/p/0.jpg')
+    assert again.status == 'duplicate'
+    assert asked == [[first.results[0].image_id]]
