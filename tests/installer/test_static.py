@@ -184,9 +184,17 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/data_dir.sh"',
         'source "${OP_DIR}/scripts/lib/install_summary.sh"',
         'source "${OP_DIR}/scripts/lib/api_ready.sh"',
+        'source "${OP_DIR}/scripts/lib/uint8_config_heal.sh"',
         # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR
         'source "${dir}/scripts/lib/compose_files.sh"',
     }
+    manifest = (REPO_ROOT / 'release-manifest.txt').read_text().split()
+    for src in sources:
+        m = re.search(r'"\$\{OP_DIR\}/(scripts/lib/[^"]+)"', src)
+        if m:
+            assert m.group(1) in manifest, (
+                f'{m.group(1)} is sourced but not in release-manifest.txt'
+            )
     body = text[text.index('\ndo_install() {') :]
     assert body.index('install_staged "${OP_DIR}/.install/staging"') < body.index(
         'source "${OP_DIR}/scripts/lib/vlm_catalog.sh"'
