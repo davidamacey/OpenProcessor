@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
+from scripts.curation import ingest_upload
 from scripts.curation.ingest_upload import UploadConfig, UploadRunner, direct_upload_served
 
 
@@ -38,6 +39,7 @@ class FakeServer:
         self.posted: dict[int, bytes] = {}
         self.parts: dict[tuple[int, int], bytes] = {}
         self.finish_body: dict[str, Any] | None = None
+        self.known: set[str] = set()
         self.rejected: list[dict[str, Any]] = []
         self.fail_part_once = False
         self.refuse_name: str | None = None
@@ -51,6 +53,11 @@ class FakeServer:
         path = request.url.path.removeprefix('/curation/projects/default')
         if path == '/ingest/config':
             return httpx.Response(200, json={'upload': {'direct': self.direct}})
+        if path == '/ingest/path_lookup':
+            asked = json.loads(request.content)['image_paths']
+            return httpx.Response(
+                200, json={'known_paths': {i: 'id' for i in asked if i in self.known}}
+            )
         if path == '/uploads/direct':
             return self._sign(json.loads(request.content)['files'])
         if path == f'/uploads/direct/{UPLOAD_ID}/finish':
@@ -165,6 +172,7 @@ def test_a_small_and_a_large_file_go_straight_to_the_store_then_finish(tmp_path:
     assert counts.successful == 2
     assert counts.failed == 0
     small, large = server.names.index('frame_0.jpg'), server.names.index('frame_1.jpg')
+    on_disk = tmp_path / 'frame_0.jpg', tmp_path / 'frame_1.jpg'
     posted = server.posted[small]
     assert b'AAAAAA' in posted
     # The store ignores any form field after the file.
@@ -173,15 +181,81 @@ def test_a_small_and_a_large_file_go_straight_to_the_store_then_finish(tmp_path:
     assert server.finish_body is not None
     by_index = {f['index']: f for f in server.finish_body['files']}
     assert by_index == {
-        small: {'index': small, 'name': 'frame_0.jpg', 'multipart_id': None, 'parts': None},
+        small: {
+            'index': small,
+            'name': 'frame_0.jpg',
+            'identifier': str(on_disk[0]),
+            'multipart_id': None,
+            'parts': None,
+        },
         large: {
             'index': large,
             'name': 'frame_1.jpg',
+            'identifier': str(on_disk[1]),
             'multipart_id': f'mp-{large}',
             'parts': [{'number': n, 'etag': f'"etag-{large}-{n}"'} for n in (1, 2, 3)],
         },
     }
     assert not any('/ingest/upload' in call for call in server.calls)
+
+
+def test_the_finish_names_each_photo_as_the_other_path_would_and_sends_the_source(
+    tmp_path: Path,
+) -> None:
+    server = FakeServer()
+    root = tmp_path / 'archive'
+    counts = _run(
+        server,
+        _files(root, 6, 7),
+        path_map=(str(root), 'archive://'),
+        source='archive_2024',
+    )
+    assert counts.successful == 2
+    assert server.finish_body is not None
+    assert server.finish_body['source'] == 'archive_2024'
+    assert sorted(f['identifier'] for f in server.finish_body['files']) == [
+        'archive://frame_0.jpg',
+        'archive://frame_1.jpg',
+    ]
+    assert [f['name'] for f in server.finish_body['files']] == [
+        server.names[f['index']] for f in server.finish_body['files']
+    ]
+
+
+def test_a_photo_the_library_already_names_is_skipped_before_it_is_read(tmp_path: Path) -> None:
+    server = FakeServer()
+    root = tmp_path / 'archive'
+    server.known = {'archive://frame_0.jpg'}
+    counts = _run(server, _files(root, 6, 7), path_map=(str(root), 'archive://'), path_lookup=True)
+    assert counts.skipped_known == 1
+    assert counts.successful == 1
+    assert server.names == ['frame_1.jpg']
+    assert any('/ingest/path_lookup' in call for call in server.calls)
+
+
+@pytest.mark.parametrize(('force_rehash', 'lookups'), [(False, 1), (True, 0)])
+def test_the_command_line_looks_photos_up_on_the_direct_path_unless_forced_to_rehash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force_rehash: bool, lookups: int
+) -> None:
+    server = FakeServer()
+    server.known = {'archive://frame_0.jpg'}
+    root = tmp_path / 'archive'
+    _files(root, 6, 7)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        ingest_upload.httpx,
+        'AsyncClient',
+        lambda: real_client(transport=httpx.MockTransport(server)),
+    )
+    argv = ['--root', str(root), '--api-base', 'http://x/curation', '--path-map']
+    argv += [f'{root}=archive://', '--source', 'archive_2024']
+    argv += ['--force-rehash'] if force_rehash else []
+    args = ingest_upload.build_parser().parse_args(argv)
+    assert asyncio.run(ingest_upload._async_main(args)) == 0
+    assert sum('/ingest/path_lookup' in call for call in server.calls) == lookups
+    assert server.finish_body is not None
+    assert server.finish_body['source'] == 'archive_2024'
+    assert len(server.finish_body['files']) == 2 - lookups
 
 
 def test_a_part_that_gets_a_5xx_is_sent_again(tmp_path: Path) -> None:

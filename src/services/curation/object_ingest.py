@@ -4,7 +4,11 @@ The Rust front fetches each object into the landing folder (:meth:`PhotoPathClie
 in-flight bytes, classified per-object failures) and keeps it in the project's store
 (:meth:`PhotoPathClient.keep`); the one ingest flow (:func:`ingest_landed`) then reads it by key.
 The stored reference of the original is ``source_identifier`` (``s3://bucket/key#etag=...``); an
-object whose exact reference is already stored is answered ``duplicate`` without a download.
+object whose exact reference is already stored is answered ``duplicate`` without a download. A
+caller that holds the photo's own name (a direct upload: the key is the server's) passes it as the
+object's identifier: it is then the stored ``source_identifier`` and the answered one, exactly as
+the byte upload's client identifier is, and the content dedup of the ingest flow decides what is a
+duplicate (two different photos may share a name, so the name alone never skips one).
 
 A per-object failure is a value (a ``failed`` :class:`IngestResult` with its ``error_kind``), never
 an exception; only a front that cannot answer at all raises
@@ -59,14 +63,26 @@ class ObjectIngestOutcome:
     batch: BatchIngestResult | None = None
 
 
+@dataclass(frozen=True)
+class _Item:
+    """One object to ingest and the identifier its photo is stored and answered under."""
+
+    ref: ObjectRef
+    identifier: str
+    named: bool  # the caller's own name, not the object reference
+
+
 def _extension(key: str) -> str:
     return PurePosixPath(key).suffix.lower()
 
 
-def _failure(ref: ObjectRef, error_kind: str, error: str) -> IngestResult:
-    uri = ref.to_uri()
+def _failure(item: _Item, error_kind: str, error: str) -> IngestResult:
     return IngestResult(
-        status='failed', image_path=uri, error=error, error_kind=error_kind, source_identifier=uri
+        status='failed',
+        image_path=item.ref.to_uri(),
+        error=error,
+        error_kind=error_kind,
+        source_identifier=item.identifier,
     )
 
 
@@ -80,39 +96,40 @@ async def _already_stored(uris: list[str]) -> dict[str, str]:
 
 
 def _refuse_unsupported(
-    refs: list[ObjectRef], accepted: Sequence[str]
-) -> tuple[list[IngestResult], list[ObjectRef]]:
+    items: list[_Item], accepted: Sequence[str]
+) -> tuple[list[IngestResult], list[_Item]]:
     """The objects whose extension is not accepted as failed results (never fetched), and the rest."""
     failed: list[IngestResult] = []
-    fetchable: list[ObjectRef] = []
-    for ref in refs:
-        if _extension(ref.key) in accepted:
-            fetchable.append(ref)
+    fetchable: list[_Item] = []
+    for item in items:
+        extension = _extension(item.ref.key)
+        if extension in accepted:
+            fetchable.append(item)
         else:
-            detail = f'{_extension(ref.key)!r} is not an accepted extension ({", ".join(accepted)})'
-            failed.append(_failure(ref, ERROR_KIND_UNSUPPORTED_TYPE, detail))
+            detail = f'{extension!r} is not an accepted extension ({", ".join(accepted)})'
+            failed.append(_failure(item, ERROR_KIND_UNSUPPORTED_TYPE, detail))
     return failed, fetchable
 
 
 def _split_landed(
-    refs: list[ObjectRef], landed: list[photo_path.LandedObject | photo_path.PhotoPathError]
-) -> tuple[list[tuple[ObjectRef, photo_path.LandedObject]], list[IngestResult]]:
+    items: list[_Item], landed: list[photo_path.LandedObject | photo_path.PhotoPathError]
+) -> tuple[list[tuple[_Item, photo_path.LandedObject]], list[IngestResult]]:
     """The fetched objects, and a failed result for each that the front could not fetch or that is empty."""
-    fetched: list[tuple[ObjectRef, photo_path.LandedObject]] = []
+    fetched: list[tuple[_Item, photo_path.LandedObject]] = []
     failed: list[IngestResult] = []
-    for ref, outcome in zip(refs, landed, strict=True):
+    for item, outcome in zip(items, landed, strict=True):
         if isinstance(outcome, photo_path.PhotoPathError):
             kind = _KIND_OF_LAND_ERROR.get(outcome.kind, 'fetch_error')
-            failed.append(_failure(ref, kind, outcome.detail))
+            failed.append(_failure(item, kind, outcome.detail))
         elif outcome.content.size == 0:
-            failed.append(_failure(ref, ERROR_KIND_EMPTY, 'empty upload'))
+            failed.append(_failure(item, ERROR_KIND_EMPTY, 'empty upload'))
         else:
-            fetched.append((ref, outcome))
+            fetched.append((item, outcome))
     return fetched, failed
 
 
 def _kept_photos(
-    fetched: list[tuple[ObjectRef, photo_path.LandedObject]],
+    fetched: list[tuple[_Item, photo_path.LandedObject]],
     kept: list[photo_path.KeptFile | photo_path.PhotoPathError],
 ) -> tuple[list[PhotoFile], list[str], list[str | None], list[IngestResult]]:
     """The files to ingest with their stored paths and object addresses, and a failed result for
@@ -121,33 +138,46 @@ def _kept_photos(
     paths: list[str] = []
     identifiers: list[str | None] = []
     failed: list[IngestResult] = []
-    for (ref, landed), answer in zip(fetched, kept, strict=True):
+    for (item, landed), answer in zip(fetched, kept, strict=True):
         if isinstance(answer, photo_path.PhotoPathError):
-            failed.append(_failure(ref, 'fetch_error', answer.detail))
+            failed.append(_failure(item, 'fetch_error', answer.detail))
             continue
         files.append(PhotoFile(answer.key, landed.content))
         paths.append(str(photo_path.key_path(answer.key)))
-        actual = ObjectRef(
-            landed.bucket, landed.key, landed.etag, landed.version_id, landed.content.size
-        )
-        identifiers.append(actual.to_uri())
+        if item.named:
+            identifiers.append(item.identifier)
+        else:
+            actual = ObjectRef(
+                landed.bucket, landed.key, landed.etag, landed.version_id, landed.content.size
+            )
+            identifiers.append(actual.to_uri())
     return files, paths, identifiers, failed
 
 
 async def _land_and_keep(
-    refs: list[ObjectRef],
-) -> tuple[list[tuple[ObjectRef, photo_path.LandedObject]], list[IngestResult], list[Any]]:
+    items: list[_Item],
+) -> tuple[list[tuple[_Item, photo_path.LandedObject]], list[IngestResult], list[Any]]:
     project_key = current_project_key()
     client = photo_path.get_photo_path_client()
     try:
-        landed = await client.land(project_key, refs)
-        fetched, lost = _split_landed(refs, landed)
+        landed = await client.land(project_key, [item.ref for item in items])
+        fetched, lost = _split_landed(items, landed)
         kept = (
             await client.keep(project_key, [o.landing_key for _, o in fetched]) if fetched else []
         )
     except photo_path.PhotoPathUnavailableError as exc:
         raise EngineUnavailableError(str(exc)) from exc
     return fetched, lost, list(kept)
+
+
+def _items(refs: list[ObjectRef], identifiers: Sequence[str | None] | None) -> list[_Item]:
+    if identifiers is not None and len(identifiers) != len(refs):
+        raise ValueError('identifiers must match the refs')
+    names = identifiers if identifiers is not None else [None] * len(refs)
+    return [
+        _Item(ref, name or ref.to_uri(), named=bool(name))
+        for ref, name in zip(refs, names, strict=True)
+    ]
 
 
 async def ingest_objects(
@@ -157,34 +187,40 @@ async def ingest_objects(
     accepted_extensions: Sequence[str],
     source: str,
     run_id: str | None,
+    identifiers: Sequence[str | None] | None = None,
 ) -> ObjectIngestOutcome:
     """Land, keep and ingest ``refs`` (already checked against the allowed buckets).
 
+    ``identifiers`` holds, per ref, the name the photo is stored and answered under (``None``: the
+    object reference). A ref with a name is never skipped by the exact-reference lookup.
+
     Raises :class:`~src.core.exceptions.EngineUnavailableError` when the front cannot answer.
     """
-    stored = await _already_stored([r.to_uri() for r in refs if r.etag])
+    items = _items(refs, identifiers)
+    lookup = [i for i in items if not i.named and i.ref.etag]
+    stored = await _already_stored([i.identifier for i in lookup])
+    known = [i for i in lookup if i.identifier in stored]
     outcome = ObjectIngestOutcome(
         duplicates=[
             IngestResult(
                 status='duplicate',
-                image_id=stored[r.to_uri()],
-                image_path=r.to_uri(),
-                source_identifier=r.to_uri(),
+                image_id=stored[i.identifier],
+                image_path=i.identifier,
+                source_identifier=i.identifier,
             )
-            for r in refs
-            if r.etag and r.to_uri() in stored
+            for i in known
         ]
     )
-    todo = [r for r in refs if not (r.etag and r.to_uri() in stored)]
+    todo = [i for i in items if i not in known]
     outcome.failed, fetchable = _refuse_unsupported(todo, accepted_extensions)
     if not fetchable:
         return outcome
     fetched, lost, kept = await _land_and_keep(fetchable)
     outcome.failed += lost
-    files, paths, identifiers, lost = _kept_photos(fetched, kept)
+    files, paths, names, lost = _kept_photos(fetched, kept)
     outcome.failed += lost
     if files:
         outcome.batch = await ingest_landed(
-            service, files, image_paths=paths, source=source, identifiers=identifiers, run_id=run_id
+            service, files, image_paths=paths, source=source, identifiers=names, run_id=run_id
         )
     return outcome

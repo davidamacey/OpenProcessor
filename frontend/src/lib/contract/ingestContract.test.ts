@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
 import uploadCasesJson from '$contracts/json/upload_validation_cases.json';
 import { PATH_LOOKUP_MAX } from '$lib/ingest/ingestConfig';
+import { DIRECT_REJECTION_TEXT } from '$lib/ingest/directUploadCopy';
 import type {
   BatchIngestResponse,
   BatchIngestSummary,
@@ -194,14 +195,14 @@ describe('ingest contract', () => {
       'DirectUploadSignResponse',
     );
     exact<DirectUploadFinishFile>(
-      ['index', 'name', 'multipart_id', 'parts'],
+      ['index', 'name', 'identifier', 'multipart_id', 'parts'],
       'DirectUploadFinishFile',
     );
     exact<NonNullable<DirectUploadFinishFile['parts']>[number]>(
       ['number', 'etag'],
       'DirectUploadFinishPart',
     );
-    exact<DirectUploadFinishRequest>(['files'], 'DirectUploadFinishRequest');
+    exact<DirectUploadFinishRequest>(['files', 'source'], 'DirectUploadFinishRequest');
     exact<DirectUploadRejected>(['index', 'name', 'error'], 'DirectUploadRejected');
     exact<DirectUploadFinishResponse>(
       ['ingest', 'rejected'],
@@ -223,5 +224,19 @@ describe('ingest contract', () => {
       'failed',
     ];
     expect([...served].sort()).toEqual([...client].sort());
+  });
+
+  it('every served finish rejection code has its own sentence, never the bare code', () => {
+    const served = (
+      schemas['DirectUploadRejected'] as unknown as {
+        properties: { error: { enum: string[] } };
+      }
+    ).properties.error.enum;
+    expect(Object.keys(DIRECT_REJECTION_TEXT).sort()).toEqual([...served].sort());
+    for (const code of served) {
+      const text = DIRECT_REJECTION_TEXT[code as DirectUploadRejected['error']];
+      expect(text.length).toBeGreaterThan(code.length);
+      expect(text).not.toContain(code);
+    }
   });
 });

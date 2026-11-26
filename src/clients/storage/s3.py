@@ -28,7 +28,7 @@ from src.clients.storage.scratch import require_inside
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Iterator
+    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 
     from src.config.storage import S3StoreSettings
 
@@ -127,6 +127,11 @@ class S3Store:
         if self.exists(prefix):
             deleted += self._delete_batch([base])
         return deleted
+
+    def delete_keys(self, keys: Sequence[str]) -> int:
+        """Remove exactly these objects (keys relative to the store root), in batches of 1,000;
+        return how many. A key the store refuses to delete raises ``OSError``."""
+        return self._delete_batch([self._s3_key(key) for key in keys])
 
     def _list(self, base: str) -> list[str]:
         return [key for page in self._pages(f'{base}/') for key in page]

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { directUpload, RETRY_WAIT_MS, uploadTimeoutMs } from './directUpload';
+import { DIRECT_REJECTION_TEXT } from './directUploadCopy';
 import type {
   BatchIngestResponse,
   DirectUploadFinishResponse,
@@ -43,7 +44,7 @@ const SUMMARY: BatchIngestResponse['summary'] = {
   near_duplicates: 0,
 };
 
-function ingested(key: string, imageId: string): IngestImageResult {
+function ingested(identifier: string, imageId: string): IngestImageResult {
   return {
     status: 'success',
     image_id: imageId,
@@ -53,7 +54,7 @@ function ingested(key: string, imageId: string): IngestImageResult {
     n_regions: 1,
     error: null,
     error_kind: null,
-    source_identifier: `s3://bucket/${key}#etag=abc`,
+    source_identifier: identifier,
     n_embedded: 1,
     n_not_embedded: 0,
     n_embed_failed: 0,
@@ -113,7 +114,7 @@ describe('directUpload', () => {
     sign([postFile(0, 'incoming/p/u/0.jpg')]);
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     vi.mocked(finishDirectUpload).mockResolvedValue(
-      finishAnswer([ingested('incoming/p/u/0.jpg', 'img1')]),
+      finishAnswer([ingested('upload/a.jpg', 'img1')]),
     );
 
     const res = await directUpload(mkReq(file));
@@ -130,7 +131,16 @@ describe('directUpload', () => {
     expect((init.body as FormData).get('policy')).toBe('p');
     expect(vi.mocked(finishDirectUpload).mock.calls[0]![0]).toBe('a'.repeat(32));
     expect(vi.mocked(finishDirectUpload).mock.calls[0]![1]).toEqual({
-      files: [{ index: 0, name: 'a.jpg', multipart_id: null, parts: null }],
+      files: [
+        {
+          index: 0,
+          name: 'a.jpg',
+          identifier: 'upload/a.jpg',
+          multipart_id: null,
+          parts: null,
+        },
+      ],
+      source: 'upload',
     });
     expect(res.results).toHaveLength(1);
     expect(res.results[0]!.status).toBe('success');
@@ -157,7 +167,7 @@ describe('directUpload', () => {
       return new Response(null, { status: 200, headers: { ETag: `"etag-${n}"` } });
     });
     vi.mocked(finishDirectUpload).mockResolvedValue(
-      finishAnswer([ingested('incoming/p/u/0.jpg', 'img1')]),
+      finishAnswer([ingested('upload/a.jpg', 'img1')]),
     );
 
     await directUpload(mkReq(file));
@@ -171,6 +181,7 @@ describe('directUpload', () => {
         {
           index: 0,
           name: 'big.jpg',
+          identifier: 'upload/big.jpg',
           multipart_id: 'mp-1',
           parts: [
             { number: 1, etag: '"etag-1"' },
@@ -179,6 +190,7 @@ describe('directUpload', () => {
           ],
         },
       ],
+      source: 'upload',
     });
   });
 
@@ -191,7 +203,7 @@ describe('directUpload', () => {
       .mockResolvedValueOnce(new Response('nope', { status: 503 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.mocked(finishDirectUpload).mockResolvedValue(
-      finishAnswer([ingested('incoming/p/u/0.jpg', 'img1')]),
+      finishAnswer([ingested('upload/a.jpg', 'img1')]),
     );
 
     const run = directUpload(mkReq(file));
@@ -216,7 +228,7 @@ describe('directUpload', () => {
         : new Response(null, { status: 204 });
     });
     vi.mocked(finishDirectUpload).mockResolvedValue(
-      finishAnswer([ingested('incoming/p/u/1.jpg', 'img2')]),
+      finishAnswer([ingested('upload/good.jpg', 'img2')]),
     );
 
     const run = directUpload(mkReq(bad, good));
@@ -285,9 +297,35 @@ describe('directUpload', () => {
     expect(res.results).toHaveLength(1);
     expect(res.results[0]).toMatchObject({
       status: 'failed',
-      error: 'too_large',
+      error: DIRECT_REJECTION_TEXT.too_large,
+      error_kind: 'too_large',
       source_identifier: 'upload/a.jpg',
     });
+  });
+
+  it('answers the ingest results exactly as served: no identifier is rewritten', async () => {
+    const file = new File(['abc'], 'a.jpg', { type: 'image/jpeg' });
+    sign([postFile(0, 'incoming/p/u/0.jpg')]);
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    const served = ingested('s3://bucket/incoming/p/u/0.jpg#etag=abc', 'img1');
+    vi.mocked(finishDirectUpload).mockResolvedValue(finishAnswer([served]));
+
+    const res = await directUpload(mkReq(file));
+
+    expect(res.results).toEqual([served]);
+  });
+
+  it('sends the run source with the finish', async () => {
+    const file = new File(['abc'], 'a.jpg', { type: 'image/jpeg' });
+    sign([postFile(0, 'incoming/p/u/0.jpg')]);
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(finishDirectUpload).mockResolvedValue(
+      finishAnswer([ingested('upload/a.jpg', 'img1')]),
+    );
+
+    await directUpload({ ...mkReq(file), source: 'archive_2024' });
+
+    expect(vi.mocked(finishDirectUpload).mock.calls[0]![1].source).toBe('archive_2024');
   });
 
   it('names the CORS refusal when the browser blocks the request', async () => {

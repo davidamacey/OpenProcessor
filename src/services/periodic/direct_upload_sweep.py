@@ -13,7 +13,8 @@ limit; a larger backlog takes several ticks. The store's own lifecycle rule
 (``AbortIncompleteMultipartUpload`` and expiry of ``incoming/``) does the same without this tick;
 this covers a server that has none.
 
-boto3 documentation used: ``list_objects_v2`` (paginator), ``delete_objects``,
+boto3 documentation used: ``list_objects_v2`` (paginator), ``delete_objects`` (through
+:meth:`~src.clients.storage.s3.S3Store.delete_keys`),
 ``list_multipart_uploads``, ``abort_multipart_upload``;
 https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html
 """
@@ -27,7 +28,8 @@ from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from src.clients.storage.s3 import s3_client_for
+from src.clients.s3_client import ObjectStoreError
+from src.clients.storage.s3 import S3Store, s3_client_for
 from src.config.storage import store_is_bucket, store_s3_settings
 from src.core.logging import get_logger
 from src.domain.storage_keys import INCOMING_ROOT
@@ -59,7 +61,7 @@ async def tick() -> TickReport:
         return TickReport()
     try:
         counts = await asyncio.to_thread(sweep, store_s3_settings(), datetime.now(UTC))
-    except (ClientError, BotoCoreError, OSError) as exc:
+    except (ClientError, BotoCoreError, ObjectStoreError, OSError) as exc:
         # The type only: a botocore message may carry a key.
         msg = f'direct_upload_sweep: the store failed ({type(exc).__name__})'
         raise PeriodicTickError(msg) from None
@@ -75,7 +77,7 @@ def sweep(settings: S3StoreSettings, now: datetime) -> SweepCounts:
     cutoff = now - MAX_AGE
     keys = _old_objects(client, settings.bucket, cutoff)
     if keys:
-        _delete(client, settings.bucket, keys)
+        S3Store(client, settings.bucket, settings.scratch_root).delete_keys(keys)
     uploads = _old_uploads(client, settings.bucket, cutoff)
     for key, upload_id in uploads:
         client.abort_multipart_upload(Bucket=settings.bucket, Key=key, UploadId=upload_id)
@@ -111,15 +113,3 @@ def _old_uploads(client: Any, bucket: str, cutoff: datetime) -> list[tuple[str, 
             'UploadIdMarker': page['NextUploadIdMarker'],
         }
     return uploads[:MAX_UPLOADS]
-
-
-def _delete(client: Any, bucket: str, keys: list[str]) -> None:
-    """One ``delete_objects`` call (it takes 1,000 keys); a key the store refused to delete raises,
-    so the tick fails visibly and the next one retries."""
-    result = client.delete_objects(
-        Bucket=bucket, Delete={'Objects': [{'Key': key} for key in keys], 'Quiet': True}
-    )
-    errors = result.get('Errors') or []
-    if errors:
-        msg = f'{len(errors)} of {len(keys)} incoming objects were not deleted'
-        raise OSError(msg)

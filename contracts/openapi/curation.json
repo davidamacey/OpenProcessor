@@ -14188,8 +14188,14 @@
       },
       "DirectUploadFinishFile": {
         "additionalProperties": false,
-        "description": "One file of the sign answer. ``multipart_id`` and ``parts`` are both set for a multipart\nfile and both null for a POST file.",
+        "description": "One file of the sign answer. ``name`` gives the file's extension; ``identifier`` is the\nphoto's own name (the byte upload's client identifier). ``multipart_id`` and ``parts`` are both\nset for a multipart file and both null for a POST file.",
         "properties": {
+          "identifier": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
+          },
           "index": {
             "minimum": 0.0,
             "title": "Index",
@@ -14233,7 +14239,8 @@
         },
         "required": [
           "index",
-          "name"
+          "name",
+          "identifier"
         ],
         "title": "DirectUploadFinishFile",
         "type": "object"
@@ -14273,6 +14280,13 @@
             "minItems": 1,
             "title": "Files",
             "type": "array"
+          },
+          "source": {
+            "default": "upload",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
           }
         },
         "required": [
