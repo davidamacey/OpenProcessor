@@ -476,3 +476,49 @@ async fn a_request_with_derived_gets_a_valid_placeholder_and_one_without_gets_no
         .expect("answer");
     assert!(plain.outputs.iter().all(|(n, _)| n != "thumbhash"));
 }
+
+#[tokio::test]
+async fn a_stub_with_a_bucket_store_reads_a_kept_original_from_the_bucket() {
+    use object_store::{ObjectStore, ObjectStoreExt};
+    use op_local_file::{FileClaim, FileRef};
+    use op_storage::durable::{Backend, Durable};
+
+    use crate::photo::read::KeyedRoots;
+
+    let sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let key = format!("projects/7/originals/01/{sha}");
+    let bytes = b"\xff\xd8bucket";
+    let memory = Arc::new(object_store::memory::InMemory::new());
+    let durable = Durable::from_store_named(
+        Arc::clone(&memory) as Arc<dyn ObjectStore>,
+        Backend::Streamed,
+        true,
+        Some("photos".to_owned()),
+    );
+    let stub = StubPipeline::new(None)
+        .with_roots(KeyedRoots::new(None, None, 1 << 20).expect("no roots"))
+        .with_store(Some(Arc::new(DerivedStore::new(durable))));
+    let by_key = |claim: &[u8]| {
+        let mut p = photo(b"", FRAME, None);
+        p.image = ImageInput::File(FileRef::new(&key, FileClaim::of(claim)).expect("key"));
+        p
+    };
+    assert!(
+        stub.check_source(&FileRef::new(&key, FileClaim::of(bytes)).expect("key"))
+            .is_ok()
+    );
+    let gone = stub.process(by_key(bytes)).await.expect("answer");
+    assert_eq!(gone.status, "missing");
+    let path = object_store::path::Path::from(key.as_str());
+    memory
+        .put(&path, bytes.to_vec().into())
+        .await
+        .expect("stored");
+    let read = stub.process(by_key(bytes)).await.expect("answer");
+    assert_eq!(read.status, "ok");
+    let other = stub
+        .process(by_key(b"\xff\xd8other"))
+        .await
+        .expect("answer");
+    assert_eq!(other.status, "changed");
+}

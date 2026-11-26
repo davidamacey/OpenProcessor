@@ -391,6 +391,17 @@ where
             ImageInput::File(file) => file.clone(),
         };
         let roots = Arc::clone(&self.settings.keyed);
+        let store = self.derived.as_ref().map(|d| &d.durable);
+        if let Some(bucket) = roots.bucket_store(&file, store) {
+            // one GET on the runtime; the finish pool never waits on the network
+            return match clock.wait(DECODE, roots.read_stored(bucket, &file)).await {
+                Ok(bytes) => Ok(bytes),
+                Err(refusal) => {
+                    tracing::warn!("{}: {}", refusal.status, refusal.detail);
+                    Err(Stop::Status(refusal.status))
+                }
+            };
+        }
         let handle = self
             .device
             .host(move || roots.read(&file), photo.request.cancel_token())
