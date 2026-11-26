@@ -6,18 +6,23 @@ engine's address (``OP_FRAME_ENGINE_URL``): the same channels, back-pressure and
 Triton call. The engine answers an overload (its device-memory budget or its shared-memory region
 stayed full for its bounded wait, or too many requests in flight) with gRPC
 ``RESOURCE_EXHAUSTED``. A photo is a unit of work that waits its turn: the overload is retried
-with a jittered exponential backoff until the photo's deadline (``DEADLINE_SECONDS``; tenacity
-``stop_after_delay`` and ``wait_exponential_jitter``,
+with a jittered exponential backoff until the caller's budget is spent (``process(deadline_s=)``:
+``DEADLINE_SECONDS`` for a worker, ``SYNC_DEADLINE_SECONDS`` for a person waiting on a request;
+tenacity ``stop_before_delay`` and ``wait_exponential_jitter``,
 https://tenacity.readthedocs.io/en/stable/#stopping), an UNAVAILABLE engine or a call lost in transit ``RETRIES`` times.
+tenacity checks a stop only between tries, so each try also gets a gRPC deadline of at most the
+time left (tritonclient ``client_timeout``: the longest the request may take end to end).
 The pool's own retry is off (``retries=0``): its 10 ms steps do not outlast a busy card. What is
 left is an :class:`EngineCallError`, whose ``overloaded`` says whether the last answer was the
-overload status.
+overload status and whose ``budget_spent`` says the caller's budget ended the retries.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -29,12 +34,13 @@ from tenacity import (
     RetryCallState,
     retry_if_exception_type,
     stop_after_attempt,
-    stop_after_delay,
+    stop_before_delay,
     wait_exponential,
     wait_exponential_jitter,
 )
 
 from src.config.env import env_str
+from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.storage_keys import rust_key
@@ -44,6 +50,8 @@ from src.utils.retry import TRITON_CALL_ERRORS
 if TYPE_CHECKING:
     from src.clients.triton_pool_core import AsyncTritonPool
 
+
+logger = get_logger(__name__)
 
 OP_ENGINE_CALL_FAILURES_TOTAL = Counter(
     'op_engine_call_failures_total',
@@ -62,8 +70,16 @@ RETRIES = 3
 #: One photo's whole pipeline (decode, detector, encoder, crop JPEGs) plus the engine's waits: the
 #: timeout of one try.
 TIMEOUT_SECONDS = 120.0
-#: How long a photo waits for the engine across overload retries.
+#: How long a worker's or the bulk run's photo waits for the engine across overload retries.
 DEADLINE_SECONDS = 120.0
+#: How long a request that a person waits on (one photo, an inline engine call) waits for the
+#: engine in all. The callers of such a request give up at 60 s (the gate client's timeout, the
+#: usual proxy limit) and the request has stages besides the engine (fingerprint, capture, the
+#: database commit), so the engine gets half of it: about five of the engine's 4 s slab waits, and
+#: 30 times a photo's normal 0.25 to 0.9 s.
+SYNC_DEADLINE_SECONDS = 30.0
+#: The shortest gRPC deadline of a try: a budget that is nearly spent still sends a real deadline.
+MIN_TRY_SECONDS = 0.05
 RETRY_SLEEP = asyncio.sleep
 MIB = 1024 * 1024
 #: The API's channels to the engine, defined here and nowhere else (the engine's own server side is
@@ -98,6 +114,7 @@ ENGINE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
 _BACKOFF = wait_exponential_jitter(multiplier=0.05, max=2.0, jitter=0.2)
 _OVERLOAD = str(grpc.StatusCode.RESOURCE_EXHAUSTED)
 _UNAVAILABLE = str(grpc.StatusCode.UNAVAILABLE)
+_DEADLINE = 'DEADLINE_EXCEEDED'  # ``_code`` strips the ``StatusCode.`` prefix
 _INTERNAL = str(grpc.StatusCode.INTERNAL)
 #: The pool also raises RuntimeError: not initialized, or no server for the model.
 _CALL_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
@@ -198,6 +215,9 @@ class EngineCallError(Exception):
         code: str = 'NOT_GRPC',
         attempts: int = 1,
         refused: bool = False,
+        budget_spent: bool = False,
+        cause: str = '',
+        waited_s: float = 0.0,
     ) -> None:
         self.overloaded = overloaded
         self.refused = refused
@@ -205,7 +225,24 @@ class EngineCallError(Exception):
         #: were made.
         self.code = code
         self.attempts = attempts
+        #: The caller's budget ended the retries (an overload that was still there, or a try that
+        #: missed its deadline); ``cause`` is the engine's word for the overload (``slab``,
+        #: ``budget``, ``in_flight``) and ``waited_s`` how long the call took in all.
+        self.budget_spent = budget_spent
+        self.cause = cause
+        self.waited_s = waited_s
         super().__init__(message)
+
+    @property
+    def stage_timeout(self) -> str | None:
+        """The stage-naming text of a spent budget (``stage=engine cause=slab attempts=22
+        waited_s=30.1``), ``None`` for any other failure."""
+        if not self.budget_spent:
+            return None
+        return (
+            f'stage=engine cause={self.cause or "deadline"} attempts={self.attempts} '
+            f'waited_s={self.waited_s:.1f}'
+        )
 
 
 @dataclass(frozen=True)
@@ -349,6 +386,8 @@ async def process(
     plan: wire.EnginePlan,
     boxes: np.ndarray | None = None,
     derived: wire.DerivedSpec | None = None,
+    *,
+    deadline_s: float | None = None,
 ) -> EngineAnswer:
     """The engine's answer for ``photo`` under ``plan``: the encoded image's bytes, or a file the
     engine reads by its key (:func:`source_document`).
@@ -357,47 +396,87 @@ async def process(
     answer's ``outputs`` hold ``derived_names`` (the names written) in place of ``crop_jpegs`` and
     ``derivative_jpegs``.
 
+    ``deadline_s`` is the caller's whole budget for the call, tries and waits between them
+    (:data:`SYNC_DEADLINE_SECONDS` for a request a person waits on; the default is
+    :data:`DEADLINE_SECONDS`). No try is given longer than the time left.
+
     Raises:
-        EngineCallError: no answer after the retries (``overloaded`` when the last one was the
-            overload status).
+        EngineCallError: no answer after the retries or within the budget (``overloaded`` when the
+            last one was the overload status, ``budget_spent`` when the budget ended it).
     """
+    budget = DEADLINE_SECONDS if deadline_s is None else deadline_s
     inputs = [_photo_input(photo), _bytes_input(wire.PLAN, plan.to_json().encode())]
     if boxes is not None:
         inputs.append(_boxes_input(boxes))
     if derived is not None:
         inputs.append(_bytes_input(wire.DERIVED, derived.to_json().encode()))
     attempts = 0
+    started = time.monotonic()
     try:
         async for attempt in AsyncRetrying(
             retry=_retry_again,
             wait=_BACKOFF,
-            stop=stop_after_delay(DEADLINE_SECONDS),
+            stop=stop_before_delay(budget),
             sleep=RETRY_SLEEP,
             before_sleep=_count_retried,
             reraise=True,
         ):
             with attempt:
                 attempts = attempt.retry_state.attempt_number
+                left = budget - (time.monotonic() - started)
                 result = await pool.infer(
-                    wire.MODEL_NAME, inputs, [], timeout=TIMEOUT_SECONDS, retries=0
+                    wire.MODEL_NAME,
+                    inputs,
+                    [],
+                    timeout=max(min(TIMEOUT_SECONDS, left), MIN_TRY_SECONDS),
+                    retries=0,
                 )
                 return _answer(result, plan, derived=derived is not None)
     except _CALL_ERRORS as exc:
-        raise engine_call_error(exc, attempts=attempts) from exc
+        raise engine_call_error(
+            exc, attempts=attempts, waited_s=time.monotonic() - started
+        ) from exc
     raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
 
 
-def engine_call_error(exc: Exception, *, attempts: int) -> EngineCallError:
-    """The :class:`EngineCallError` of the failure ``process`` gave up on after ``attempts``."""
+_OVERLOAD_CAUSE = re.compile(r'overload: (\w+):')
+
+
+def _overload_cause(message: str) -> str:
+    """The engine's word for an overload: ``overload: slab: ...`` and ``overload: budget: ...``
+    name the cause; ``overload: N requests in flight`` is ``in_flight``."""
+    if found := _OVERLOAD_CAUSE.search(message):
+        return found.group(1)
+    return 'in_flight' if 'requests in flight' in message else 'overload'
+
+
+def engine_call_error(exc: Exception, *, attempts: int, waited_s: float = 0.0) -> EngineCallError:
+    """The :class:`EngineCallError` of the failure ``process`` gave up on after ``attempts`` and
+    ``waited_s`` seconds. An overload still there at the end, or a try that missed its deadline,
+    is the caller's budget spent."""
     code = _code(exc)
     OP_ENGINE_CALL_FAILURES_TOTAL.labels(code=code, outcome='exhausted').inc()
-    return EngineCallError(
+    overloaded = _status(exc) == _OVERLOAD
+    error = EngineCallError(
         str(exc),
-        overloaded=_status(exc) == _OVERLOAD,
+        overloaded=overloaded,
         code=code,
         attempts=attempts,
         refused=_refused(exc),
+        budget_spent=overloaded or code == _DEADLINE,
+        cause=_overload_cause(str(exc)) if overloaded else '',
+        waited_s=waited_s,
     )
+    if error.budget_spent:
+        logger.warning(
+            'ingest_stage_timeout',
+            stage='engine',
+            cause=error.cause or 'deadline',
+            code=code,
+            attempts=attempts,
+            waited_s=round(waited_s, 1),
+        )
+    return error
 
 
 __all__ = [
@@ -413,6 +492,7 @@ __all__ = [
     'PROBE_TIMEOUT_S',
     'PROBE_UNDELIVERED',
     'RETRIES',
+    'SYNC_DEADLINE_SECONDS',
     'EngineAnswer',
     'EngineCallError',
     'Readiness',

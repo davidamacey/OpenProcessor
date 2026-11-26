@@ -112,6 +112,9 @@ class PhotoJob:
     resolved: Resolved | None = None
     """The photo's content looked up against the stored contents (the request's one lookup); a
     photo without it is looked up on its own."""
+    engine_deadline_s: float | None = None
+    """The request's budget for this photo's engine call; ``None`` is the long budget of a worker
+    and the bulk run (:data:`src.clients.frame_engine.DEADLINE_SECONDS`)."""
 
 
 @dataclass

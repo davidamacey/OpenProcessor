@@ -326,13 +326,15 @@ async def run(
             raise EngineUnavailableError(exc.detail) from exc
         raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
-        answer = await frame_engine.process(pool, photo, plan, boxes)
+        answer = await frame_engine.process(
+            pool, photo, plan, boxes, deadline_s=frame_engine.SYNC_DEADLINE_SECONDS
+        )
     except frame_engine.EngineCallError as exc:
         logger.warning(
             'frame_engine_call_failed', extra={'overloaded': exc.overloaded, 'code': exc.code}
         )
         msg = 'the image engine did not answer' + (' (busy)' if exc.overloaded else '')
-        raise EngineUnavailableError(msg) from exc
+        raise EngineUnavailableError(msg, stage_timeout=exc.stage_timeout) from exc
     if answer.status in _BUSY:
         raise EngineUnavailableError(f'the image engine is out of device memory ({answer.status})')
     if answer.status != wire.STATUS_OK:
