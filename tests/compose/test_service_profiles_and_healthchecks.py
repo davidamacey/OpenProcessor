@@ -198,6 +198,92 @@ def test_api_has_a_healthcheck() -> None:
     assert services['api-py'].get('healthcheck'), 'api-py needs a healthcheck'
 
 
+# Decision D6: a service others wait on has a health check, and the wait is on health.
+# Compose docs: https://docs.docker.com/reference/compose-file/services/#depends_on
+# (`service_healthy` needs a healthcheck; `service_completed_successfully` is for one-shot jobs).
+
+# Services with no healthcheck: each is a one-shot job, a tool, or sits in an opt-in profile.
+_WITHOUT_HEALTHCHECK = {
+    'volumes-init': 'one-shot job; others wait for service_completed_successfully',
+    'db-migrate': 'one-shot job; others wait for service_completed_successfully',
+    'model-export': 'one-shot toolchain container run with `run --rm`; never started by `up`',
+    'triton-sdk': 'benchmark client; never started by `up`, nothing waits on it',
+    'curation-trainer': 'training profile job runner started on demand; nothing waits on it',
+    'dcgm-exporter': 'monitoring profile exporter; nothing waits on it',
+    'valkey-exporter': 'monitoring profile exporter; nothing waits on it',
+    'loki': 'the image holds only the loki binary: no shell, no HTTP client; grafana and alloy '
+    'wait for it started (see the edge list)',
+    'alloy': 'the image (ubuntu) ships no wget, curl or nc; nothing waits on it',
+}
+
+# depends_on edges (dependent, target) that cannot follow the rule, each with the reason. The
+# list only shrinks: a fixed edge must leave it.
+_UNGATED_EDGES = {
+    (
+        'grafana',
+        'loki',
+    ): 'grafana/loki has no shell or HTTP client, so it cannot carry a healthcheck',
+    ('alloy', 'loki'): 'grafana/loki has no shell or HTTP client, so it cannot carry a healthcheck',
+}
+
+
+def _depends_on_edges(services: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """(dependent, target, condition) for every depends_on entry, short and long form."""
+    edges: list[tuple[str, str, str]] = []
+    for name, spec in services.items():
+        depends_on = spec.get('depends_on') or {}
+        if isinstance(depends_on, list):
+            depends_on = {target: {} for target in depends_on}
+        edges.extend(
+            (name, target, (cfg or {}).get('condition', 'service_started'))
+            for target, cfg in depends_on.items()
+        )
+    return edges
+
+
+def _gate_problems(services: dict[str, Any]) -> list[tuple[str, str]]:
+    """Edges whose target has a healthcheck but is not waited on for health, or has none and is
+    not a one-shot job waited on for completion."""
+    problems: list[tuple[str, str]] = []
+    for name, target, condition in _depends_on_edges(services):
+        if services[target].get('healthcheck'):
+            ok = condition == 'service_healthy'
+        else:
+            ok = condition == 'service_completed_successfully'
+        if not ok:
+            problems.append((name, target))
+    return problems
+
+
+def test_every_service_others_wait_on_has_a_healthcheck_and_is_waited_on_for_health() -> None:
+    problems = _gate_problems(_services())
+    new = [edge for edge in problems if edge not in _UNGATED_EDGES]
+    assert not new, f'depends_on edges that break D6 and are not on the list: {new}'
+    fixed = [edge for edge in _UNGATED_EDGES if edge not in problems]
+    assert not fixed, f'edges on the list that no longer break D6; remove them: {fixed}'
+
+
+def test_the_gate_rule_sees_each_kind_of_broken_edge() -> None:
+    services = {
+        'db': {'healthcheck': {'test': ['CMD', 'true']}},
+        'job': {},
+        'tool': {},
+        'a': {'depends_on': {'db': {'condition': 'service_started'}}},
+        'b': {'depends_on': ['db']},
+        'c': {'depends_on': {'tool': {'condition': 'service_started'}}},
+        'd': {'depends_on': {'job': {'condition': 'service_completed_successfully'}}},
+        'e': {'depends_on': {'db': {'condition': 'service_healthy'}}},
+    }
+    assert sorted(_gate_problems(services)) == [('a', 'db'), ('b', 'db'), ('c', 'tool')]
+
+
+def test_a_service_without_a_healthcheck_is_on_the_written_list() -> None:
+    services = _services()
+    bare = {name for name, spec in services.items() if not spec.get('healthcheck')}
+    assert sorted(bare - set(_WITHOUT_HEALTHCHECK)) == [], 'add a healthcheck or a listed reason'
+    assert sorted(set(_WITHOUT_HEALTHCHECK) - bare) == [], 'listed services that now have one'
+
+
 def test_curation_mlflow_has_a_healthcheck() -> None:
     services = _services()
     assert services['curation-mlflow'].get('healthcheck'), 'curation-mlflow needs a healthcheck'

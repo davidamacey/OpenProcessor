@@ -316,9 +316,10 @@ def test_allowlist_entry_without_reason_is_rejected(sandbox: Path, fake_bin: Pat
     assert 'reason' in result.stderr.lower()
 
 
-def test_missing_trivy_binary_warns_but_does_not_block_dry_run(
-    sandbox: Path, tmp_path: Path
-) -> None:
+def _run_without_trivy(
+    sandbox: Path, tmp_path: Path, args: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the release script with a docker shim and no trivy binary on PATH."""
     bindir = tmp_path / 'bin_no_trivy'
     bindir.mkdir()
     _write_shim(
@@ -345,13 +346,8 @@ esac
         path_dirs.append(str(mirror))
     env = os.environ.copy()
     env['PATH'] = os.pathsep.join([str(bindir), *path_dirs])
-    result = subprocess.run(
-        [
-            str(sandbox / 'scripts' / 'release' / 'build_and_publish.sh'),
-            '--dry-run',
-            '--only',
-            'api',
-        ],
+    return subprocess.run(
+        [str(sandbox / 'scripts' / 'release' / 'build_and_publish.sh'), *args],
         check=False,
         cwd=sandbox,
         env=env,
@@ -359,8 +355,22 @@ esac
         text=True,
         timeout=60,
     )
+
+
+def test_missing_trivy_binary_warns_but_does_not_block_dry_run(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    result = _run_without_trivy(sandbox, tmp_path, ['--dry-run', '--only', 'api'])
     assert result.returncode == 0, result.stderr
     assert 'not found' in result.stderr.lower()
+    assert not (sandbox / 'images.lock').exists()
+
+
+def test_push_without_trivy_exits_3(sandbox: Path, tmp_path: Path) -> None:
+    result = _run_without_trivy(sandbox, tmp_path, ['--push', '--only', 'api'])
+    assert result.returncode == 3, result.stderr
+    assert 'trivy' in result.stderr.lower()
+    assert not (sandbox / 'images.lock').exists()
 
 
 def test_release_lock_round_trips_through_the_installer_parser(

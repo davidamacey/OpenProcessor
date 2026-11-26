@@ -216,7 +216,14 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]]; then
 fi
 
 HAVE_TRIVY=true
-command -v "$TRIVY_BIN" >/dev/null 2>&1 || { warn "$TRIVY_BIN not found -- scan gate skipped (install trivy to enforce it)"; HAVE_TRIVY=false; }
+if ! command -v "$TRIVY_BIN" >/dev/null 2>&1; then
+    if [[ "$MODE" == "push" ]]; then
+        err "$TRIVY_BIN not found: a push is never made without the scan gate (install trivy)"
+        exit "$EXIT_PRECONDITION"
+    fi
+    warn "$TRIVY_BIN not found -- scan gate skipped (install trivy to enforce it)"
+    HAVE_TRIVY=false
+fi
 
 # ── trivy allowlist -> ignorefile ───────────────────────────────────────────
 # ALLOWLIST_FILE format: one CVE per line, "CVE-XXXX-XXXXX # reason". Blank
