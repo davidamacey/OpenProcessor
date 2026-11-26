@@ -1561,7 +1561,8 @@ Work that outlives a request is a job row run by a Celery worker. The routes tha
 `202` with a job id (and where a record is also created, its id: `op_id`, `run_id`, `import_id`). A
 start that finds the same kind already active for its scope answers `409 job_busy` naming the active
 job; the `Idempotency-Key` header makes a repeated start return the first job (`422
-idempotency_key_reused` when the same key is sent with different parameters).
+idempotency_key_reused` when the same key is sent with different parameters; a repeated project
+create whose project was deleted since answers `409 idempotency_key_spent`).
 
 | Method | Path | Notes |
 |---|---|---|

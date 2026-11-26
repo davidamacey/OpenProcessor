@@ -70,16 +70,21 @@ async def run_repo[T](
         raise rejection_for(exc, action=action) from exc
 
 
-async def get_row(slug: str) -> repo.ProjectRow:
-    """The stored project, fresh from the database (never the snapshot); 404 when none."""
+async def find_row(slug: str) -> repo.ProjectRow | None:
+    """The stored project, fresh from the database (never the snapshot); ``None`` when none."""
 
-    async def read(session: AsyncSession) -> repo.ProjectRow:
-        row = await repo.get_by_slug(session, slug)
-        if row is None:
-            raise repo.ProjectNotFoundError(slug)
-        return row
+    async def read(session: AsyncSession) -> repo.ProjectRow | None:
+        return await repo.get_by_slug(session, slug)
 
     return await run_repo('read a project', read)
+
+
+async def get_row(slug: str) -> repo.ProjectRow:
+    """The stored project, fresh from the database (never the snapshot); 404 when none."""
+    row = await find_row(slug)
+    if row is None:
+        raise rejection_for(repo.ProjectNotFoundError(slug))
+    return row
 
 
 async def slug_for_key(project_key: int) -> str | None:

@@ -348,13 +348,28 @@ def test_a_run_into_a_project_that_was_just_created_waits_for_it_to_be_active(mo
     assert last_project_read < first_source_call
 
 
-def test_the_idempotency_key_is_the_same_for_the_same_project_so_a_repeat_is_safe():
+def test_every_create_sends_a_fresh_idempotency_key_so_a_deleted_slug_can_be_made_again():
     keys = []
     for _ in range(2):
         api = FakeApi({('POST', '/curation/projects'): {'project': {'slug': 'x'}}})
         load.create_project(api, 'x', 'workspace', None)
         keys.append(api.calls[0][3]['Idempotency-Key'])
-    assert keys[0] == keys[1]
+    assert keys[0] != keys[1]
+    assert all(8 <= len(k) <= 200 for k in keys)
+
+
+def test_the_create_command_prints_a_project_that_exists_and_does_not_post_again():
+    row = {'slug': 'x', 'prefix': PREFIX, 'status': 'active'}
+    api = FakeApi({('GET', '/curation/projects?'): {'projects': [row]}})
+    assert load.ensure_project(api, 'x', 'library', None) == row
+    assert [c for c in api.calls if c[0] == 'POST'] == []
+    missing = FakeApi(
+        {
+            ('GET', '/curation/projects?'): {'projects': []},
+            ('POST', '/curation/projects'): {'project': {'slug': 'x'}},
+        }
+    )
+    assert load.ensure_project(missing, 'x', 'library', None) == {'slug': 'x'}
 
 
 def test_a_source_name_taken_by_another_folder_is_refused_and_the_same_folder_is_reused():
