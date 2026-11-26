@@ -13,7 +13,7 @@ import uuid
 from typing import Any
 
 import pytest
-from fixtures.job_rows import sql
+from fixtures.job_rows import insert_row, sql
 from near_duplicates.conftest import make_project, scope_for
 
 from src.config.curation_accessors import base_curation_config
@@ -71,7 +71,10 @@ def mark_pending(project: uuid.UUID, level: str) -> None:
 
 def jobs(pg, project: uuid.UUID) -> list[tuple[str, Any]]:
     rows = sql(
-        pg, 'SELECT kind, params FROM jobs WHERE project_id = %s ORDER BY created_at', project
+        pg,
+        "SELECT kind, params FROM jobs WHERE project_id = %s AND kind <> 'bulk_ingest_run' "
+        'ORDER BY created_at',
+        project,
     )
     return [(kind, params['level']) for kind, params in rows]
 
@@ -156,10 +159,10 @@ def end_run(project: uuid.UUID, run: uuid.UUID) -> bool:
 def test_a_library_run_end_builds_the_stacks_once_and_only_while_the_library_has_none(pg) -> None:
     fresh, built = new_project(pg), new_project(pg)
     build_level(built, 'image')
-    run = uuid.uuid4()
+    run = insert_row(pg, fresh, 'completed', 'bulk_ingest_run')  # the build is this job's child
 
     assert end_run(fresh, run)
-    assert not end_run(fresh, run)  # the same run again: a job is live (and the key repeats)
+    assert end_run(fresh, run)  # the same run again: the key repeats and answers the same job
     assert not end_run(built, uuid.uuid4())  # it has a current run
 
     assert jobs(pg, fresh) == [('near_dup_score', 'image')]
