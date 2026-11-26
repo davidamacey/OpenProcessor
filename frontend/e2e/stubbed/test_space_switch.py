@@ -117,6 +117,31 @@ def test_several_libraries_open_the_project_switcher_on_libraries_only(stub, pag
     shot(page, 'space-switch-picker-all', widths=WIDTHS)
 
 
+def test_picking_a_workspace_from_a_library_lands_on_the_workspace_home(stub, page, app_url):
+    _serve(stub)
+    stub.on(
+        'GET',
+        rf'^{re.escape(API)}/projects$',
+        projects_response(
+            API,
+            [
+                project(API, 'default', is_default=True, deletable=False),
+                project(API, 'cars', display_name='Cars'),
+                project(API, 'trucks', display_name='Trucks'),
+                project(API, LIBRARY_SLUG, display_name='Photos', kind='library'),
+            ],
+        ),
+    )
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto(f'{app_url}/p/{LIBRARY_SLUG}/library')
+    expect(page.get_by_test_id('space-switch-bar')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    _radio(page, 'Workspace').click()
+    expect(page.get_by_test_id('project-switcher-menu')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('project-option-cars').click()
+    page.wait_for_url(re.compile(r'/p/cars/dashboard'), timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('This project is not a photo library')).to_have_count(0)
+
+
 def test_no_library_routes_to_the_create_flow_on_a_photo_library(stub, page, app_url):
     _open_workspace(stub, page, app_url, libraries=())
     _radio(page, 'Library').click()
