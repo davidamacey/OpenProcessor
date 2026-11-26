@@ -233,23 +233,84 @@ def test_the_utility_recall_is_reported_with_its_counts(tmp_path: Path) -> None:
     }
 
 
-def test_groups_are_written_with_times_a_day_apart_and_sizes_in_range(tmp_path: Path) -> None:
-    roots = _library(tmp_path)
-    library = json.loads((tmp_path / 'work' / 'library.json').read_text())['photos']
-    written: dict[str, str] = {}
-    groups = me.make_groups(
-        Product(_all_matches(60)),
+def _group_matches(per: int, skip: tuple[str, ...] = ()) -> dict[str, list[str]]:
+    names = me.group_meaning_names()
+    return {n: [f'c{i}' for i in range(per)] for n in names if n not in skip}
+
+
+def _make(tmp: Path, matches: dict[str, list[str]], written: dict[str, str] | None = None):
+    roots = _library(tmp)
+    library = json.loads((tmp / 'work' / 'library.json').read_text())['photos']
+    sink = {} if written is None else written
+    return me.make_groups(
+        Product(matches),
         library,
         roots,
-        tmp_path / 'work',
-        lambda p, t: written.update({p.name: t}),
+        tmp / 'work',
+        lambda p, t: sink.update({p.name: t}),
     )
-    assert len(groups) == 10
+
+
+def test_group_meanings_are_the_shipped_meanings_of_mode_group_only() -> None:
+    names = me.group_meaning_names()
+    assert {'dinner', 'winter_sport', 'cycling'} <= set(names)
+    assert not set(names) & set(me.MEANINGS)
+
+
+def test_groups_are_written_with_times_a_day_apart_and_sizes_in_range(tmp_path: Path) -> None:
+    written: dict[str, str] = {}
+    groups = _make(tmp_path, _all_matches(60) | _group_matches(60), written)
+    assert len(groups) == me.GROUPS
+    assert {g['meaning'] for g in groups} <= set(me.group_meaning_names())
     assert all(me.GROUP_MIN <= len(g['photos']) <= me.GROUP_MAX for g in groups)
-    assert len({g['day'] for g in groups}) == 10
+    assert len({g['day'] for g in groups}) == me.GROUPS
+    assert all(g['day'] >= '2019-07-01' for g in groups)
     assert len(written) == sum(len(g['photos']) for g in groups)
     assert all(
         t.startswith(g['day'].replace('-', ':'))
         for g in groups
         for t in [written[g['photos'][0]['file']]]
     )
+
+
+def test_a_group_meaning_below_the_minimum_of_stored_matches_is_skipped(tmp_path: Path) -> None:
+    names = me.group_meaning_names()
+    matches = _group_matches(60)
+    matches[names[0]] = matches[names[0]][: me.GROUP_MIN - 1]
+    groups = _make(tmp_path, matches)
+    assert names[0] not in {g['meaning'] for g in groups}
+    assert len(groups) == me.GROUPS
+
+
+def test_fewer_group_meanings_than_the_minimum_stop_the_run_with_exit_8(tmp_path: Path) -> None:
+    few = dict(list(_group_matches(60).items())[: me.GROUP_MEANINGS_MIN - 1])
+    with pytest.raises(SystemExit) as stop:
+        _make(tmp_path, _all_matches(60) | few)
+    assert stop.value.code == 8
+
+
+def test_between_the_minimum_and_ten_group_meanings_build_that_many(tmp_path: Path) -> None:
+    some = dict(list(_group_matches(60).items())[: me.GROUP_MEANINGS_MIN])
+    assert len(_make(tmp_path, some)) == me.GROUP_MEANINGS_MIN
+
+
+def test_a_group_whose_event_stored_no_meaning_counts_wrong_without_a_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    roots = _library(tmp_path)
+    work = tmp_path / 'work'
+    days = [f'2019-07-{d:02d}' for d in range(1, 21, 2)]
+    _write_groups(work, days)
+    events: dict[str, list[str] | None] = {d: ['dinner'] for d in days}
+    events[days[0]] = events[days[1]] = events[days[2]] = []
+    product = Product(_all_matches(60), events=events)
+    _run(product, work, roots)
+    picks = json.loads((work / 'picks.json').read_text())
+    assert len([p for p in picks if p['kind'] == 'group']) == 7
+    row = _run(product, work, roots, _verdicts(work, {}))[0][-2]
+    assert (row['k'], row['n'], row['groups_without_meaning'], row['verdict']) == (3, 10, 3, 'fail')
+    all_empty = Product(_all_matches(60), events={d: [] for d in days})
+    _run(all_empty, work, roots)
+    rows, code = _run(all_empty, work, roots, _verdicts(work, {}))
+    assert (rows[-2]['k'], rows[-2]['n'], code) == (10, 10, 1)
+    assert 'judged nothing' in capsys.readouterr().err

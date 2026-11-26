@@ -31,16 +31,23 @@ Registered before any score (bars are never moved; one-sided 95 % Clopper-Pearso
 * for each of ``MEANINGS``: ``SAMPLE`` matches the product stored, picked at random with the fixed seed
   ``SEED``; at most 0.10 of them wrong (5 of 50; a meaning with fewer than 50 matches is judged on all of
   them, at most 1 wrong in 10, so the rule is the same rate). Read through ``GET {L}/meanings/{id}/photos``.
-* group mode: ``GROUPS`` groups (one per meaning, ``GROUP_MIN`` to ``GROUP_MAX`` photos), built as events by
-  capture time and read through the ``meanings`` field of ``GET {L}/events/{id}``; at most 0.20 (2 of 10)
-  judged wrong. A group with no event counts wrong.
+* group mode: up to ``GROUPS`` groups (one per meaning, ``GROUP_MIN`` to ``GROUP_MAX`` photos), built as
+  events by capture time and read through the ``meanings`` field of ``GET {L}/events/{id}``; at most 0.20
+  (2 of 10) judged wrong. The meanings of the groups are NOT ``MEANINGS``: the product judges an event only
+  against meanings of mode ``group`` (the ``event_kind`` ones such as dinner, winter_sport, cycling), so
+  ``group_meaning_names`` reads those names from ``examples/meanings/default.json`` and ``make_groups`` keeps
+  the ones with at least ``GROUP_MIN`` stored matches in the library. Fewer than ``GROUP_MEANINGS_MIN``
+  qualifying stops the run with exit 8 (precondition); between that and ``GROUPS`` the bar counts over the
+  groups built. A group with no event, or whose event stored no meaning at all, counts wrong without a
+  verdict (a run where every event is empty says so on stderr and fails). Group days start at
+  ``FIRST_GROUP_DAY`` (July 2019), apart from the May 2019 days of earlier photo-mode groups.
 
 Not measured, never a failure of that row: every row while ``GET {L}/meanings/status`` says ``off`` (the run
 then exits 4), a meaning that is not listed or has no stored match. Only ``MEASURED_BY_R8`` meanings have
 thresholds measured on public data (run R8); the other rows say they used the phrase floor (the route
 does not serve which threshold applied). Also printed, with no bar: how many of the utility photos the
 product put in a ``utility`` meaning (k of n). Exit 1 on a miss, 2 while judging is pending, 3 when a
-sample is below its minimum. Only counts and rates are printed.
+sample is below its minimum, 8 when too few group meanings have stored matches. Only counts and rates are printed.
 """
 
 from __future__ import annotations
@@ -67,6 +74,7 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    refuse,
     report_ingest_failures,
     wait_job,
     write_exif_time,
@@ -93,12 +101,19 @@ WRONG = Bar('wrong_matches', 0.10, 1.0, 'upper', 1)
 GROUPS = 10
 GROUP_MIN = 5
 GROUP_MAX = 30
-GROUP_WRONG = Bar('wrong_groups', 0.20, 1.0, 'upper', GROUPS)
+GROUP_MEANINGS_MIN = (
+    5  # fewer group-mode meanings with stored matches is too thin a sample to score
+)
+GROUP_WRONG = Bar('wrong_groups', 0.20, 1.0, 'upper', GROUP_MEANINGS_MIN)
+TEMPLATE = _REPO_ROOT / 'examples' / 'meanings' / 'default.json'
 SHEET_CELLS = 25
 CELL_PX = 224
+CAPTION_PX = 22
 SHEET_COLUMNS = 5
 KINDS = ['theme', 'setting', 'utility', 'event_kind']
-FIRST_GROUP_DAY = datetime(2019, 5, 1, 9, 0, 0, tzinfo=UTC)  # written as a zone-less EXIF time
+FIRST_GROUP_DAY = datetime(
+    2019, 7, 1, 9, 0, 0, tzinfo=UTC
+)  # zone-less EXIF time; clear of the May groups
 GROUP_SPACING_DAYS = 2
 GROUP_GAP_MINUTES = 3
 SOURCE = 'library_eval_meanings'
@@ -135,10 +150,16 @@ def matches_of(api: Api, meaning_id: str) -> list[str]:
     return [t['image_id'] for t in paged(api, f'/library/meanings/{meaning_id}/photos', 'photos')]
 
 
-def listed_meanings(api: Api) -> dict[str, str]:
-    """Name to ``meaning_id`` of the listed meanings of every kind."""
+def group_meaning_names(template: Path = TEMPLATE) -> list[str]:
+    """Names of the shipped meanings of mode ``group``, the only ones the product judges an event against."""
+    shipped = json.loads(template.read_text())['meanings']
+    return [m['name'] for m in shipped if m.get('mode') == 'group']
+
+
+def listed_meanings(api: Api, names: tuple[str, ...] | list[str] = MEANINGS) -> dict[str, str]:
+    """Name to ``meaning_id`` of the listed meanings of every kind, among ``names``."""
     items = paged(api, '/library/meanings', 'items', kind=KINDS)
-    return {i['name']: i['meaning_id'] for i in items if i['name'] in MEANINGS}
+    return {i['name']: i['meaning_id'] for i in items if i['name'] in names}
 
 
 def group_time(k: int, slot: int) -> datetime:
@@ -154,26 +175,37 @@ def make_groups(
     work: Path,
     writer: Any = write_exif_time,
 ) -> list[dict[str, Any]]:
-    """One group per meaning: copies of 5 to 30 of its stored matches, each with a capture time."""
+    """One group per group-mode meaning (up to ``GROUPS``): copies of 5 to 30 of its stored matches.
+
+    Each copy has a capture time. Exits 8 when fewer than ``GROUP_MEANINGS_MIN`` meanings qualify.
+    """
     import shutil
 
     by_id = {p['image_id']: p for p in library}
-    ids = listed_meanings(api)
+    names = group_meaning_names()
+    ids = listed_meanings(api, names)
+    qualifying: list[tuple[str, list[str]]] = []
+    for name in names:
+        found = [i for i in matches_of(api, ids[name]) if i in by_id] if name in ids else []
+        if len(found) >= GROUP_MIN:
+            qualifying.append((name, found))
+    if len(qualifying) < GROUP_MEANINGS_MIN:
+        refuse(
+            f'only {len(qualifying)} of {len(names)} group-mode meanings have {GROUP_MIN} or more '
+            f'stored matches in the library; {GROUP_MEANINGS_MIN} are needed (build the meanings first)'
+        )
     (work / 'groups').mkdir(parents=True, exist_ok=True)
     groups: list[dict[str, Any]] = []
-    for k, name in enumerate(MEANINGS):
-        found = [i for i in matches_of(api, ids[name]) if i in by_id] if name in ids else []
-        if len(found) < GROUP_MIN:
-            continue
+    for k, (name, found) in enumerate(qualifying[:GROUPS]):
         rng = random.Random(SEED + k)
         size = rng.randint(GROUP_MIN, min(GROUP_MAX, len(found)))
         files = []
         for slot, image_id in enumerate(rng.sample(sorted(found), size)):
             src = local_path(by_id[image_id], roots)
-            dest = work / 'groups' / f'g{k:02d}_{slot:03d}{src.suffix}'
+            dest = work / 'groups' / f'h{k:02d}_{slot:03d}{src.suffix}'
             shutil.copyfile(src, dest)
             writer(dest, group_time(k, slot).strftime('%Y:%m:%d %H:%M:%S'))
-            files.append({'file': f'g{k:02d}_{slot:03d}{src.suffix}'})
+            files.append({'file': f'h{k:02d}_{slot:03d}{src.suffix}'})
         groups.append(
             {'meaning': name, 'day': group_time(k, 0).strftime('%Y-%m-%d'), 'photos': files}
         )
@@ -191,15 +223,18 @@ def pick_sample(ids: list[str], meaning_index: int) -> list[str]:
     return sorted(random.Random(SEED + meaning_index).sample(ordered, SAMPLE))
 
 
-def draw_sheet(files: list[Path], out: Path) -> None:
-    """A numbered contact sheet of at most ``SHEET_CELLS`` photos."""
+def draw_sheet(files: list[Path], out: Path, caption: str | None = None) -> None:
+    """A numbered contact sheet of at most ``SHEET_CELLS`` photos, under an optional caption line."""
     from PIL import Image, ImageDraw
 
     rows = -(-len(files) // SHEET_COLUMNS)
-    sheet = Image.new('RGB', (SHEET_COLUMNS * CELL_PX, rows * CELL_PX), 'white')
+    top = CAPTION_PX if caption else 0
+    sheet = Image.new('RGB', (SHEET_COLUMNS * CELL_PX, rows * CELL_PX + top), 'white')
     draw = ImageDraw.Draw(sheet)
+    if caption:
+        draw.text((6, 4), caption, fill='black')
     for n, path in enumerate(files):
-        x, y = (n % SHEET_COLUMNS) * CELL_PX, (n // SHEET_COLUMNS) * CELL_PX
+        x, y = (n % SHEET_COLUMNS) * CELL_PX, (n // SHEET_COLUMNS) * CELL_PX + top
         with Image.open(path) as opened:
             cell = opened.convert('RGB')
         cell.thumbnail((CELL_PX - 4, CELL_PX - 4))
@@ -247,12 +282,18 @@ def meaning_row(name: str, picks: list[dict[str, Any]], verdicts: dict[str, str]
 
 
 def group_row(
-    picks: list[dict[str, Any]], verdicts: dict[str, str], without_event: int
+    picks: list[dict[str, Any]],
+    verdicts: dict[str, str],
+    without_event: int,
+    without_meaning: int = 0,
 ) -> dict[str, Any]:
+    """Judged groups plus the unjudged wrong ones: no event, or an event that stored no meaning."""
     mine = [p for p in picks if p['kind'] == 'group']
-    wrong = sum(verdicts[p['id']] == 'wrong' for p in mine) + without_event
-    row = judge(GROUP_WRONG, wrong, len(mine) + without_event, 0)
+    unjudged = without_event + without_meaning
+    wrong = sum(verdicts[p['id']] == 'wrong' for p in mine) + unjudged
+    row = judge(GROUP_WRONG, wrong, len(mine) + unjudged, 0)
     row['groups_without_event'] = without_event
+    row['groups_without_meaning'] = without_meaning
     return row
 
 
@@ -306,7 +347,7 @@ def collect_picks(
             for n, i in enumerate(pick_sample(found, k))
         ]
     for n, g in enumerate(groups):
-        if g['event_meanings'] is None:
+        if not g['event_meanings']:
             continue
         picks.append(
             {
@@ -331,7 +372,8 @@ def sheet_picks(
     out = write_sheets(singles, files, sheets) if singles else []
     for p in (p for p in picks if p['kind'] == 'group'):
         name = f'group_{p["group"]:02d}.jpg'
-        draw_sheet(group_files[p['group']][:SHEET_CELLS], sheets / name)
+        caption = f'group meaning: {p["meaning"]} | event stored: {", ".join(p["event_meanings"])}'
+        draw_sheet(group_files[p['group']][:SHEET_CELLS], sheets / name, caption)
         out.append({**p, 'sheet': name})
     return out
 
@@ -372,13 +414,14 @@ def run_score(
         for n in MEANINGS
     ]
     without = sum(g['event_meanings'] is None for g in groups)
-    rows.append(
-        group_row(
-            [p for p in picks if p['kind'] == 'group' and p['event_meanings'] is not None],
-            verdicts,
-            without,
+    empty = sum(g['event_meanings'] == [] for g in groups)
+    if groups and empty + without == len(groups):
+        print(
+            f'every group event stored no meaning ({empty} empty, {without} without event): '
+            'group mode judged nothing',
+            file=sys.stderr,
         )
-    )
+    rows.append(group_row([p for p in picks if p['kind'] == 'group'], verdicts, without, empty))
     rows.append(
         {
             'bar': 'utility_photos_in_a_utility_meaning',
