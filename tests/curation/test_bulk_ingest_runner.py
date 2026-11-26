@@ -419,7 +419,7 @@ def test_files_the_dead_attempt_stored_but_did_not_settle_are_its_ingest_not_dup
     ledger = MemoryLedger(_paths(12))
     stored = {Path(p).name for p in _paths(12)[:4]}
     ledger.run_photos = set(stored)
-    run, _ = _run(ledger, FakeSender(duplicates=set(stored)), reclaimed=4)
+    run, _ = _run(ledger, FakeSender(duplicates=set(stored)))
     result = asyncio.run(run.run())
 
     assert (result['discovered'], result['ingested'], result['duplicates']) == (12, 12, 0)
@@ -440,18 +440,59 @@ def test_a_second_file_with_the_same_content_stays_a_duplicate_after_a_redeliver
             return body
 
     # 000 and 001 are one photo (the dead attempt stored it); 001 is a copy of it
-    run, _ = _run(ledger, SameContent(duplicates={'000.jpg', '001.jpg'}), batch_size=4, reclaimed=2)
+    run, _ = _run(ledger, SameContent(duplicates={'000.jpg', '001.jpg'}), batch_size=4)
     result = asyncio.run(run.run())
     assert (result['ingested'], result['duplicates']) == (3, 1)
 
 
-def test_a_run_that_took_over_no_claims_never_asks_which_photos_are_its_own() -> None:
+def test_a_batch_without_duplicate_answers_never_asks_which_photos_are_its_own() -> None:
     ledger = MemoryLedger(_paths(6))
     ledger.run_photos = {'000.jpg'}
-    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}))
+    run, _ = _run(ledger, FakeSender())
     result = asyncio.run(run.run())
     assert ledger.holder_queries == 0
+    assert (result['ingested'], result['duplicates']) == (6, 0)
+
+
+def test_a_photo_the_run_stored_before_a_resend_in_the_same_attempt_is_its_ingest() -> None:
+    """The route failed part-way (a 502 the sender retries): the photos it had stored answer
+    ``duplicate`` on the resend although no attempt died, and the run still stored them."""
+    ledger = MemoryLedger(_paths(6))
+    ledger.run_photos = {'000.jpg', '001.jpg'}
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg', '001.jpg'}))
+    result = asyncio.run(run.run())
+    assert (result['ingested'], result['duplicates']) == (6, 0)
+    assert ledger.checkpoints[-1]['ingested'] == 6
+
+
+def test_a_photo_stored_by_another_run_stays_a_duplicate_without_a_dead_attempt() -> None:
+    ledger = MemoryLedger(_paths(6))
+    run, _ = _run(ledger, FakeSender(duplicates={'000.jpg'}))
+    result = asyncio.run(run.run())
     assert (result['ingested'], result['duplicates']) == (5, 1)
+
+
+def test_the_photos_the_ledger_names_as_the_runs_own_are_in_the_wire_form_of_the_batch_answer() -> (
+    None
+):
+    """PostgreSQL hands back a uuid column as a UUID that prints with dashes; the batch route and
+    the done rows use the 32 hex digits. The ledger's answer is compared with the route's, so it
+    must come back in the route's form."""
+    import uuid
+    from types import SimpleNamespace
+
+    from src.db.repos import ingest_sources
+
+    stored = uuid.uuid4()
+    session = SimpleNamespace(execute=lambda *_a, **_k: [SimpleNamespace(image_id=stored)])
+    found = ingest_sources.stored_by_run_unsettled(
+        session,  # type: ignore[arg-type]
+        uuid.uuid4(),
+        uuid.uuid4(),
+        'run-1',
+        [stored.hex],
+    )
+    assert found == {stored.hex}
 
 
 def test_the_totals_are_stored_with_each_settlement_and_only_once_it_succeeded() -> None:

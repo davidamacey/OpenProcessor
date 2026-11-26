@@ -105,8 +105,9 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         queue = source_queue(source)
         if ctx.resume_from is None and ctx.params.get('fresh'):
             await asyncio.to_thread(queue.requeue_all)
-        # the claims of a run that died: files it may have stored without settling them
-        reclaimed = await asyncio.to_thread(queue.release_claims)
+        # the claims of a run that died: handed back, and the run settles a photo it stored for one
+        # of them as its own ingest when the route answers ``duplicate``
+        await asyncio.to_thread(queue.release_claims)
         scanned = ScanResult()
         if ctx.params.get('scan'):
             # a stop request ends the scan early: the files queued so far are still drained
@@ -135,7 +136,6 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
                 options=BulkOptions(**ctx.params['options']),
                 run_id=str(ctx.job_id),
                 prior=ctx.resume_from,
-                reclaimed=reclaimed,
                 unreadable=scanned.unreadable,
                 unreadable_samples=scanned.unreadable_samples,
             )

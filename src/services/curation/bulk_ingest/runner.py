@@ -177,7 +177,6 @@ class BulkIngestRun:
         servers: Sequence[str] = (),
         unreadable: int = 0,
         unreadable_samples: Sequence[str] = (),
-        reclaimed: int = 0,
     ) -> None:
         self.sender = sender
         self.ledger = ledger
@@ -204,9 +203,8 @@ class BulkIngestRun:
         # rows, so this is exact): the run's discovered and processed count them.
         self._carried = self.totals['ingested'] + self.totals['duplicates']
         self._attempt_done = 0
-        # Files the earlier attempt claimed and did not settle (it died after storing some of
-        # them): when the route answers ``duplicate`` for one, the photo may be this run's own.
-        self._reclaimed = reclaimed
+        # Photos already counted as this run's own ingest (a second file with the same content is a
+        # duplicate, as in a run never interrupted).
         self._counted_holders: set[str] = set()
         self._consecutive_failed_batches = 0
         self._abort: str | None = None
@@ -436,11 +434,10 @@ class BulkIngestRun:
             self.decode_routes[route] = self.decode_routes.get(route, 0) + n
 
     async def _unsettled_holders(self, results: Sequence[Mapping[str, Any]]) -> set[str]:
-        """The photos among the batch's ``duplicate`` answers that this run stored before an earlier
-        attempt died, so that the file sent again for one is counted as the run's ingest, not as a
-        duplicate. Only a run that took over claimed files asks."""
-        if not self._reclaimed:
-            return set()
+        """The photos among the batch's ``duplicate`` answers that this run stored and no row has
+        settled: an earlier attempt died after the store, or a batch was sent again after the route
+        failed part-way. The file sent again for one is counted as the run's ingest, not as a
+        duplicate. Ids are in the wire form of the batch answer, on both sides."""
         ids = list(
             dict.fromkeys(
                 r['image_id']
