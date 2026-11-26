@@ -47,6 +47,13 @@
 #                                    an SSD); created if missing, the store owned by uid 1000
 #   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
 #                                    (absolute; mounted read-only at /data/source)
+#   OP_MODEL_CACHE_DIR / --model-cache DIR   the one host folder for the downloaded model files: the
+#                                    Hugging Face hub cache, the vLLM cache and the source weights
+#                                    (absolute or relative to the install dir; default ./cache and
+#                                    ./pytorch_models). Installs that name the same folder share one
+#                                    copy; the TensorRT engines (./models) and ./data stay per install.
+#   --offline-models                 set HF_HUB_OFFLINE=1 for the stack: no model call reaches the hub
+#                                    (every pinned revision must already be in the cache)
 #   OP_WITH_MONITORING / --with-monitoring, OP_SAMPLE_DATA / --sample-data
 #   OP_UNATTENDED / --unattended     no prompts (auto when /dev/tty is unusable)
 #   OP_DRY_RUN / --dry-run           print every mutating command, run none
@@ -2422,6 +2429,9 @@ Usage: setup-openprocessor.sh [options]
   --port-base N           shift the 46xx port block to N..N+12
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
+  --model-cache DIR       one host folder for the downloaded model files (hub cache, vLLM cache,
+                          source weights); installs naming the same folder share one copy
+  --offline-models        no model call reaches the Hugging Face hub (needs the pinned models cached)
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
@@ -2472,6 +2482,8 @@ parse_args() {
     OP_PORT_BASE="${OP_PORT_BASE:-}"
     OP_DATA_DIR="${OP_DATA_DIR:-}"
     OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
+    OP_MODEL_CACHE_DIR="${OP_MODEL_CACHE_DIR:-}"
+    OP_OFFLINE_MODELS=0
     _OP_PROJECT_FLAG="${OP_PROJECT:-}"
     OP_ACTION="install"
     local unattended="${OP_UNATTENDED:-0}" dry="${OP_DRY_RUN:-0}" cpu="${OP_FORCE_CPU:-0}"
@@ -2501,6 +2513,8 @@ parse_args() {
             --port-base) need_arg "$@"; OP_PORT_BASE="$2"; shift 2 ;;
             --data-dir) need_arg "$@"; OP_DATA_DIR="$2"; shift 2 ;;
             --source-root) need_arg "$@"; OP_SOURCE_ROOT_HOST="$2"; shift 2 ;;
+            --model-cache) need_arg "$@"; OP_MODEL_CACHE_DIR="$2"; shift 2 ;;
+            --offline-models) OP_OFFLINE_MODELS=1; shift ;;
             --with-monitoring) mon=1; shift ;;
             --sample-data) sample=1; shift ;;
             --no-faces) OP_FACES_ENABLED=false; shift ;;
@@ -2741,6 +2755,33 @@ gpu_plan_off_line() {
     printf '  OFF  %s\n' "${joined:-nothing}"
 }
 
+# model_cache_resolved -> the absolute folder OP_MODEL_CACHE_DIR names (--model-cache or the
+# environment, else the install's .env; a relative value is taken against the install dir), or
+# nothing when it is not set and the folders stay inside the install dir.
+model_cache_resolved() {
+    local v="${OP_MODEL_CACHE_DIR:-}"
+    [[ -n "$v" ]] || v="$(read_env_var "$ENV_FILE" OP_MODEL_CACHE_DIR 2>/dev/null || true)"
+    [[ -n "$v" ]] || return 0
+    case "$v" in
+        /*) realpath -m -s -- "$v" ;;
+        *) realpath -m -s -- "${OP_REAL_DIR}/${v}" ;;
+    esac
+}
+
+# model_cache_check: refuse a model cache folder the invoking user cannot use -- a file, or a folder
+# (or, for one that does not exist yet, the nearest existing parent) that is not writable. It changes
+# nothing: the folders are made later as this user (scripts/lib/bind_dirs.sh), never by Docker.
+model_cache_check() {
+    local dir probe
+    dir="$(model_cache_resolved)"
+    [[ -n "$dir" ]] || return 0
+    [[ ! -e "$dir" || -d "$dir" ]] || die "--model-cache / OP_MODEL_CACHE_DIR ${dir} is a file, not a folder" "$EXIT_USAGE"
+    probe="$dir"
+    while [[ ! -e "$probe" ]]; do probe="$(dirname -- "$probe")"; done
+    [[ -d "$probe" ]] || die "--model-cache / OP_MODEL_CACHE_DIR ${dir}: ${probe} is a file, not a folder" "$EXIT_USAGE"
+    [[ -w "$probe" && -x "$probe" ]] || die "--model-cache / OP_MODEL_CACHE_DIR ${dir} is not writable by $(id -un) (${probe}); pick a folder you can write to" "$EXIT_USAGE"
+}
+
 # _df_row <path> -> "<filesystem>|<mount point>|<free KiB>" of the filesystem that holds <path>
 _df_row() {
     df -Pk "$1" 2>/dev/null | awk 'NR==2 { print $1 "|" $6 "|" $4 }'
@@ -2805,6 +2846,19 @@ disk_preflight() {
             problem="${problem:+${problem}; }need ~${headroom} GB free on ${OP_REAL_DIR}'s filesystem for models, data and caches, have ${free_dir} GB"
         fi
     fi
+    # A model cache on another filesystem (OP_MODEL_CACHE_DIR, often a NAS) holds the downloaded
+    # models, so it needs the models' share of the headroom on its own.
+    local cache_dir cache_row
+    cache_dir="$(model_cache_resolved)"
+    if [[ -n "$cache_dir" ]]; then
+        df_target="$cache_dir"
+        while [[ ! -e "$df_target" && "$df_target" != / ]]; do df_target="$(dirname -- "$df_target")"; done
+        cache_row="$(_df_row "$df_target")"
+        if [[ "${cache_row%%|*}" != "${row_dir%%|*}" && "${cache_row##*|}" =~ ^[0-9]+$ ]] \
+            && (( ${cache_row##*|} / 1024 / 1024 < headroom )); then
+            problem="${problem:+${problem}; }need ~${headroom} GB free for the model cache on ${cache_dir}'s filesystem, have $(( ${cache_row##*|} / 1024 / 1024 )) GB"
+        fi
+    fi
     [[ -z "$problem" ]] && return 0
     if [[ "$OP_FORCE" == 1 ]]; then
         log_warn "${problem} (continuing: --force)"
@@ -2815,6 +2869,7 @@ disk_preflight() {
 
 do_install() {
     local mode="$1" existing=0 plan rec tiers_arg="" KEPT_GPU_PLAN=0 disk_checked=0
+    model_cache_check
     if [[ -f "$STATE_FILE" ]]; then
         require_owned_install
         [[ -n "$(state_get version || true)" ]] && existing=1
@@ -2946,6 +3001,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/cropwright_auth.sh"
     # shellcheck source=scripts/lib/data_dir.sh
     source "${OP_DIR}/scripts/lib/data_dir.sh"
+    # shellcheck source=scripts/lib/bind_dirs.sh
+    source "${OP_DIR}/scripts/lib/bind_dirs.sh"
     load_compose_files_lib "$OP_DIR"
     # shellcheck source=scripts/lib/install_summary.sh
     source "${OP_DIR}/scripts/lib/install_summary.sh"
@@ -2992,6 +3049,10 @@ do_install() {
     # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
     # recorded by an earlier run) is left alone.
     [[ -z "$OP_DATA_DIR" ]] || env_set OP_DATA_DIR "$OP_DATA_DIR"
+    # Likewise the model cache folder and the offline switch: only an explicit option or setting
+    # changes what an earlier run recorded.
+    [[ -z "$OP_MODEL_CACHE_DIR" ]] || env_set OP_MODEL_CACHE_DIR "$OP_MODEL_CACHE_DIR"
+    if [[ "$OP_OFFLINE_MODELS" == 1 ]]; then env_set HF_HUB_OFFLINE 1; fi
     if [[ -n "$OP_VLM_URL" ]]; then
         require_external_vlm_consent "$OP_VLM_URL"
     fi
@@ -3141,9 +3202,16 @@ do_install() {
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
-    for d in models pytorch_models data data/samples data/source cache cache/huggingface cache/vllm db-backups; do
+    for d in models data data/samples data/source db-backups; do
         mkdir -p "${OP_DIR}/${d}"
     done
+    # The model cache folders (the default ones inside the install dir, or OP_MODEL_CACHE_DIR): made
+    # here as this user, before compose can create them as root. A dry run makes none.
+    if [[ "$OP_DRY_RUN" == 1 ]]; then
+        echo "DRY: create the model cache folders (huggingface, vllm, pytorch_models) under ${OP_MODEL_CACHE_DIR:-$(read_env_var "$ENV_FILE" OP_MODEL_CACHE_DIR || echo "${OP_REAL_DIR}/cache")}"
+    else
+        model_cache_make_dirs "$OP_DIR" || die "could not create the model cache folders"
+    fi
     assert_compose_config
     state_write
 
@@ -3169,9 +3237,20 @@ do_install() {
     api_img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
     [[ -n "$api_img" ]] || api_img="${OP_IMAGE_REPO}/openprocessor:${OP_IMAGE_TAG}"
     if [[ "$(id -u)" != 1000 ]]; then
+        local -a own_dirs=(/w/models /w/data)
+        local cache_root
+        cache_root="$(model_cache_resolved)"
+        [[ -n "$cache_root" ]] || own_dirs+=(/w/pytorch_models /w/cache)
         docker_mut run --rm --user 0 --entrypoint chown -v "${OP_DIR}:/w" "$api_img" \
-            -R 1000:1000 /w/models /w/pytorch_models /w/data /w/cache \
+            -R 1000:1000 "${own_dirs[@]}" \
             || die "could not hand models/ data/ cache/ to the container user (uid 1000)"
+        if [[ -n "$cache_root" ]]; then
+            # The folder of OP_MODEL_CACHE_DIR may be shared or on a network disk: a refused chown is
+            # a warning, the containers only need to be able to write there as uid 1000.
+            docker_mut run --rm --user 0 --entrypoint chown -v "${cache_root}:/w" "$api_img" \
+                -R 1000:1000 /w/huggingface /w/vllm /w/pytorch_models \
+                || log_warn "could not hand ${cache_root} to the container user (uid 1000); the containers must be able to write there"
+        fi
     fi
 
     # --- OP_DATA_DIR: the directories `openprocessor start` prepares, made before compose can
