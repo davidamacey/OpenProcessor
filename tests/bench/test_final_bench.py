@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench.final import distinct_sets, ingest_holds as holds, report, stitch
+from scripts.bench.final import distinct_sets, ingest_holds as holds, reads, report, stitch
+from scripts.bench.library_bench_budgets import BUDGETS
 
 
 if TYPE_CHECKING:
@@ -457,3 +458,160 @@ def test_the_command_line_defaults_and_refusals() -> None:
         holds.parse_args(
             ['hold', '--project', 'p', '--label', 'l', '--out-dir', 'o', '--stack-prefix', 'x']
         )
+
+
+def test_time_route_counts_errors_and_times_the_rest() -> None:
+    now = [0.0]
+
+    def clock() -> float:
+        now[0] += 0.010
+        return now[0]
+
+    outcomes = iter([None, reads.ApiError(500, 'GET', '/x', 'boom'), None])
+
+    def fetch() -> None:
+        nxt = next(outcomes)
+        if nxt is not None:
+            raise nxt
+
+    millis, errors = reads.time_route(fetch, 3, clock)
+    assert errors == 1
+    assert len(millis) == 2
+    assert millis == pytest.approx([10.0, 10.0])
+
+
+def test_row_verdicts_pass_over_failed_and_no_bar() -> None:
+    fast = ([10.0] * 30, 0)
+    slow = ([10.0] * 28 + [500.0, 500.0], 0)
+    assert reads.row_result('r', '/r', 150, [fast, fast, fast], 1.0)['verdict'] == 'pass'
+    over = reads.row_result('r', '/r', 150, [fast, slow, fast], 1.0)
+    assert over['verdict'] == 'over budget'
+    assert over['worst_p95_ms'] > 150
+    failed = reads.row_result('r', '/r', 150, [([10.0] * 29, 1)], 1.0)
+    assert failed['verdict'].startswith('failed, cause: 1 calls')
+    assert reads.row_result('events', '/e', None, [fast], 1.0)['verdict'] == 'no bar'
+
+
+def test_the_bars_are_chapter_fours_budgets_and_events_has_none() -> None:
+    by_name = {b.name: b for b in BUDGETS}
+    assert reads.bar_for('timeline_buckets', '500k') == by_name['timeline_buckets'].ms_500k == 150
+    assert reads.bar_for('map_cells', '5m') == by_name['map_cells'].ms_5m == 700
+    assert reads.bar_for('events', '5m') is None
+    assert set(reads.BAR_NAMES) == {
+        'timeline_buckets',
+        'timeline_photos',
+        'search',
+        'map_cells',
+        'people',
+        'events',
+    }
+
+
+class LibraryApi:
+    def get(self, path: str) -> dict[str, Any]:
+        assert path.endswith('granularity=month')
+        return {
+            'total': 900,
+            'undated_count': 100,
+            'buckets': [
+                {
+                    'key': '2019-06',
+                    'count': 300,
+                    'first_taken_local': '2019-06-01T00:00:00',
+                    'last_taken_local': '2019-06-30T00:00:00',
+                },
+                {
+                    'key': '2020-01',
+                    'count': 600,
+                    'first_taken_local': '2020-01-02T00:00:00',
+                    'last_taken_local': '2020-01-31T00:00:00',
+                },
+                {'key': '2021-01', 'count': 0, 'first_taken_local': None, 'last_taken_local': None},
+            ],
+        }
+
+
+def test_the_rows_are_asked_with_the_busiest_month_and_three_search_filters() -> None:
+    ctx = reads.discover(LibraryApi(), '/p')
+    assert ctx['rows'] == 1000
+    assert ctx['month'] == '2020-01'
+    assert (ctx['taken_from'], ctx['taken_to']) == ('2019-06-01T00:00:00', '2020-01-31T00:00:00')
+    paths = reads.row_paths(ctx, 'a person', 8)
+    assert paths['timeline_photos'] == '/library/timeline/photos?bucket=2020-01&limit=200'
+    assert 'limit=100' in paths['search']
+    assert 'has_location=true' in paths['search']
+    assert paths['search'].count('taken_') == 2
+    assert paths['map_cells'] == '/library/map/cells?zoom=8&has_location=true'
+    reads.check_rows(1000, 1005)
+    with pytest.raises(reads.ReadsError, match='1,000 rows, 2,000 expected'):
+        reads.check_rows(1000, 2000)
+
+
+def test_first_seen_reads_each_route_when_it_first_answers() -> None:
+    now = [0.0]
+    asked = {'t': 0, 's': 0}
+
+    def probe(key: str, ready_at: float) -> Any:
+        def inner() -> bool:
+            asked[key] += 1
+            return now[0] >= ready_at
+
+        return inner
+
+    def pause(wake: float) -> bool:
+        now[0] += wake
+        return True
+
+    seen = reads.first_seen(
+        {'timeline_s': probe('t', 1.0), 'search_s': probe('s', 2.0)}, pause, lambda: now[0], 0.0, 30
+    )
+    assert seen == {'timeline_s': 1.0, 'search_s': 2.0}
+    assert asked['t'] == 3  # a route already seen is not asked again
+    timed_out = reads.first_seen({'x': lambda: False}, pause, lambda: now[0], now[0], 3.0)
+    assert timed_out == {'x': None}
+
+
+class UploadApi:
+    """The photo shows in locate after 1 s and is accepted as a search example after 2.5 s."""
+
+    def __init__(self, clock: list[float]) -> None:
+        self.clock = clock
+
+    def post(self, path: str, body: Any) -> dict[str, Any]:
+        self.sent = self.clock[0]
+        return {'status': 'success', 'image_id': 'abc'}
+
+    def get(self, path: str) -> dict[str, Any]:
+        since = self.clock[0] - self.sent
+        if 'locate' in path and since < 1.0:
+            raise reads.ApiError(404, 'GET', path, 'not in this list')
+        if 'search' in path and since < 2.5:
+            raise reads.ApiError(409, 'GET', path, 'crop_not_embedded')
+        return {}
+
+
+def test_a_probe_photo_is_timed_from_the_end_of_its_send() -> None:
+    clock = [100.0]
+
+    def pause(wake: float) -> bool:
+        clock[0] += wake
+        return True
+
+    out = reads.probe_one(UploadApi(clock), '/p', '/data/x.jpg', pause, lambda: clock[0], 60)
+    assert out['status'] == 'success'
+    assert out['timeline_s'] == pytest.approx(1.0)
+    assert out['search_s'] == pytest.approx(2.5)
+    summary = reads.summarize_findable('row', [out, {**out, 'timeline_s': 3.0}], 2.0)
+    assert summary['timeline']['p50_s'] == pytest.approx(2.0)
+    assert summary['verdict'] == 'ok'
+    missing = reads.summarize_findable('row', [{**out, 'search_s': None}], 2.0)
+    assert missing['verdict'].startswith('failed, cause: 1 photos')
+
+
+def test_a_server_error_while_asking_is_not_taken_for_not_yet() -> None:
+    class Broken:
+        def get(self, path: str) -> None:
+            raise reads.ApiError(500, 'GET', path, 'boom')
+
+    with pytest.raises(reads.ApiError):
+        reads._answers_ok(Broken(), '/x')
