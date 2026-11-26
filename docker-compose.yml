@@ -470,6 +470,8 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      # 1 (installer --offline-models): no model call reaches the hub; the cache above is all it reads.
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       # Project delete soft-deletes the project's MLflow experiment over
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
@@ -1977,6 +1979,7 @@ services:
       # Gated weights: the service boots and logs a warning without a
       # token, then fails the download. Set HF_TOKEN in .env.
       - HF_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - SEGMENTER_DEVICE=${SEGMENTER_DEVICE:-cuda:0}
       - SEGMENTER_INSTANCES=${SEGMENTER_INSTANCES:-2}
       - SEGMENTER_SHARED_WEIGHTS=${SEGMENTER_SHARED_WEIGHTS:-1}
@@ -2190,6 +2193,7 @@ services:
       - ${OP_MODEL_CACHE_DIR:-./cache}/vllm:/root/.cache/huggingface
     environment:
       - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - VLM_MODEL=${VLM_MODEL:-google/gemma-4-E4B-it}
       # The model is always served at a pinned commit (examples/vlm/catalog.tsv `revision`; the
       # installer and `openprocessor vlm use` write it with VLM_MODEL). The default is the default

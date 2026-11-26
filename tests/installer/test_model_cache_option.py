@@ -8,6 +8,7 @@ invoking user, never by Docker.
 from __future__ import annotations
 
 import os
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -193,3 +194,17 @@ def test_a_roomy_cache_or_one_on_the_install_filesystem_passes_the_disk_check(
     assert roomy.returncode == 0, roomy.stderr
     same = _preflight(tmp_path / 'b', 'rootfs', 5 * 1024 * 1024)
     assert same.returncode == 0, same.stderr
+
+
+def test_the_mobileclip_weights_download_names_a_commit_not_a_branch() -> None:
+    """MobileCLIP2-S2 must work in a library-only install: its weights land in pytorch_models (the
+    cache folder's share) and are fetched from one pinned commit of the Hub repo."""
+    done = run_bash(
+        f'source "{REPO_ROOT}/scripts/lib/download.sh"; printf %s "${{MODEL_SOURCES[mobileclip_s2.pt]}}"'
+    )
+    assert done.returncode == 0, done.stderr
+    assert re.fullmatch(
+        r'https://huggingface\.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/[0-9a-f]{40}/'
+        r'open_clip_pytorch_model\.bin',
+        done.stdout,
+    ), done.stdout

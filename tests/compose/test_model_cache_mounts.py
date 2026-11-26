@@ -83,3 +83,19 @@ def test_no_compose_file_names_a_cache_folder_without_the_setting(name: str) -> 
             host = item.split(':')[0] if isinstance(item, str) else ''
             if host.startswith(('./cache/', './pytorch_models')):
                 pytest.fail(f'{name}: {service} mounts {host} without OP_MODEL_CACHE_DIR')
+
+
+def _environment(service: str, env: dict[str, str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in _services()[service].get('environment') or []:
+        key, _, value = str(item).partition('=')
+        out[key] = _interpolate(value, env)
+    return out
+
+
+@pytest.mark.parametrize('service', ['api-py', 'segmenter', 'vlm'])
+def test_offline_models_reaches_every_service_that_calls_the_hub(service: str) -> None:
+    """`--offline-models` writes HF_HUB_OFFLINE=1 to .env; the services that fetch from the hub at
+    run time pass it on (huggingface_hub reads it: no network call, the cache only), default off."""
+    assert _environment(service, {})['HF_HUB_OFFLINE'] == '0'
+    assert _environment(service, {'HF_HUB_OFFLINE': '1'})['HF_HUB_OFFLINE'] == '1'
