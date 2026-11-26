@@ -6,6 +6,7 @@
    */
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import EncoderMismatchNotice from '$components/library/encoder/EncoderMismatchNotice.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -17,6 +18,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getThings, getThingsStatus } from '$lib/api_libraryThings';
   import { pluralTotal } from '$lib/format/count';
+  import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { createPager } from '$lib/pager.svelte';
   import CollectionCard from '../collections/CollectionCard.svelte';
@@ -27,10 +29,15 @@
   let failure = $state('');
   let status = $state.raw<MeaningStatus | null>(null);
   let groups = $state.raw<MeaningGroup[]>([]);
+  // The served sentence when the library's photos are of another search model than the install's.
+  let mismatch = $state<string | null>(null);
 
   const things = createPager<MeaningItem>({
     fetchPage: async (cursor) => {
-      const page = await getThings({ cursor });
+      const page = await getThings({ cursor }).catch((e: unknown) => {
+        mismatch = encoderMismatchMessage(e);
+        throw e;
+      });
       const seen = new Set(groups.map((g) => g.group));
       groups = [...groups, ...page.groups.filter((g) => !seen.has(g.group))];
       return { items: page.items, next_cursor: page.next_cursor };
@@ -42,6 +49,7 @@
   async function load(): Promise<void> {
     phase = 'loading';
     groups = [];
+    mismatch = null;
     try {
       status = await getThingsStatus();
       if (status.state === 'off') {
@@ -52,6 +60,7 @@
       failure = things.error ?? '';
       phase = things.error ? 'failed' : 'ready';
     } catch (e) {
+      mismatch = encoderMismatchMessage(e);
       failure = apiErrorText(e);
       phase = 'failed';
     }
@@ -71,6 +80,8 @@
 
   {#if phase === 'loading'}
     <div data-testid="things-loading"><CollectionGrid loading /></div>
+  {:else if phase === 'failed' && mismatch}
+    <EncoderMismatchNotice title="Your things did not load" message={mismatch} />
   {:else if phase === 'failed'}
     <ErrorState
       title="Your things did not load"

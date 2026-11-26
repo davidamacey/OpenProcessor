@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Library settings has a Search model row (`GET {L}/encoder`, `POST {L}/encoder/re_embed`): the model the library's photos were embedded with, a state chip, the served sentence, and a Re-embed button when a switch is needed or the last re-embed failed. While a re-embed runs the row shows `done / total` and reads the status every five seconds, only then. A refused start shows the served message; "old vectors still being cleared" adds "Try again shortly". Search and Things, when the server answers `encoder_mismatch`, show its message with a link to this row.
+
 ### Fixed
 
 - A photo uploaded straight to the bucket keeps its own name: the direct upload sends each file's identifier (the one the byte upload sends as `image_paths`) and the run's source with the finish, the library stores and answers that identifier, and `directUpload` no longer rewrites the answer's identifiers. A file the finish refuses shows one sentence (`$lib/ingest/directUploadCopy`, one for each served code) instead of the bare code twice; the code stays the Failed list's kind filter.

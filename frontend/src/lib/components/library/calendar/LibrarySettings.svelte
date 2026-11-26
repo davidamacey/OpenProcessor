@@ -11,6 +11,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
+  import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { LibrarySettings, MeaningStatus } from '$contracts/ts/libraryWire';
@@ -408,6 +409,13 @@
           <Skeleton lines={1} />
         {/if}
       </div>
+    </Section>
+
+    <Section
+      title="Search model"
+      description="The model that turns your photos into what search, things, memories and stacks compare."
+    >
+      <LibraryEncoderRow />
     </Section>
   {/if}
 </PageShell>
