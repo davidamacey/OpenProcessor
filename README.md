@@ -106,6 +106,11 @@ table per tier is in
 flags in [INSTALLATION.md](INSTALLATION.md#installer-flags). Monitoring is not
 a tier: add `--with-monitoring`.
 
+Only want the photo library, like a self-hosted photo app? Install with
+`--tiers core,cropwright,render`; the project tiers (`curation,vlm,trainer`) can be added later with
+one more installer run and no re-ingest. See
+[Library, projects, or both](INSTALLATION.md#library-projects-or-both).
+
 ### Unattended install
 
 ```bash
