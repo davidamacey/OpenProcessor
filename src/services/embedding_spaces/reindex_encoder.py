@@ -11,11 +11,12 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
-from src.clients.pe_encoder import served_encoder_for
-from src.db.repos import embedding_spaces as repo
+from src.config.projects import CORE_SLUG
+from src.db.repos import embedding_spaces as repo, projects as projects_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EncoderBuild, Target, image_input_size, require_encoder
 from src.services.curation.reprocess_embed import _target_vectors, new_image_gate
+from src.services.embedding_spaces.encoder_guard import served_build_for
 from src.services.embedding_spaces.reindex import DocRef, Encoder
 from src.utils.task_group import run_all
 from src.utils.vectors import float_list
@@ -47,6 +48,7 @@ class ReindexEncoder(Encoder):
             return
         async with async_session_factory()() as session, project_tx(session, space.project_id):
             version = await repo.get_model_version_by_id(session, space.model_version_id)
+            owner = await projects_repo.get_by_id(session, space.project_id)
         require_encoder(
             project=str(space.project_id),
             space_key=space.space_key,
@@ -56,7 +58,9 @@ class ReindexEncoder(Encoder):
                 if version and version.triton_image_model
                 else None
             ),
-            served_build=served_encoder_for(space.target),
+            served_build=served_build_for(
+                space.target, core=owner is not None and owner.slug == CORE_SLUG
+            ),
         )
         self._checked.add((space.model_version_id, space.target))
 

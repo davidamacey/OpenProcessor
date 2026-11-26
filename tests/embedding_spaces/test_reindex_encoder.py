@@ -11,6 +11,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from src.config.projects import CORE_SLUG
+from src.config.settings import TritonModelConfig
 from src.db.repos import embedding_spaces as repo
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import (
@@ -21,8 +23,10 @@ from src.domain.embedding_spaces import (
     Target,
     VectorIndexSpec,
 )
+from src.services import core_encoder as ce
 from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 from src.services.embedding_spaces import reindex_encoder as mod
+from src.services.embedding_spaces.encoder_guard import served_build_for
 from src.services.embedding_spaces.reindex import DocRef
 
 
@@ -63,7 +67,11 @@ def _doc(
 
 @pytest.fixture
 def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {'decodes': [], 'build': mod.served_encoder_for(Target.ITEM)}
+    state: dict[str, Any] = {
+        'decodes': [],
+        'slug': 'default',
+        'build': served_build_for(Target.ITEM, core=False),
+    }
 
     @asynccontextmanager
     async def fake_session():
@@ -83,6 +91,9 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             regions=[np.array([float(i), 2.0]) for i, _ in enumerate(regions)],
         )
 
+    async def fake_project(_s: Any, _id: Any) -> Any:
+        return SimpleNamespace(slug=state['slug'])
+
     class _Factory:
         def __call__(self) -> Any:
             return fake_session()
@@ -90,6 +101,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(mod, 'async_session_factory', _Factory)
     monkeypatch.setattr(mod, 'project_tx', lambda _s, _p: fake_session())
     monkeypatch.setattr(mod.repo, 'get_model_version_by_id', fake_version)
+    monkeypatch.setattr(mod.projects_repo, 'get_by_id', fake_project)
     monkeypatch.setattr(mod, '_target_vectors', fake_vectors)
     return state
 
@@ -116,7 +128,7 @@ async def test_box_documents_use_the_region_slots(wired: dict[str, Any]) -> None
 
 
 async def test_frame_document_is_its_own_image(wired: dict[str, Any]) -> None:
-    wired['build'] = mod.served_encoder_for(Target.FRAME)
+    wired['build'] = served_build_for(Target.FRAME, core=False)
     got = await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(
         _space(Target.FRAME), [_doc(1, None)]
     )
@@ -132,8 +144,8 @@ async def test_each_target_is_built_by_its_own_encoder_only(
 ) -> None:
     """Frame vectors come from the frame encoder, item and box vectors from the crop encoder: a
     space of one is refused the other's model (a vector of the wrong space is never written)."""
-    assert mod.served_encoder_for(target) != mod.served_encoder_for(wrong)
-    wired['build'] = mod.served_encoder_for(wrong)
+    assert served_build_for(target, core=False) != served_build_for(wrong, core=False)
+    wired['build'] = served_build_for(wrong, core=False)
     with pytest.raises(EmbeddingSpaceError) as exc:
         await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(target), [_doc(1)])
     assert exc.value.code == 'embedding_model_unavailable'
@@ -152,7 +164,7 @@ async def test_the_same_model_built_at_another_size_is_refused(
 ) -> None:
     """Vectors of one set of weights at two input sizes cannot be compared: the space was built
     at the size the deployment serves, the version row says another."""
-    served = mod.served_encoder_for(target)
+    served = served_build_for(target, core=False)
     wired['build'] = EncoderBuild(served.model, 336 if served.size != 336 else 224)
     with pytest.raises(EmbeddingSpaceError) as exc:
         await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(target), [_doc(1)])
@@ -165,3 +177,19 @@ async def test_a_document_without_a_photo_is_absent(wired: dict[str, Any]) -> No
         _space(), [DocRef(1, (0.0, 0.0, 1.0, 1.0), 0, None)]
     )
     assert got == {}
+
+
+@pytest.mark.parametrize('key', ['pe', 'mobileclip'])
+@pytest.mark.parametrize('target', [Target.FRAME, Target.ITEM, Target.BOX])
+async def test_the_core_project_is_built_by_the_core_encoder(
+    wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch, key: str, target: Target
+) -> None:
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    enc = ce.core_encoder()
+    use = enc.frame if target is Target.FRAME else enc.crop
+    wired['slug'] = CORE_SLUG
+    wired['build'] = EncoderBuild(use.model, use.size)
+    got = await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(
+        _space(target), [_doc(1, None if target is Target.FRAME else (0.0, 0.0, 0.5, 0.5))]
+    )
+    assert set(got) == {1}
