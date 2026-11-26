@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
@@ -23,6 +23,7 @@ from src.db.repos.upserts import upsert_distinct
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
 from src.domain.quality_signals import EXPOSURE_HIGH, EXPOSURE_LOW, LONG_EDGE
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
@@ -219,6 +220,18 @@ async def memories_analyser(
     )
 
 
+SIDECAR_IMPORT_ANALYSER = 'sidecar_import'
+
+
+async def sidecar_import_analyser(session: AsyncSession) -> int:
+    """The analyser of the sidecar edit import (the ``sidecar_import`` ledger row: ``pending`` from the
+    ingest's group transaction until the edits are imported). The import has no model or
+    configuration, so version and parameters are fixed."""
+    return await get_or_create_analyser(
+        session, kind='import', name=SIDECAR_IMPORT_ANALYSER, version='1', params={}
+    )
+
+
 GEOCODER = 'geonames_nearest'
 GEOCODER_VERSION = '2'
 
@@ -273,6 +286,52 @@ async def record_ledger(
     )
 
 
+_OPEN_OF_IMAGES = text(
+    """
+    SELECT l.photo_key, p.storage_key
+    FROM photos p
+    JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind AND l.state <> 'done'
+    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+    ORDER BY l.photo_key
+    """
+)
+
+
+async def open_ledger_of_images(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, image_ids: Sequence[str]
+) -> list[tuple[int, str]]:
+    """``(photo_key, storage_key)`` of the photos among the wire ``image_ids`` whose ledger row of ``kind`` is
+    not ``done``, in one statement (``uq_photos_image_id``, then ``pk_analysis_ledger``)."""
+    if not image_ids:
+        return []
+    rows = await session.execute(
+        _OPEN_OF_IMAGES,
+        {'kind': kind, 'project': project_id, 'ids': [str(to_uuid(i)) for i in image_ids]},
+    )
+    return [(r.photo_key, r.storage_key) for r in rows]
+
+
+_SETTLE = text(
+    """
+    UPDATE analysis_ledger SET state = 'done', reason = NULL, updated_at = now()
+    WHERE project_id = :project AND kind = :kind AND photo_key = ANY(:keys) AND state <> 'done'
+    """
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def settle_ledger(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, photo_keys: Sequence[int]
+) -> int:
+    """Set the open ledger rows of ``kind`` of ``photo_keys`` to ``done`` (one statement on the primary
+    key); a photo with no row, or a done one, is left as it is. Returns the rows changed."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        _SETTLE, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
 _WORK_LIST = text(
     """
     SELECT p.photo_key
@@ -308,3 +367,42 @@ async def photos_needing(
         },
     )
     return [r.photo_key for r in rows]
+
+
+# Photos of ``ids`` that ingest run :run stored and that have no ledger row of the kind: the run
+# stored them and never queued the step. Plan: ``uq_photos_image_id`` for the photos, the ledger's
+# primary key (photo, kind) for the NOT EXISTS.
+_RUN_WITHOUT_LEDGER = text(
+    """
+    SELECT p.image_id AS image_id FROM photos p
+    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+      AND p.ingest_run_tag = :run
+      AND NOT EXISTS (SELECT 1 FROM analysis_ledger l
+                      WHERE l.photo_key = p.photo_key AND l.kind = :kind)
+    ORDER BY p.photo_key
+    """
+)
+
+
+async def run_photos_without_ledger(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    run_tag: str,
+    image_ids: Sequence[str],
+    *,
+    kind: str,
+) -> list[str]:
+    """Of ``image_ids`` (wire form), the photos stored by ingest run ``run_tag`` that have no ledger
+    row of ``kind``, in wire form."""
+    if not image_ids:
+        return []
+    rows = await session.execute(
+        _RUN_WITHOUT_LEDGER,
+        {
+            'project': project_id,
+            'run': run_tag,
+            'kind': kind,
+            'ids': [to_uuid(i) for i in dict.fromkeys(image_ids)],
+        },
+    )
+    return [to_wire(r.image_id) for r in rows]

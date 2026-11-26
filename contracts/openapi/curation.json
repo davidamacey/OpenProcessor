@@ -83513,7 +83513,7 @@
     },
     "/curation/projects/{project}/library/meanings": {
       "get": {
-        "description": "The things that hold photos, most photos first, with their headings. A count is the photos\nthe library shows (capped at 10,000: `count_capped`). Without `kind`: themes and settings.",
+        "description": "The things that hold photos, most photos first, with their headings. A count is the photos\nthe library shows (capped at 10,000: `count_capped`). Without `kind`: themes, settings and utilities\n(screenshots, receipts, documents, whiteboards, slides).",
         "operationId": "list_meanings_curation_projects__project__library_meanings_get",
         "parameters": [
           {
@@ -83556,7 +83556,7 @@
             }
           },
           {
-            "description": "`theme` and `setting` when left out.",
+            "description": "`theme`, `setting` and `utility` when left out.",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -83578,7 +83578,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`theme` and `setting` when left out.",
+              "description": "`theme`, `setting` and `utility` when left out.",
               "title": "Kind"
             }
           }

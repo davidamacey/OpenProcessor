@@ -101,7 +101,7 @@ from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.events.publish import apublish_crops_created
-from src.services.library.metadata.sidecar_import import import_after_commit
+from src.services.library.metadata.sidecar_import import import_after_commit, pending_marks
 from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content_image_id
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
@@ -790,6 +790,7 @@ async def _store_group(
     _refuse_unknown_origins(group, detectors, open_vocab, imported)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
+    exported = _exported_edits(group)
     before = await _revisions_before(session, project, group)
     await delete_replaced(session, list(profile_settings(service)), _replaced_photos(group))
     results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
@@ -827,6 +828,9 @@ async def _store_group(
         ledger += await store_library(
             session, project, lock_key, spaces.face, _library_photos(group)
         )
+    ledger += await pending_marks(
+        session, project, exported
+    )  # cleared by the import after the commit
     await record_ledger(session, project, ledger)
     created = set(attached.created)
     for i in sorted(group.photo_keys):
@@ -840,7 +844,7 @@ async def _store_group(
     if images:
         await enqueue_pending(session, project, 'image', images, 'added')
     await apublish_crops_created(new_items, session=session)
-    return [group.outcomes[i] for i in range(len(prepared))], _exported_edits(group)
+    return [group.outcomes[i] for i in range(len(prepared))], exported
 
 
 async def _commit(

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
-from src.db.repos import meaning_reads as reads
+from src.db.repos import event_judge_work, meaning_reads as reads
 from src.db.repos.meaning_writes import replace_event_meanings
 from src.db.session import async_session_factory, project_tx
 from src.domain.meanings import group_matches
@@ -105,4 +105,50 @@ async def judge_events_of(
     return changed
 
 
-__all__ = ['EVENT_CHUNK', 'MIN_PHOTOS', 'GroupMeaning', 'judge', 'judge_events_of']
+WAITING_PAGE: Final = 1_000
+
+
+async def judge_waiting_events(
+    project: uuid.UUID,
+    *,
+    analyser_id: int,
+    vector_table: str,
+    meanings: Sequence[GroupMeaning],
+) -> int:
+    """Judge the events the events job changed since they were last judged and close their rows; the
+    ``event_meanings`` rows written or removed.
+
+    An event whose photos were all matched before the event existed (or changed) is never reached by
+    the photo work list; the events job opens a row on one of its photos
+    (:mod:`src.db.repos.event_judge_work`) and this reads those rows. A row is closed after its events
+    are judged, and only if it was not reopened meanwhile, so a killed run leaves it for the next."""
+    changed = 0
+    after = 0
+    while True:
+        async with async_session_factory()() as session, project_tx(session, project):
+            page = await event_judge_work.waiting(
+                session, project, after_photo_key=after, limit=WAITING_PAGE
+            )
+        if not page:
+            return changed
+        changed += await judge_events_of(
+            project,
+            analyser_id=analyser_id,
+            vector_table=vector_table,
+            meanings=meanings,
+            photo_keys=[w.photo_key for w in page],
+        )
+        async with async_session_factory()() as session, project_tx(session, project):
+            await event_judge_work.close_seen(session, project, page)
+        after = page[-1].photo_key
+
+
+__all__ = [
+    'EVENT_CHUNK',
+    'MIN_PHOTOS',
+    'WAITING_PAGE',
+    'GroupMeaning',
+    'judge',
+    'judge_events_of',
+    'judge_waiting_events',
+]

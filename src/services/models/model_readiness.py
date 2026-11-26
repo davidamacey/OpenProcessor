@@ -23,14 +23,30 @@ def required_model_names() -> list[str]:
     the always-exported inference set, the models of the library encoder (``OP_CORE_ENCODER``)
     and, when the ``curation`` tier is installed (or the install is unmanaged), the PE image and
     crop encoders that workspaces need; OCR is left out because the minimal profile skips it.
-    With ``OP_FACES_ENABLED=false`` the face models are dropped from either list, so a
-    list written before faces were switched off cannot hold readiness hostage.
+    The active core encoder's engines are required whatever the list says: the installer writes
+    the list once, for the encoder chosen at install time, and a later switch of ``OP_CORE_ENCODER``
+    must not leave a missing engine looking healthy. With ``OP_FACES_ENABLED=false`` the face
+    models are dropped from either list, so a list written before faces were switched off cannot
+    hold readiness hostage.
     """
-    names = _configured_or_default()
+    names = list(dict.fromkeys([*_configured_or_default(), *active_core_models()]))
     if faces_enabled():
         return names
     face_models = face_model_names()
     return [n for n in names if n not in face_models]
+
+
+def active_core_models() -> list[str]:
+    """The Triton models the active core encoder cannot serve without.
+
+    The image engines always. The text tower only for MobileCLIP: the PE text tower has an
+    ONNX Runtime fallback (``src/clients/pe_encoder.py``), the MobileCLIP one has none.
+    """
+    core = core_encoder()
+    names = [core.frame.model, core.crop.model]
+    if core.key == 'mobileclip':
+        names.append(core.text_model)
+    return list(dict.fromkeys(names))
 
 
 def _configured_or_default() -> list[str]:

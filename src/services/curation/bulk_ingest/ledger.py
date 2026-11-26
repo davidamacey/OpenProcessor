@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import ingest_sources as repo, jobs as jobs_repo
-from src.services.curation.bulk_ingest.runner import ClaimedPath, RetryWait
+from src.db.repos.embedding_spaces import get_primary_space
+from src.domain.embedding_spaces import Target
+from src.services.curation.bulk_ingest.runner import ClaimedPath, OwnPhoto, RetryWait
 from src.services.curation.bulk_ingest.source_queue import failure_row, path_of
 
 
@@ -73,13 +75,25 @@ class DbLedger:
 
             return await session.run_sync(write)
 
-    async def stored_unsettled(self, image_ids: Sequence[str], run_tag: str) -> set[str]:
+    async def stored_unsettled(
+        self, image_ids: Sequence[str], run_tag: str
+    ) -> Mapping[str, OwnPhoto]:
         async with self._session() as session:
-            return await session.run_sync(
+            space = await get_primary_space(session, self._project, Target.ITEM)
+            if space is None:  # ingest refuses such a project, so a photo of it cannot be stored
+                raise ValueError(f'project {self._project} has no primary item space')
+            found = await session.run_sync(
                 lambda sync: repo.stored_by_run_unsettled(
-                    sync, self._source, self._project, run_tag, image_ids
+                    sync,
+                    self._source,
+                    self._project,
+                    run_tag,
+                    image_ids,
+                    vector_table=space.vector_table,
+                    space_id=space.id,
                 )
             )
+        return {image: OwnPhoto(*stored) for image, stored in found.items()}
 
     async def waiting(self) -> RetryWait | None:
         async with self._session() as session:

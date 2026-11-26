@@ -24,13 +24,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.datasets import IngestSource, IngestSourceFile
+from src.db.vector_names import checked_table
 from src.domain.wire_ids import to_wire
 
 
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql.elements import TextClause
 
 MAX_ATTEMPTS = 3
 # Transient failures one file may have before it is failed for good. Each one is a pause of 10 to
@@ -374,19 +376,43 @@ def mark_done(
 # settlement, or a batch was sent again after the route failed part-way, and the file is sent again.
 # ``ingest_source_files.image_id`` is text in the wire form of the batch answer (32 hex digits, what
 # ``mark_done`` is given), while PostgreSQL prints a uuid with dashes: the NOT EXISTS compares the
-# wire form. Plan: ``uq_photos_image_id`` for the photos, ``ix_ingest_source_files_image`` for the
-# NOT EXISTS.
-_STORED_BY_RUN = text(
-    """
-    SELECT p.image_id AS image_id FROM photos p
-    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
-      AND p.ingest_run_tag = :run
-      AND NOT EXISTS (SELECT 1 FROM ingest_source_files f
-                      WHERE f.source_id = :source
-                        AND f.image_id = replace(p.image_id::text, '-', '')
-                        AND f.status = 'done')
-    """
+# wire form. Each photo comes back with what its store holds, one grouped read: its items, and of
+# those the ones with a vector in the primary item space or a ``failed`` gap there (the states of
+# ``vector_state_counts``, probed by their primary keys the same way) and its decode route. Plan:
+# ``uq_photos_image_id`` for the photos, ``ix_ingest_source_files_image`` for the NOT EXISTS,
+# ``ix_items_photo_key`` for the items, the vector table's and ``pk_vector_gaps``' primary keys.
+_STORED_BY_RUN = (
+    'SELECT t.image_id AS image_id, t.decode_route AS decode_route, '
+    'count(t.item_key)::bigint AS n_items, count(t.has_vector)::bigint AS n_embedded, '
+    "count(*) FILTER (WHERE t.has_vector IS NULL AND t.gap_reason = 'failed')::bigint "
+    'AS n_embed_failed '
+    'FROM (SELECT p.image_id, p.decode_route, i.item_key, '
+    '(SELECT 1 FROM {table} v WHERE v.subject_key = i.item_key) AS has_vector, '
+    '(SELECT g.reason FROM vector_gaps g WHERE g.space_id = :space '
+    'AND g.subject_key = i.item_key) AS gap_reason '
+    'FROM photos p LEFT JOIN items i ON i.photo_key = p.photo_key '
+    'WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[])) '
+    'AND p.ingest_run_tag = :run '
+    'AND NOT EXISTS (SELECT 1 FROM ingest_source_files f '
+    "WHERE f.source_id = :source AND f.image_id = replace(p.image_id::text, '-', '') "
+    "AND f.status = 'done')) t "
+    'GROUP BY t.image_id, t.decode_route'
 )
+
+
+def stored_by_run_statement(vector_table: str) -> TextClause:
+    """``_STORED_BY_RUN`` over the primary item space's vector table (a checked name)."""
+    return text(_STORED_BY_RUN.format(table=checked_table(vector_table)))  # nosec B608
+
+
+class StoredPhoto(NamedTuple):
+    """What the store holds of a photo a run stored: its items, how many have a vector, how many
+    have none because the encoder failed (the rest were not selected or not tried), its decode route."""
+
+    n_items: int
+    n_embedded: int
+    n_embed_failed: int
+    decode_route: str
 
 
 def stored_by_run_unsettled(
@@ -395,18 +421,33 @@ def stored_by_run_unsettled(
     project_id: uuid.UUID,
     run_tag: str,
     image_ids: Sequence[str],
-) -> set[str]:
+    *,
+    vector_table: str,
+    space_id: uuid.UUID,
+) -> dict[str, StoredPhoto]:
     """Of ``image_ids``, the photos that ingest run ``run_tag`` stored and that no ``done`` row of
-    the source names yet. The route answers a file sent again with ``duplicate`` when the run stored
-    it before it could settle it (a resumed run, or a batch resent after a failure): that file is
-    the run's own ingest. ``image_ids`` go in and come out in the wire form of the batch answer."""
+    the source names yet, each with what the store holds of it (``vector_table`` and ``space_id``
+    are the project's primary item space). The route answers a file sent again with ``duplicate``
+    when the run stored it before it could settle it (a resumed run, or a batch resent after a
+    failure): that file is the run's own ingest, and its crops are counted from here, as the route
+    counts them only for the answer that stored the photo. ``image_ids`` go in and come out in the
+    wire form of the batch answer."""
     if not image_ids:
-        return set()
+        return {}
     rows = session.execute(
-        _STORED_BY_RUN,
-        {'source': source_id, 'project': project_id, 'run': run_tag, 'ids': list(image_ids)},
+        stored_by_run_statement(vector_table),
+        {
+            'source': source_id,
+            'project': project_id,
+            'run': run_tag,
+            'ids': list(image_ids),
+            'space': space_id,
+        },
     )
-    return {to_wire(r.image_id) for r in rows}
+    return {
+        to_wire(r.image_id): StoredPhoto(r.n_items, r.n_embedded, r.n_embed_failed, r.decode_route)
+        for r in rows
+    }
 
 
 def error_text(message: str, kind: str) -> str:

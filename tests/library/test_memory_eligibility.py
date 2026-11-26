@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from _eligibility_build import build
 
-from src.db.queries.library_filter.meanings import UTILITY_SQL
+from src.db.queries.library_filter.meanings import METADATA_SQL, UTILITY_SQL
 from src.domain.library_visibility import ActiveRule
 from src.services.library.memories import eligibility as elig
 
@@ -30,6 +30,16 @@ def test_a_photo_must_be_shown_dated_processed_sharp_enough_and_the_top_of_its_s
 
 def test_the_utility_rule_is_added_while_meanings_are_on(monkeypatch: pytest.MonkeyPatch) -> None:
     assert UTILITY_SQL in build(monkeypatch, on=True).where
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_the_metadata_rule_keeps_a_capture_or_a_scan_out_with_meanings_on_or_off(
+    monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    where = build(monkeypatch, on=on).where
+    assert METADATA_SQL in where
+    for fact in ('mc.software', 'mp.source_identifier', 'mp.width', 'camera_make', 'camera_model'):
+        assert fact in METADATA_SQL
 
 
 def test_a_rule_that_blocks_adds_its_test_and_a_person_rule_fails_closed(

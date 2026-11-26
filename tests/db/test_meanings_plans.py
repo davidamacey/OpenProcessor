@@ -302,6 +302,18 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),
             )
+            await step(
+                'metadata clause',
+                'pk_photos|ix_photos_project_photo',
+                session.execute(
+                    text(
+                        'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+                        'AND s.photo_key BETWEEN :lo AND :hi AND '
+                        + ' AND '.join(utility_clause(False))
+                    ),
+                    {'project': project, 'lo': 1_000, 'hi': 1_500},
+                ),
+            )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)
 

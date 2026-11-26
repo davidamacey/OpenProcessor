@@ -35,8 +35,11 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Targe
 from src.services.core_encoder import CoreEncoder, core_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
+from src.services.models.model_readiness import active_core_models, models_not_ready
+from src.services.models.triton_control import TritonControlService
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.store import create_with_default_spaces, versions_of_encoder
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
@@ -142,6 +145,36 @@ async def _swap_space(
         raise RuntimeError(msg)
 
 
+async def _require_engines_ready(encoder: CoreEncoder) -> None:
+    """Refuse a switch to an encoder whose engines Triton cannot serve.
+
+    A default install holds only the ``config.pbtxt`` of the MobileCLIP models until
+    ``./openprocessor models install --only mobileclip`` builds them; a switch accepted without
+    them leaves every embed and ingest answering 503. Read from Triton's repository index
+    (``POST v2/repository/index``), so an engine that is on disk but not loaded is refused too.
+    An unreachable Triton refuses as well: the switch cannot be shown safe.
+    """
+    wanted = active_core_models()
+    try:
+        index = await TritonControlService().get_repository_index()
+    except UpstreamError as exc:
+        msg = (
+            f'cannot switch core to OP_CORE_ENCODER={encoder.key}: Triton did not answer, so its '
+            f'models {", ".join(wanted)} cannot be shown ready ({exc.reason})'
+        )
+        raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503) from exc
+    bad = models_not_ready(index, wanted)
+    if not bad:
+        return
+    names = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)
+    msg = (
+        f'cannot switch core to OP_CORE_ENCODER={encoder.key}: its Triton models are not READY: '
+        f'{names}. Nothing was changed. Build and load them first: '
+        f'./openprocessor models install --only {encoder.key}'
+    )
+    raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503)
+
+
 async def _align_spaces(
     session: AsyncSession,
     record: ProjectRecord,
@@ -170,6 +203,7 @@ async def _align_spaces(
             _mismatch_message(encoder, target, registered, wanted),
             status=409,
         )
+    await _require_engines_ready(encoder)
     for target, old in stale:
         await _swap_space(session, record, target, versions, old)
         logger.info(
@@ -189,8 +223,9 @@ async def ensure_core_library() -> ProjectRecord:
 
     Raises:
         CoreSlugTakenError: a person's project already has the slug.
-        EmbeddingSpaceError: ``core`` holds photos of the other encoder
-            (``embedding_model_unavailable``), or the catalogue lacks the encoder's version.
+        EmbeddingSpaceError: ``core`` holds photos of the other encoder, or a switch targets an
+            encoder whose Triton engines are not READY (``embedding_model_unavailable``), or the
+            catalogue lacks the encoder's version.
     """
     encoder = core_encoder()
     row = await _create_or_read(encoder)

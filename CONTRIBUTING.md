@@ -185,6 +185,8 @@ When several agents or people work in git worktrees of one repository, each uses
 worktree on its own branch, and no two writers share a worktree. Never use `git stash` there:
 the stash is shared by every worktree of a repository, so one lane can pop another's work.
 Commit work in progress to your own branch instead and amend or rework it before the merge.
+A worktree installs nothing of its own: it links `.venv`, `frontend/node_modules` and
+`frontend/e2e/.venv` to the main checkout's (`vite.config.ts` allows the linked real path).
 
 ## Contracts
 

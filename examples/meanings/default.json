@@ -288,10 +288,10 @@
       "phrases": [
         "a photo of a snowy landscape",
         "snow covering trees and the ground in winter",
-        "a snowy street or field"
+        "people skiing or snowboarding on a snowy slope"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.12282095849514008},
+        "pe_core_l14_336@1": {"photo": 0.14},
         "mobileclip2_s2@1": {"photo": 0.1585278958082199}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -308,7 +308,7 @@
         "the sun setting behind silhouettes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.17316797375679016},
+        "pe_core_l14_336@1": {"photo": 0.2},
         "mobileclip2_s2@1": {"photo": 0.19032210111618042}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -355,7 +355,7 @@
         "green trees and sunlight between the trunks"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1411353349685669},
+        "pe_core_l14_336@1": {"photo": 0.2},
         "mobileclip2_s2@1": {"photo": 0.18608064949512482}
       },
       "trend_scopes": ["generic", "person", "place"],
@@ -371,6 +371,9 @@
         "the sea and waves seen from the shore",
         "a river or waterfall in nature"
       ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.2}
+      },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
       "title_family": "water"
@@ -381,9 +384,14 @@
       "labels": {"en": "Screenshots"},
       "phrases": [
         "a screenshot of a phone screen",
-        "a screenshot of an app with buttons and text",
-        "a screenshot of a chat conversation"
-      ]
+        "a screenshot of a chat conversation",
+        "a screenshot of a computer screen with windows and menus",
+        "a screenshot of a web page",
+        "a photo of a computer monitor showing software"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "receipt",
@@ -393,17 +401,25 @@
         "a photo of a paper receipt",
         "a printed shopping receipt with prices",
         "a long till receipt held in a hand"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "document",
       "kind": "utility",
       "labels": {"en": "Documents"},
       "phrases": [
-        "a photo of a printed document with text",
         "a scanned page of a letter or form",
-        "a photo of a paper page with a table"
-      ]
+        "a photo of a paper page with a table",
+        "a photo of a passport or identity card",
+        "a photo of a certificate or printed form",
+        "a scanned page of a book or newspaper"
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "whiteboard",
@@ -412,7 +428,10 @@
       "phrases": [
         "a photo of a whiteboard with writing",
         "a whiteboard covered in diagrams and notes"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "slide",
@@ -422,7 +441,10 @@
         "a photo of a presentation slide on a screen",
         "a slide with a title and bullet points",
         "a projected slide in a meeting room"
-      ]
+      ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.1665}
+      }
     },
     {
       "name": "city",
@@ -463,6 +485,9 @@
         "a cat lying on a sofa",
         "a dog playing outdoors"
       ],
+      "thresholds": {
+        "pe_core_l14_336@1": {"photo": 0.185}
+      },
       "require_classes": ["cat", "dog", "bird", "horse"]
     }
   ]

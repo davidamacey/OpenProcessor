@@ -44,6 +44,55 @@ def test_while_off_the_clause_keeps_nothing_out(w: MeaningWorld) -> None:
     assert _kept(w, on=False) == _everything(w)
 
 
+def _mark(
+    w: MeaningWorld,
+    n: int,
+    *,
+    name: str | None = None,
+    size: tuple[int, int] | None = None,
+    make: str | None = None,
+    software: str | None = None,
+) -> None:
+    """What the file says about photo ``n``: its file name, pixel size, camera make and Software tag."""
+    key, analyser = w.photo(n), w.analyser()
+
+    async def put(session: Any) -> None:
+        if name is not None:
+            await session.execute(
+                text('UPDATE photos SET source_identifier = :n WHERE photo_key = :k'),
+                {'n': name, 'k': key},
+            )
+        if size is not None:
+            await session.execute(
+                text('UPDATE photos SET width = :w, height = :h WHERE photo_key = :k'),
+                {'w': size[0], 'h': size[1], 'k': key},
+            )
+        await session.execute(
+            text(
+                'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, camera_make, '
+                "software) VALUES (:k, :project, :a, 'ok', :make, :software)"
+            ),
+            {'k': key, 'project': w.project, 'a': analyser, 'make': make, 'software': software},
+        )
+
+    w.run(put)
+
+
+@pytest.mark.parametrize('on', [False, True])
+def test_a_capture_or_a_scan_by_its_metadata_is_out_with_meanings_on_or_off(
+    w: MeaningWorld, on: bool
+) -> None:
+    w.seen(range(12))
+    _mark(w, 1, name='/pics/Screenshot_2024-01-01.jpg')
+    _mark(w, 2, name='a/b/chart.PNG')
+    _mark(w, 3, size=(1179, 2556))
+    _mark(w, 4, software='Greenshot 1.2', make='X')
+    _mark(w, 5, name='a/b/chart.png', make='Canon')
+    _mark(w, 6, size=(1179, 2556), make='Apple')
+    _mark(w, 7, name='Scandinavia 2019.jpg', software='Adobe Photoshop CS5')
+    assert _kept(w, on=on) == _everything(w) - {w.photo(n) for n in (1, 2, 3, 4)}
+
+
 def test_while_on_a_utility_member_is_out(w: MeaningWorld) -> None:
     w.meaning('receipt', 'utility')
     w.match('receipt', [1, 2])

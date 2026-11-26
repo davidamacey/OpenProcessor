@@ -16,6 +16,8 @@ import pytest
 from _metadata_world import Shot, state, world
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.db.repos.analysers import record_ledger
+from src.db.session import async_session_factory, project_tx
 from src.services.library.metadata import sidecar_import, text
 
 
@@ -176,3 +178,48 @@ def test_a_library_does_not_import_its_own_export(pg) -> None:
     row = state(pg, w.keys[0])
     assert row['title'] == 'file title'
     assert row['taken_local'] == dt.datetime.fromisoformat('2019-06-14T18:22:05')
+
+
+def _mark_state(pg: Any, key: int) -> list[tuple[Any, ...]]:
+    return _rows(
+        pg,
+        "SELECT state FROM analysis_ledger WHERE photo_key = %s AND kind = 'sidecar_import'",
+        key,
+    )
+
+
+async def _mark(w: Any, edits: dict[int, dict[str, Any]]) -> None:
+    """What the ingest's group transaction writes for the photos that carry edits."""
+    async with async_session_factory()() as session, project_tx(session, w.project):
+        await record_ledger(
+            session, w.project, await sidecar_import.pending_marks(session, w.project, edits)
+        )
+
+
+def test_the_mark_is_pending_until_the_import_and_done_after_it(
+    pg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_args: Any, **_kwargs: Any) -> Any:
+        raise SQLAlchemyError('still down')
+
+    async def no_pause(_seconds: float) -> None:
+        return None
+
+    async def scenario() -> Any:
+        w = await world(pg, 'sidecar-import-mark', [Shot(), Shot()])
+        edits = {w.keys[0]: _edits(FROM_ANOTHER_LIBRARY), w.keys[1]: _edits(str(w.project))}
+        await _mark(w, edits)
+        marked = [_mark_state(pg, k) for k in w.keys]
+        real = sidecar_import.human.write_gallery_act
+        monkeypatch.setattr(sidecar_import.human, 'write_gallery_act', broken)
+        with pytest.raises(SQLAlchemyError):
+            await sidecar_import.import_after_commit(w.project, edits, attempts=2, pause=no_pause)
+        killed = _mark_state(pg, w.keys[0])
+        monkeypatch.setattr(sidecar_import.human, 'write_gallery_act', real)
+        await sidecar_import.import_exported_edits(w.project, edits)
+        return w, marked, killed
+
+    w, marked, killed = asyncio.run(scenario())
+    assert marked == [[('pending',)], []]  # a library's own export is never marked
+    assert killed == [('pending',)]  # a failed import leaves the mark for the resend
+    assert _mark_state(pg, w.keys[0]) == [('done',)]

@@ -90,6 +90,10 @@ class _Operations:
         self.claims: list[uuid.UUID] = []
         self.tags: list[uuid.UUID] = []
         self.fail_claims = 0
+        self.settled: list[int] = []
+
+    async def settle(self, _project: uuid.UUID, keys: list[int]) -> None:
+        self.settled += keys
 
     async def image_ids(self, _project: uuid.UUID, keys: list[int]) -> dict[int, str]:
         return {key: f'img-{key}' for key in keys}
@@ -121,6 +125,7 @@ class _Operations:
         monkeypatch.setattr(sidecar_import, '_open_once', self.open_once)
         monkeypatch.setattr(sidecar_import, '_write_claims', self.write_claims)
         monkeypatch.setattr(sidecar_import, '_tag', self.tag)
+        monkeypatch.setattr(sidecar_import, '_settle', self.settle)
 
 
 def test_importing_the_same_edits_twice_is_one_operation_per_photo(
@@ -222,3 +227,32 @@ def test_keywords_become_the_paths_of_one_tag_per_photo() -> None:
 def test_the_operation_has_a_kind_and_a_served_sentence() -> None:
     assert sidecar_import.KIND in LIBRARY_OPERATION_KINDS
     assert OPERATION_SENTENCES[sidecar_import.KIND]({'n_photos': 2}).startswith('Imported')
+
+
+def test_the_mark_of_a_photo_is_cleared_when_its_edits_are_imported_and_not_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _Operations()
+    world.patch(monkeypatch)
+    world.fail_claims = 1
+    own = {**EDITS, 'origin': str(PROJECT)}
+    with pytest.raises(SQLAlchemyError):
+        asyncio.run(sidecar_import.import_exported_edits(PROJECT, {4: dict(EDITS)}))
+    assert world.settled == []  # the mark stays: a resend finishes the photo
+    asyncio.run(sidecar_import.import_exported_edits(PROJECT, {4: dict(EDITS), 5: own}))
+    assert sorted(world.settled) == [4, 5]  # a library's own export has nothing to import either
+
+
+def test_only_the_photos_with_edits_from_another_library_get_a_pending_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def analyser(_session: Any) -> int:
+        return 77
+
+    monkeypatch.setattr(sidecar_import, 'sidecar_import_analyser', analyser)
+    edits = {1: dict(EDITS), 2: {**EDITS, 'origin': str(PROJECT)}}
+    marks = asyncio.run(sidecar_import.pending_marks(object(), PROJECT, edits))  # type: ignore[arg-type]
+    assert [(m.photo_key, m.kind, m.analyser_id, m.state) for m in marks] == [
+        (1, 'sidecar_import', 77, 'pending')
+    ]
+    assert asyncio.run(sidecar_import.pending_marks(object(), PROJECT, {})) == []  # type: ignore[arg-type]

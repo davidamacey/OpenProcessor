@@ -83,12 +83,29 @@ def test_an_installer_written_list_wins_over_the_tier_rule(monkeypatch: pytest.M
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_image_encoder')
     monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
-    assert mr.required_model_names() == ['pe_image_encoder']
+    # the tier rule adds nothing; only the active encoder's engines join the written list
+    assert mr.required_model_names() == ['pe_image_encoder', *mr.active_core_models()]
 
 
 def test_env_overrides_the_required_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_REQUIRED_MODELS', ' a_model , b_model ,')
-    assert mr.required_model_names() == ['a_model', 'b_model']
+    assert mr.required_model_names() == ['a_model', 'b_model', *mr.active_core_models()]
+
+
+def test_a_written_list_never_drops_the_active_core_encoders_engines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The installer writes OP_REQUIRED_MODELS for the encoder chosen at install time; a later
+    # switch to mobileclip must still require its engines.
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolov11_small_trt_end2end,pe_image_encoder')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    required = mr.required_model_names()
+    assert 'mobileclip2_s2_image_encoder' in required
+    assert 'mobileclip2_s2_text_encoder' in required
+    assert 'yolov11_small_trt_end2end' in required
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    assert 'mobileclip2_s2_image_encoder' not in mr.required_model_names()
+    assert 'pe_crop_encoder' in mr.required_model_names()
 
 
 def test_blank_env_means_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,7 +165,7 @@ def test_faces_off_drops_the_face_models_from_an_explicit_list(
         'yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,'
         'scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8',
     )
-    assert mr.required_model_names() == ['yolov11_small_trt_end2end']
+    assert mr.required_model_names() == ['yolov11_small_trt_end2end', *mr.active_core_models()]
 
 
 # ---- the crop encoder's built size is checked against the configured one ----
@@ -200,7 +217,7 @@ async def test_readiness_refuses_a_crop_engine_of_the_wrong_size(
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_crop_encoder')
 
     async def index(_self: object) -> list[dict[str, str]]:
-        return [_entry('pe_crop_encoder', 'READY')]
+        return [_entry(n, 'READY') for n in ('pe_crop_encoder', *mr.active_core_models())]
 
     async def config(_self: object, _name: str) -> dict[str, object]:
         return _config(['3', '336', '336'])
@@ -223,7 +240,7 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_crop_encoder')
 
     async def index(_self: object) -> list[dict[str, str]]:
-        return [_entry('pe_crop_encoder', 'READY')]
+        return [_entry(n, 'READY') for n in ('pe_crop_encoder', *mr.active_core_models())]
 
     async def config(_self: object, _name: str) -> dict[str, object]:
         return _config(['3', '224', '224'])
@@ -292,10 +309,12 @@ async def test_readiness_refuses_an_ocr_model_with_a_float_input(
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'paddleocr_rec_trt_uint8')
 
     async def index(_self: object) -> list[dict[str, str]]:
-        return [_entry('paddleocr_rec_trt_uint8', 'READY')]
+        return [_entry(n, 'READY') for n in ('paddleocr_rec_trt_uint8', *mr.active_core_models())]
 
-    async def config(_self: object, _name: str) -> dict[str, object]:
-        return _ocr_config('TYPE_FP32')
+    async def config(_self: object, name: str) -> dict[str, object]:
+        return (
+            _config(['3', '224', '224']) if name == 'pe_crop_encoder' else _ocr_config('TYPE_FP32')
+        )
 
     monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
     monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)

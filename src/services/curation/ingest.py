@@ -57,7 +57,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved
 from src.services.curation.ingest_detect import WholeImageDetector
-from src.services.curation.ingest_finish import PhotoJob, finish_photos
+from src.services.curation.ingest_finish import PhotoJob, finish_photos, finish_sidecar_imports
 from src.services.curation.ingest_index import ImageContext, ImportOrigin, IndexOutcome, index_items
 from src.services.curation.ingest_items import IngestItemsMixin
 from src.services.curation.ingest_models import (
@@ -291,6 +291,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             raise EngineUnavailableError(msg, stage_timeout=result.stage_timeout)
         if result.status == 'success':
             await schedule_open_vocab_after_ingest([result.image_id])
+        await finish_sidecar_imports([result])
         return result
 
     async def ingest_photos(self, jobs: Sequence[PhotoJob]) -> list[IngestResult]:
@@ -335,8 +336,13 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             client_metadata=client_metadata,
         )
         await schedule_open_vocab_after_ingest(
-            sorted({r.image_id for r in batch.results if r.status == 'success'})
+            sorted({r.image_id for r in batch.results if r.status == 'success'}),
+            resent=sorted(
+                {r.image_id for r in batch.results if r.status == 'duplicate' and r.image_id}
+            ),
+            run_id=ingest_run_id,
         )
+        await finish_sidecar_imports(batch.results)
         return batch
 
 

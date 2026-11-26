@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,12 +17,25 @@ def _service() -> CurationIngestService:
 
 
 @pytest.fixture
-def scheduled(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+def resent() -> list[tuple[list[str], str | None]]:
+    """What each call of the pass was given as ``resent`` and ``run_id``."""
+    return []
+
+
+@pytest.fixture
+def scheduled(
+    monkeypatch: pytest.MonkeyPatch, resent: list[tuple[list[str], str | None]]
+) -> list[list[str]]:
     calls: list[list[str]] = []
 
-    async def schedule(image_ids: list[str]) -> bool:
+    async def schedule(
+        image_ids: list[str], *, resent: Any = (), run_id: str | None = None
+    ) -> bool:
         calls.append(list(image_ids))
+        resent_calls.append((list(resent), run_id))
         return True
+
+    resent_calls = resent
 
     monkeypatch.setattr(ingest, 'schedule_open_vocab_after_ingest', schedule)
     return calls
@@ -70,3 +84,105 @@ async def test_ingest_batch_schedules_each_stored_photo_once(
     monkeypatch.setattr(ingest_batch, 'run_ingest_batch', batch)
     await _service().ingest_batch([], [])
     assert scheduled == [['a' * 32, 'b' * 32]]
+
+
+@pytest.mark.asyncio
+async def test_a_batch_of_a_run_hands_its_duplicate_answers_to_the_pass_as_resent(
+    scheduled: list[list[str]],
+    resent: list[tuple[list[str], str | None]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A request killed after its commit never scheduled its photos; the run sends the batch again
+    and the route answers ``duplicate`` for them."""
+
+    async def batch(*_a: Any, **_k: Any) -> BatchIngestResult:
+        results = [
+            IngestResult(status='success', image_id='a' * 32),
+            IngestResult(status='duplicate', image_id='c' * 32),
+            IngestResult(status='duplicate', image_id='c' * 32),
+            IngestResult(status='failed', image_id=''),
+        ]
+        return BatchIngestResult(status='partial', summary=IngestSummary(total=4), results=results)
+
+    from src.services.curation import ingest_batch
+
+    monkeypatch.setattr(ingest_batch, 'run_ingest_batch', batch)
+    await _service().ingest_batch([], [], ingest_run_id='run-1')
+    assert scheduled == [['a' * 32]]
+    assert resent == [(['c' * 32], 'run-1')]
+
+
+class _Tx:
+    async def __aenter__(self) -> _Tx:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The pass over fakes: an active set that runs on ingest, the photos of the run without an
+    entry, and what is marked pending."""
+    from src.services.curation import open_vocab_ingest as module
+
+    state: dict[str, Any] = {'active': True, 'unqueued': ['d' * 32], 'asked': [], 'marked': []}
+
+    async def active() -> Any:
+        return (SimpleNamespace(run_on_ingest=True), 1) if state['active'] else None
+
+    async def without_entry(_session: Any, _project: Any, run: str, ids: Any, *, kind: str) -> Any:
+        state['asked'].append((run, list(ids), kind))
+        return state['unqueued']
+
+    async def mark(ids: list[str], _origin: Any) -> None:
+        state['marked'].append(list(ids))
+
+    async def drain() -> bool:
+        return True
+
+    monkeypatch.setattr(module, 'current_active_set', active)
+    monkeypatch.setattr(module, 'current_project_id', lambda: 'project')
+    monkeypatch.setattr(module, 'async_session_factory', lambda: lambda: _Tx())
+    monkeypatch.setattr(module, 'project_tx', lambda *_a: _Tx())
+    monkeypatch.setattr(module, 'run_photos_without_ledger', without_entry)
+    monkeypatch.setattr(module, 'open_vocab_origin', lambda *_a: None)
+    monkeypatch.setattr(module, '_mark_pending', mark)
+    monkeypatch.setattr(module, 'start_drain', drain)
+    return state
+
+
+@pytest.mark.asyncio
+async def test_the_pass_queues_the_runs_resent_photos_that_have_no_entry(
+    world: dict[str, Any],
+) -> None:
+    from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
+
+    done = await schedule_open_vocab_after_ingest(
+        ['a' * 32], resent=['c' * 32, 'd' * 32], run_id='run-1'
+    )
+    assert done is True
+    assert world['asked'] == [('run-1', ['c' * 32, 'd' * 32], 'open_vocab')]
+    assert world['marked'] == [['a' * 32, 'd' * 32]]
+
+
+@pytest.mark.asyncio
+async def test_resent_photos_without_a_run_are_real_duplicates_and_queue_nothing(
+    world: dict[str, Any],
+) -> None:
+    from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
+
+    assert await schedule_open_vocab_after_ingest([], resent=['c' * 32], run_id=None) is False
+    assert world['asked'] == []
+    assert world['marked'] == []
+
+
+@pytest.mark.asyncio
+async def test_resent_photos_the_run_has_already_queued_queue_nothing_again(
+    world: dict[str, Any],
+) -> None:
+    from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
+
+    world['unqueued'] = []
+    assert await schedule_open_vocab_after_ingest([], resent=['c' * 32], run_id='run-1') is False
+    assert world['marked'] == []
