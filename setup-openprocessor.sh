@@ -2668,13 +2668,49 @@ select_tiers_interactive() {
 
 print_gpu_plan() {
     local plan="$1" key
+    # shellcheck disable=SC2034  # read by _has_tier
+    local SELECTED_TIERS
+    SELECTED_TIERS="$(plan_get "$plan" tiers)"
+    SELECTED_TIERS="${SELECTED_TIERS//,/ }"
     for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER GPU_PROFILE SEGMENTER_INSTANCES VLM_CATALOG_ID vlm_available_gb; do
+        # A service whose tier is off is not placed: the plan names it on the OFF line only.
+        case "$key" in
+            SEGMENTER_*) _has_tier segmenter || continue ;;
+            VLM_*|vlm_*) _has_tier vlm || continue ;;
+            OP_TRAIN_GPU_ORDER) _has_tier trainer || continue ;;
+        esac
         printf '  %-22s %s\n' "$key" "$(plan_get "$plan" "$key")"
     done
+    gpu_plan_memory_lines "$plan"
     gpu_plan_off_line "$plan"
     while IFS= read -r key; do
         log_warn "${key#warn=}"
     done < <(printf '%s\n' "$plan" | grep '^warn=' || true)
+}
+
+# gpu_plan_memory_lines PLAN: one "  MEM  <service>: <card memory>" line per service the plan places on
+# a card, from the tables that already decide the profile (_triton_need_gb, pe_need_gb, the frame
+# engine sizes of the plan) and the VLM catalog; the VLM line only with its tier on. These are planned
+# figures, not peaks (peaks are measured at the release gate). A refused plan has no profile and prints
+# nothing. The minimal profile loads no PE encoder (config_templates/profiles/minimal.json).
+gpu_plan_memory_lines() {
+    local plan="$1" profile primary pe_gb vlm_id vlm_gpu
+    profile="$(plan_get "$plan" GPU_PROFILE)"
+    [[ -n "$profile" ]] || return 0
+    primary="$(plan_get "$plan" TRITON_GPU_ID)"
+    primary="${primary%%,*}"
+    printf '  MEM  Triton models: %s GB on GPU %s (profile %s)\n' "$(_triton_need_gb "$profile")" "$primary" "$profile"
+    if [[ "$profile" != minimal ]] && pe_gb="$(pe_need_gb "$(crop_size_setting)")"; then
+        printf '  MEM  PE encoders: %s GB on each Triton card\n' "$pe_gb"
+    fi
+    printf '  MEM  Frame engine: region %s MiB, pool %s MiB, %s decode lane(s) on GPU %s\n' \
+        "$(plan_get "$plan" OP_FRAME_ENGINE_REGION_MIB)" "$(plan_get "$plan" OP_FRAME_ENGINE_POOL_MIB)" \
+        "$(plan_get "$plan" OP_FRAME_ENGINE_LANES)" "$primary"
+    vlm_id="$(plan_get "$plan" VLM_CATALOG_ID)"
+    vlm_gpu="$(plan_get "$plan" VLM_GPU_ID)"
+    if _has_tier vlm && [[ -n "$vlm_id" ]]; then
+        printf '  MEM  VLM: about %s GB on GPU %s (%s)\n' "$(vlm_catalog_field "$vlm_id" vram_gb)" "$vlm_gpu" "$vlm_id"
+    fi
 }
 
 # gpu_plan_off_line PLAN: one "  OFF  a (why), b (why)" line naming what the plan leaves out, read
