@@ -52,11 +52,11 @@ Usage
 from __future__ import annotations
 
 import argparse
-import hashlib
 import logging
 import sys
-from dataclasses import dataclass
 from pathlib import Path
+
+from hub_pins import ChecksumMismatchError, HubFilePin, verify_file
 
 
 logging.basicConfig(
@@ -70,21 +70,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_VARIANT = 'PE-Core-L14-336'
 
 
-@dataclass(frozen=True)
-class PECheckpointPin:
-    """A reproducible reference to one PE checkpoint on the HF Hub."""
-
-    repo_id: str
-    filename: str
-    revision: str | None
-    sha256: str | None
-    size_bytes: int | None = None
-
-
 # Recorded from the Hub API (``/api/models/facebook/PE-Core-L14-336``) and the
 # file's ``X-Linked-ETag`` header, which is the LFS SHA-256.
-PINS: dict[str, PECheckpointPin] = {
-    'PE-Core-L14-336': PECheckpointPin(
+PINS: dict[str, HubFilePin] = {
+    'PE-Core-L14-336': HubFilePin(
         repo_id='facebook/PE-Core-L14-336',
         filename='PE-Core-L14-336.pt',
         revision='bafb0f76541d399057e980a25947f67acec76575',
@@ -94,11 +83,7 @@ PINS: dict[str, PECheckpointPin] = {
 }
 
 
-class ChecksumMismatchError(RuntimeError):
-    """The file on disk is not the pinned checkpoint."""
-
-
-def pin_for(variant: str) -> PECheckpointPin:
+def pin_for(variant: str) -> HubFilePin:
     """The pin for ``variant``, or an unpinned ``main`` reference.
 
     The unpinned fallback follows ``perception_models``' own naming
@@ -106,42 +91,9 @@ def pin_for(variant: str) -> PECheckpointPin:
     """
     if variant in PINS:
         return PINS[variant]
-    return PECheckpointPin(
+    return HubFilePin(
         repo_id=f'facebook/{variant}', filename=f'{variant}.pt', revision=None, sha256=None
     )
-
-
-def sha256_file(path: Path, chunk_size: int = 16 * 1024 * 1024) -> str:
-    """Streaming SHA-256 of a (multi-GB) file."""
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as handle:
-        while chunk := handle.read(chunk_size):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def verify_checkpoint(path: Path, pin: PECheckpointPin) -> None:
-    """Raise :class:`ChecksumMismatchError` unless ``path`` matches ``pin``.
-
-    A pin without a checksum verifies nothing (and says so).
-    """
-    if pin.sha256 is None:
-        logger.warning(f'No checksum on record for {pin.repo_id}; skipping verification.')
-        return
-    if pin.size_bytes is not None:
-        size = Path(path).stat().st_size
-        if size != pin.size_bytes:
-            raise ChecksumMismatchError(
-                f'{path} is {size} bytes, expected {pin.size_bytes} for {pin.repo_id}@'
-                f'{pin.revision} — truncated or wrong file.'
-            )
-    logger.info(f'Verifying SHA-256 of {path} ...')
-    actual = sha256_file(path)
-    if actual != pin.sha256:
-        raise ChecksumMismatchError(
-            f'{path} has SHA-256 {actual}, expected {pin.sha256} ({pin.repo_id}@{pin.revision}).'
-        )
-    logger.info('  checksum OK')
 
 
 def download_checkpoint(
@@ -164,7 +116,7 @@ def download_checkpoint(
 
     pin = pin_for(variant)
     if revision is not None and revision != pin.revision:
-        pin = PECheckpointPin(pin.repo_id, pin.filename, revision, None)
+        pin = HubFilePin(pin.repo_id, pin.filename, revision, None)
     if pin.revision is None:
         logger.warning(f'{variant} has no pinned revision; downloading from main.')
 
@@ -179,7 +131,7 @@ def download_checkpoint(
     )
     logger.info(f'  -> {path}')
     if verify:
-        verify_checkpoint(path, pin)
+        verify_file(path, pin)
     return path
 
 
@@ -200,7 +152,7 @@ def resolve_checkpoint(
         if not path.is_file():
             raise FileNotFoundError(f'--checkpoint-path {path} does not exist')
         if verify:
-            verify_checkpoint(path, pin_for(variant))
+            verify_file(path, pin_for(variant))
         return path
     return download_checkpoint(variant, verify=verify)
 
@@ -234,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger().setLevel(logging.WARNING)
     try:
         if args.verify_file is not None:
-            verify_checkpoint(args.verify_file, pin_for(args.variant))
+            verify_file(args.verify_file, pin_for(args.variant))
             path = args.verify_file
         else:
             path = download_checkpoint(
