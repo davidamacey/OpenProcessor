@@ -22,6 +22,10 @@ of the identities with enough photos are excluded through ``POST {L}/exclusions`
 series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
 an id.
 
+Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
+photo at a time ingests only later); an excluded identity that still has no person refuses the run with
+exit 8 (``EXIT_PRECONDITION``) and a sentence, never a score.
+
 Registered before any score (bars are never moved). A leak is a photo of a memory that belongs to a seeded
 excluded identity, shows a face of an excluded person, is covered by an exclusion rule (``excluded_by`` of
 the photo detail), or is one of the utility photos. Both leak bars are a hard zero (point 0.0) on at least
@@ -61,10 +65,12 @@ from scripts.bench._eval_api import (
     Bar,
     HttpApi,
     exit_code,
+    group_people,
     ingest,
     judge,
     paged,
     report_ingest_failures,
+    require_persons,
     wait_job,
     write_exif_time,
 )
@@ -207,23 +213,25 @@ def prepare(
 # ------------------------------------------------------------------ the run against the API
 
 
-def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> tuple[set[str], int]:
-    """One ``person`` rule per excluded identity; the person ids excluded and the identities with no person."""
-    persons: set[str] = set()
-    no_person = 0
-    for who in sorted({p['identity'] for p in photos if p['excluded']}):
-        person = person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
-        if person is None:
-            no_person += 1
-            continue
+def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> set[str]:
+    """One ``person`` rule per excluded identity; the person ids excluded.
+
+    An identity with no person (the library was not grouped) refuses the run before any rule is written:
+    its exclusion would be void and every leak count after it meaningless.
+    """
+    persons = {
+        who: person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
+        for who in sorted({p['identity'] for p in photos if p['excluded']})
+    }
+    require_persons(sum(person is None for person in persons.values()))
+    for person in persons.values():
         rule = api.post(
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': LEVEL},
         )
-        persons.add(person)
         if rule.get('sweep_job_id'):
             wait_job(api, rule['sweep_job_id'], timeout)
-    return persons, no_person
+    return {p for p in persons.values() if p is not None}
 
 
 def build(api: Api, timeout: float) -> None:
@@ -277,9 +285,7 @@ def utility_row(
     return judge(LEAK_UTILITY, utility_hits, placed, memories)
 
 
-def score(
-    api: Api, photos: list[dict[str, Any]], persons: set[str], no_person: int
-) -> tuple[dict[str, Any], int]:
+def score(api: Api, photos: list[dict[str, Any]], persons: set[str]) -> tuple[dict[str, Any], int]:
     """Count the leaks over every photo placed in a memory; the result document and the exit code."""
     by_id = {p['image_id']: p for p in photos}
     mems = memories_with_photos(api)
@@ -305,7 +311,6 @@ def score(
         'bars': rows,
         'memories': len(mems),
         'photos_placed': placed,
-        'excluded_identities_without_person': no_person,
         'excluded_persons': len(persons),
     }
     return result, exit_code(rows)
@@ -421,11 +426,12 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
             return report_ingest_failures(failed, len(manifest['photos']))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
-    persons, no_person = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
+    group_people(client, JOB_TIMEOUT_SECONDS)
+    persons = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
     build(client, JOB_TIMEOUT_SECONDS)
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
-    result, code = score(client, manifest['photos'], persons, no_person)
+    result, code = score(client, manifest['photos'], persons)
     print_rows(result)
     return code
 

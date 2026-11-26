@@ -140,6 +140,8 @@ class Library:
                 'chapters': [{'photos': [{'image_id': i} for i in ids]}],
                 'title_source': 'template',
             }
+        if path.startswith('/jobs/'):
+            return {'status': 'completed'}
         if path == '/library/meanings/status':
             return {'state': self.meanings}
         if path.startswith('/library/photos/'):
@@ -168,59 +170,80 @@ def _clean(n: int) -> dict[str, list[str]]:
 
 def test_a_clean_library_passes_both_leak_rows() -> None:
     photos = _photos(600, 120)
-    result, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    result, code = mem.score(Library(_clean(6), {}), photos, set())
     assert code == 0
     assert [r['verdict'] for r in result['bars']] == ['pass', 'pass']
 
 
 def test_a_seeded_excluded_photo_in_a_memory_fails() -> None:
     photos = _photos(600, 120, excluded=1)
-    _, code = mem.score(Library(_clean(6), {}), photos, set(), 0)
+    _, code = mem.score(Library(_clean(6), {}), photos, set())
     assert code == 1
 
 
 def test_a_face_of_an_excluded_person_or_a_covering_rule_fails() -> None:
     photos = _photos(600, 120)
     face = {'f3': {'faces': [{'person_id': 'p1'}], 'excluded_by': []}}
-    assert mem.score(Library(_clean(6), face), photos, {'p1'}, 0)[1] == 1
+    assert mem.score(Library(_clean(6), face), photos, {'p1'})[1] == 1
     rule = {'f3': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]}}
-    assert mem.score(Library(_clean(6), rule), photos, set(), 0)[1] == 1
+    assert mem.score(Library(_clean(6), rule), photos, set())[1] == 1
 
 
 def test_a_utility_photo_in_a_memory_fails_only_the_utility_row() -> None:
     memories = _clean(6)
     memories['m0'][0] = 'u5'
-    result, code = mem.score(Library(memories, {}), _photos(600, 120), set(), 0)
+    result, code = mem.score(Library(memories, {}), _photos(600, 120), set())
     assert code == 1
     assert [r['verdict'] for r in result['bars']] == ['pass', 'fail']
 
 
 def test_meanings_off_or_too_few_utility_photos_is_not_measured_and_does_not_fail() -> None:
-    result, code = mem.score(Library(_clean(6), {}, meanings='off'), _photos(600, 120), set(), 0)
+    result, code = mem.score(Library(_clean(6), {}, meanings='off'), _photos(600, 120), set())
     assert code == 0
     assert result['bars'][1]['reason'] == 'meanings off'
-    result, code = mem.score(Library(_clean(6), {}), _photos(600, 99), set(), 0)
+    result, code = mem.score(Library(_clean(6), {}), _photos(600, 99), set())
     assert code == 0
     assert 'fewer than 100' in result['bars'][1]['reason']
 
 
 def test_too_few_photos_in_memories_exits_3() -> None:
-    _, code = mem.score(Library({'m': ['f1', 'f2']}, {}), _photos(600, 120), set(), 0)
+    _, code = mem.score(Library({'m': ['f1', 'f2']}, {}), _photos(600, 120), set())
     assert code == 3
 
 
 def test_exclusion_posts_the_person_wire_subject() -> None:
     api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
     photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
-    persons, none = mem.exclude(api, photos, 1.0)
+    persons = mem.exclude(api, photos, 1.0)
     assert persons == {'p9'}
-    assert none == 0
     assert api.posts == [
         (
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': 'p9'}, 'level': 'block'},
         )
     ]
+
+
+def test_an_excluded_identity_with_no_person_refuses_before_any_rule_is_written() -> None:
+    api = Library({}, {'f0': {'people': []}})
+    photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
+    with pytest.raises(SystemExit) as stopped:
+        mem.exclude(api, photos, 1.0)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.posts == []
+
+
+def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no_person(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / 'manifest.json').write_text(
+        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]})
+    )
+    api = Library({}, {'f0': {'people': []}})
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.posts == [('/library/people/grouping/runs', {'mode': 'full'})]
 
 
 def _ratings(
