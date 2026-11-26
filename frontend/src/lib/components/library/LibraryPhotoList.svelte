@@ -33,9 +33,9 @@
   import { barClearance } from '$lib/library/barClearance.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection, type PhotoRef } from '$lib/library/librarySelection.svelte';
   import { TimelineStore } from '$lib/library/timelineStore.svelte';
+  import { photoHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
   interface Props {
@@ -89,10 +89,9 @@
     scrollTop = scroller.scrollTop;
   }
 
+  // The viewer walks this list: its arrows and filmstrip are the neighbours in the same filter.
   function open(photo: Tile): void {
-    void goto(
-      resolve(libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/'),
-    );
+    void goto(resolve(photoHref(photo.image_id, { context: 'timeline', filter }) as '/'));
   }
 
   function press(photo: Tile, month: string, e: MouseEvent): void {

@@ -4,6 +4,12 @@
  * filmstrip is built from the served neighbours alone, a bounded reach each way, and every
  * neighbour answer is kept, so stepping on reads only the new edge. Neighbours failing does not
  * fail the photo: it opens, with stepping off.
+ *
+ * Every open is its own: it owns an abort signal, and an answer that arrives after a later open
+ * began (or after the viewer was disposed) writes nothing, so the photo shown, its place and the
+ * strip always belong to the photo asked for last. The kept neighbour answers are tagged with
+ * the epoch of the context they were read in, so an answer read for another list (a filter
+ * changed under it) can never fill this one.
  */
 import type { PhotoDetail, PhotoNeighbours } from '$contracts/ts/libraryWire';
 import {
@@ -21,6 +27,8 @@ export interface StripTile {
   thumbUrl: string;
 }
 
+const tileOf = (id: string): StripTile => ({ id, thumbUrl: photoThumbnailUrl(id) });
+
 export class PhotoViewerState {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   error = $state<unknown>(null);
@@ -28,12 +36,16 @@ export class PhotoViewerState {
   /** The neighbours read failed: the photo shows, stepping and the filmstrip do not. */
   contextFailed = $state(false);
   strip = $state.raw<StripTile[]>([]);
+  /** The photo asked for last: the filmstrip marks it at once, while its detail is on the way. */
+  activeId = $state('');
 
   #imageId = '';
   #ctx: ViewerContext | null = null;
   #neighbours = $state.raw<PhotoNeighbours | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a read cache: nothing renders from it, `strip` and `#neighbours` are the reactive outputs
   readonly #known = new Map<string, PhotoNeighbours>();
+  /** Bumped whenever the kept answers are dropped; a read started before that may not keep its answer. */
+  #epoch = 0;
   #ctrl = new AbortController();
   #loading: Promise<void> | null = null;
 
@@ -74,25 +86,34 @@ export class PhotoViewerState {
     this.#ctrl.abort();
     const ctrl = (this.#ctrl = new AbortController());
     const sameContext = this.#ctx && JSON.stringify(this.#ctx) === JSON.stringify(ctx);
-    if (!sameContext) this.#known.clear();
+    if (!sameContext) {
+      this.#forget();
+      this.strip = [];
+    }
     this.#imageId = imageId;
     this.#ctx = ctx;
+    this.activeId = imageId;
     const first = this.detail === null;
     if (first) this.status = 'loading';
     this.contextFailed = false;
     // Stepping always starts from the photo being opened: its neighbours when they are known
     // (the strip read them ahead), else none until they arrive, never the last photo's.
     this.#neighbours = this.#known.get(imageId) ?? null;
+    this.#recentre(imageId);
     const detail = getPhotoDetail(imageId, ctrl.signal);
     const around = this.#read(imageId, ctx, ctrl.signal);
+    let loaded: PhotoDetail;
     try {
-      this.detail = await detail;
+      loaded = await detail;
     } catch (e) {
       if (ctrl.signal.aborted) return;
       this.error = e;
       this.status = 'failed';
       return;
     }
+    // A photo opened after this one began owns the viewer, whenever this answer arrives.
+    if (ctrl.signal.aborted) return;
+    this.detail = loaded;
     this.status = 'ready';
     const n = await around;
     if (ctrl.signal.aborted) return;
@@ -106,16 +127,22 @@ export class PhotoViewerState {
   async refresh(): Promise<void> {
     if (!this.#ctx) return;
     this.#known.delete(this.#imageId);
+    this.#epoch++;
     await (this.#loading = this.#open(this.#imageId, this.#ctx));
   }
 
   /** Forgets the neighbours read so far: the context changed under the viewer (a photo left it). */
   forgetContext(): void {
-    this.#known.clear();
+    this.#forget();
   }
 
   dispose(): void {
     this.#ctrl.abort();
+  }
+
+  #forget(): void {
+    this.#known.clear();
+    this.#epoch++;
   }
 
   async #read(
@@ -125,9 +152,10 @@ export class PhotoViewerState {
   ): Promise<PhotoNeighbours | null> {
     const cached = this.#known.get(id);
     if (cached) return cached;
+    const epoch = this.#epoch;
     try {
       const n = await getPhotoNeighbours(id, neighboursQuery(ctx), signal);
-      this.#known.set(id, n);
+      if (epoch === this.#epoch) this.#known.set(id, n);
       return n;
     } catch {
       // The photo still opens without its context; the viewer says stepping is unavailable.
@@ -149,8 +177,16 @@ export class PhotoViewerState {
     }
   }
 
+  /** The strip for a photo just asked for, before its neighbours are in: the window around it
+   *  when they were read ahead, else the tiles already shown (it is one of them when it was
+   *  clicked) or itself alone. */
+  #recentre(id: string): void {
+    if (this.#known.has(id)) this.#rebuild(id);
+    else if (!this.strip.some((t) => t.id === id)) this.strip = [tileOf(id)];
+  }
+
   #rebuild(id: string): void {
-    const tiles: StripTile[] = [{ id, thumbUrl: photoThumbnailUrl(id) }];
+    const tiles: StripTile[] = [tileOf(id)];
     for (const [side, add] of [
       ['previous_image_id', (t: StripTile) => tiles.unshift(t)],
       ['next_image_id', (t: StripTile) => tiles.push(t)],
@@ -159,7 +195,7 @@ export class PhotoViewerState {
       for (let i = 0; i < STRIP_REACH && at; i++) {
         const next = at[side];
         if (!next) break;
-        add({ id: next, thumbUrl: photoThumbnailUrl(next) });
+        add(tileOf(next));
         at = this.#known.get(next);
       }
     }
