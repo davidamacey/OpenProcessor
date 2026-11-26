@@ -69,6 +69,16 @@ export class PhotoViewerState {
   get nextId(): string | null {
     return this.#neighbours?.after[0] ?? null;
   }
+  /** The photo a step towards `side` opens. A photo at the edge of the window read for its
+   *  neighbour has no neighbour on that side until its own read is in, so a key pressed in that
+   *  gap waits for the read instead of being dropped; null at the list's own end. */
+  async neighbourToStep(side: 'before' | 'after'): Promise<string | null> {
+    const known = this.#neighbours?.[side][0];
+    if (known) return known;
+    await this.#loading;
+    return this.#neighbours?.[side][0] ?? null;
+  }
+
   /** The photo's 0-based place in the context; null when it is not in it. */
   get position(): number | null {
     return this.#neighbours?.position ?? null;
