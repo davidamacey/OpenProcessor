@@ -3,8 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+use object_store::memory::InMemory;
+use object_store::{ObjectStore, ObjectStoreExt};
 use op_config::Env;
-use op_storage::durable::STORAGE_URL_KEY;
+use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY};
 
 use super::derived_files::{DerivedStore, crop_name};
 use super::device::CutSpec;
@@ -47,6 +49,39 @@ pub(super) fn bed_over(store: &TestStore) -> Bed {
         ..flow
     };
     Bed { fake, flow }
+}
+
+/// A bucket for the tests: an in-memory store that knows its bucket name and is remote, as the
+/// store an `s3://` URL builds is.
+pub(super) struct Bucket {
+    pub(super) memory: Arc<InMemory>,
+}
+
+/// A durable store over `store` that knows its bucket name, as the one an `s3://` URL builds does.
+pub(super) fn bucket_over(store: Arc<dyn ObjectStore>) -> Durable {
+    Durable::from_store_named(store, Backend::Streamed, true, Some("photos".to_owned()))
+}
+
+pub(super) fn bucket() -> Bucket {
+    Bucket {
+        memory: Arc::new(InMemory::new()),
+    }
+}
+
+/// A flow whose store is `durable`.
+pub(super) fn bed_over_durable(durable: Durable) -> Bed {
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        derived: Some(Arc::new(DerivedStore::new(durable))),
+        ..flow
+    };
+    Bed { fake, flow }
+}
+
+pub(super) fn bed_over_bucket(bucket: &Bucket) -> Bed {
+    bed_over_durable(bucket_over(
+        Arc::clone(&bucket.memory) as Arc<dyn ObjectStore>
+    ))
 }
 
 pub(super) fn derived_json(project: u32, body: &str) -> String {
@@ -164,6 +199,43 @@ async fn a_photo_with_derived_writes_its_files_and_answers_their_names_not_their
     let thumb = std::fs::read(file_of(&store, 7, "thumbs", "grid_360.jpg")).expect("the thumbnail");
     assert_eq!(thumb, b"jpeg (360, 270) q80");
     assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn with_a_bucket_store_the_files_are_in_the_bucket_under_their_names_and_the_answer_is_the_same()
+ {
+    let derived = derived_json(
+        7,
+        r#""crops": true, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    let local = test_store();
+    let on_disk = bed_over(&local)
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("local answer");
+    let bucket = bucket();
+    let in_bucket = bed_over_bucket(&bucket)
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("bucket answer");
+    assert_eq!(in_bucket.status, "ok");
+    assert_eq!(names_of(&in_bucket), names_of(&on_disk));
+    let key = |kind: &str, name: &str| {
+        object_store::path::Path::from(format!("projects/7/derived/{kind}/{IMAGE_ID}/{name}"))
+    };
+    let names = names_of(&in_bucket);
+    for name in &names[..names.len() - 1] {
+        let got = bucket.memory.get(&key("crops", name)).await.expect(name);
+        let on_disk = std::fs::read(file_of(&local, 7, "crops", name)).expect(name);
+        assert_eq!(got.bytes().await.expect("bytes"), on_disk, "{name}");
+    }
+    let thumb = bucket.memory.get(&key("thumbs", "grid_360.jpg")).await;
+    assert_eq!(
+        thumb.expect("the thumbnail").bytes().await.expect("bytes"),
+        b"jpeg (360, 270) q80".as_slice()
+    );
 }
 
 #[tokio::test]
