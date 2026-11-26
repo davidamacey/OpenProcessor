@@ -7,9 +7,12 @@ is kept as the photo and its month (`$lib/library/gridAnchor`), not as a pixel o
 
 from __future__ import annotations
 
+import re
+
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import Page, expect
 from stub_data import LIBRARY_URL, photo_id
+from stub_places_search import RESULTS, serve_search
 from viewer_stub import serve_viewer
 
 
@@ -89,6 +92,54 @@ def test_back_lands_on_the_photo_stepped_to_in_the_viewer(stub, page, app_url):
     page.go_back()
     expect(page.get_by_test_id('timeline-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     _expect_tile_in_view(page, key, stepped)
+
+
+def _search_tile(page: Page, index: int):
+    return page.locator(f'[data-testid="photo-tile"][data-image-id="{photo_id("2019-06", index)}"]')
+
+
+def _open_search(stub, page: Page, app_url: str) -> None:
+    """The results of a search for `beach`, which the viewer walks in the same ranked order."""
+    v = serve_viewer(stub)
+    serve_search(stub)
+    v.lists['search:beach'] = [photo_id('2019-06', i) for i in range(RESULTS)]
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/search?q=beach')
+    _search_tile(page, 0).wait_for(timeout=ACTION_TIMEOUT_MS)
+
+
+def _search_offset(page: Page, index: int) -> float:
+    results = page.get_by_test_id('search-results').bounding_box()
+    box = _search_tile(page, index).bounding_box()
+    assert results and box
+    return box['y'] - results['y']
+
+
+def test_back_returns_the_search_results_to_the_photo_that_was_opened(stub, page, app_url):
+    _open_search(stub, page, app_url)
+    _search_tile(page, 30).scroll_into_view_if_needed()
+    before = _search_offset(page, 30)
+    _search_tile(page, 30).click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.go_back()
+    expect(_search_tile(page, 30)).to_be_in_viewport(timeout=ACTION_TIMEOUT_MS)
+    assert page.get_by_test_id('search-results').evaluate('el => el.scrollTop') > 300
+    assert abs(_search_offset(page, 30) - before) <= 2
+
+
+def test_the_search_results_read_on_to_a_photo_stepped_to_beyond_the_first_page(
+    stub, page, app_url
+):
+    _open_search(stub, page, app_url)
+    _search_tile(page, 95).scroll_into_view_if_needed()
+    _search_tile(page, 95).click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    for _ in range(12):
+        page.keyboard.press('ArrowRight')
+    expect(page).to_have_url(re.compile(r'/photo/p201906-00107\?'), timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('viewer-close').click()
+    # the reload shows the first page only; it reads on until photo 107 is in the list
+    expect(_search_tile(page, 107)).to_be_in_viewport(timeout=ACTION_TIMEOUT_MS)
 
 
 def test_the_close_control_lands_on_the_photo_stepped_to_in_the_viewer(stub, page, app_url):

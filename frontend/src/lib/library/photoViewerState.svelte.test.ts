@@ -285,10 +285,16 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     serveContext(IDS);
     const s = new PhotoViewerState();
     const filter = { ...NO_FILTER, favourite: true, keyword: ['trip'] };
-    const ctx = { context: 'smart_album:a1', filter };
+    const ctx = { context: 'smart_album:a1', filter, order: 'added' as const };
     await settle(s, 'p5', IDS, ctx);
     for (const call of vi.mocked(getPhotoNeighbours).mock.calls) {
-      expect(call[1]).toEqual({ ...filter, context: 'smart_album:a1' });
+      expect(call[1]).toEqual({
+        ...filter,
+        context: 'smart_album:a1',
+        order: 'added',
+        q: null,
+        example_image_id: null,
+      });
     }
     vi.mocked(getPhotoNeighbours).mockClear();
     await s.show('p5', { ...ctx, filter: { ...filter, favourite: false } });
