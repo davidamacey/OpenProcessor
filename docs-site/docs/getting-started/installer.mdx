@@ -85,6 +85,8 @@ leaves out (for example `curation (tier off), vlm (tier off)`); the `ENC` line n
 under 12 GB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
 and the library encoder you choose with `--encoder pe|mobileclip|both` (PE-Core where it fits, else
 MobileCLIP2-S2, whose weights are under Apple's research licence: the option is your acceptance of it).
+With `--encoder both` both are built and `--serve pe|mobileclip` chooses which one serves; changing the
+serving encoder of an installed library is a re-embed.
 PE-Core is installed with the `curation` tier or as the library encoder; plate text needs the `curation` tier.
 
 With the project tiers off, creating a workspace is refused (HTTP 409 `project_tiers_off`) with one sentence

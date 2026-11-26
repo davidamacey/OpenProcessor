@@ -353,3 +353,71 @@ def test_a_rerun_keeps_the_encoder_and_the_other_option_says_each_library_needs_
 def test_the_script_documents_the_option_once() -> None:
     text = SCRIPT.read_text()
     assert text.count('--encoder pe|mobileclip|both') == 1
+
+
+def test_both_with_serve_mobileclip_builds_both_and_serves_mobileclip(shimmed: Shimmed) -> None:
+    done = configure(
+        shimmed, '--encoder', 'both', '--serve', 'mobileclip', tiers='core,cropwright,render'
+    )
+    assert done.returncode == 0, done.stderr[-1500:]
+    env = env_file(shimmed)
+    assert env['OP_CORE_ENCODER'] == 'mobileclip'
+    assert (MOBILE_MODELS | {'pe_image_encoder'}) <= set(env['OP_REQUIRED_MODELS'].split(','))
+    state = json.loads((shimmed.root / 'inst' / '.install' / 'state.json').read_text())
+    assert state['encoders'] == 'both'
+
+
+def test_both_with_serve_pe_beats_the_encoder_in_the_environment(shimmed: Shimmed) -> None:
+    done = configure(
+        shimmed,
+        '--encoder',
+        'both',
+        '--serve',
+        'pe',
+        tiers='core,cropwright,render',
+        OP_CORE_ENCODER='mobileclip',
+    )
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert env_file(shimmed)['OP_CORE_ENCODER'] == 'pe'
+
+
+@pytest.mark.parametrize(
+    ('encoder', 'serve'), [('pe', 'mobileclip'), ('mobileclip', 'pe'), ('', 'pe')]
+)
+def test_serve_that_does_not_match_the_encoder_is_refused(
+    shimmed: Shimmed, encoder: str, serve: str
+) -> None:
+    args = ['--serve', serve] + (['--encoder', encoder] if encoder else [])
+    done = dry(shimmed, *args, tiers='core,cropwright,render')
+    assert done.returncode == 2
+    assert '--serve' in done.stderr
+
+
+def test_an_unknown_serve_value_is_a_usage_error(shimmed: Shimmed) -> None:
+    done = dry(shimmed, '--encoder', 'both', '--serve', 'both', tiers='core,cropwright,render')
+    assert done.returncode == 2
+    assert '--serve must be pe or mobileclip' in done.stderr
+
+
+def test_serve_matching_a_single_encoder_is_accepted(shimmed: Shimmed) -> None:
+    done = configure(shimmed, '--encoder', 'pe', '--serve', 'pe', tiers='core,cropwright,render')
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert env_file(shimmed)['OP_CORE_ENCODER'] == 'pe'
+
+
+def test_changing_the_serving_encoder_with_serve_prints_the_re_embed_note(
+    shimmed: Shimmed,
+) -> None:
+    first = configure(
+        shimmed, '--encoder', 'both', '--serve', 'mobileclip', tiers='core,cropwright,render'
+    )
+    assert first.returncode == 0, first.stderr[-1500:]
+    again = configure(shimmed, '--encoder', 'both', '--serve', 'pe', tiers='core,cropwright,render')
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert 're-embed' in again.stdout + again.stderr
+    assert env_file(shimmed)['OP_CORE_ENCODER'] == 'pe'
+
+
+def test_the_serve_option_names_itself_in_the_usage(shimmed: Shimmed) -> None:
+    done = shimmed.run(['--help'])
+    assert '--serve pe|mobileclip' in done.stdout
