@@ -101,7 +101,7 @@ describe('the order and the words of a list ride in the address', () => {
   it('keeps the words of a search beside its filter, so the viewer walks the ranked results', () => {
     const search = {
       context: 'search',
-      q: 'red car',
+      q: 'red umbrella',
       filter: { ...NO_FILTER, place: ['country:PT'] },
     };
     const href = photoHref('p1', search, 'holiday');
