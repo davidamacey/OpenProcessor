@@ -67,7 +67,9 @@ def test_the_unselected_ring_keeps_3_to_1_on_a_white_picture(stub, page, app_url
     data = serve_people(stub)
     page.goto(f'{app_url}{LIBRARY_URL}/people/{data.person("Ana").id}?tab=faces')
     expect(page.get_by_test_id('face-tile').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    ratio = page.evaluate(RING_ON_BACKING, '[data-testid=face-tile] svg')
+    # The check's own icon: the tile's first svg is the person glyph under the picture, which has
+    # no backing and shows until the thumbnail loads.
+    ratio = page.evaluate(RING_ON_BACKING, '[data-testid=face-check] svg')
     assert ratio >= 3, ratio
     page.goto(f'{app_url}{LIBRARY_URL}/people')
     expect(page.get_by_test_id('person-check').first).to_be_attached(timeout=ACTION_TIMEOUT_MS)
