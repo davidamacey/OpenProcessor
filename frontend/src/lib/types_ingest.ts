@@ -176,6 +176,8 @@ export interface IngestConfig {
     max_bytes_per_request: number;
     accepted_extensions: string[];
     persists_bytes: boolean;
+    /** True when `POST {API_PREFIX}/uploads/direct` signs: the bytes go straight to the store's bucket. */
+    direct: boolean;
   };
   batch: { enabled: boolean; max_items: number; source_roots: string[] };
   region_drain: { poll_interval_s: number; stable_polls: number };
