@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The About dialog opened from the logo sat in the 48 px top bar instead of the middle of the window: it was rendered inside the header, whose backdrop blur makes the header the containing block of a `position: fixed` descendant. `TopNav` renders it beside the header, like the navigation drawer.
 - Picking a project of the other kind in the project picker (opened by the space switch) or the project dropdown opens that kind's home (`/dashboard` for a workspace, `/library` for a library), not the current section, which the server refuses on the other kind ("This project is not a photo library"). The same section is kept only when the kind does not change. One function, `switchTargetHref` in `$lib/projects/spaceSwitch`, decides.
 
 ### Changed

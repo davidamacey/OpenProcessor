@@ -120,8 +120,6 @@
   </div>
   <ProjectSwitcher />
 
-  <AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
-
   {#if crumbs.length}
     <nav
       class="hidden shrink-0 items-center gap-1 text-control whitespace-nowrap lg:flex"
@@ -193,6 +191,14 @@
     <span class="sr-only lg:hidden">{HEALTH_CHIP_TEXT[chipState]}</span>
   </span>
 </header>
+
+<!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
+     any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
+     inside it to the 48px bar instead of the viewport. -->
+<!-- Outside the header on purpose: the header's backdrop blur makes it the containing block of
+     any `position: fixed` descendant (MDN, "Containing block"), which pinned a dialog rendered
+     inside it to the 48px bar instead of the viewport. -->
+<AboutModal open={aboutOpen} onclose={() => (aboutOpen = false)} {appName} />
 
 {#if drawerOpen}
   <Drawer label="Navigation" onclose={() => (drawerOpen = false)}>

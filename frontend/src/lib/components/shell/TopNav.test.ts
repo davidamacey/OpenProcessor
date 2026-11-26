@@ -30,6 +30,22 @@ describe('TopNav', () => {
     expect(header.className).toContain('backdrop-blur');
   });
 
+  it('opens the About dialog outside the blurred header so it is centred in the viewport', () => {
+    const el = render('/p/default/dashboard');
+    (
+      el.querySelector('button[aria-label="About Cropwright"]') as HTMLButtonElement
+    ).click();
+    flushSync();
+    const dialog = document.querySelector(
+      '[role="dialog"][aria-label="About Cropwright"]',
+    )!;
+    expect(dialog).not.toBeNull();
+    // A backdrop-filter ancestor is the containing block of a fixed descendant (MDN).
+    for (let n: Element | null = dialog; n; n = n.parentElement) {
+      expect(n.tagName === 'HEADER' || /backdrop-blur/.test(n.className)).toBe(false);
+    }
+  });
+
   it('the app-name link is a 24px target and the menu button a tooltipped icon', () => {
     const el = render('/p/default/dashboard');
     const name = [...el.querySelectorAll('a')].find(
