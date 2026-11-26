@@ -22,6 +22,11 @@ EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
 JOB_POLL_SECONDS = 2.0
 MAX_PAGES = 500  # a list longer than this many pages stops the run
+HTTP_UNAVAILABLE = 503
+RETRIES_503 = 5  # sends again after a 503 with Retry-After
+RETRY_WAIT_MAX_SECONDS = 30  # one wait
+RETRY_TOTAL_SECONDS = 120  # all waits of one call
+INGEST_FAILURES_SHOWN = 10
 TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 
 
@@ -46,31 +51,59 @@ class Api(Reader, Protocol):
 
 
 class HttpApi:
-    """The project's routes over HTTP; every call has a timeout and a failed status raises."""
+    """The project's routes over HTTP; every call has a timeout and a failed status raises.
 
-    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+    A ``503`` that names a ``Retry-After`` in seconds (the engine's or the pool's "busy, try again") is
+    sent again after that wait, at most ``RETRIES_503`` times and ``RETRY_TOTAL_SECONDS`` of waiting in all.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        project: str,
+        timeout: float = 60.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self._prefix = f'{API_PREFIX}/projects/{project}'
 
+    def _send(self, method: str, path: str, **kwargs: Any) -> Any:
+        waited = 0.0
+        for attempt in range(RETRIES_503 + 1):
+            r = self._client.request(method, self._prefix + path, **kwargs)
+            wait = retry_after(r)
+            if wait is None or attempt == RETRIES_503 or waited + wait > RETRY_TOTAL_SECONDS:
+                r.raise_for_status()
+                return r.json()
+            time.sleep(wait)
+            waited += wait
+        raise AssertionError('unreachable: the last attempt returns or raises')
+
     def get(self, path: str, **params: Any) -> Any:
-        r = self._client.get(self._prefix + path, params=params or None)
-        r.raise_for_status()
-        return r.json()
+        return self._send('GET', path, params=params or None)
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
-        r = self._client.post(self._prefix + path, json=body)
-        r.raise_for_status()
-        return r.json()
+        return self._send('POST', path, json=body)
 
     def put(self, path: str, body: dict[str, Any]) -> Any:
-        r = self._client.put(self._prefix + path, json=body)
-        r.raise_for_status()
-        return r.json()
+        return self._send('PUT', path, json=body)
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
-        r = self._client.patch(self._prefix + path, json=body)
-        r.raise_for_status()
-        return r.json()
+        return self._send('PATCH', path, json=body)
+
+
+def retry_after(response: httpx.Response) -> float | None:
+    """Seconds to wait before sending again (capped at ``RETRY_WAIT_MAX_SECONDS``), or ``None``.
+
+    Only a ``503`` with a ``Retry-After`` of whole seconds asks for a retry; the HTTP-date form and any
+    other status are answers to report, not to wait for.
+    """
+    if response.status_code != HTTP_UNAVAILABLE:
+        return None
+    value = response.headers.get('Retry-After', '').strip()
+    if not value.isdigit():
+        return None
+    return float(min(int(value), RETRY_WAIT_MAX_SECONDS))
 
 
 def judge(bar: Bar, k: int, n: int, identities: int) -> dict[str, Any]:
@@ -128,14 +161,50 @@ def write_exif_time(path: Path, taken: str) -> None:
             ) from exc
 
 
-def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> None:
-    """Ingest every photo with no ``image_id`` from ``root`` (a path the API can read); sets ``image_id``."""
+def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> list[dict[str, str]]:
+    """Ingest every photo with no ``image_id`` from ``root`` (a path the API can read); sets ``image_id``.
+
+    A photo the API refuses or cannot be reached for does not stop the run: it gets ``ingest_error`` and
+    is returned as ``{'file', 'reason'}``; the caller reports the count (``ingest_failure_lines``). A later
+    call retries only the photos that still have no ``image_id``.
+    """
+    failed: list[dict[str, str]] = []
     for p in photos:
-        if not p.get('image_id'):
+        if p.get('image_id'):
+            continue
+        try:
             body = api.post('/ingest/image', {'path': f'{root}/{p["file"]}', 'source': source})
-            if body.get('status') != 'success':
-                raise SystemExit(f'ingest of a photo failed: status {body.get("status")}')
-            p['image_id'] = body['image_id']
+        except httpx.HTTPStatusError as exc:
+            reason = f'HTTP {exc.response.status_code}'
+        except httpx.TransportError as exc:
+            reason = f'{type(exc).__name__}: {exc}'
+        else:
+            if body.get('status') == 'success':
+                p['image_id'] = body['image_id']
+                p.pop('ingest_error', None)
+                continue
+            reason = f'status {body.get("status")}'
+        p['ingest_error'] = reason
+        failed.append({'file': str(p['file']), 'reason': reason})
+    return failed
+
+
+def ingest_failure_lines(failed: list[dict[str, str]], total: int) -> list[str]:
+    """The report lines for photos ``ingest`` could not store: the count, the first reasons; none when all went in."""
+    if not failed:
+        return []
+    lines = [f'ingest failed: {len(failed)} of {total} photos']
+    lines += [f'  {f["file"]}: {f["reason"]}' for f in failed[:INGEST_FAILURES_SHOWN]]
+    if len(failed) > INGEST_FAILURES_SHOWN:
+        lines.append(f'  ... {len(failed) - INGEST_FAILURES_SHOWN} more')
+    return lines
+
+
+def report_ingest_failures(failed: list[dict[str, str]], total: int) -> int:
+    """Print ``ingest_failure_lines``; the exit code: ``EXIT_TOO_FEW`` when any photo failed, else 0."""
+    for line in ingest_failure_lines(failed, total):
+        print(line)
+    return EXIT_TOO_FEW if failed else 0
 
 
 def wait_job(api: Api, job_id: str, timeout: float) -> str:
