@@ -5,6 +5,7 @@
 - a move the server refuses with a 409 shows the served message and the server's box
 - delete then Ctrl+Z writes `batch_exclude` then `batch_unexclude`
 - a class change then Ctrl+Z undoes the label operation the write recorded (`POST /label_ops/{op_id}/undo`)
+- the picture's frame does not move when the filmstrip's locate call answers after the image
 - Tab cycles the objects, `.` walks to the next image through `GET /images/locate`
 - at 430 px the object list is a drawer and a touch drag draws
 """
@@ -19,7 +20,7 @@ from typing import Any
 from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.label_ops import stub_label_op_undo
-from harness.waits import wait_for_paint
+from harness.waits import settled_box, wait_for_paint
 from playwright.sync_api import expect
 
 
@@ -76,6 +77,32 @@ def test_draw_pick_and_save_with_the_last_class_first(stub, page, app_url):
     expect(page.get_by_test_id('object-list').locator('li[data-crop-id]')).to_have_count(4)
     assert ed.writes('POST', '/images/img-1/items')[1]['class_name'] == 'bus'
     assert [e for e in stub.console_errors if e.startswith('pageerror')] == []
+
+
+def test_the_picture_does_not_move_when_the_filmstrip_walk_answers(stub, page, app_url):
+    ed = Editor(stub)
+    held: list[Any] = []
+
+    def hold(route: Any) -> None:
+        held.append(route)
+
+    # A later route runs first; `fallback()` hands the held call on to the stub's own answer.
+    page.route(re.compile(r'/images/locate\?'), hold)
+    page.set_viewport_size({'width': 1600, 'height': 1000})
+    ed.open(page, app_url)
+    for _ in range(200):  # each wait is two painted frames, and lets the held route arrive
+        if held:
+            break
+        wait_for_paint(page)
+    assert held, 'the editor never asked where the image sits in its list'
+    editor = page.get_by_test_id('image-editor')
+    expect(editor).to_have_attribute('data-layout', 'loading')
+    before = settled_box(page, page.get_by_test_id('editor-frame'))
+
+    held[0].fallback()
+    expect(editor).to_have_attribute('data-layout', 'settled', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('filmstrip')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert settled_box(page, page.get_by_test_id('editor-frame')) == before
 
 
 def test_a_typed_class_name_is_created_under_the_served_slug(stub, page, app_url):

@@ -43,7 +43,8 @@ def test_the_beat_times_are_read_from_the_beats_file(
 ) -> None:
     _store(monkeypatch, tmp_path)
     _write(tmp_path, json.dumps({'version': 1, 'beats': [0.5, 1.0, 1.5], 'downbeats': [0.5]}))
-    assert music.read_beats(KEY) == [0.5, 1.0, 1.5]
+    grid = music.read_grid(KEY)
+    assert (grid.beats, grid.downbeats) == ([0.5, 1.0, 1.5], [0.5])
 
 
 @pytest.mark.parametrize('text', [None, '', '{', '{"beats": "x"}', '{"downbeats": []}', '[]'])
@@ -53,7 +54,7 @@ def test_a_beats_file_that_cannot_be_read_gives_none(
     _store(monkeypatch, tmp_path)
     if text is not None:
         _write(tmp_path, text)
-    assert music.read_beats(KEY) == []
+    assert music.read_grid(KEY) == music.BeatGrid([], [])
 
 
 def _timeline(track_id: str | None) -> Timeline:

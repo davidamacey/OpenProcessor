@@ -175,8 +175,8 @@ def _library_routes(
     routes[('GET', f'{L}/jobs/send1')] = (200, job)
     routes[('GET', f'{P}/ingest/status')] = (200, train_status)
     if rule_covers is not None:
-        routes[('POST', f'{L}/exclusions')] = (200, create_rule)
-        routes[('GET', f'{L}/exclusions')] = (200, list_rules)
+        routes[('POST', f'{L}/library/exclusions')] = (200, create_rule)
+        routes[('GET', f'{L}/library/exclusions')] = (200, list_rules)
 
     def bucket_photos(_payload: str, query: dict):
         ids = IDS[:2] if query['bucket'] == ['2019-06'] else IDS[2:]
@@ -315,7 +315,7 @@ def test_a_rule_covering_some_photos_leaves_them_out_of_the_send(fake, tmp_path,
     assert 'rule covers 1 of 3 photos' in evidence
     assert f'training project acc-test holds {N - 1} sent photos' in evidence
     assert 'left out by rules 1' in evidence
-    assert f.count('POST', f'{L}/exclusions') == 1
+    assert f.count('POST', f'{L}/library/exclusions') == 1
 
 
 def test_a_send_that_ignores_the_rule_fails_the_run(fake, tmp_path, images):
@@ -349,7 +349,7 @@ def test_without_the_option_the_rule_phase_skips_and_the_send_expects_no_left_ou
     assert ph['exclusion_rule']['status'] == 'skip'
     assert '--exclude-class' in ph['exclusion_rule']['message']
     assert ph['send_to_project']['status'] == 'pass'
-    assert f.count('POST', f'{L}/exclusions') == 0
+    assert f.count('POST', f'{L}/library/exclusions') == 0
 
 
 def test_a_send_that_leaves_photos_out_without_a_rule_fails(fake, tmp_path, images):

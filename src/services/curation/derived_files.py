@@ -48,6 +48,9 @@ _NO_BRANCH_PLAN = wire.EnginePlan(branches=())
 _WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 #: What a client is told to wait when the engine could not take the render (seconds).
 RETRY_AFTER_SECONDS = 5
+#: The engine's ``status`` for an original that is gone, or whose size or hash no longer matches.
+_SOURCE_MISSING = 'missing'
+_SOURCE_CHANGED = 'changed'
 _BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
 
 
@@ -62,6 +65,11 @@ class DerivedBusyError(EngineUnavailableError):
 
 class DerivedRenderError(RuntimeError):
     """The engine answered but the file is not there: the photo cannot be rendered."""
+
+
+class DerivedSourceChangedError(DerivedRenderError):
+    """The original on disk is no longer the file that was ingested (its size or hash moved): the
+    route answers a typed 409, the source needs a re-scan."""
 
 
 @dataclass(frozen=True)
@@ -160,6 +168,12 @@ async def _render(
             pool, source, _NO_BRANCH_PLAN, caller='derived_files', derived=spec
         )
     if isinstance(answer, EngineFailure):
+        if answer.reason == _SOURCE_MISSING:
+            raise FileNotFoundError(photo.image_path)
+        if answer.reason == _SOURCE_CHANGED:
+            raise DerivedSourceChangedError(
+                f'the original of {photo.image_id} changed after it was ingested'
+            )
         message = f'the engine did not write the derived files of {photo.image_id}: {answer.reason}'
         if answer.reason in _BUSY_REASONS:
             raise DerivedBusyError(message)
@@ -322,6 +336,7 @@ __all__ = [
     'DerivedBusyError',
     'DerivedPhoto',
     'DerivedRenderError',
+    'DerivedSourceChangedError',
     'crop_store_key',
     'crop_store_keys',
     'crop_thumbnail_store_key',

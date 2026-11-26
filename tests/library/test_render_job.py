@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from src.config.project_context import current_project
 from src.db.repos import music_tracks, renders
 from src.db.repos.photos import PhotoRow
 from src.domain.job_failure import JobFailedError
@@ -32,7 +33,10 @@ from src.services.library.render import render_job
 from src.services.library.video import ffmpeg
 
 
-pytestmark = pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='no ffmpeg on this host')
+pytestmark = [
+    pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='no ffmpeg on this host'),
+    pytest.mark.unbound,  # a worker has no request: the handler must bind the project itself
+]
 
 PROJECT = uuid.uuid4()
 RENDER_ID = uuid.uuid4()
@@ -143,7 +147,7 @@ def _photo(image_id: str) -> PhotoRow:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) -> World:
     state = World(tmp_path)
 
     async def load(_s: Any, _p: Any, _id: Any) -> renders.RenderToDo:
@@ -175,6 +179,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
         return set(keys) & state.eligible
 
     async def rules(_s: Any, _p: Any) -> Eligibility:
+        current_project()  # the real one reads the bound project's config: ProjectNotBound if unbound
         if state.rules_unreadable:
             raise EligibilityError('the stored culling profile cannot be read')
         return state.rules

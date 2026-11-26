@@ -38,8 +38,8 @@ def test_the_metadata_rule_keeps_a_capture_or_a_scan_out_with_meanings_on_or_off
 ) -> None:
     where = build(monkeypatch, on=on).where
     assert METADATA_SQL in where
-    for fact in ('mc.software', 'mp.source_identifier', 'mp.width', 'camera_make', 'camera_model'):
-        assert fact in METADATA_SQL
+    # a column test on the photo_state row the statement reads anyway: no probe of photos or photo_capture
+    assert METADATA_SQL == 'NOT s.utility_by_metadata'
 
 
 def test_a_rule_that_blocks_adds_its_test_and_a_person_rule_fails_closed(

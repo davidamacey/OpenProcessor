@@ -40,6 +40,7 @@ from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import Timeline, drop_shots
 from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto, DerivedRenderError
+from src.services.jobs.bound import bound_job_project
 from src.services.library.job_scratch import STORE_ERRORS, in_bucket, scratch_folder
 from src.services.library.memories.eligibility import EligibilityError, eligibility
 from src.services.library.render import assemble
@@ -338,8 +339,16 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     if ctx.project_id is None or ctx.project_slug is None:
         raise ValueError('a render belongs to a project')
     render_id = uuid.UUID(str(ctx.params['render_id']))
+    async with bound_job_project(ctx):
+        return await _run_bound(ctx, ctx.project_id, ctx.project_slug, render_id)
+
+
+async def _run_bound(
+    ctx: JobContext, project: uuid.UUID, slug: str, render_id: uuid.UUID
+) -> dict[str, Any]:
+    """The render with the project bound: the eligibility rules and the derived-file keys read it."""
     async with ctx.session() as session:
-        row = await renders.load(session, ctx.project_id, render_id)
+        row = await renders.load(session, project, render_id)
     if row is None:
         return {'skipped': 'the render was deleted'}
     if row.status not in ('queued', 'running'):
@@ -352,4 +361,4 @@ async def run(ctx: JobContext) -> dict[str, Any]:
         return result
     finally:
         if not finished:
-            await _undo(ctx, row, store, output_keys(ctx.project_slug, render_id))
+            await _undo(ctx, row, store, output_keys(slug, render_id))

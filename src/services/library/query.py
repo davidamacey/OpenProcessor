@@ -136,7 +136,7 @@ class BuiltList:
         keyset = keyset_clause(self.sort, after, seg)
         where = [*self.where, *([keyset.sql] if keyset.sql else [])]
         params = {**self.params, **keyset.params, 'lim': limit}
-        return page_sql(where, self.sort, seg, limit_param='lim', joins=self.joins), params
+        return page_sql(where, self.sort, limit_param='lim', joins=self.joins), params
 
 
 @dataclass(frozen=True)

@@ -692,11 +692,10 @@ ph_installer_uninstall() {
 }
 
 ph_teardown() {
-    cleanup_resources || fail "cleanup incomplete (see stderr)"
+    cleanup_resources || fail "cleanup incomplete: ${GONE_MSG:-see stderr}"
     ev "project ${SLUG} and promoted models removed"
     if [[ "$(st_get project_created)" == 1 ]]; then
-        api GET "${PROJECT_API}"
-        [[ "$HTTP_CODE" == 404 ]] || fail "project ${SLUG} still resolves (HTTP ${HTTP_CODE})"
+        wait_project_gone || fail "$GONE_MSG"
         ev "project lookup -> 404"
     fi
 }

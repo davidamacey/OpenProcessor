@@ -103,6 +103,8 @@ export function createEditorController(deps: EditorDeps) {
     null,
   );
   let filmstrip = $state.raw<Filmstrip | null>(null);
+  // False until the locate call has answered or failed: the strip's row is reserved until then.
+  let walkSettled = $state(false);
   let zoomPercent = $state(100);
   let fitted = $state(true);
   let canvas: CanvasApi | null = null;
@@ -176,6 +178,14 @@ export function createEditorController(deps: EditorDeps) {
   }
 
   async function loadFilmstrip(): Promise<void> {
+    try {
+      await walk();
+    } finally {
+      if (!abort.signal.aborted) walkSettled = true;
+    }
+  }
+
+  async function walk(): Promise<void> {
     try {
       const where = await deps.locate(abort.signal);
       if (!where.in_view || where.cursor_after === null) {
@@ -415,6 +425,13 @@ export function createEditorController(deps: EditorDeps) {
     },
     get filmstrip() {
       return filmstrip;
+    },
+    /** The served image is on screen and the filmstrip row has its final size: the canvas no longer moves. */
+    get layoutSettled() {
+      return image !== null && walkSettled;
+    },
+    get walkSettled() {
+      return walkSettled;
     },
     get zoomPercent() {
       return zoomPercent;

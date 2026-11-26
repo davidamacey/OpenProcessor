@@ -243,6 +243,38 @@ def test_a_photo_the_engine_cannot_read_is_a_500_that_names_no_cause(
     assert 'secret' not in response.text
 
 
+@pytest.mark.parametrize(('url', 'params', 'kind', 'name'), ROUTES)
+def test_an_original_that_vanished_is_the_typed_404_never_a_500(
+    world: TestClient,
+    derived_engine: FakeDerivedEngine,
+    url: str,
+    params: dict[str, Any],
+    kind: str,
+    name: str,
+) -> None:
+    derived_engine.failure = EngineFailure('missing', 'gone')
+    response = world.get(url, params=params)
+    assert response.status_code == 404
+    assert response.json()['detail']['error'] == 'source_missing'
+
+
+@pytest.mark.parametrize(('url', 'params', 'kind', 'name'), ROUTES)
+def test_an_original_that_changed_is_the_typed_409_never_a_500(
+    world: TestClient,
+    derived_engine: FakeDerivedEngine,
+    url: str,
+    params: dict[str, Any],
+    kind: str,
+    name: str,
+) -> None:
+    derived_engine.failure = EngineFailure('changed', 'size differs')
+    response = world.get(url, params=params)
+    assert response.status_code == 409
+    detail = response.json()['detail']
+    assert detail['error'] == 'source_changed'
+    assert 're-scan' in detail['message']
+
+
 def test_an_image_the_project_does_not_hold_is_a_404(world: TestClient) -> None:
     other = 'cd' * 16
     for suffix in ('file', 'thumbnail'):

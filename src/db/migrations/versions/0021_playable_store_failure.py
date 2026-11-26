@@ -1,7 +1,7 @@
 """``video_playables.failure``: the closed reason ``store_unavailable``.
 
 Revision ID: 0021_playable_store_failure
-Revises: 0020_library_advanced
+Revises: 0020a_utility_by_metadata
 
 With the store on a bucket a preparation job (remux, HLS) can fail because the bucket could not be reached or
 refused a transfer. The row used to stay ``preparing`` until it was reaped as ``job_lost``; it now ends
@@ -25,7 +25,7 @@ from alembic import op
 
 
 revision = '0021_playable_store_failure'
-down_revision = '0020_library_advanced'
+down_revision = '0020a_utility_by_metadata'
 branch_labels = None
 depends_on = None
 

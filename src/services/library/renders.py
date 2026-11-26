@@ -84,7 +84,7 @@ async def start(
             may be shown now.
     """
     timeline, entity_key = await timelines.timeline_for_render(
-        session, project, memory_id, body.preset
+        session, project, memory_id, body.preset, body.length
     )
     if not timeline.items:
         raise rejection(

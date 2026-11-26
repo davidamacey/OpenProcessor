@@ -47,7 +47,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
-    from src.db.queries.keyset import Segment
     from src.domain.library_filter import LibraryFilterSpec
     from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
@@ -331,55 +330,54 @@ def smart_album_page_sql(
         covers = [
             '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
             f'WHERE {cond} AND {keyset_clause(sort, None, seg).sql} '
-            f'ORDER BY {segment_order(sort, seg)} LIMIT 1)'
+            f'ORDER BY {index_order(sort)} LIMIT 1)'
             for seg in ('v', 'n')
         ]
         rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')
     return ' UNION ALL '.join(rows)
 
 
-def segment_order(sort: SortSpec, seg: Segment, *, reverse: bool = False) -> str:
-    """``order_terms`` of segment ``seg`` with the nullable key's ``NULLS LAST`` (``NULLS FIRST``
-    read backwards) written out: inside ``v`` the key is never NULL, but the planner matches an
-    ORDER BY to an index only when its NULLS ordering equals the index column's
-    (https://www.postgresql.org/docs/18/indexes-ordering.html), and every library index on a
-    nullable key stores its missing rows last (``ix_photo_state_taken``: ``taken_local DESC NULLS
-    LAST``). A bare ``DESC`` means ``NULLS FIRST`` and would sort the whole list."""
-    terms = order_terms(sort, seg, reverse=reverse).split(', ')
+def index_order(sort: SortSpec, *, reverse: bool = False) -> str:
+    """The ORDER BY of ``sort``, the same in both segments, with the nullable key's ``NULLS LAST``
+    (``NULLS FIRST`` read backwards) written out. The planner matches an ORDER BY to an index only when its NULLS ordering
+    equals the index column's (https://www.postgresql.org/docs/18/indexes-ordering.html), and every
+    library index on a nullable key stores its missing rows last (``ix_photo_state_taken``:
+    ``taken_local DESC NULLS LAST``): a bare ``DESC`` means ``NULLS FIRST`` and would sort the whole
+    list. The key stays in the ORDER BY of the ``n`` segment too: ``taken_local IS NULL`` is not an
+    equality to the planner, so without the key the index order is not recognised and every missing
+    row of the project is read and sorted."""
+    terms = order_terms(sort, 'v', reverse=reverse).split(', ')
     nullable = sort.nullable_index
-    if nullable is not None and seg == 'v':
+    if nullable is not None:
         first = sort.keys[nullable].nulls_first != reverse
         terms[nullable] += ' NULLS FIRST' if first else ' NULLS LAST'
     return ', '.join(terms)
 
 
-def page_sql(
-    where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str, joins: str = ''
-) -> str:
-    """One segment of a page: the keys of up to ``:limit_param`` photos in the order of ``sort``,
-    with the sort's columns ``k0..`` so the last row mints the next cursor. ``joins`` is the order's
-    join term (:attr:`Order.join`, bound)."""
+def page_sql(where: Sequence[str], sort: SortSpec, *, limit_param: str, joins: str = '') -> str:
+    """One segment of a page (``where`` holds the segment's test): the keys of up to ``:limit_param``
+    photos in the order of ``sort``, with the sort's columns ``k0..`` so the last row mints the next
+    cursor. ``joins`` is the order's join term (:attr:`Order.join`, bound)."""
     joined = f' {joins}' if joins else ''
     return (
         f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s{joined} '  # nosec B608  constant fragments; values are bound
-        f'WHERE {" AND ".join(where)} ORDER BY {segment_order(sort, seg)} LIMIT :{limit_param}'
+        f'WHERE {" AND ".join(where)} ORDER BY {index_order(sort)} LIMIT :{limit_param}'
     )
 
 
 def row_sql(
     where: Sequence[str],
     sort: SortSpec,
-    seg: Segment,
     *,
     reverse: bool,
     ordered: bool = True,
     limit_param: str | None = None,
 ) -> str:
     """The photos of ``where`` with the sort's columns ``k0..``: the first ``:limit_param`` of
-    segment ``seg`` in the order of ``sort`` (``reverse``: read backwards, the rows right before
+    the segment ``where`` names in the order of ``sort`` (``reverse``: read backwards, the rows right before
     another, nearest first), one when no parameter is named, or, when not ``ordered``, the one row
     ``where`` names (a photo by its key)."""
-    order = f' ORDER BY {segment_order(sort, seg, reverse=reverse)}' if ordered else ''
+    order = f' ORDER BY {index_order(sort, reverse=reverse)}' if ordered else ''
     limit = '1' if limit_param is None else f':{limit_param}'
     return (
         f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
@@ -434,13 +432,13 @@ __all__ = [
     'facet_sql',
     'family_of_rule_field',
     'filter_conjuncts',
+    'index_order',
     'known_fields',
     'page_sql',
     'refuse_pending',
     'refuse_pending_facets',
     'row_sql',
     'rule_fields',
-    'segment_order',
     'smart_album_clause',
     'smart_album_page_sql',
     'summary_buckets_sql',

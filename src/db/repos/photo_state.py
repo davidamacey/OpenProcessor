@@ -1,7 +1,9 @@
 """``photo_state``: its one writer, and the one inserter of the month counts (delta kind 11).
 
 Every function takes a session inside ``project_tx`` and never commits. :func:`store_photo_states`
-folds each photo's capture row and live claims (:func:`src.domain.fold_photo.fold_photo`), writes
+folds each photo's capture row, file facts and live claims (:func:`src.domain.fold_photo.fold_photo`; the
+file facts decide ``utility_by_metadata``, so a write of a photo's name, size, camera or software must be
+followed by this writer), writes
 the rows that differ and emits the kind-11 deltas of each change of month or visibility, so
 ``sum_timeline_now`` always equals a ``GROUP BY`` of this table. :func:`delete_photo_states` is the
 erasure path: it removes the rows and emits the reversing deltas. Both are called from
@@ -21,7 +23,7 @@ from sqlalchemy import ARRAY, BigInteger, Date, SmallInteger, bindparam, delete,
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.gallery import PhotoState
-from src.db.models.photos import PhotoCapture
+from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.claims import load_photo_claims
@@ -30,7 +32,7 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
 from src.domain import tallies
-from src.domain.fold_gallery_state import PhotoCaptureView
+from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts
 from src.domain.fold_photo import fold_photo
 
 
@@ -105,12 +107,35 @@ async def _insert_timeline(
     return len(rows)
 
 
-async def _captures(session: AsyncSession, keys: Sequence[int]) -> dict[int, PhotoCaptureView]:
+async def _inputs(
+    session: AsyncSession, keys: Sequence[int]
+) -> tuple[dict[int, PhotoCaptureView], dict[int, PhotoFileFacts]]:
+    """The capture view and the file facts of each photo, in one read of ``photos`` by its primary key with
+    ``photo_capture`` left-joined on its own (a photo with no capture row folds as an empty view)."""
     columns = [getattr(PhotoCapture, c) for c in _FOLDED]
     rows = await session.execute(
-        select(PhotoCapture.photo_key, *columns).where(any_of(PhotoCapture.photo_key, keys))
+        select(
+            Photo.photo_key,
+            Photo.source_identifier,
+            Photo.width,
+            Photo.height,
+            PhotoCapture.camera_make,
+            PhotoCapture.camera_model,
+            PhotoCapture.software,
+            *columns,
+        )
+        .select_from(Photo)
+        .outerjoin(PhotoCapture, PhotoCapture.photo_key == Photo.photo_key)
+        .where(any_of(Photo.photo_key, keys))
     )
-    return {r.photo_key: PhotoCaptureView(*(getattr(r, c) for c in _FOLDED)) for r in rows}
+    captures: dict[int, PhotoCaptureView] = {}
+    files: dict[int, PhotoFileFacts] = {}
+    for r in rows:
+        captures[r.photo_key] = PhotoCaptureView(*(getattr(r, c) for c in _FOLDED))
+        files[r.photo_key] = PhotoFileFacts(
+            r.source_identifier, r.width, r.height, r.camera_make, r.camera_model, r.software
+        )
+    return captures, files
 
 
 async def store_photo_states(
@@ -134,14 +159,14 @@ async def store_photo_states(
     if not keys:
         return 0
     await lock_photos(session, keys)
-    captures = await _captures(session, keys)
+    captures, files = await _inputs(session, keys)
     claims = await load_photo_claims(session, keys)
     now = datetime.now(UTC)
     rows = [
         {
             'photo_key': k,
             'project_id': project,
-            **dataclasses.asdict(fold_photo(captures.get(k), claims[k])),
+            **dataclasses.asdict(fold_photo(captures.get(k), claims[k], files.get(k))),
             'updated_at': now,
         }
         for k in keys

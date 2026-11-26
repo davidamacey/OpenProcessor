@@ -34,6 +34,19 @@ class PhotoCaptureView:
 
 
 @dataclass(frozen=True)
+class PhotoFileFacts:
+    """What the metadata utility rule reads (:func:`src.domain.utility_metadata.utility_by_metadata`): the
+    file's name and pixel size (``photos``) and the camera and software it carries (``photo_capture``)."""
+
+    file_name: str | None
+    width: int
+    height: int
+    camera_make: str | None = None
+    camera_model: str | None = None
+    software: str | None = None
+
+
+@dataclass(frozen=True)
 class PhotoStateRow:
     """One photo's ``photo_state`` values; the writer keys it by the photo it folded."""
 
@@ -53,6 +66,8 @@ class PhotoStateRow:
     stack_pick_group: uuid.UUID | None = None
     """The stack (its ``lineage_id``) this photo is the person's chosen top of."""
     revision: int = 0
+    utility_by_metadata: bool = False
+    """The file says it is a screen capture or a scan (kept out of every created output)."""
 
 
 @dataclass(frozen=True)

@@ -193,9 +193,7 @@ def bucket_key(taken_local: dt.datetime | None, granularity: str) -> str:
 async def _own_row(
     session: AsyncSession, built: query.BuiltList, photo_key: int
 ) -> Mapping[str, Any] | None:
-    sql = row_sql(
-        [*built.where, 's.photo_key = :own'], built.sort, 'v', reverse=False, ordered=False
-    )
+    sql = row_sql([*built.where, 's.photo_key = :own'], built.sort, reverse=False, ordered=False)
     found = await session.execute(text(sql), {**built.params, 'own': photo_key})
     row = found.mappings().first()
     return None if row is None else dict(row)
@@ -277,9 +275,7 @@ async def _before(
     for seg, keyset in before_segments(built.sort, values):
         if seg not in built.segments:
             continue
-        sql = row_sql(
-            [*built.where, keyset.sql], built.sort, seg, reverse=True, limit_param='reach'
-        )
+        sql = row_sql([*built.where, keyset.sql], built.sort, reverse=True, limit_param='reach')
         params = {**built.params, **keyset.params, 'reach': reach - len(keys)}
         keys.extend(int(r[0]) for r in (await session.execute(text(sql), params)).all())
         if len(keys) >= reach:

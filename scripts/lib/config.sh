@@ -21,6 +21,8 @@ source "${_CONFIG_SH_DIR}/host_sizing.sh"
 source "${_CONFIG_SH_DIR}/env_generator.sh"
 # shellcheck source=config_models.sh
 source "${_CONFIG_SH_DIR}/config_models.sh"
+# shellcheck source=uint8_config_heal.sh
+source "${_CONFIG_SH_DIR}/uint8_config_heal.sh"
 
 # =============================================================================
 # Configuration
@@ -45,6 +47,13 @@ generate_model_config() {
 
     local config_file="$MODELS_DIR/$model_name/config.pbtxt"
     local backup_file="$MODELS_DIR/$model_name/config.pbtxt.backup"
+
+    # Before the backup below overwrites the exporter's file with the damaged one.
+    case "$model_name" in
+        scrfd_10g_bnkps_uint8|arcface_w600k_r50_uint8|paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8)
+            heal_uint8_engine_config "$MODELS_DIR/$model_name" ;;
+        *) ;;
+    esac
 
     # Backup existing config
     if [[ -f "$config_file" ]]; then

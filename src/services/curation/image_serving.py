@@ -342,6 +342,7 @@ def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> 
 
 
 SOURCE_MISSING = 'source_missing'
+SOURCE_CHANGED = 'source_changed'
 
 
 def source_root_name(root: Path, config: CurationConfig | None = None) -> str:
@@ -388,3 +389,15 @@ def source_missing_detail(
 def source_missing_detail_for(image_path: str) -> dict[str, Any]:
     """:func:`source_missing_detail` for ``image_path`` under the root :func:`resolve_crop_root` picks."""
     return source_missing_detail(resolve_crop_root(image_path), image_path)
+
+
+def source_changed_detail(image_path: str) -> dict[str, Any]:
+    """Typed 409 body for an image whose original is not the file that was ingested."""
+    return {
+        'error': SOURCE_CHANGED,
+        'image_path': image_path,
+        'message': (
+            'the image file changed on disk after it was ingested; '
+            're-scan its source so the photo is read again'
+        ),
+    }

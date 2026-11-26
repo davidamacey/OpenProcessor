@@ -53,6 +53,22 @@ def bound_library(library_record: ProjectRecord) -> Iterator[ProjectRecord]:
 
 
 @pytest.fixture
+def job_registry(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord) -> ProjectRecord:
+    """The registry ``bound_job_project`` reads knows the library, so a handler that binds works and
+    one that does not still meets ``ProjectNotBound`` from the project config it reads."""
+
+    class Registry:
+        async def ensure_fresh(self) -> None:
+            return None
+
+        def get(self, _slug: str) -> ProjectRecord:
+            return library_record
+
+    monkeypatch.setattr('src.services.jobs.bound.get_project_registry', Registry)
+    return library_record
+
+
+@pytest.fixture
 def bound_workspace(workspace_record: ProjectRecord) -> Iterator[ProjectRecord]:
     with bind_project(workspace_record):
         yield workspace_record

@@ -40,7 +40,7 @@ from src.schemas.curation.library_create import (
     RenderStarted,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library import music_tracks, renders, timelines
+from src.services.library import memory_music, music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, featured, from_prompt, job
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
@@ -149,7 +149,7 @@ async def get_suggested_music(session: DbSessionDep, memory_id: str) -> MusicSug
     memory's (else one with no mood) and whose length is closest to the timeline's. The first call of a
     library adds the starter tracks and starts their analysis, so `track` is null until one is analysed.
     404 for a memory the library does not hold."""
-    return await music_tracks.suggested(session, current_project_id(), memory_id)
+    return await memory_music.suggested(session, current_project_id(), memory_id)
 
 
 @router.get('/library/music', response_model=MusicTracks, tags=[MUSIC_TAG], dependencies=LIBRARY)

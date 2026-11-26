@@ -120,6 +120,9 @@ cmd_models_install() {
     fi
     export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS OP_HEALTH_HOST GPU_PROFILE \
         MODEL_SETUP_TRITON_DIGEST TRITON_GPU_ID API_GPU_ID OP_TRT_BUILD_TARGET OP_TRT_WORKSPACE_GB PE_CROP_SIZE
+    # shellcheck source=scripts/lib/uint8_config_heal.sh
+    source "${SCRIPT_DIR}/lib/uint8_config_heal.sh"
+    heal_uint8_engine_configs "$PROJECT_DIR/models"
     dc up -d triton-server
     if model_setup_run_groups "$tiers" "$only"; then
         log_success "model groups done"

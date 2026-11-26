@@ -503,6 +503,31 @@ describe('walking the list', () => {
     expect(c.loadError).toBeNull();
   });
 
+  it('is not settled until the locate call has answered, and is settled when it fails', async () => {
+    let answer: (w: ImageLocate) => void = () => {};
+    const pending = new Promise<ImageLocate>((resolve) => (answer = resolve));
+    api.getImage.mockResolvedValue(served());
+    const c = createEditorController({
+      imageId: 'img-1',
+      locate: vi.fn().mockReturnValue(pending),
+      fetchPage: vi.fn().mockResolvedValue({ items: [] }),
+      navigate: vi.fn(),
+    });
+    await vi.waitFor(() => expect(c.image).not.toBeNull());
+    expect(c.walkSettled).toBe(false);
+    expect(c.layoutSettled).toBe(false);
+    answer(where());
+    await vi.waitFor(() => expect(c.layoutSettled).toBe(true));
+
+    const failed = createEditorController({
+      imageId: 'img-1',
+      locate: vi.fn().mockRejectedValue(new Error('down')),
+      fetchPage: vi.fn(),
+      navigate: vi.fn(),
+    });
+    await vi.waitFor(() => expect(failed.layoutSettled).toBe(true));
+  });
+
   it('shows the served error when the image cannot be read', async () => {
     api.getImage.mockRejectedValue(
       new ApiError(404, '/images/img-1', { detail: 'No such image.' }),
