@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from src.db.repos import ingest_sources as repo
+from src.db.repos import ingest_sources as repo, jobs as jobs_repo
 from src.services.curation.bulk_ingest.runner import ClaimedPath, RetryWait
 from src.services.curation.bulk_ingest.source_queue import failure_row, path_of
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,10 +29,15 @@ class DbLedger:
         session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
         source_id: uuid.UUID,
         job_id: uuid.UUID,
+        *,
+        project_id: uuid.UUID,
+        fencing_token: int,
     ) -> None:
         self._session = session
         self._source = source_id
         self._job = job_id
+        self._project = project_id
+        self._token = fencing_token
 
     async def remaining(self) -> int:
         async with self._session() as session:
@@ -51,15 +56,29 @@ class DbLedger:
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
+        cursor: Mapping[str, Any] | None = None,
     ) -> list[str]:
         failures = [failure_row(key, error, kind, retry_after_s) for key, error, kind in failed]
         async with self._session() as session:
 
             def write(sync: Session) -> list[str]:
                 repo.mark_done(sync, self._source, self._job, list(done))
-                return repo.mark_failed(sync, self._source, self._job, failures)
+                gave_up = repo.mark_failed(sync, self._source, self._job, failures)
+                if cursor is not None:
+                    # the totals are written with the rows they count: a kill between the two
+                    # would otherwise leave settled files out of a resumed run's counts
+                    jobs_repo.checkpoint(sync, self._job, self._token, cursor)
+                return gave_up
 
             return await session.run_sync(write)
+
+    async def stored_unsettled(self, image_ids: Sequence[str], run_tag: str) -> set[str]:
+        async with self._session() as session:
+            return await session.run_sync(
+                lambda sync: repo.stored_by_run_unsettled(
+                    sync, self._source, self._project, run_tag, image_ids
+                )
+            )
 
     async def waiting(self) -> RetryWait | None:
         async with self._session() as session:

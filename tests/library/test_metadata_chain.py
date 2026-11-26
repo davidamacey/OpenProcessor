@@ -167,6 +167,7 @@ def _ctx() -> Any:
         project_id=PROJECT,
         project_slug='memories',
         session=None,
+        fencing_token=1,
     )
 
 

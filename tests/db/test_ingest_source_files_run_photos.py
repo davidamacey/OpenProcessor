@@ -1,0 +1,105 @@
+"""``ingest_sources.stored_by_run_unsettled`` on PostgreSQL (pending the wave run: PostgreSQL 18).
+
+A resumed bulk run answers a file it sent again with ``duplicate`` when the run that died stored the
+photo before it could settle the queue row. The query names those photos: tagged with the run, and
+named by no ``done`` row of the source. It runs only for a run that took over claimed files, once
+per batch, by image id: ``uq_photos_image_id`` and ``ix_ingest_source_files_image``.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import TYPE_CHECKING
+
+import psycopg
+import pytest
+from fixtures.job_rows import insert_row, make_project, project_session
+
+from src.db.repos import ingest_sources as repo
+
+
+if TYPE_CHECKING:
+    from fixtures.postgres import PgDatabase
+
+pytestmark = pytest.mark.db
+
+FILLER = 30_000
+RUN = '01a21510-3cbe-7271-a230-85cc45d8a3f1'
+
+
+def _photo(conn: psycopg.Connection, project: uuid.UUID, image: uuid.UUID, tag: str | None) -> None:
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        'frame, decode_route, source, ingest_run_tag) '
+        "VALUES (%s, %s, decode(repeat('00', 16), 'hex'), %s, 1, 1, 1, 1, 'x', 'bulk', %s)",
+        (project, image, f'k/{image}', tag),
+    )
+
+
+@pytest.fixture
+def world(pg: PgDatabase):
+    """A project with one source, a job, photos (three tagged with the run, one with another run,
+    a filler of untagged ones) and one settled file naming the second of the run's photos."""
+    project = make_project(pg)
+    job = insert_row(pg, project, 'running', kind='bulk_ingest_run', owner='w:1')
+    with project_session(pg.engine('app'), project) as session:
+        source = repo.insert(
+            session,
+            project,
+            name=f's{uuid.uuid4().hex[:8]}',
+            kind='folder',
+            config={'path': '/x'},
+            schedule={},
+        ).id
+        repo.enqueue(session, source, ['f1', 'f2'])
+        repo.claim(session, source, job, 10)
+    ours = [uuid.uuid4() for _ in range(3)]
+    other = uuid.uuid4()
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for image in ours:
+            _photo(conn, project, image, RUN)
+        _photo(conn, project, other, 'another-run')
+        conn.execute(
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+            'height, frame, decode_route, source) SELECT %s, gen_random_uuid(), '
+            "decode(repeat('00', 16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'bulk' "
+            'FROM generate_series(1, %s) g',
+            (project, FILLER),
+        )
+        conn.execute('ANALYZE photos')
+    with project_session(pg.engine('app'), project) as session:
+        repo.mark_done(session, source, job, [('f1', str(ours[1]))])
+    return project, source, ours, other
+
+
+def test_it_names_the_photos_the_run_stored_and_no_row_has_settled(pg, world) -> None:
+    project, source, ours, other = world
+    asked = [str(i) for i in (*ours, other, uuid.uuid4())]
+    with project_session(pg.engine('app'), project) as session:
+        found = repo.stored_by_run_unsettled(session, source, project, RUN, asked)
+    # the second is settled by f1, `other` belongs to another run, the last is no photo
+    assert found == {str(ours[0]), str(ours[2])}
+
+
+def test_it_asks_nothing_for_no_ids(pg, world) -> None:
+    project, source, _, _ = world
+    with project_session(pg.engine('app'), project) as session:
+        assert repo.stored_by_run_unsettled(session, source, project, RUN, []) == set()
+
+
+def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_index(
+    pg, world
+) -> None:
+    project, source, ours, _ = world
+    statement = re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(repo._STORED_BY_RUN))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        plan = '\n'.join(
+            row[0]
+            for row in conn.execute(
+                'EXPLAIN ' + statement,
+                {'project': project, 'source': source, 'run': RUN, 'ids': [str(i) for i in ours]},
+            ).fetchall()
+        )
+    assert 'uq_photos_image_id' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
