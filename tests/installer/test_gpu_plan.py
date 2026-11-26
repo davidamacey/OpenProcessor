@@ -693,4 +693,4 @@ def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -
     rc, kv, _ = plan([(0, gb(24), 0), (1, 49140, 0)], 'core curation')
     assert rc == 0
     assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '0'
-    assert kv['OP_FRAME_ENGINE_REGION_MIB'] == '16'
+    assert kv['OP_FRAME_ENGINE_REGION_MIB'] == '64'
