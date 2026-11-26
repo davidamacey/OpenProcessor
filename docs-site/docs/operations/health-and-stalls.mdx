@@ -56,7 +56,10 @@ Required models default to the YOLO detector, SCRFD, ArcFace, the MobileCLIP
 image and text encoders, and the PE image encoder. OCR is not required (the
 minimal profile skips it). Set `OP_REQUIRED_MODELS` to a comma list to replace
 the default; the installer rewrites it on every run from the tiers it installs, so an
-install without the curation tier is not held not-ready by the PE encoder.
+install without the curation tier is not held not-ready by the PE encoder. The engines
+of the active core encoder (`OP_CORE_ENCODER`) are always required, whatever the list
+says: after a switch to MobileCLIP whose engines are not built, `/ready` answers 503 and
+names the two MobileCLIP models in `services.models.not_ready`.
 
 `make status`, `make models-list`, `./openprocessor status` and
 `./openprocessor health` wrap these for the terminal.

@@ -146,7 +146,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. Curation and the gallery always use PE.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Curation and the gallery always use PE.
 
 Consent variables for unattended runs:
 

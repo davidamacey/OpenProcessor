@@ -164,6 +164,9 @@ def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
     assert 'pe_image_encoder' in payload['services']['models']['detail']
 
 
+_ACTIVE_CORE = ('pe_image_encoder', 'pe_crop_encoder')
+
+
 def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,7 +178,7 @@ def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
         models=(False, 'not READY: a', [{'name': 'a', 'state': 'LOADING', 'reason': ''}]),
     )
     models = client.get('/ready').json()['services']['models']
-    assert models['required'] == 4
+    assert models['required'] == 4 + len(_ACTIVE_CORE)  # the list, plus the core encoder's engines
     assert [m['name'] for m in models['not_ready']] == ['a']
 
 
@@ -311,6 +314,26 @@ def test_ready_accepts_a_uint8_mobileclip_build(
     _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_UINT8')
     _stub_face_counts(monkeypatch)
     assert client.get('/ready').status_code == 200
+
+
+def test_ready_fails_when_the_switched_to_encoders_engines_are_not_in_a_written_list(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The installer writes OP_REQUIRED_MODELS for the encoder chosen at install time; after a
+    switch to mobileclip whose engines are not built, /ready must still say not ready."""
+    from src.config.settings import TritonModelConfig
+
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolov11_small_trt_end2end,pe_image_encoder')
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    _patch_infra_only(monkeypatch)
+    _stub_face_counts(monkeypatch)
+    _triton_index_without_face_models(monkeypatch, core_models=())
+    response = client.get('/ready')
+    assert response.status_code == 503
+    models = response.json()['services']['models']
+    assert models['ok'] is False
+    assert {m['name'] for m in models['not_ready']} == set(_MOBILECLIP_MODELS)
 
 
 def test_service_information_names_the_core_encoder(client: TestClient) -> None:
