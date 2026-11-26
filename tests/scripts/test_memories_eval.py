@@ -305,9 +305,14 @@ def test_too_few_photos_in_memories_exits_3() -> None:
     assert code == 3
 
 
+def _held_by_p9() -> dict[str, Any]:
+    """Three photos of one identity that each hold a face of person p9 (the vote the product needs)."""
+    return {f'f{i}': {'people': [{'person_id': 'p9'}], 'faces': []} for i in range(3)}
+
+
 def test_exclusion_posts_the_person_wire_subject() -> None:
-    api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
-    photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
+    api = Library({}, _held_by_p9())
+    photos = [{'image_id': f'f{i}', 'identity': 'a', 'excluded': True} for i in range(3)]
     persons = mem.exclude(api, photos, 1.0)
     assert persons == {'p9'}
     assert api.posts == [
@@ -396,10 +401,10 @@ def test_the_profile_is_created_when_none_is_saved_and_laid_over_a_saved_one() -
 
 def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(tmp_path: Path) -> None:
     (tmp_path / 'manifest.json').write_text(
-        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True,
-                                'series': 0, 'kind': 'face'}]})
+        json.dumps({'photos': [{'image_id': f'f{i}', 'identity': 'a', 'excluded': True,
+                                'series': 0, 'kind': 'face'} for i in range(3)]})
     )  # fmt: skip
-    api = Library({}, {'f0': {'people': [{'person_id': 'p9'}], 'faces': []}})
+    api = Library({}, _held_by_p9())
     assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
     assert [path for path, _ in api.posts] == [
         '/library/people/grouping/runs',

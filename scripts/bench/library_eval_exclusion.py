@@ -56,6 +56,7 @@ from scripts.bench._eval_api import (
     Api,
     Bar,
     HttpApi,
+    Reader,
     exit_code,
     group_people,
     ingest,
@@ -68,6 +69,7 @@ from scripts.bench._eval_api import (
 )
 from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
+from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
 
 
 MIN_FACE_SIDE_PX = 40  # a face this side or larger counts for the recall bar of clear faces
@@ -88,6 +90,14 @@ EVENT_SIZE = 8  # photos of one identity written into one made-up event
 EVENT_GAP_MINUTES = 3  # minutes between the photos of an event
 EVENT_SPACING_DAYS = 2  # days between events
 FIRST_EVENT = '2019-01-05 10:00:00'
+
+# An identity can become a person only with enough gated faces to leave room for losses (twice the
+# group size) and a linked group of at least the group size; the rest cannot be scored as a person.
+MIN_GATED_FACES = 2 * MIN_PERSON_FACES
+# The person of an identity is the one most of its photos vote for, with at least MIN_PERSON_FACES
+# votes, at least half of the photos that hold a face, and a runner-up under this share of the winner's
+# votes: a near-tie (29 against 27 in the gate data) is a guess, not a person.
+MAX_RUNNER_UP_SHARE = 0.9
 
 EXIT_NO_FIT = 2
 
@@ -188,6 +198,57 @@ def photo_records(path: Path) -> list[dict[str, Any]]:
     return out
 
 
+def identity_eligibility(path: Path) -> dict[str, str | None]:
+    """Per identity of a stored extraction: ``None`` when it can become a person, else why not.
+
+    Eligible means at least ``MIN_GATED_FACES`` main faces through the person gate and a group of at
+    least ``MIN_PERSON_FACES`` of them linked at ``GROUPING_FLOOR`` (connected components, one face
+    per photo, as the product groups)."""
+    z = np.load(path)
+    n = len(z['files'])
+    row, _ = ft.main_face(z['face_img'], z['box'], n)
+    out: dict[str, str | None] = {}
+    for who in sorted({str(x) for x in z['identity']}):
+        gated = []
+        for i in np.flatnonzero(z['identity'] == who):
+            if row[i] < 0:
+                continue
+            box = z['box'][row[i]]
+            side = max((box[2] - box[0]) * z['width'][i], (box[3] - box[1]) * z['height'][i])
+            if passes_gate(float(z['score'][row[i]]), int(side)):
+                gated.append(int(row[i]))
+        if len(gated) < MIN_GATED_FACES:
+            out[who] = 'too_few_gated_faces'
+            continue
+        emb = z['emb'][gated].astype(np.float64)
+        emb /= np.linalg.norm(emb, axis=1, keepdims=True)
+        out[who] = (
+            None
+            if _largest_group(emb @ emb.T >= GROUPING_FLOOR) >= MIN_PERSON_FACES
+            else ('no_linked_group')
+        )
+    return out
+
+
+def _largest_group(linked: np.ndarray) -> int:
+    """Size of the largest connected component of a boolean adjacency matrix."""
+    seen = np.zeros(len(linked), dtype=bool)
+    best = 0
+    for start in range(len(linked)):
+        if seen[start]:
+            continue
+        seen[start] = True
+        stack, size = [start], 0
+        while stack:
+            at = stack.pop()
+            size += 1
+            for nxt in np.flatnonzero(linked[at] & ~seen):
+                seen[nxt] = True
+                stack.append(int(nxt))
+        best = max(best, size)
+    return best
+
+
 def split_identities(identities: list[str], seed: int) -> tuple[list[str], list[str]]:
     """Held-out identities (never in the fit half), then the ones whose person is excluded among them."""
     ids = np.array(sorted(set(identities)))
@@ -218,11 +279,23 @@ def prepare(
     work: Path,
     seed: int,
     writer: Any = write_exif_time,
+    eligibility: dict[str, str | None] | None = None,
 ) -> dict[str, Any]:
-    """Copy the held-out identities' photos into ``work`` with capture times; write ``manifest.json``."""
+    """Copy the held-out identities' photos into ``work`` with capture times; write ``manifest.json``.
+
+    An identity ``eligibility`` marks ineligible is dropped after the seeded cut (the fit half and the
+    cut of the others do not move); the manifest counts the dropped per reason."""
     import shutil
 
     excluded, kept = split_identities([r['identity'] for r in records], seed)
+    reasons = eligibility or {}
+    dropped: dict[str, int] = {}
+    for who in excluded + kept:
+        why = reasons.get(who)
+        if why:
+            dropped[why] = dropped.get(why, 0) + 1
+    excluded = [w for w in excluded if not reasons.get(w)]
+    kept = [w for w in kept if not reasons.get(w)]
     work.mkdir(parents=True, exist_ok=True)
     photos: list[dict[str, Any]] = []
     event_base = 0
@@ -234,7 +307,7 @@ def prepare(
             writer(work / name, taken)
             photos.append({**r, 'file': name, 'excluded': who in excluded})
         event_base += len(mine) // EVENT_SIZE + 1
-    manifest = {'seed': seed, 'photos': photos}
+    manifest = {'seed': seed, 'identities_dropped': dropped, 'photos': photos}
     (work / 'manifest.json').write_text(json.dumps(manifest))
     return manifest
 
@@ -242,13 +315,27 @@ def prepare(
 # ------------------------------------------------------------------ scoring against the API
 
 
-def person_of(api: Api, image_ids: list[str]) -> str | None:
-    """The person most of the identity's photos hold a face of, or ``None``."""
+def person_of(api: Reader, image_ids: list[str]) -> str | None:
+    """The person of the identity's photos, or ``None`` when no person is a clear answer.
+
+    A person needs ``MIN_PERSON_FACES`` votes, half of the photos that hold a face, and a runner-up
+    under ``MAX_RUNNER_UP_SHARE`` of its votes; anything weaker would exclude a bystander."""
     votes: dict[str, int] = {}
+    with_face = 0
     for image_id in image_ids:
-        for person in api.get(f'/library/photos/{image_id}')['people']:
+        found = api.get(f'/library/photos/{image_id}')['people']
+        with_face += bool(found)
+        for person in found:
             votes[person['person_id']] = votes.get(person['person_id'], 0) + 1
-    return max(votes, key=lambda p: votes[p]) if votes else None
+    ranked = sorted(votes.items(), key=lambda kv: kv[1], reverse=True)
+    if not ranked:
+        return None
+    top = ranked[0][1]
+    if top < MIN_PERSON_FACES or 2 * top < with_face:
+        return None
+    if len(ranked) > 1 and ranked[1][1] > MAX_RUNNER_UP_SHARE * top:
+        return None
+    return ranked[0][0]
 
 
 def exclude_identities(
@@ -439,8 +526,22 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if args.prepare:
         if len(args.sets) != 1 or not args.images or not args.work:
             ap.error('--prepare needs one --set, --images and --work')
-        manifest = prepare(photo_records(args.sets[0][1]), args.images, args.work, args.seed)
-        print(json.dumps({'photos': len(manifest['photos'])}))
+        path = args.sets[0][1]
+        manifest = prepare(
+            photo_records(path),
+            args.images,
+            args.work,
+            args.seed,
+            eligibility=identity_eligibility(path),
+        )
+        print(
+            json.dumps(
+                {
+                    'photos': len(manifest['photos']),
+                    'identities_dropped': manifest['identities_dropped'],
+                }
+            )
+        )
         return 0
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
@@ -457,6 +558,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     group_people(client, args.sweep_timeout)
     run = score_body_link if args.body_link else score
     result, code = run(client, manifest['photos'], args.sweep_timeout)  # type: ignore[arg-type]
+    result['identities_dropped'] = manifest.get('identities_dropped', {})
     for row in result['bars']:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '

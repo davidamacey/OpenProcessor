@@ -250,3 +250,108 @@ def test_a_sweep_that_never_finishes_stops_the_run() -> None:
 
     with pytest.raises(SystemExit, match='job did not finish'):
         ea.wait_job(Stuck([]), 'job', 0.01)
+
+
+class VoteApi:
+    """``/library/photos/{id}`` answers the people a scripted photo holds."""
+
+    def __init__(self, held: dict[str, list[str]]) -> None:
+        self.held = held
+
+    def get(self, path: str, **params: Any) -> Any:
+        return {'people': [{'person_id': p} for p in self.held[path.rsplit('/', 1)[1]]]}
+
+
+def _votes(counts: dict[str, int], faceless: int = 0) -> tuple[VoteApi, list[str]]:
+    held: dict[str, list[str]] = {}
+    for person, n in counts.items():
+        for k in range(n):
+            held[f'{person}-{k}'] = [person]
+    for k in range(faceless):
+        held[f'none-{k}'] = []
+    return VoteApi(held), list(held)
+
+
+def test_a_single_vote_for_a_bystander_is_no_person() -> None:
+    api, ids = _votes({'bystander': 1}, faceless=39)
+    assert ev.person_of(api, ids) is None
+
+
+def test_a_near_tie_is_no_person() -> None:
+    api, ids = _votes({'a': 29, 'b': 27})
+    assert ev.person_of(api, ids) is None
+
+
+def test_a_clear_majority_is_the_person() -> None:
+    api, ids = _votes({'a': 20, 'b': 4, 'c': 2}, faceless=14)
+    assert ev.person_of(api, ids) == 'a'
+
+
+def test_a_winner_under_half_of_the_face_photos_is_no_person() -> None:
+    api, ids = _votes(
+        {'a': 5, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1, 'h': 1, 'i': 1, 'j': 1, 'k': 1}
+    )
+    assert ev.person_of(api, ids) is None
+
+
+def _identity_set(path: Path, gated: dict[str, int], scale: float = 0.01) -> None:
+    """One photo per face: ``gated[name]`` 200 px faces at score 1 around one centre, plus one 20 px face."""
+    rng = np.random.default_rng(5)
+    identity, emb, box = [], [], []
+    for name, n in gated.items():
+        centre = rng.normal(size=64)
+        for j in range(n + 1):
+            identity.append(name)
+            emb.append(centre + rng.normal(scale=scale, size=64))
+            side = 0.02 if j == n else 0.2
+            box.append([0.4, 0.4, 0.4 + side, 0.4 + side])
+    m = len(identity)
+    np.savez(
+        path,
+        files=np.array([f'{i}.jpg' for i in range(m)]),
+        identity=np.array(identity),
+        width=np.full(m, 1000, dtype=np.int32),
+        height=np.full(m, 1000, dtype=np.int32),
+        face_img=np.arange(m, dtype=np.int64),
+        box=np.array(box, dtype=np.float32),
+        landmarks=np.zeros((m, 10), dtype=np.float32),
+        score=np.ones(m, dtype=np.float32),
+        quality=np.ones(m, dtype=np.float32),
+        emb=np.array(emb, dtype=np.float32),
+    )
+
+
+def test_eligibility_needs_six_gated_faces_and_a_linked_group(tmp_path: Path) -> None:
+    path = tmp_path / 'set.npz'
+    _identity_set(path, {'many': 8, 'few': 5})
+    assert ev.identity_eligibility(path) == {'few': 'too_few_gated_faces', 'many': None}
+
+
+def test_eligibility_refuses_faces_that_do_not_link(tmp_path: Path) -> None:
+    path = tmp_path / 'set.npz'
+    _identity_set(path, {'scattered': 8}, scale=5.0)
+    assert ev.identity_eligibility(path) == {'scattered': 'no_linked_group'}
+
+
+def test_prepare_drops_an_identity_that_cannot_be_a_person(tmp_path: Path) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    records: list[dict[str, Any]] = []
+    for i in range(10):
+        for j in range(8):
+            name = f'p{i}_{j}.jpg'
+            (images / name).write_bytes(b'x')
+            records.append({'file': name, 'identity': f'id{i}', 'face_side_px': 80.0})
+    held = [w for half in ev.split_identities([r['identity'] for r in records], 0) for w in half]
+    weak = held[0]
+    manifest = ev.prepare(
+        records,
+        images,
+        tmp_path / 'work',
+        0,
+        lambda p, t: None,
+        eligibility={weak: 'too_few_gated_faces'},
+    )
+    assert weak not in {p['identity'] for p in manifest['photos']}
+    assert {p['identity'] for p in manifest['photos']} == set(held) - {weak}
+    assert manifest['identities_dropped'] == {'too_few_gated_faces': 1}
