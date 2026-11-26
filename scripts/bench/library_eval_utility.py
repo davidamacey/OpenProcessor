@@ -19,7 +19,8 @@ Two steps. First a truth file (photo id, class labels, set) for the library proj
 
     python -I scripts/bench/library_eval_utility.py score --api http://127.0.0.1:4703 --project <slug> \
         --truth truth.json --profile now=examples/meanings/default.json \
-        --profile cand=examples/meanings/candidates/utility.json [--seed N] [--out report.json]
+        --profile cand=examples/meanings/candidates/utility.json [--seed N] [--out report.json] \
+        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]]
 
 The cosines are the ones the product serves: every phrase is sent once to ``GET {L}/library/search?q=<phrase>``
 (the library's own text tower against the stored frame vectors; no route serves the stored vectors
@@ -33,6 +34,13 @@ are ignored and counted (``ignored_hits``).
 ``examples/meanings/default.json``) or a candidate file ``{"meanings": {"<name>": {"phrases": [...],
 "flagged": {"<group>": [...]}}}}``. A flagged group is a set of phrases that needs an owner call: the
 profile is measured without it (``NAME``) and with each group added (``NAME+<group>``).
+
+The Open Images "Whiteboard" class is noisy (a room with people and a board behind them). A vision check
+writes ``verified.json``, a JSON list of the ``file`` values (the ``path`` of ``labels.csv``, as in the truth
+file) that really are whiteboard photos; every other photo labelled Whiteboard loses that label. Its other
+labels stay; a photo left with no label is dropped from the evaluation (``--unverified-whiteboards drop``,
+the default) or becomes a negative photo (``negative``, which charges room scenes to the phrases). A file
+that is not a labelled whiteboard of the truth file stops the run. The report's ``whiteboard_truth`` counts them.
 
 Truth file: ``{"schema": "utility-truth/1", "photos": [{"image_id", "file", "set", "classes"}]}``; ``classes``
 are of ``screenshot, document, receipt, whiteboard`` (empty: a negative photo). The report (JSON, schema
@@ -156,6 +164,44 @@ def load_truth(path: Path) -> list[ur.Photo]:
         seen.add(row['image_id'])
         photos.append(ur.Photo(row['image_id'], row['file'], row['set'], frozenset(row['classes'])))
     return photos
+
+
+def load_verified(path: Path) -> set[str]:
+    """The files of a verified-whiteboard file: a JSON list of strings."""
+    doc = json.loads(path.read_text())
+    if not isinstance(doc, list) or not all(isinstance(f, str) for f in doc):
+        raise EvalInputError(f'{path}: expected a JSON list of photo files')
+    return set(doc)
+
+
+def apply_verified_whiteboards(
+    photos: list[ur.Photo], verified: set[str], policy: str
+) -> tuple[list[ur.Photo], dict[str, Any]]:
+    """Drop the Whiteboard label from every labelled whiteboard whose file is not in ``verified``.
+
+    A photo left with no class is removed (``drop``) or kept as a negative (``negative``).
+    """
+    labelled = {p.file for p in photos if 'whiteboard' in p.classes}
+    unknown = sorted(verified - labelled)
+    if unknown:
+        raise EvalInputError(
+            f'verified whiteboards that are not a photo labelled Whiteboard in the truth file: {unknown[:5]}'
+        )
+    kept: list[ur.Photo] = []
+    for p in photos:
+        if 'whiteboard' not in p.classes or p.file in verified:
+            kept.append(p)
+            continue
+        rest = p.classes - {'whiteboard'}
+        if rest or policy == 'negative':
+            kept.append(ur.Photo(p.image_id, p.file, p.set, rest))
+    summary = {
+        'labelled': len(labelled),
+        'verified': len(verified),
+        'unverified': len(labelled) - len(verified),
+        'policy': policy,
+    }
+    return kept, summary
 
 
 # ------------------------------------------------------------------ profiles
@@ -366,6 +412,14 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument('--truth', type=Path, required=True)
     score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
     score.add_argument('--seed', type=int, default=ur.SEED)
+    score.add_argument(
+        '--whiteboard-verified',
+        type=Path,
+        metavar='FILE',
+        help='JSON list of the photo files (labels.csv paths) that are real utility whiteboards; '
+        'the other photos labelled Whiteboard lose that label (see the tool help)',
+    )
+    score.add_argument('--unverified-whiteboards', choices=('drop', 'negative'), default='drop')
     score.add_argument('--out', type=Path)
     return ap
 
@@ -400,12 +454,17 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
                 json.dumps({'photos': len(photos), 'utility': sum(bool(p.classes) for p in photos)})
             )
             return 0
+        photos = load_truth(args.truth)
+        whiteboards = None
+        if args.whiteboard_verified:
+            photos, whiteboards = apply_verified_whiteboards(
+                photos, load_verified(args.whiteboard_verified), args.unverified_whiteboards
+            )
         report = run_score(
-            api or HttpApi(args.api, args.project),
-            load_truth(args.truth),
-            _profiles(args.profile),
-            args.seed,
+            api or HttpApi(args.api, args.project), photos, _profiles(args.profile), args.seed
         )
+        if whiteboards:
+            report['whiteboard_truth'] = whiteboards
     except EvalInputError as exc:
         print(str(exc), file=sys.stderr)
         return 2
