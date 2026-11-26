@@ -257,3 +257,19 @@ def test_failure_lines_show_the_count_and_the_first_reasons() -> None:
     assert len(lines) == 1 + 10 + 1
     assert lines[-1] == '  ... 2 more'
     assert ingest_failure_lines([], 40) == []
+
+
+def test_a_photo_the_library_already_holds_is_taken_with_its_stored_id() -> None:
+    """A re-run on a library that kept its photos answers ``duplicate`` with the stored photo's id:
+    the photo is in the library, so the eval uses that id instead of counting a failure."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = json.loads(request.content)['path'].rsplit('/', 1)[1]
+        if name == 'a.jpg':
+            return httpx.Response(200, json={'status': 'duplicate', 'image_id': 'held-a'})
+        return httpx.Response(200, json={'status': 'duplicate'})
+
+    photos = [{'file': 'a.jpg'}, {'file': 'b.jpg'}]
+    failed = ingest(_api(handler), photos, '/data', 'src')
+    assert photos[0] == {'file': 'a.jpg', 'image_id': 'held-a'}
+    assert [f['reason'] for f in failed] == ['status duplicate']

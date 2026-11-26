@@ -166,7 +166,8 @@ def write_exif_time(path: Path, taken: str) -> None:
 def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> list[dict[str, str]]:
     """Ingest every photo with no ``image_id`` from ``root`` (a path the API can read); sets ``image_id``.
 
-    A photo the API refuses or cannot be reached for does not stop the run: it gets ``ingest_error`` and
+    A ``duplicate`` answer that names a stored photo counts as stored (its id is taken). A photo the
+    API refuses or cannot be reached for does not stop the run: it gets ``ingest_error`` and
     is returned as ``{'file', 'reason'}``; the caller reports the count (``ingest_failure_lines``). A later
     call retries only the photos that still have no ``image_id``.
     """
@@ -181,7 +182,10 @@ def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> li
         except httpx.TransportError as exc:
             reason = f'{type(exc).__name__}: {exc}'
         else:
-            if body.get('status') == 'success':
+            # a duplicate names the photo the library already holds (a re-run on a kept library)
+            if body.get('status') == 'success' or (
+                body.get('status') == 'duplicate' and body.get('image_id')
+            ):
                 p['image_id'] = body['image_id']
                 p.pop('ingest_error', None)
                 continue
