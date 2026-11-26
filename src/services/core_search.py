@@ -247,7 +247,9 @@ async def _detect_objects(image_bytes: bytes) -> dict[str, Any]:
     plan = engine_inference.engine_plan(
         ['detect', 'embed_crops'], detector=await engine_inference.default_detector()
     )
-    eng = await _decode_guard(engine_inference.run(image_bytes, plan))
+    eng = await _decode_guard(
+        engine_inference.run(image_bytes, plan, deadline_s=engine_inference.REQUEST_DEADLINE_S)
+    )
     return engine_inference.detection_result(eng, with_crops=True)
 
 

@@ -296,6 +296,10 @@ async def default_detector() -> wire.DetectorSpec:
 
 # --- the call ----------------------------------------------------------------------------------
 
+#: The engine budget of a request a person waits on (the routes below and the route services that
+#: call :func:`run`); a worker's call keeps :func:`run`'s long default.
+REQUEST_DEADLINE_S = frame_engine.SYNC_DEADLINE_SECONDS
+
 
 async def run(
     photo: Photo,
@@ -303,8 +307,12 @@ async def run(
     boxes: np.ndarray | None = None,
     *,
     pool: AsyncTritonPool | None = None,
+    deadline_s: float = frame_engine.DEADLINE_SECONDS,
 ) -> Engine:
     """One engine call for ``photo`` (the client's bytes, or a file the engine reads by its key).
+
+    ``deadline_s`` is the caller's whole budget for the call: a worker keeps the long default, a
+    route a person waits on passes :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS`.
 
     Raises:
         EngineUnavailableError: the engine is down, or busy past its deadline (the app answers
@@ -326,9 +334,7 @@ async def run(
             raise EngineUnavailableError(exc.detail) from exc
         raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
-        answer = await frame_engine.process(
-            pool, photo, plan, boxes, deadline_s=frame_engine.SYNC_DEADLINE_SECONDS
-        )
+        answer = await frame_engine.process(pool, photo, plan, boxes, deadline_s=deadline_s)
     except frame_engine.EngineCallError as exc:
         logger.warning(
             'frame_engine_call_failed', extra={'overloaded': exc.overloaded, 'code': exc.code}
@@ -546,7 +552,7 @@ async def detect(data: Photo, model_name: str | None = None) -> dict[str, Any]:
     """``/detect``, ``/detect/batch`` and ``POST /models/{name}/test``: the detector alone."""
     model = model_name or TritonModelConfig.YOLO_MODEL
     plan = engine_plan(['detect'], detector=await detector_spec(model))
-    eng = await run(data, plan)
+    eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
     return build_response(detections(eng, model), (eng.height, eng.width), model)
 
 
@@ -564,7 +570,9 @@ async def detect_faces(
 
     branches: list[Branch] = ['faces', 'face_embed'] if embed else ['faces']
     try:
-        eng = await run(data, engine_plan(branches, face_confidence=confidence))
+        eng = await run(
+            data, engine_plan(branches, face_confidence=confidence), deadline_s=REQUEST_DEADLINE_S
+        )
     except ImageRejectedError as exc:
         raise RequestRejectedError(400, 'Failed to decode image') from exc
     result = face_result(eng, embedded=embed)
@@ -599,7 +607,7 @@ async def encode_image(data: Photo, *, use_cache: bool = True) -> np.ndarray:
         cached = cache.get(key)
         if cached is not None:
             return cached
-    eng = await run(data, engine_plan(['embed_frame']))
+    eng = await run(data, engine_plan(['embed_frame']), deadline_s=REQUEST_DEADLINE_S)
     vector = frame_vector(eng)
     if key is not None:
         cache.set(key, vector)
@@ -609,7 +617,9 @@ async def encode_image(data: Photo, *, use_cache: bool = True) -> np.ndarray:
 async def embed_boxes(data: Photo, boxes: Sequence[Sequence[float]]) -> np.ndarray:
     """``/embed/boxes``: one crop vector per normalized box, in order."""
     rows = np.asarray(boxes, np.float64).reshape(-1, 4)
-    eng = await run(data, engine_plan(['embed_crops'], has_boxes=True), rows)
+    eng = await run(
+        data, engine_plan(['embed_crops'], has_boxes=True), rows, deadline_s=REQUEST_DEADLINE_S
+    )
     vectors = crop_vectors(eng)
     if len(vectors) != len(rows):
         raise UpstreamError('frame_engine', 'embed_crops_failed')
@@ -627,7 +637,7 @@ async def extract_text(
     ``error`` result of kind ``input`` (the route's 422), a failed text branch one of kind
     ``inference`` (502); an engine that cannot be reached raises (503)."""
     try:
-        eng = await run(data, engine_plan(['ocr']))
+        eng = await run(data, engine_plan(['ocr']), deadline_s=REQUEST_DEADLINE_S)
         return ocr_result(
             eng,
             filter_by_score=filter_by_score,
@@ -704,7 +714,7 @@ async def core_products(
         face_confidence=face_confidence,
     )
     started = time.perf_counter()
-    eng = await run(photo, plan)
+    eng = await run(photo, plan, deadline_s=REQUEST_DEADLINE_S)
     engine_ms = (time.perf_counter() - started) * 1000
     detection = detection_result(eng, with_crops=crops) if detect else None
     vector = frame_vector(eng) if frame else None
