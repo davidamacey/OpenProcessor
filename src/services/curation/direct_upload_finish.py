@@ -5,28 +5,27 @@ multipart file is checked against the store's own part list and completed; ``hea
 the size and type, which are checked against the limits; the files that pass go to
 :func:`~src.services.curation.object_ingest.ingest_objects` in one call (the front's ``land``
 fetches them from the store's own bucket, hashes them and checks their size again); then every
-incoming object of the upload is deleted. A rejected object is deleted as soon as it is judged.
+incoming object of the upload is deleted, ingested or rejected.
 
 The key of a file is computed here (``incoming/<bound slug>/<upload id>/<index><ext>``), never
 taken from the request. No URL, key or ``ETag`` reaches a log line or an error text: a store
 failure is logged by its type only.
 
 boto3 documentation used: ``list_parts`` (paginator), ``complete_multipart_upload``,
-``abort_multipart_upload``, ``head_object``, ``delete_objects``.
+``abort_multipart_upload``, ``head_object``; the delete is ``S3Store.delete_prefix``.
 """
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from itertools import batched
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from src.clients.s3_client import ObjectGoneError, classify_client_error
-from src.clients.storage.s3 import DELETE_BATCH, s3_client_for
+from src.clients.s3_client import ObjectGoneError, ObjectStoreError, classify_client_error
+from src.clients.storage.s3 import s3_client_for, s3_store
 from src.config import get_curation_config
 from src.config.direct_upload import PART_BYTES, direct_upload_enabled, max_object_bytes
 from src.config.project_context import current_project
@@ -53,9 +52,6 @@ if TYPE_CHECKING:
 
 # The ingest source tag of a photo that came through a direct upload (the upload route's default).
 SOURCE = 'upload'
-# A rejection that leaves an object in the bucket to delete now (the others left none, or the
-# store could not be asked: the hourly sweep clears those).
-_OBJECT_REJECTIONS = frozenset({'too_large', 'bad_type'})
 
 logger = get_logger(__name__)
 
@@ -79,9 +75,7 @@ class _RejectError(Exception):
 @dataclass
 class _Checked:
     landed: list[ObjectRef] = field(default_factory=list)
-    landed_keys: list[str] = field(default_factory=list)
     rejected: list[DirectUploadRejected] = field(default_factory=list)
-    rejected_keys: list[str] = field(default_factory=list)
 
 
 async def finish_direct_upload(
@@ -132,7 +126,7 @@ async def finish_direct_upload(
             source=SOURCE,
             run_id=None,
         )
-    await asyncio.to_thread(_delete_objects, settings, checked.landed_keys)
+    await asyncio.to_thread(_delete_upload, settings, slug, upload_id)
     logger.info(
         'direct_upload_finished',
         files=len(files),
@@ -173,8 +167,6 @@ def _check_files(
             checked.rejected.append(
                 DirectUploadRejected(index=file.index, name=file.name, error=reject.error)
             )
-            if reject.error in _OBJECT_REJECTIONS:
-                checked.rejected_keys.append(key)
             continue
         checked.landed.append(
             ObjectRef(
@@ -185,8 +177,6 @@ def _check_files(
                 int(head['ContentLength']),
             )
         )
-        checked.landed_keys.append(key)
-    _delete_objects(settings, checked.rejected_keys)
     return checked
 
 
@@ -292,20 +282,13 @@ def _check_type(head: dict[str, Any]) -> None:
         raise _RejectError('bad_type')
 
 
-def _delete_objects(settings: S3StoreSettings, keys: Sequence[str]) -> None:
-    """Delete ``keys`` (a key that is gone is not an error: the call is repeatable)."""
-    client = s3_client_for(settings)
-    for batch in batched(keys, DELETE_BATCH):
-        try:
-            result = client.delete_objects(
-                Bucket=settings.bucket,
-                Delete={'Objects': [{'Key': key} for key in batch], 'Quiet': True},
-            )
-        except (ClientError, BotoCoreError) as exc:
-            logger.warning('direct_upload_delete_failed', error=type(exc).__name__)
-            continue
-        if result.get('Errors'):
-            logger.warning('direct_upload_delete_failed', error='per-key', n=len(result['Errors']))
+def _delete_upload(settings: S3StoreSettings, slug: str, upload_id: str) -> None:
+    """Delete every object of the upload, accepted or rejected. A failure is logged by its type
+    and left to the hourly sweep: the photos are ingested by now."""
+    try:
+        s3_store(settings, INCOMING_ROOT).delete_prefix(f'{slug}/{upload_id}')
+    except (ObjectStoreError, OSError, BotoCoreError) as exc:
+        logger.warning('direct_upload_delete_failed', error=type(exc).__name__)
 
 
 def _code(exc: ClientError) -> str:

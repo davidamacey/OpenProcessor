@@ -15,6 +15,7 @@ from botocore.stub import Stubber
 from fastapi.testclient import TestClient
 
 from src.clients.s3_client import make_s3_client
+from src.clients.storage import s3 as s3_module
 from src.core.exceptions import EngineUnavailableError
 from src.routers.curation import direct_upload_finish as route
 from src.routers.curation._common import router
@@ -64,6 +65,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[Stubber]:
         secret_access_key=SECRET,
     )
     monkeypatch.setattr(service, 's3_client_for', lambda _settings: client)
+    monkeypatch.setattr(s3_module, 's3_client_for', lambda _settings: client)
     with Stubber(client) as stubber:
         yield stubber
 
@@ -123,13 +125,27 @@ def _expect_gone(stub: Stubber, index: int) -> None:
 
 
 def _expect_delete(stub: Stubber, *indexes: int) -> None:
+    """The last step of every finish: ``S3Store.delete_prefix`` of the upload's folder lists it,
+    deletes what it holds (the objects of ``indexes``) and asks whether the folder is an object."""
     stub.add_response(
-        'delete_objects',
-        {},
-        {
-            'Bucket': BUCKET,
-            'Delete': {'Objects': [{'Key': _key(i)} for i in indexes], 'Quiet': True},
-        },
+        'list_objects_v2',
+        {'Contents': [{'Key': _key(i)} for i in indexes], 'IsTruncated': False},
+        {'Bucket': BUCKET, 'Prefix': f'incoming/default/{UPLOAD_ID}/'},
+    )
+    if indexes:
+        stub.add_response(
+            'delete_objects',
+            {},
+            {
+                'Bucket': BUCKET,
+                'Delete': {'Objects': [{'Key': _key(i)} for i in indexes], 'Quiet': True},
+            },
+        )
+    stub.add_client_error(
+        'head_object',
+        service_error_code='404',
+        http_status_code=404,
+        expected_params={'Bucket': BUCKET, 'Key': f'incoming/default/{UPLOAD_ID}'},
     )
 
 
@@ -172,6 +188,7 @@ def test_a_multipart_id_the_store_does_not_know_is_not_found(
         http_status_code=404,
         expected_params=_upload(),
     )
+    _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, (1, 'e1')))) == [(0, 'not_found')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -182,6 +199,7 @@ def test_a_part_above_the_signed_size_aborts_the_upload(
 ) -> None:
     _expect_parts(store, (1, 16 * MIB + 1, 'e1'))
     _expect_abort(store)
+    _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, (1, 'e1')))) == [(0, 'bad_parts')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -192,6 +210,7 @@ def test_a_part_list_with_a_gap_aborts_the_upload(
 ) -> None:
     _expect_parts(store, (1, 5 * MIB, 'e1'), (3, 5 * MIB, 'e3'))
     _expect_abort(store)
+    _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, (1, 'e1'), (3, 'e3')))) == [(0, 'bad_parts')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -207,6 +226,7 @@ def test_a_requested_part_the_store_did_not_list_aborts_the_upload(
 ) -> None:
     _expect_parts(store, (1, 5 * MIB, 'e1'))
     _expect_abort(store)
+    _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, *requested))) == [(0, 'bad_parts')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -218,7 +238,7 @@ def test_parts_that_total_more_than_the_object_limit_abort_and_delete(
     monkeypatch.setenv('OP_S3_MAX_OBJECT_MB', '4')
     _expect_parts(store, (1, 3 * MIB, 'e1'), (2, 3 * MIB, 'e2'))
     _expect_abort(store)
-    _expect_delete(store, 0)
+    _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, (1, 'e1'), (2, 'e2')))) == [(0, 'too_large')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -252,6 +272,7 @@ def test_an_index_of_another_upload_is_not_found(
     store: Stubber, ingested: list[list[ObjectRef]]
 ) -> None:
     _expect_gone(store, 7)
+    _expect_delete(store)
     assert _answer(_finish(_post_file(7))) == [(7, 'not_found')]
     store.assert_no_pending_responses()
     assert ingested == []
@@ -290,8 +311,7 @@ def test_a_running_total_above_the_request_limit_rejects_the_file_that_crosses_i
     monkeypatch.setenv('OP_UPLOAD_MAX_BYTES_PER_REQUEST', '1500')
     _expect_head(store, 0, 1000)
     _expect_head(store, 1, 600)
-    _expect_delete(store, 1)
-    _expect_delete(store, 0)
+    _expect_delete(store, 0, 1)
     assert _answer(_finish(_post_file(0), _post_file(1))) == [(1, 'too_large')]
     store.assert_no_pending_responses()
     assert [r.key for r in ingested[0]] == [_key(0)]
@@ -300,6 +320,8 @@ def test_a_running_total_above_the_request_limit_rejects_the_file_that_crosses_i
 def test_an_extension_that_is_not_accepted_is_bad_type_without_a_store_call(
     store: Stubber, ingested: list[list[ObjectRef]]
 ) -> None:
+    """No object is read for the file (the stubbed calls are the clean-up of the folder)."""
+    _expect_delete(store)
     assert _answer(_finish(_post_file(0, 'notes.PDF'), _post_file(1, 'no_extension'))) == [
         (0, 'bad_type'),
         (1, 'bad_type'),
@@ -315,7 +337,9 @@ def test_a_store_error_is_failed(store: Stubber, ingested: list[list[ObjectRef]]
         http_status_code=500,
         expected_params={'Bucket': BUCKET, 'Key': _key(0)},
     )
+    _expect_delete(store)
     assert _answer(_finish(_post_file(0))) == [(0, 'failed')]
+    store.assert_no_pending_responses()
     assert ingested == []
 
 
@@ -372,17 +396,34 @@ def test_a_finish_sent_twice_rejects_every_file_the_second_time(
     _expect_delete(store, 0)
     assert _answer(_finish(_post_file(0))) == []
     _expect_gone(store, 0)
+    _expect_delete(store)
     assert _answer(_finish(_post_file(0))) == [(0, 'not_found')]
     store.assert_no_pending_responses()
     assert len(ingested) == 1, 'the second finish has nothing to ingest, so it makes no call'
+
+
+def test_a_failed_clean_up_does_not_fail_the_finish(
+    store: Stubber, ingested: list[list[ObjectRef]]
+) -> None:
+    """The photos are ingested by then; the hourly sweep removes what is left."""
+    _expect_head(store, 0, 1000)
+    store.add_client_error(
+        'list_objects_v2',
+        service_error_code='InternalError',
+        http_status_code=500,
+        expected_params={'Bucket': BUCKET, 'Prefix': f'incoming/default/{UPLOAD_ID}/'},
+    )
+    assert _answer(_finish(_post_file(0))) == []
+    store.assert_no_pending_responses()
+    assert len(ingested) == 1
 
 
 def test_a_front_that_cannot_answer_keeps_the_objects(
     store: Stubber, monkeypatch: pytest.MonkeyPatch, ingested: list[list[ObjectRef]]
 ) -> None:
     """The error rises (the app answers 503) and the accepted objects stay in the bucket."""
-    deleted: list[dict[str, Any]] = []
-    monkeypatch.setattr(store.client, 'delete_objects', lambda **kw: deleted.append(kw))
+    listed: list[dict[str, Any]] = []
+    monkeypatch.setattr(store.client, 'list_objects_v2', lambda **kw: listed.append(kw))
 
     async def failing(_service: object, _refs: list[ObjectRef], **_kw: Any) -> ObjectIngestOutcome:
         raise EngineUnavailableError('front down')
@@ -392,7 +433,7 @@ def test_a_front_that_cannot_answer_keeps_the_objects(
     with pytest.raises(EngineUnavailableError):
         _finish(_post_file(0))
     store.assert_no_pending_responses()
-    assert deleted == []
+    assert listed == [], 'the folder of the upload is not touched'
 
 
 # --- the request --------------------------------------------------------------------------------
@@ -473,8 +514,7 @@ def test_finish_logs_no_url_key_or_etag(
         http_status_code=500,
         expected_params={'Bucket': BUCKET, 'Key': _key(2)},
     )
-    _expect_delete(store, 1)
-    _expect_delete(store, 0)
+    _expect_delete(store, 0, 1)
     assert _answer(_finish(_post_file(0), _post_file(1), _post_file(2))) == [
         (1, 'too_large'),
         (2, 'failed'),
