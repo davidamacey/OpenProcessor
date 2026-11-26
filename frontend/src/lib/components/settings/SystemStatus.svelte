@@ -1,0 +1,121 @@
+<script lang="ts">
+  /**
+   * The services behind the app and whether each answers, as the API serves them on
+   * `GET {API_PREFIX}/health` (the shell polls it; a healthy API shows nothing in the top bar, so
+   * this is where the whole picture lives). A service the API does not report has no row.
+   */
+  import Button from '$components/ui/Button.svelte';
+  import Card from '$components/ui/Card.svelte';
+  import Chip from '$components/ui/Chip.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import { formatTime } from '$lib/format/time';
+  import { healthStore } from '$stores/health.svelte';
+
+  interface Row {
+    id: string;
+    name: string;
+    up: boolean;
+    /** What the API said about it. */
+    detail: string | null;
+  }
+
+  const health = $derived(healthStore.health);
+  const reachable = $derived(
+    healthStore.error === null && healthStore.lastChecked !== null,
+  );
+  const rows = $derived.by((): Row[] => {
+    if (!health || !reachable) return [];
+    const out: Row[] = [
+      {
+        id: 'api',
+        name: 'API',
+        up: healthStore.ok,
+        detail: healthStore.ok
+          ? health.version
+            ? `Version ${health.version}`
+            : null
+          : 'The API answers that it is down.',
+      },
+    ];
+    if (health.triton) {
+      out.push({
+        id: 'inference',
+        name: 'Inference server',
+        up: health.triton.reachable,
+        detail: health.triton.detail ?? null,
+      });
+    }
+    if (health.vlm) {
+      const vlm = health.vlm;
+      out.push({
+        id: 'vlm',
+        name: 'Labelling model (VLM)',
+        up: vlm.reachable,
+        detail:
+          [vlm.model, vlm.last_error ?? vlm.detail].filter(Boolean).join(': ') || null,
+      });
+    }
+    return out;
+  });
+  let checking = $state(false);
+
+  async function checkAgain(): Promise<void> {
+    checking = true;
+    try {
+      await healthStore.poll();
+    } finally {
+      checking = false;
+    }
+  }
+</script>
+
+<div data-testid="system-status">
+  {#if healthStore.lastChecked === null}
+    <Skeleton block class="h-32 w-full" />
+  {:else if !reachable}
+    <Card data-testid="system-status-unreachable">
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class="text-body font-medium text-fg-1">API</h2>
+          <p class="text-meta text-fg-2">
+            Cannot reach the API at {window.location.host}: {healthStore.error ??
+              'no response'}
+          </p>
+          <p class="text-meta text-fg-3">
+            The other services cannot be checked until the API answers.
+          </p>
+        </div>
+        <Chip tone="danger" icon="triangle-alert">Unreachable</Chip>
+      </div>
+    </Card>
+  {:else}
+    <Card padded={false}>
+      <ul class="divide-y divide-line">
+        {#each rows as row (row.id)}
+          <li
+            class="flex items-center justify-between gap-3 px-4 py-3"
+            data-service={row.id}
+          >
+            <div class="min-w-0">
+              <h2 class="text-body font-medium text-fg-1">{row.name}</h2>
+              {#if row.detail}<p class="text-meta text-fg-2">{row.detail}</p>{/if}
+            </div>
+            {#if row.up}
+              <Chip tone="success" icon="check">Online</Chip>
+            {:else}
+              <Chip tone="danger" icon="triangle-alert">Not reachable</Chip>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </Card>
+  {/if}
+  <div class="mt-3 flex items-center gap-3">
+    <Button icon="refresh-cw" loading={checking} onclick={() => void checkAgain()}
+      >Check again</Button
+    >
+    <span class="text-meta text-fg-3" data-testid="system-status-checked"
+      >Last checked {formatTime(healthStore.lastChecked)}</span
+    >
+  </div>
+</div>
