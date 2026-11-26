@@ -30,6 +30,8 @@ DESKTOP = {'width': 1440, 'height': 900}
 NARROW = {'width': 430, 'height': 900}
 PLACES = f'{LIBRARY_URL}/places'
 TRACK = f'{LIBRARY_URL}/tracks/{TRACK_ID}'
+# A photo opened from the track opens in the track's own list, so the viewer steps along it.
+IN_TRACK = rf'\?context=track%3A{TRACK_ID}$'
 CANVAS = '[data-testid="places-map"] canvas.maplibregl-canvas'
 AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
 
@@ -313,7 +315,7 @@ def test_a_photo_pin_opens_the_photo_in_the_viewer(stub, page, app_url):
     expect(pins.first).to_have_attribute('aria-label', re.compile(r'Open the photo taken at'))
     _viewer_reads_fail(stub)
     pins.first.click()
-    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/along-1$'))
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/along-1{IN_TRACK}'))
 
 
 def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url):
@@ -322,7 +324,7 @@ def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url
     expect(links).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     _viewer_reads_fail(stub)
     links.nth(2).click()
-    expect(page).to_have_url(re.compile(r'/photo/along-4$'))
+    expect(page).to_have_url(re.compile(rf'/photo/along-4{IN_TRACK}'))
 
 
 def test_a_track_with_no_photos_or_points_is_an_empty_state_with_a_way_back(stub, page, app_url):
@@ -462,7 +464,7 @@ def test_escape_in_the_viewer_returns_focus_to_the_pin_it_opened_from(stub, page
     image_id = pins.first.get_attribute('data-image-id')
     _viewer_reads_fail(stub)
     pins.first.click()
-    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}$'))
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}{IN_TRACK}'))
     page.keyboard.press('Escape')
     expect(page).to_have_url(re.compile(r'/tracks/'))
     _focus_is_on(page, 'track-pin', image_id)
@@ -476,7 +478,7 @@ def test_escape_in_the_viewer_returns_focus_to_the_link_it_opened_from(stub, pag
     _viewer_reads_fail(stub)
     links.first.focus()
     links.first.press('Enter')
-    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}$'))
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}{IN_TRACK}'))
     page.keyboard.press('Escape')
     expect(page).to_have_url(re.compile(r'/tracks/'))
     _focus_is_on(page, 'photo-along', image_id)
