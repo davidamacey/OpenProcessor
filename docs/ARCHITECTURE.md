@@ -114,12 +114,15 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `vlm` | `vlm` | 4612 | Local vLLM serving one catalog model |
 | `cropwright` | `cropwright` | 5184 (`OP_CROPWRIGHT_PORT`) | The Cropwright web UI (nginx serving `frontend/`); proxies the API, and with `OP_GATEWAY_SUBPATHS=true` the monitoring UIs, so that one port is the only one published beyond loopback |
 | Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 (Flower) | Opt in only |
+| `s3-local`, `s3-local-init`, `s3-local-setup` | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: a local S3 server (Silo, a maintained MinIO fork) holding the bucket `openprocessor`; the one-shot services fix the volume owner and make the bucket, a user limited to it, the `incoming/` lifecycle rule and the browser CORS rule |
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
 Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
 file), `openprocessor-state` (training runs and other state files), `openprocessor-store` (uploaded
 originals, with the landing folder `landing/` inside it; read-write in the front and the engine,
-read-only in Python). Per-project exports and bake-off data
+read-only in Python). With `OP_STORAGE_URL=s3://<bucket>` (a cloud bucket, or the `s3local` server) the same
+files live in the bucket instead, chosen once at install and never switched; see
+[Storage and sizing](../docs-site/docs/operations/storage.mdx#where-the-product-keeps-its-own-files). Per-project exports and bake-off data
 live under `./data/projects/<slug>/`. Container names are
 `<project>-<service>-<n>`; no service sets `container_name`.
 

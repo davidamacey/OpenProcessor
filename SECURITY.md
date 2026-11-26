@@ -271,6 +271,17 @@ strips it. The Map page's basemap is drawn by the browser from `OP_MAP_TILE_URL`
 (OpenStreetMap by default), so each tile request tells that server which area is
 on screen; a self-hosted tile server keeps locations on your network.
 
+## The product's own files in a bucket
+
+With `--storage bucket` or `--storage local-s3` the product's own files (kept originals, thumbnails, crops,
+exports) sit in a private bucket. The API has no login, so it reads them itself and serves them: there are no
+presigned read URLs for them. `POST /ingest/objects/presign` still gives a read URL for an object in your own
+source buckets, as before. With `OP_UPLOAD_DIRECT=true` a direct upload URL lets the holder write one object
+under `incoming/` for 15 minutes; nothing else. The bucket keys are files under `secrets/storage_s3/` (mode
+600), never in `.env` or on a command line; back them up like the rest of `secrets/`. A plain `http://`
+endpoint carries the photos unencrypted, so the installer asks for consent. Keep the bucket private and
+unversioned.
+
 ## Control plane: PostgreSQL, Valkey and Flower
 
 PostgreSQL and Valkey publish no port and sit on the internal compose network only; both require

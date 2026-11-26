@@ -200,11 +200,15 @@ Every flag also has an environment variable (the flag wins).
 | `--vlm-model-id ID` | `OP_VLM_CATALOG_ID` | choose a VLM catalog entry explicitly |
 | `--bind ADDR` | `OP_BIND_ADDRESS` | publish address for the API and backend ports (default `127.0.0.1`); see [Network access](#network-access) |
 | `--local-only` | | keep Cropwright on `127.0.0.1` too |
-| `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+12` |
+| `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache` and `./pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
+| `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
+| `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
+| `--storage-endpoint URL` | `OP_STORAGE_S3_ENDPOINT` | the S3 server address when the bucket is not AWS; a plain `http://` one needs your consent (type `http`, or `OP_ALLOW_HTTP_STORAGE=1` unattended) |
+| `--storage-access-key-id-file PATH`, `--storage-secret-key-file PATH` | | the bucket's keys as mode-600 files, both or neither (neither: an instance role); stored under `secrets/storage_s3/`, never in `.env` or argv |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
@@ -239,6 +243,29 @@ Other variables: `OP_GH_REPO` (the GitHub `org/repo` to install from),
 `OP_ARTIFACT_BASE_URL` / `OP_RAW_BASE_URL` (https mirrors), `OP_DOCS_URL`,
 `OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600). The header of
 `setup-openprocessor.sh` lists them all.
+
+### Where the product keeps its own files
+
+The uploaded photos and everything the product makes from them (thumbnails, crops, exports, training
+files, prepared video) live in local folders by default. Choose once, at install, to keep them in a
+cloud bucket instead, or in the local S3 server of the compose profile `s3local`:
+
+```bash
+# a cloud bucket (the keys are files, mode 600; leave both out to use the machine's role)
+./setup-openprocessor.sh --storage bucket --storage-url s3://my-photos \
+  --storage-access-key-id-file ./key_id --storage-secret-key-file ./secret_key
+# an S3 server that is not AWS
+./setup-openprocessor.sh --storage bucket --storage-url s3://my-photos --storage-endpoint https://s3.example.org
+# the local S3 server: a bucket "openprocessor" on this host, random keys
+./setup-openprocessor.sh --storage local-s3
+```
+
+`./openprocessor config show` starts with one `storage:` line. The storage of an installed product cannot
+be switched: export your datasets, install fresh, import them. The bucket must be private and never
+versioned, needs a lifecycle rule for `incoming/` and for unfinished multipart uploads, and, only for
+direct upload, a CORS rule with the origin of your frontend, the methods `POST` and `PUT` and
+`ExposeHeaders: ETag`. The bucket layout, what never moves and the rules are on
+[Storage and sizing](docs-site/docs/operations/storage.mdx#where-the-product-keeps-its-own-files).
 
 ### Network access
 

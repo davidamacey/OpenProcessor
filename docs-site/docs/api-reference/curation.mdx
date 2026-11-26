@@ -94,8 +94,10 @@ already-labeled dataset, use [Dataset import](#dataset-import).
 | POST | `/ingest/upload` | Multipart upload of `images`; the Rust front lands the bytes and keeps each photo in the store under its content hash; optional `run_id` |
 | POST | `/ingest/objects` | Ingest objects held in an S3-compatible store by reference; the API fetches the bytes. Readable buckets and prefixes are `OP_S3_ALLOWED` (empty means off) |
 | POST | `/ingest/objects/presign` | A time-limited URL of the original behind a stored object reference (inside `OP_S3_ALLOWED`); the API never proxies the bytes |
+| POST | `/uploads/direct` | Sign a direct upload of `files` to the bucket: a POST form up to 64 MiB, else one `PUT` URL per 16 MiB part; all expire after 15 minutes. `409 direct_upload_off` unless `OP_UPLOAD_DIRECT` is on and the store is a bucket |
+| POST | `/uploads/direct/{upload_id}/finish` | Complete the multipart files, check each object's size and type, ingest the ones that pass and delete the upload's `incoming/` objects; a failed file is listed in `rejected` with its reason |
 | POST | `/ingest/path_lookup` | Which image paths (or upload identifiers) are already indexed |
-| GET | `/ingest/config` | Served upload/batch limits and drain-poll parameters |
+| GET | `/ingest/config` | Served upload/batch limits and drain-poll parameters; `upload.direct` is `true` when the browser may send photos straight to the bucket |
 | GET | `/ingest/status` | Totals by source and day (optionally `?run_id=`) |
 | GET | `/ingest/region_drain` | Pending region work, a stability verdict (`drained`), per-dependency health and a `stall_reason` |
 
