@@ -2,10 +2,11 @@
 
 A text query is ranked against every photo of the library, so the nearest photos always exist even
 when nothing matches ("dog" in a library with no dog). A model's floor is a measured cosine; a hit
-below it is dropped. Two numbers per model, from research run R8 (its per-word measurement of the
-lowest cosine at which a scene word keeps a precision of at least 0.90), files
-``research/R8/arm_a_pe_core_l14_336.json`` and ``arm_a_mobileclip2_s2.json``, key ``thresholds``,
-words with a value only (57 and 55 words):
+below it is dropped. Two numbers per model, from per-word measurements of the
+lowest cosine at which a scene word keeps a precision of at least 0.90, key ``thresholds``, words with a
+value only: PE-Core from run R8 (``research/R8/arm_a_pe_core_l14_336.json``, 57 words) and MobileCLIP2-S2
+version 2 from lane P5's measurement M1 through the product API (``research/P5/arm_b_mobileclip2_s2_bench.json``,
+55 words, 26 Nov 2026; version 1 is retired and has no floor):
 
 * the search floor is the lowest threshold of the model (typed words, used by the library search);
 * the phrase floor is the 75th percentile of the model's thresholds, linear interpolation (a phrase
@@ -29,7 +30,7 @@ class Floors(NamedTuple):
 
 FLOORS: Final[dict[str, Floors]] = {
     'pe_core_l14_336@1': Floors(search=0.1210, phrase=0.1795),
-    'mobileclip2_s2@1': Floors(search=0.1453, phrase=0.2427),
+    'mobileclip2_s2@2': Floors(search=0.1452, phrase=0.2447),
 }
 
 

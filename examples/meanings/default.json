@@ -17,7 +17,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.20213092863559723, "group": 0.20213092863559723},
-        "mobileclip2_s2@1": {"photo": 0.2415863424539566, "group": 0.2415863424539566}
+        "mobileclip2_s2@2": {"photo": 0.2416216880083084, "group": 0.2416216880083084}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -77,7 +77,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.16023114323616028, "group": 0.16023114323616028},
-        "mobileclip2_s2@1": {"photo": 0.23585215210914612, "group": 0.23585215210914612}
+        "mobileclip2_s2@2": {"photo": 0.23546911776065826, "group": 0.23546911776065826}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -95,7 +95,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1954215168952942, "group": 0.1954215168952942},
-        "mobileclip2_s2@1": {"photo": 0.2689524292945862, "group": 0.2689524292945862}
+        "mobileclip2_s2@2": {"photo": 0.26871615648269653, "group": 0.26871615648269653}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -113,7 +113,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.20116311311721802, "group": 0.20116311311721802},
-        "mobileclip2_s2@1": {"photo": 0.2610306739807129, "group": 0.2610306739807129}
+        "mobileclip2_s2@2": {"photo": 0.2612541913986206, "group": 0.2612541913986206}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -200,7 +200,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.14475689828395844, "group": 0.14475689828395844},
-        "mobileclip2_s2@1": {"photo": 0.23038235306739807, "group": 0.23038235306739807}
+        "mobileclip2_s2@2": {"photo": 0.23012369871139526, "group": 0.23012369871139526}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -218,7 +218,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1698397994041443, "group": 0.1698397994041443},
-        "mobileclip2_s2@1": {"photo": 0.2145383656024933, "group": 0.2145383656024933}
+        "mobileclip2_s2@2": {"photo": 0.21423077583312988, "group": 0.21423077583312988}
       },
       "mode": "group",
       "min_share": 0.5,
@@ -291,8 +291,7 @@
         "people skiing or snowboarding on a snowy slope"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.14},
-        "mobileclip2_s2@1": {"photo": 0.1585278958082199}
+        "pe_core_l14_336@1": {"photo": 0.14}
       },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
@@ -308,8 +307,7 @@
         "the sun setting behind silhouettes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.2},
-        "mobileclip2_s2@1": {"photo": 0.19032210111618042}
+        "pe_core_l14_336@1": {"photo": 0.2}
       },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "warm",
@@ -339,7 +337,7 @@
       ],
       "thresholds": {
         "pe_core_l14_336@1": {"photo": 0.1797822117805481},
-        "mobileclip2_s2@1": {"photo": 0.24816271662712097}
+        "mobileclip2_s2@2": {"photo": 0.24775052070617676}
       },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
@@ -355,8 +353,7 @@
         "green trees and sunlight between the trunks"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.2},
-        "mobileclip2_s2@1": {"photo": 0.18608064949512482}
+        "pe_core_l14_336@1": {"photo": 0.2}
       },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
