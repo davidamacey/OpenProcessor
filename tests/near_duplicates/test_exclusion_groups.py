@@ -40,11 +40,13 @@ async def _groups(project: uuid.UUID) -> list[tuple[str, int]]:
 
 
 async def _library(pg, project: uuid.UUID) -> Library:
-    """Groups ``big`` (a1, a2, a3) and ``small`` (b1, b2) and a single s1 in a built run; every photo
-    has its ``photo_state`` row, a1 and b1 dated 2019-06-01."""
+    """Groups ``big`` (a1, a2, a3) and ``small`` (b1, b2) and a single s1 in a built run, in a library
+    (a workspace has no exclusion rules, so its groups are not filtered by them); every photo has its
+    ``photo_state`` row, a1 and b1 dated 2019-06-01."""
     lib = await seed_images(pg, project, {'big': ['a1', 'a2', 'a3'], 'small': ['b1', 'b2']}, ['s1'])
     await full_build(await make_env(pg, lib))
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
         # the seed writes photos only; a library photo has its photo_state row
         conn.execute(
             'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
