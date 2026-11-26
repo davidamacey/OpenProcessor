@@ -125,6 +125,23 @@ def test_a_render_asks_no_path_for_the_bucket_fetches_the_crops_and_keeps_its_fi
     assert files_under(bucketed.scratch) == []
 
 
+def test_a_bucket_that_cannot_give_a_crop_fails_the_render_as_store_unavailable(
+    bucketed: Bucketed,
+) -> None:
+    from botocore.exceptions import ClientError
+
+    from src.domain.job_failure import JobFailedError
+
+    bucketed.client.fail_download = ClientError(
+        {'Error': {'Code': '503'}, 'ResponseMetadata': {'HTTPStatusCode': 503}}, 'GetObject'
+    )
+    with pytest.raises(JobFailedError) as caught:
+        asyncio.run(render_job.run(base._ctx(bucketed.world)))  # the shared test context
+    assert caught.value.code == 'store_unavailable'
+    assert bucketed.world.failed
+    assert files_under(bucketed.scratch) == []
+
+
 def test_the_fetched_crops_are_removed_when_the_render_fails(bucketed: Bucketed) -> None:
     from src.domain.job_failure import JobFailedError
     from src.services.library.video import ffmpeg

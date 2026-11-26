@@ -40,7 +40,7 @@ from src.domain.job_failure import JobFailedError
 from src.domain.memory_timeline import Timeline, drop_shots
 from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto, DerivedRenderError
-from src.services.library.job_scratch import in_bucket, scratch_folder
+from src.services.library.job_scratch import STORE_ERRORS, in_bucket, scratch_folder
 from src.services.library.memories.eligibility import EligibilityError, eligibility
 from src.services.library.render import assemble
 from src.services.library.render.crops import CropFetch, ShotWant, shot_box, shot_files
@@ -80,6 +80,7 @@ SENTENCES: Final = {
     'timeout': 'rendering took too long',
     'encoder_unavailable': 'the render service has no working video encoder',
     'cancelled': 'the render was cancelled',
+    'store_unavailable': 'the file store could not be reached to read the pictures of this slideshow',
 }
 
 
@@ -295,6 +296,8 @@ async def _render(
             raise _failure('engine_busy') from None
         except (DerivedRenderError, FileNotFoundError):
             raise _failure('photo_unreadable') from None
+        except STORE_ERRORS:
+            raise _failure('store_unavailable') from None
         # FFmpeg reads the fetched copies until the encode ends
         output, graph, used = await _draw_and_encode(
             ctx, store, timeline, photos, files, music_path, part_key, encoder

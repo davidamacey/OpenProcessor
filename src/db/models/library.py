@@ -42,7 +42,7 @@ PLAYABLE_MODES = ('remux', 'transcode')
 PLAYABLE_STATES = ('preparing', 'ready', 'failed')
 PLAYABLE_FAILURES = (
     'source_unreadable', 'unsupported_input', 'out_of_space', 'timeout', 'encoder_unavailable',
-    'cancelled', 'job_lost',
+    'cancelled', 'job_lost', 'store_unavailable',
 )  # fmt: skip
 
 

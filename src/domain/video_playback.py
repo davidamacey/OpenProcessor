@@ -140,6 +140,7 @@ _FAILURES: Final[dict[str, str]] = {
     'encoder_unavailable': "The server's video encoder is not available right now.",
     'cancelled': 'Preparing this video was cancelled.',
     'job_lost': 'Preparing this video was interrupted. Try again.',
+    'store_unavailable': 'The file store could not be reached to prepare this video. Try again.',
 }
 
 

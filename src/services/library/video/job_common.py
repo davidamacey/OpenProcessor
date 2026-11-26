@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import errno
+import logging
 import os
 import posixpath
 import time
@@ -21,7 +22,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from src.clients.s3_client import ObjectStoreError
 from src.clients.storage.roots import RootNotConfiguredError
 from src.clients.storage.scratch import remove_inside
 from src.db.repos import video_playables as repo
@@ -29,7 +29,7 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.services.jobs.bound import bound_job_project
-from src.services.library.job_scratch import require_room, scratch_folder
+from src.services.library.job_scratch import STORE_ERRORS, require_room, scratch_folder
 from src.services.library.video import ffmpeg
 
 
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 
     from src.clients.storage.base import BlobStat
     from src.tasks.runtime.context import JobContext
+
+logger = logging.getLogger(__name__)
 
 PROGRESS_EVERY_S: Final = 5.0
 _PROGRESS_WRITE_WAIT_S: Final = 10.0
@@ -50,6 +52,7 @@ SENTENCES: Final = {
     'timeout': 'preparing the video took too long',
     'encoder_unavailable': 'the media service cannot convert video here',
     'cancelled': 'preparing the video was cancelled',
+    'store_unavailable': 'the file store could not be reached to prepare the video',
 }
 
 
@@ -146,7 +149,14 @@ async def finish(
     nothing else knows it.
     """
     if reason is not None:
-        await asyncio.to_thread(store.delete_prefix, folder)
+        try:
+            await asyncio.to_thread(store.delete_prefix, folder)
+        except STORE_ERRORS as exc:
+            # a store that is down cannot be cleaned now; the row must still say why it failed, and the
+            # next attempt's supersede removes this folder
+            logger.warning(
+                'video_folder_not_removed folder=%s error=%s', folder, type(exc).__name__
+            )
     stored = True
     async with ctx.session() as session:
         if reason is None:
@@ -206,7 +216,7 @@ async def source_file(store: Store, playable: repo.JobPlayable) -> AsyncIterator
     async with scratch_folder('video-source') as folder:
         try:
             src = await asyncio.to_thread(_fetch_source, store, playable.path, folder)
-        except (ObjectStoreError, FileNotFoundError):
+        except FileNotFoundError:
             raise failure('source_unreadable') from None
         yield src
 
@@ -253,6 +263,10 @@ async def execute(
         reason = 'out_of_space' if exc.errno == errno.ENOSPC else 'source_unreadable'
         await finish(ctx, playable.playable_key, store, folder, reason)
         raise failure(reason) from None
+    except STORE_ERRORS as exc:
+        logger.warning('video_store_unavailable job_id=%s error=%s', ctx.job_id, type(exc).__name__)
+        await finish(ctx, playable.playable_key, store, folder, 'store_unavailable')
+        raise failure('store_unavailable') from None
     await finish(ctx, playable.playable_key, store, folder, None, **outcome)
     return outcome
 

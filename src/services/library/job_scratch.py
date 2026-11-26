@@ -15,6 +15,10 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final
 
+from boto3.exceptions import Boto3Error
+from botocore.exceptions import BotoCoreError, ClientError
+
+from src.clients.s3_client import ObjectStoreError
 from src.clients.storage.scratch import remove_inside
 from src.config.storage import scratch_root, store_is_bucket
 from src.domain.storage_keys import STORE_ROOT, parse_key
@@ -26,6 +30,10 @@ if TYPE_CHECKING:
 
 #: A fetched original needs this many times its size free: the copy and ffmpeg's working files.
 ROOM_FACTOR: Final = 1.2
+#: What a bucket store raises when it cannot be reached or refuses a transfer: the classified object
+#: errors, botocore's client and connection errors, and boto3's failed managed upload. A job that meets
+#: one ends with the closed reason ``store_unavailable``.
+STORE_ERRORS: Final = (ObjectStoreError, ClientError, BotoCoreError, Boto3Error)
 
 
 def in_bucket(key: str) -> bool:

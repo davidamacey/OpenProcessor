@@ -49,17 +49,23 @@ class FakeBucketClient:
         self.objects: dict[str, bytes] = {}
         self.log: list[str] = []
         self.downloads: list[str] = []
+        self.fail_upload: Exception | None = None
+        self.fail_download: Exception | None = None
 
     def put(self, key: str, data: bytes) -> None:
         """Seed an object (not logged)."""
         self.objects[key] = data
 
     def upload_file(self, filename: str, bucket: str, key: str, **_: Any) -> None:
+        if self.fail_upload is not None:
+            raise self.fail_upload
         self.objects[key] = Path(filename).read_bytes()
         self.log.append(key)
 
     def download_file(self, bucket: str, key: str, filename: str, **_: Any) -> None:
         self.downloads.append(key)
+        if self.fail_download is not None:
+            raise self.fail_download
         if key not in self.objects:
             raise _gone('HeadObject')
         Path(filename).write_bytes(self.objects[key])

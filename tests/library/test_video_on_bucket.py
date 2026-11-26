@@ -13,10 +13,12 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from _fake_bucket import FakeBucketClient, bucket_store, files_under
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import ClientError
 
 from src.db.repos import video_playables as repo
 from src.domain import video_keys
@@ -46,6 +48,8 @@ class Ctx:
     """The parts of ``JobContext`` the two jobs use outside the database."""
 
     job_id = uuid.UUID(int=1)
+    project_id = uuid.UUID(int=2)
+    params: ClassVar[dict[str, str]] = {'video_id': str(VIDEO_ID)}
 
     def cancelled(self) -> bool:
         return False
@@ -323,3 +327,104 @@ def test_the_progress_rows_count_only_what_a_player_can_get(
     with pytest.raises(FileNotFoundError, match='seg_00001'):
         publisher.publish(final=True)
     assert len(client.log) == 3
+
+
+# --- a store outage ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def row(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The row the job prepares; ``failed`` records the reason ``set_failed`` stores."""
+    state: dict[str, Any] = {'failed': [], 'ready': []}
+
+    async def get_for_job(*_a: Any) -> repo.JobPlayable:
+        return playable()
+
+    async def set_failed(_session: Any, _key: int, reason: str) -> None:
+        state['failed'].append(reason)
+
+    async def set_ready(_session: Any, _key: int, ready_s: float, size: int) -> bool:
+        state['ready'].append((ready_s, size))
+        return True
+
+    monkeypatch.setattr(job_common.repo, 'get_for_job', get_for_job)
+    monkeypatch.setattr(job_common.repo, 'set_failed', set_failed)
+    monkeypatch.setattr(job_common.repo, 'set_ready', set_ready)
+    return state
+
+
+def job_ctx() -> Any:
+    """The job context the shell reads: ``Ctx`` is the part of ``JobContext`` it uses."""
+    return Ctx()
+
+
+def wrote_mp4(argv: list[str], **_: Any) -> ffmpeg.RunResult:
+    Path(argv[-1]).write_bytes(MP4)
+    return OK
+
+
+UPLOAD_FAILS = S3UploadFailedError('Failed to upload: connection reset')
+DOWNLOAD_FAILS = ClientError(
+    {'Error': {'Code': '503'}, 'ResponseMetadata': {'HTTPStatusCode': 503}}, 'GetObject'
+)
+
+
+@pytest.mark.parametrize('failing', ['upload', 'download'])
+def test_a_remux_the_bucket_cannot_take_or_give_ends_as_store_unavailable_and_leaves_no_file(
+    bucket: tuple[RootedStore, FakeBucketClient],
+    scratch: Path,
+    row: dict[str, Any],
+    failing: str,
+) -> None:
+    store, client = bucket
+    if failing == 'upload':
+        client.fail_upload = UPLOAD_FAILS
+    else:
+        client.fail_download = DOWNLOAD_FAILS
+    with pytest.raises(JobFailedError) as caught:
+        asyncio.run(
+            remux.execute(job_ctx(), project_key=PROJECT_KEY, store=store, run_ffmpeg=wrote_mp4)
+        )
+    assert caught.value.code == 'store_unavailable'
+    assert row['failed'] == ['store_unavailable']
+    assert row['ready'] == []
+    assert files_under(scratch) == []
+
+
+def test_an_hls_upload_that_fails_ends_as_store_unavailable_and_leaves_no_file(
+    bucket: tuple[RootedStore, FakeBucketClient], scratch: Path, row: dict[str, Any]
+) -> None:
+    store, client = bucket
+    client.fail_upload = UPLOAD_FAILS
+    with pytest.raises(JobFailedError) as caught:
+        asyncio.run(
+            transcode.execute(
+                job_ctx(),
+                project_key=PROJECT_KEY,
+                store=store,
+                run_ffmpeg=Hls(client),
+                nvdec=False,
+            )
+        )
+    assert caught.value.code == 'store_unavailable'
+    assert row['failed'] == ['store_unavailable']
+    assert files_under(scratch) == []
+
+
+def test_a_store_that_is_down_does_not_keep_the_row_from_failing(
+    bucket: tuple[RootedStore, FakeBucketClient],
+    row: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, client = bucket
+    client.fail_upload = UPLOAD_FAILS
+
+    def delete_prefix(_prefix: str) -> int:
+        raise DOWNLOAD_FAILS
+
+    monkeypatch.setattr(store, 'delete_prefix', delete_prefix)
+    with pytest.raises(JobFailedError):
+        asyncio.run(
+            remux.execute(job_ctx(), project_key=PROJECT_KEY, store=store, run_ffmpeg=wrote_mp4)
+        )
+    assert row['failed'] == ['store_unavailable']
