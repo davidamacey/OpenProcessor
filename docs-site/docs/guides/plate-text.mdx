@@ -1,0 +1,42 @@
+---
+sidebar_position: 24
+title: Plate text
+---
+
+# Plate text
+
+A project can read **text on an object**, such as a registration plate on a vehicle or a serial number,
+and let you search and group by it. It is private by default and can be turned off.
+
+**Needs** the project tiers (`curation`) and a profile with OCR: the `minimal` GPU profile has no OCR,
+so plate text is not available there (see
+[Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+
+## What you can do, in order
+
+1. **Mark the regions.** In the project's region profile, set `identity_text` on the object that
+   carries the text (for example the vehicle). The project's detector then reads the text.
+2. **Choose the privacy mode.** Two modes:
+   - `off`: nothing is read, stored, shown, searched or exported. This is the default for a project with
+     no setting.
+   - `raw`: the text is stored and searchable.
+
+   A project gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`.
+3. **Browse by text.** The text screen (`/p/<project>/identity_text`) lists one group per text with
+   its confidence tier; open a group to see the photos. Search finds an exact text, or part of one
+   (three characters or more).
+4. **Correct a reading.** Type the right text; a typed reading is final and is never out-voted.
+5. **Vote.** Photos of one vehicle taken close together agree on one reading. Re-read or re-vote
+   after you change a profile.
+6. **Remove it all.** Set the project to `off`, then purge:
+
+   ```bash
+   ./openprocessor identity-text purge --project <slug> --dry-run   # count what is stored
+   ./openprocessor identity-text purge --project <slug> --yes
+   ```
+
+## Good to know
+
+- Logs, job rows and events never carry the text. Exports and send to project never include it.
+- Plate text is a workspace-project feature, not a library one.
+- Developer view: [Plate text, for developers](../developer-guide/plate-text-dev.mdx).
