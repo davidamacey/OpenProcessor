@@ -35,6 +35,15 @@ class ActiveProfile:
     body: NearDupProfileBody
 
 
+async def has_active_profile(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the project has a usable active profile (a job that needs one is not started without)."""
+    try:
+        await active_profile(session, project_id)
+    except NoActiveProfileError:
+        return False
+    return True
+
+
 async def seed_default_profile(session: AsyncSession, project_id: uuid.UUID) -> None:
     """Create revision 1 of ``default`` from the code defaults and activate it."""
     doc = await repo.save_config(

@@ -535,6 +535,11 @@ Groups, members, edges and decisions are rows (`near_dup_groups`, `near_dup_memb
 - **Pending rows.** Every ingest, vector change, box change or delete writes a `near_dup_pending`
   row; `op.periodic.near_dup_rescore` (30 s) drains them into incremental runs, and a weekly full
   build re-derives everything. Core ingest writes pending rows too; the request no longer groups.
+- **First build of a library.** A level with no current run is left alone by the rescore and the
+  weekly build, so the end of a library's photo run (`bulk_ingest_run`) starts the first image-level
+  `near_dup_score` when the library has no current image run and an active profile
+  (`src/services/library/stack_chain.py`, idempotency key `near_dup_first_build:run:<run id>`); its
+  stacks appear when that job ends, not at the next week's build.
 - **Decisions.** `POST /curation/projects/{project}/near_duplicates/decisions` records `same` or
   `different` for a pair; a decision survives re-runs.
 - **Holdout rule.** Training leakage is the reason near-duplicates exist. Before a test holdout is
