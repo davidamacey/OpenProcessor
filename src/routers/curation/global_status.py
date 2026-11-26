@@ -1,6 +1,6 @@
-"""Global, project-less ``{api_prefix}/health`` and ``{api_prefix}/events``
-(review delta 1), for screens outside any project (the project list, the
-create form, the combine wizard).
+"""Global, project-less ``{api_prefix}/health``, ``{api_prefix}/system/status`` and
+``{api_prefix}/events`` (review delta 1), for screens outside any project (the project list, the
+create form, the combine wizard) and the System status page.
 
 Registered on the projects ``global_router``: they answer with nothing
 bound. The project's own ``/health`` and ``/events`` live under
@@ -21,8 +21,11 @@ from src.core.dependencies import AsyncTritonDep
 from src.routers.curation._event_streams import GlobalSubscriptionDep, to_sse
 from src.routers.curation.health import database_reachable, triton_status, vlm_status
 from src.routers.curation.projects import global_router
+from src.routers.health import readiness_payload
+from src.schemas.curation.system_status import SystemStatus
 from src.services.events.sse import event_stream
 from src.services.resource_links import service_url
+from src.services.system_status import system_status
 
 
 class GlobalHealthResponse(BaseModel):
@@ -61,6 +64,15 @@ async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
         version=get_settings().api_version,
         api_version='v1',
     )
+
+
+@global_router.get('/system/status', response_model=SystemStatus)
+async def global_system_status() -> SystemStatus:
+    """The services readiness judges, one row each: database, task queue, inference server, library
+    store, models, faces and disk space, with what each probe said. Always 200: a service that is
+    down is a row with `ok` false (`GET /ready` answers 503 for the same state)."""
+    _code, payload = await readiness_payload()
+    return system_status(payload)
 
 
 @global_router.get('/events', response_class=EventSourceResponse)

@@ -237,8 +237,9 @@ async def _faces_entry() -> dict[str, Any]:
     return {'enabled': False, 'stored': stored, 'detail': stored_summary(counts)}
 
 
-async def _readiness_payload() -> tuple[int, dict[str, Any]]:
-    """Probe every dependency in turn (no fan-out); build the payload.
+async def readiness_payload() -> tuple[int, dict[str, Any]]:
+    """Probe every dependency in turn (no fan-out); build the payload. ``/ready`` serves it and so
+    does the curation ``system/status`` route.
 
     Returns the HTTP status code (200 if every dep and required model is
     ready, 503 otherwise)
@@ -353,7 +354,7 @@ async def ready() -> JSONResponse:
     from this instance during dependency degradation without killing
     the process.
     """
-    status_code, payload = await _readiness_payload()
+    status_code, payload = await readiness_payload()
 
     # Best-effort process / GPU resource snapshot — informational only;
     # never gates readiness. Kept off /live to keep liveness probes

@@ -46450,6 +46450,80 @@
         "title": "SuggestItem",
         "type": "object"
       },
+      "SystemServiceRow": {
+        "description": "One service the API depends on and whether it answers.",
+        "examples": [
+          {
+            "detail": "ok",
+            "key": "database",
+            "label": "Database",
+            "ok": true
+          }
+        ],
+        "properties": {
+          "detail": {
+            "description": "What the probe said, in words.",
+            "title": "Detail",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable name of the service: database, queue, inference, library, models, faces or disk.",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "The name to show.",
+            "title": "Label",
+            "type": "string"
+          },
+          "ok": {
+            "description": "False when the service is down. A service that only informs (faces) is always true.",
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "ok",
+          "detail"
+        ],
+        "title": "SystemServiceRow",
+        "type": "object"
+      },
+      "SystemStatus": {
+        "description": "The readiness of the deployment: the same probes as ``GET /ready``, always answered 200.",
+        "properties": {
+          "services": {
+            "description": "In the order to show: database, queue, inference server, library store, models, faces, disk. The library store and the models appear once the services they need answer.",
+            "items": {
+              "$ref": "#/components/schemas/SystemServiceRow"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "status": {
+            "description": "`not_ready` when a service that gates readiness is down.",
+            "enum": [
+              "ready",
+              "not_ready"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "services"
+        ],
+        "title": "SystemStatus",
+        "type": "object"
+      },
       "TableCell": {
         "properties": {
           "text": {
@@ -98323,6 +98397,48 @@
         "tags": [
           "Projects",
           "Serving"
+        ]
+      }
+    },
+    "/curation/system/status": {
+      "get": {
+        "description": "The services readiness judges, one row each: database, task queue, inference server, library\nstore, models, faces and disk space, with what each probe said. Always 200: a service that is\ndown is a row with `ok` false (`GET /ready` answers 503 for the same state).",
+        "operationId": "global_system_status_curation_system_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Global System Status",
+        "tags": [
+          "Projects"
         ]
       }
     },
