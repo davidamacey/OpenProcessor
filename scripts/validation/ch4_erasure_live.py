@@ -12,7 +12,11 @@ the person's entity), how many rows of every table name them, one real vector of
 the product's own dry-run answer (`kept_for_models`). `check` then proves, after it:
 
   1. every table of the database that has a column naming those keys holds no row for them (found in
-     `information_schema`, not from the product's catalogue, so a table the catalogue forgot is found);
+     `information_schema`, not from the product's catalogue, so a table the catalogue forgot is found).
+     An image id is derived from the file's content, so another project that holds the same file
+     holds the same id: its rows (and a provenance row naming another origin project) are reported
+     by project in their own check and are not leftovers; a row that names the erased project as the
+     origin of a copy is a leftover;
   2. every vector table (`vec.*`) has no row for them and a nearest-neighbour query with the vector the
      subject had returns none of them;
   3. the served photo and person routes answer 404 for them, and no file under `--store-root` carries
@@ -81,6 +85,8 @@ VECTOR_KIND: Final = {
     'f': 'photo_key',
 }
 CASTS: Final = {'bigint': 'bigint', 'integer': 'bigint', 'uuid': 'uuid', 'text': 'text'}
+# Columns that say which project a row of an image-id column belongs to.
+SCOPE_COLUMNS: Final = ('project_id', 'origin_project_slug')
 
 
 class AccessError(Exception):
@@ -190,9 +196,23 @@ def collect_subject(
     return subject
 
 
+def _scope_of(columns: set[str], column: str) -> str:
+    """The column that says which project a row of an image-id column belongs to, or ''.
+
+    An image id is derived from the photo's content, so two projects that hold the same file hold the
+    same id: a row of another project that names it is that project's own, not a leftover. A
+    provenance row's origin id is scoped by the origin project it names, not by the copy's project."""
+    if COLUMN_KIND[column] != 'image_id':
+        return ''
+    if column == 'origin_image_id':
+        return 'origin_project_slug' if 'origin_project_slug' in columns else ''
+    return 'project_id' if 'project_id' in columns else ''
+
+
 def discover(psql: Psql) -> list[dict[str, str]]:
-    """Every base table column that could name a subject key, with its key kind and SQL cast."""
-    names = ','.join(f"'{c}'" for c in COLUMN_KIND)
+    """Every base table column that could name a subject key, with its key kind, SQL cast and, for an
+    image id, the column that scopes it to a project (`scope`, empty when the table has none)."""
+    names = ','.join(f"'{c}'" for c in (*COLUMN_KIND, *SCOPE_COLUMNS))
     rows = psql.rows(
         'SELECT c.table_schema, c.table_name, c.column_name, c.data_type '  # nosec B608  names and keys validated above
         'FROM information_schema.columns c JOIN information_schema.tables t '
@@ -201,10 +221,19 @@ def discover(psql: Psql) -> list[dict[str, str]]:
         f"('pg_catalog','information_schema') AND c.column_name IN ({names}) "
         'ORDER BY 1, 2, 3'
     )
+    columns: dict[str, set[str]] = {}
+    for schema, table, column, _type in rows:
+        columns.setdefault(f'{schema}.{table}', set()).add(column)
     return [
-        {'table': f'{r[0]}.{r[1]}', 'column': r[2], 'kind': COLUMN_KIND[r[2]], 'cast': CASTS[r[3]]}
+        {
+            'table': f'{r[0]}.{r[1]}',
+            'column': r[2],
+            'kind': COLUMN_KIND[r[2]],
+            'cast': CASTS[r[3]],
+            'scope': _scope_of(columns[f'{r[0]}.{r[1]}'], r[2]),
+        }
         for r in rows
-        if r[3] in CASTS
+        if r[2] in COLUMN_KIND and r[3] in CASTS
     ]
 
 
@@ -230,6 +259,56 @@ def count_hits(
                 psql, hit['table'], hit['column'], values, hit['cast']
             )
     return counts
+
+
+def _count_by_project(psql: Psql, hit: dict[str, str], values: list[Any]) -> dict[str, int]:
+    """Rows of a scoped image-id column per project slug ('' when the row names no project)."""
+    schema, _, name = hit['table'].partition('.')
+    table = f'{_ident(schema)}.{_ident(name)}'
+    column = f'x.{_ident(hit["column"])}'
+    totals: dict[str, int] = {}
+    for start in range(0, len(values), CHUNK):
+        keys = literal(values[start : start + CHUNK], hit['cast'])
+        if hit['scope'] == 'project_id':
+            sql = (
+                f'SELECT p.slug, count(*) FROM {table} x JOIN public.projects p '  # nosec B608  names and keys validated above
+                f'ON p.id = x.project_id WHERE {column} = ANY({keys}) GROUP BY 1'
+            )
+        else:
+            scope = _ident(hit['scope'])
+            sql = (
+                f"SELECT coalesce(x.{scope}, ''), count(*) FROM {table} x "  # nosec B608  names and keys validated above
+                f'WHERE {column} = ANY({keys}) GROUP BY 1'
+            )
+        for slug, n in psql.rows(sql):
+            totals[slug] = totals.get(slug, 0) + int(n)
+    return totals
+
+
+def split_hits(
+    psql: Psql, hits: list[dict[str, str]], subject: dict[str, list[Any]], project: str
+) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+    """Rows per `table.column` that name the subject, split by whose they are.
+
+    The first answer is the erased project's own rows (and rows that cannot be attributed): what an
+    erase must leave none of. The second is, per `table.column`, the rows of other projects that name
+    the same content-derived id, by project slug: a separate library's own copy of the same file is
+    not touched by an erase here, and a copy sent from here is judged by the kept check instead."""
+    own: dict[str, int] = {}
+    elsewhere: dict[str, dict[str, int]] = {}
+    for hit in hits:
+        values = subject.get(hit['kind']) or []
+        if not values:
+            continue
+        label = f'{hit["table"]}.{hit["column"]}'
+        if not hit.get('scope'):
+            own[label] = _count(psql, hit['table'], hit['column'], values, hit['cast'])
+            continue
+        by_project = _count_by_project(psql, hit, values)
+        own[label] = by_project.pop(project, 0) + by_project.pop('', 0)
+        if by_project:
+            elsewhere[label] = dict(sorted(by_project.items()))
+    return own, elsewhere
 
 
 def vector_tables(psql: Psql) -> list[dict[str, str]]:
@@ -301,6 +380,7 @@ def take_snapshot(psql: Psql, api: LiveApi, args: argparse.Namespace) -> dict[st
         raise AccessError('the subject is empty: nothing in the trash, or no such person')
     hits = discover(psql)
     tables = vector_tables(psql)
+    before, before_elsewhere = split_hits(psql, hits, subject, args.project)
     row = next(
         (
             p
@@ -317,7 +397,8 @@ def take_snapshot(psql: Psql, api: LiveApi, args: argparse.Namespace) -> dict[st
         'mode': 'trash' if args.trash else 'person',
         'person': args.person,
         'subject': subject,
-        'before': count_hits(psql, hits, subject),
+        'before': before,
+        'before_elsewhere': before_elsewhere,
         'vector_before': count_hits(
             psql,
             [
@@ -356,11 +437,18 @@ def run_checks(
 ) -> list[dict[str, Any]]:
     subject = snap['subject']
     checks = []
-    after = count_hits(psql, discover(psql), subject)
+    after, elsewhere = split_hits(psql, discover(psql), subject, snap['project'])
     left = {k: n for k, n in after.items() if n and k not in allow}
     before_total = sum(snap['before'].values())
     checks.append(_check('the snapshot had rows to erase', before_total > 0, before_total))
     checks.append(_check('no table names the erased keys', not left, left))
+    checks.append(
+        _check(
+            'other projects keep only their own rows of the same content (not leftovers)',
+            True,
+            elsewhere,
+        )
+    )
     tables = vector_tables(psql)
     vec_left = count_hits(
         psql,

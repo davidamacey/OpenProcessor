@@ -507,7 +507,60 @@ def failed_names(checks: list[dict[str, Any]]) -> list[str]:
 def test_a_clean_erase_passes_every_check_and_the_kept_copy_is_the_one_the_dry_run_named():
     checks = erase.run_checks(clean_psql(), StatusApi(), snapshot_of(), set(), None)
     assert failed_names(checks) == []
-    assert len(checks) == 6
+    assert len(checks) == 7
+
+
+SCOPED_COLUMNS = [
+    ['public', 'photos', 'photo_key', 'bigint'],
+    ['public', 'photos', 'image_id', 'uuid'],
+    ['public', 'photos', 'project_id', 'uuid'],
+    ['public', 'photo_provenance', 'origin_image_id', 'uuid'],
+    ['public', 'photo_provenance', 'origin_project_slug', 'text'],
+    ['public', 'photo_provenance', 'project_id', 'uuid'],
+]
+
+
+def scoped_psql(by_project: list[list[str]], by_origin: list[list[str]]) -> FakePsql:
+    return clean_psql(
+        **{
+            'information_schema.columns': SCOPED_COLUMNS,
+            'JOIN public.projects': by_project,
+            'coalesce(': by_origin,
+        }
+    )
+
+
+def test_the_same_file_in_another_library_and_a_copy_of_another_origin_are_not_leftovers():
+    psql = scoped_psql([['people', '13'], ['train', '14']], [['people', '14']])
+    checks = erase.run_checks(psql, StatusApi(), snapshot_of(), set(), None)
+    assert failed_names(checks) == []
+    info = next(c for c in checks if c['name'].startswith('other projects keep'))
+    assert info['detail'] == {
+        'public.photos.image_id': {'people': 13, 'train': 14},
+        'public.photo_provenance.origin_image_id': {'people': 14},
+    }
+
+
+def test_a_row_of_the_erased_project_or_a_copy_that_still_names_it_as_origin_is_a_leftover():
+    psql = scoped_psql([['lib', '2'], ['people', '13']], [['lib', '1'], ['people', '14']])
+    checks = erase.run_checks(psql, StatusApi(), snapshot_of(), set(), None)
+    bad = next(c for c in checks if c['name'] == 'no table names the erased keys')
+    assert not bad['ok']
+    assert bad['detail'] == {
+        'public.photos.image_id': 2,
+        'public.photo_provenance.origin_image_id': 1,
+    }
+
+
+def test_the_snapshot_counts_only_the_erased_projects_own_rows_and_names_the_others():
+    psql = scoped_psql([['lib', '2'], ['people', '13']], [['people', '14']])
+    own, elsewhere = erase.split_hits(psql, erase.discover(psql), snapshot_of()['subject'], 'lib')
+    assert own['public.photos.image_id'] == 2
+    assert own['public.photo_provenance.origin_image_id'] == 0
+    assert elsewhere == {
+        'public.photos.image_id': {'people': 13},
+        'public.photo_provenance.origin_image_id': {'people': 14},
+    }
 
 
 def test_a_table_the_catalogue_does_not_know_that_still_names_a_key_is_found():
