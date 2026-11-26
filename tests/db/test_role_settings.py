@@ -19,7 +19,7 @@ _SHOW = (
 
 def test_an_application_session_carries_the_short_limits(pg) -> None:
     with psycopg.connect(pg.conninfo('app')) as conn:
-        assert conn.execute(_SHOW).fetchone() == ('1min', '30s', '5s', 'UTC')
+        assert conn.execute(_SHOW).fetchone() == ('1min', '30s', '2s', 'UTC')
 
 
 def test_an_owner_session_may_run_long_migrations_but_never_waits_forever_for_a_lock(pg) -> None:
