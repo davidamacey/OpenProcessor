@@ -672,8 +672,8 @@ install_staged() {
 tier_implies() {
     case "$1" in
         curation) echo "core" ;;
-        segmenter|vlm|trainer|cropwright) echo "core curation" ;;
-        render) echo "core" ;;
+        segmenter|vlm|trainer) echo "core curation" ;;
+        cropwright|render) echo "core" ;;
         *) echo "" ;;
     esac
 }
