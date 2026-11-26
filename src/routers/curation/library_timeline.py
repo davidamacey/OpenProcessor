@@ -24,7 +24,7 @@ from src.domain.library_rules import RuleError
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
-from src.routers.curation._search_params import ready_text_encoder, search_executor
+from src.routers.curation._search_params import ready_text_tower, search_executor
 from src.schemas.curation.library_organise import (
     Facets,
     FacetsQuery,
@@ -153,7 +153,8 @@ async def get_photo_neighbours(
             image_id,
             q,
             search.TextEncoder(
-                lambda: ready_text_encoder(request, 'the library search'), search_executor()
+                lambda space: ready_text_tower(request, 'the library search', space),
+                search_executor(),
             ),
         )
     except timeline.PhotoNotInLibraryError as exc:

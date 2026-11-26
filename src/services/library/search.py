@@ -249,10 +249,11 @@ def _start(cursor: str | None) -> int:
 
 @dataclass(frozen=True)
 class TextEncoder:
-    """How the route reaches the text tower: ``get`` returns the ready encoder (or refuses 503) and
-    ``executor`` runs it off the event loop. Nothing is touched until a search has words."""
+    """How the route reaches the text tower: ``get`` returns the ready tower of a space's text model
+    (or refuses 503) and ``executor`` runs it off the event loop. Nothing is touched until a search
+    has words."""
 
-    get: Callable[[], Any]
+    get: Callable[[ResolvedSpace], Any]
     executor: Any
 
 
@@ -365,7 +366,7 @@ async def _prepare(terms: SearchTerms, encoder: TextEncoder) -> _Prepared:
     space = None if words is None and terms.example_image_id is None else await frame_space()
     vector = None
     if words is not None and space is not None:
-        vector = await encode_query_text(encoder.get(), encoder.executor, words, space)
+        vector = await encode_query_text(encoder.get(space), encoder.executor, words, space)
     return _Prepared(words, space, vector, loaded)
 
 

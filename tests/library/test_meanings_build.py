@@ -253,7 +253,7 @@ def test_a_text_model_this_deployment_cannot_encode_writes_nothing(
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
-    async def encoder():
+    async def encoder(_space: Any):
         yield object()
 
     async def refuse(*_a: Any, **_k: Any) -> Any:

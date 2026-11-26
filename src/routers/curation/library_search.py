@@ -17,7 +17,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.routers.curation._search_params import (
-    ready_text_encoder,
+    ready_text_tower,
     require_search_enabled,
     search_executor,
 )
@@ -56,7 +56,8 @@ async def get_library_search(
             current_project_id(),
             q,
             search.TextEncoder(
-                lambda: ready_text_encoder(request, 'the library search'), search_executor()
+                lambda space: ready_text_tower(request, 'the library search', space),
+                search_executor(),
             ),
         )
     except ValueError as exc:

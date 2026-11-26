@@ -116,12 +116,17 @@ class TextTower:
 
 
 async def open_text_tower() -> TextTower:
-    """The text tower of this worker (the wrapper closes it when the job ends).
+    """The text tower of this worker (the wrapper closes it when the job ends): the PE tower, or
+    the MobileCLIP one when the install's library encoder is MobileCLIP (``pe_encoder`` still holds
+    the PE tower, which a library of the other encoder reads through
+    :func:`~src.services.embedding_spaces.text_towers.text_tower_for`).
 
     Raises:
         TextTowerError: Triton's text model is not ready (the job fails with the sentence).
     """
     from src.clients.pe_encoder import PEEncoder
+    from src.services.clip_text_encoder import clip_text_encoder
+    from src.services.core_encoder import core_encoder
     from src.services.serving_router import open_routed_pool
 
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
@@ -130,12 +135,16 @@ async def open_text_tower() -> TextTower:
         PEEncoder(triton_pool=pool),
         ThreadPoolExecutor(max_workers=1, thread_name_prefix='prompt-text-'),
     )
+    encoder = tower.pe_encoder if core_encoder().key == 'pe' else clip_text_encoder()
     ready = await asyncio.get_running_loop().run_in_executor(
-        tower.executor, tower.pe_encoder.ensure_text_ready
+        tower.executor, encoder.ensure_text_ready
     )
     if not ready:
         await tower.aclose()
-        msg = 'the text model is not ready: install it with ./openprocessor models install'
+        msg = (
+            f'the text model {encoder.text_model} is not ready: '
+            'install it with ./openprocessor models install'
+        )
         raise TextTowerError(msg)
     return tower
 

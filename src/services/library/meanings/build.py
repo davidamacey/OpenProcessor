@@ -315,7 +315,7 @@ async def prepare(project: uuid.UUID) -> tuple[status.Current, ResolvedSpace] | 
 async def _encode(cur: status.Current, space: ResolvedSpace) -> dict[str, np.ndarray] | str:
     assert cur.loaded is not None
     try:
-        async with phrases.text_encoder() as encoder:
+        async with phrases.text_encoder(space) as encoder:
             return await phrases.encode(encoder, phrases.phrases_of(cur.loaded.body), space)
     except (EmbeddingSpaceError, phrases.TextModelNotReadyError):
         return 'text_model_unavailable'

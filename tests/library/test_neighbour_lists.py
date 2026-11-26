@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 PROJECT = uuid.uuid4()
 SESSION = cast('Any', None)
-ENCODER = search.TextEncoder(lambda: None, None)
+ENCODER = search.TextEncoder(lambda _space: None, None)
 UUIDS = {key: uuid.UUID(int=key) for key in (10, 20, 30, 40)}
 WIRE = {key: to_wire(u) for key, u in UUIDS.items()}
 

@@ -13,10 +13,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.config import get_settings
-from src.config.settings import TritonModelConfig
+from src.services.clip_text_encoder import clip_text_encoder
 from src.services.core_encoder import core_encoder
-from src.services.sync_triton import routed_triton_client
-from src.utils.cache import clip_text_tokens, get_text_cache
+from src.utils.cache import get_text_cache
 
 
 if TYPE_CHECKING:
@@ -67,8 +66,7 @@ class InferenceService:
         if enc.key == 'pe':
             embedding = _pe_text_encoder().encode_text([text])[0]
         else:
-            client = routed_triton_client(TritonModelConfig.CLIP_TEXT_MODEL)
-            embedding = client.encode_text(clip_text_tokens(text))
+            embedding = clip_text_encoder().encode_text([text])[0]
 
         if use_cache:
             cache.set(cache_key, embedding)

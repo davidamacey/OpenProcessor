@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 PROJECT = uuid.uuid4()
 SESSION = cast('Any', None)
-ENCODER = search.TextEncoder(lambda: None, None)
+ENCODER = search.TextEncoder(lambda _space: None, None)
 PLACE = ['country:PT']
 
 
