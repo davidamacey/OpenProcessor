@@ -92,7 +92,11 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
     from src.config import get_curation_config
     from src.services.curation.bulk_ingest.ledger import DbLedger
     from src.services.curation.bulk_ingest.limits import loopback_url
-    from src.services.curation.bulk_ingest.runner import BulkIngestRun, BulkOptions
+    from src.services.curation.bulk_ingest.runner import (
+        BulkIngestRun,
+        BulkOptions,
+        ended_with_errors,
+    )
     from src.services.curation.bulk_ingest.s3_listing import ScanResult, ScanStoppedError
     from src.services.curation.bulk_ingest.sender import url_sender
     from src.services.curation.bulk_ingest.source_scan import scan_source
@@ -105,8 +109,9 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         queue = source_queue(source)
         if ctx.resume_from is None and ctx.params.get('fresh'):
             await asyncio.to_thread(queue.requeue_all)
-        # the claims of a run that died: files it may have stored without settling them
-        reclaimed = await asyncio.to_thread(queue.release_claims)
+        # the claims of a run that died: handed back, and the run settles a photo it stored for one
+        # of them as its own ingest when the route answers ``duplicate``
+        await asyncio.to_thread(queue.release_claims)
         scanned = ScanResult()
         if ctx.params.get('scan'):
             # a stop request ends the scan early: the files queued so far are still drained
@@ -135,7 +140,6 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
                 options=BulkOptions(**ctx.params['options']),
                 run_id=str(ctx.job_id),
                 prior=ctx.resume_from,
-                reclaimed=reclaimed,
                 unreadable=scanned.unreadable,
                 unreadable_samples=scanned.unreadable_samples,
             )
@@ -144,7 +148,7 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
             await sender.aclose()
         if not result['cancelled']:
             await _start_after_library_run(ctx)
-    return JobResult(result, with_errors=result['failed'] > 0 or result['unreadable'] > 0)
+    return JobResult(result, with_errors=ended_with_errors(result))
 
 
 async def _start_after_library_run(ctx: JobContext) -> None:

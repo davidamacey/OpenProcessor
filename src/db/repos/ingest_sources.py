@@ -31,6 +31,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.datasets import IngestSource, IngestSourceFile
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -370,15 +371,19 @@ def mark_done(
 
 
 # Photos this run stored whose file no queue row has settled: the run died between the store and the
-# settlement, and the file is sent again. Plan: ``uq_photos_image_id`` for the photos,
-# ``ix_ingest_source_files_image`` for the NOT EXISTS.
+# settlement, or a batch was sent again after the route failed part-way, and the file is sent again.
+# ``ingest_source_files.image_id`` is text in the wire form of the batch answer (32 hex digits, what
+# ``mark_done`` is given), while PostgreSQL prints a uuid with dashes: the NOT EXISTS compares the
+# wire form. Plan: ``uq_photos_image_id`` for the photos, ``ix_ingest_source_files_image`` for the
+# NOT EXISTS.
 _STORED_BY_RUN = text(
     """
-    SELECT p.image_id::text AS image_id FROM photos p
+    SELECT p.image_id AS image_id FROM photos p
     WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
       AND p.ingest_run_tag = :run
       AND NOT EXISTS (SELECT 1 FROM ingest_source_files f
-                      WHERE f.source_id = :source AND f.image_id = p.image_id::text
+                      WHERE f.source_id = :source
+                        AND f.image_id = replace(p.image_id::text, '-', '')
                         AND f.status = 'done')
     """
 )
@@ -392,15 +397,16 @@ def stored_by_run_unsettled(
     image_ids: Sequence[str],
 ) -> set[str]:
     """Of ``image_ids``, the photos that ingest run ``run_tag`` stored and that no ``done`` row of
-    the source names yet. A resumed run answers a file it sent again with ``duplicate`` when the
-    run that died stored it before it could settle it: that file is the run's own ingest."""
+    the source names yet. The route answers a file sent again with ``duplicate`` when the run stored
+    it before it could settle it (a resumed run, or a batch resent after a failure): that file is
+    the run's own ingest. ``image_ids`` go in and come out in the wire form of the batch answer."""
     if not image_ids:
         return set()
     rows = session.execute(
         _STORED_BY_RUN,
         {'source': source_id, 'project': project_id, 'run': run_tag, 'ids': list(image_ids)},
     )
-    return {r.image_id for r in rows}
+    return {to_wire(r.image_id) for r in rows}
 
 
 def error_text(message: str, kind: str) -> str:

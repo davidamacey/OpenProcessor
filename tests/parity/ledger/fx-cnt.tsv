@@ -1,0 +1,2 @@
+# Lane FX-CNT (bulk-ingest counts). The own-photo check no longer waits for a resumed attempt: any batch with duplicate answers asks, so the test that a run without claims never asks is replaced.
+tests/curation/test_bulk_ingest_runner.py::test_a_run_that_took_over_no_claims_never_asks_which_photos_are_its_own	python: tests/curation/test_bulk_ingest_runner.py::test_a_batch_without_duplicate_answers_never_asks_which_photos_are_its_own
