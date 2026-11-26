@@ -97,7 +97,15 @@ def _decision(world: _World, supported: Collection[str], failed: Collection[str]
         or not lifecycle.refuse_size(world.facts, mode, cap)
         for mode, view in world.views.items()
     }
-    heard = [key for key in PREFERENCE if key in supported and key in offered]
+    # A file with no stored container is offered no conversion, so a conversion the client names is
+    # not a key the server never served: it is the refusal ``unsupported_input`` the rules give, in
+    # the GET and the POST alike (the browser's inability would hide that the file is unreadable).
+    unread = world.facts.container is None
+    heard = [
+        key
+        for key in PREFERENCE
+        if key in supported and (key in offered or (unread and key != 'original'))
+    ]
     return decide(
         world.facts, world.video['source_state'] == 'present', heard, failed, world.workers, fits
     )

@@ -15,7 +15,7 @@ from prometheus_client.parser import text_string_to_metric_families
 from tenacity import (
     AsyncRetrying,
     RetryCallState,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential_jitter,
 )
@@ -29,25 +29,44 @@ _STAGE_METRIC = 'op_pipeline_stage_seconds'
 
 #: Attempts at one batch the route answers with a retryable 503 (``database_busy``, Triton
 #: outage) or that could not reach the API at all (it is restarting); the last failure then
-#: fails the batch as a whole, recorded as the transient ``busy``.
-BUSY_MAX_ATTEMPTS = 6
+#: fails the batch as a whole, recorded as the transient ``busy``. The backoff (1 s doubling to
+#: 30 s, or the server's ``Retry-After`` when longer) adds up to about two and a half minutes over
+#: these attempts, longer than the API takes to come back after a restart (measured 38 s).
+BUSY_MAX_ATTEMPTS = 10
+#: Attempts at one batch whose request went out and then broke (the API was killed or restarted
+#: under it). The batch is idempotent (a stored photo is found again by its content hash), so one
+#: more try is safe; the number stays small because the same break can be a file that crashes the
+#: worker, and the last failure then uses an attempt of the files as before.
+INTERRUPTED_MAX_ATTEMPTS = 3
 RETRY_SLEEP = asyncio.sleep
 _BACKOFF = wait_exponential_jitter(initial=1.0, max=30.0)
 # The connection was never made, so no worker saw the request (httpx exception hierarchy:
 # https://www.python-httpx.org/exceptions/).
 _NOT_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout)
+# The connection broke while the request or its answer was on it. A timeout is not here: a file
+# that hangs the worker must not be sent again for as long as the request timeout, six times over.
+_BROKEN_IN_FLIGHT = (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
+# What the front answers when the Python API broke under a request it had already forwarded.
+_BAD_GATEWAY = 502
 
 
 class BatchRequestError(Exception):
     """The ingest route refused or failed a batch as a whole."""
 
 
+class BatchInterruptedError(BatchRequestError):
+    """The request went out and the API broke under it (a broken connection, or the front's 502).
+    Not :class:`BatchBusyError`: it may be a file that crashes the worker, so after
+    :data:`INTERRUPTED_MAX_ATTEMPTS` tries it fails the batch and uses an attempt."""
+
+
 class BatchBusyError(BatchRequestError):
     """The batch was not processed, so sending it again is safe: the route answered 503 with
     ``Retry-After``, or no connection could be made (``retry_after`` 0: the API is not up).
-    Failures after the request went out (a broken connection, a read timeout) are not this:
-    they may have been caused by a file that crashes or hangs the worker, so they stay a plain
-    :class:`BatchRequestError` and use an attempt."""
+    Failures after the request went out (a broken connection, the front's 502, a read timeout)
+    are not this: they may have been caused by a file that crashes or hangs the worker, so they
+    are a plain :class:`BatchRequestError` and use an attempt (a broken connection or a 502 is
+    tried again a few times first, see :class:`BatchInterruptedError`)."""
 
     def __init__(self, message: str, retry_after: float) -> None:
         super().__init__(message)
@@ -105,8 +124,17 @@ class HttpBatchSender:
         return body
 
     async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]:
+        interrupted = 0
+
+        def retryable(exc: BaseException) -> bool:
+            nonlocal interrupted
+            if isinstance(exc, BatchInterruptedError):
+                interrupted += 1
+                return interrupted < INTERRUPTED_MAX_ATTEMPTS
+            return isinstance(exc, BatchBusyError)
+
         async for attempt in AsyncRetrying(
-            retry=retry_if_exception_type(BatchBusyError),
+            retry=retry_if_exception(retryable),
             wait=_wait_for_busy,
             stop=stop_after_attempt(BUSY_MAX_ATTEMPTS),
             sleep=RETRY_SLEEP,
@@ -125,6 +153,8 @@ class HttpBatchSender:
             )
         except _NOT_CONNECTED as exc:
             raise BatchBusyError(f'{type(exc).__name__}: {exc}'[:300], 0.0) from exc
+        except _BROKEN_IN_FLIGHT as exc:
+            raise BatchInterruptedError(f'{type(exc).__name__}: {exc}'[:300]) from exc
         except httpx.HTTPError as exc:
             raise BatchRequestError(f'{type(exc).__name__}: {exc}'[:300]) from exc
         if resp.status_code != 200:
@@ -132,6 +162,8 @@ class HttpBatchSender:
             retry_after = _retry_after(resp) if resp.status_code == 503 else None
             if retry_after is not None:
                 raise BatchBusyError(message, retry_after)
+            if resp.status_code == _BAD_GATEWAY:
+                raise BatchInterruptedError(message)
             raise BatchRequestError(message)
         body: dict[str, Any] = resp.json()
         return self._answer(body, paths)

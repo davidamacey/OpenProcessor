@@ -31,6 +31,7 @@
 #   pg_dump_fail        present -> `compose exec ... pg_dump` prints nothing and fails
 #   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
 #                       pg_restore and psql read stdin and need allow_mutations (they change data)
+#   pg_restore_fail     present -> `compose exec ... pg_restore` fails (after reading its stdin)
 #   compose_ps          the answer to `compose ps --format ...` (one line per service)
 #   volume_data/<vol>   the files a named volume holds, one per line: `docker run --entrypoint ls`
 #                       on it prints them (read-only; an absent file is an empty volume)
@@ -272,6 +273,7 @@ JSON
                 *" pg_restore "*|*" psql "*)
                     refuse compose exec "${args[@]}"
                     cat > /dev/null
+                    if [[ "$joined" == *" pg_restore "* && -e "${state}/pg_restore_fail" ]]; then exit 1; fi
                     ;;
                 *) refuse compose exec ;;
             esac

@@ -108,13 +108,47 @@ def test_restore_runs_the_documented_sequence(shimmed: Shimmed, inst: Path, tmp_
             ' stop api jobs-worker',
             ' up -d --wait postgres',
             ' run --rm --no-deps db-migrate',
-            'pg_restore -U op_super --clean --if-exists --no-owner --no-privileges --role=op_owner -d openprocessor',
+            'pg_restore -U op_super --single-transaction --clean --if-exists -d openprocessor',
             'psql -U op_super -d openprocessor -v ON_ERROR_STOP=1 -c TRUNCATE events',
         )
     ]
     assert marks == sorted(marks)
     assert sum('db-migrate' in c for c in calls) == 2
     assert calls[-1].endswith(' up -d')
+
+
+def test_restore_keeps_every_objects_own_owner_and_is_all_or_nothing(
+    shimmed: Shimmed, inst: Path, tmp_path: Path
+) -> None:
+    """vec tables belong to op_vector and txt to op_text_owner: the restore runs as the superuser
+    and keeps the dump's owners (pg_restore docs, --no-owner), in one transaction (--single-transaction)."""
+    shimmed.flag('allow_mutations')
+    dump = tmp_path / 'x.dump'
+    dump.write_text('PGDMP-test')
+    assert cli(shimmed, inst, 'db', 'restore', str(dump), '--yes').returncode == 0
+    restore = next(c for c in _docker_calls(shimmed) if 'pg_restore' in c)
+    words = restore.split()
+    assert not {'--no-owner', '-O', '--no-privileges'} & set(words)
+    assert not any(w.startswith('--role') for w in words)
+    assert '-U op_super' in restore
+    assert '--single-transaction' in restore
+
+
+def test_a_failed_restore_says_so_and_brings_the_stack_back(
+    shimmed: Shimmed, inst: Path, tmp_path: Path
+) -> None:
+    shimmed.flag('allow_mutations')
+    shimmed.flag('services', 'api\njobs-worker\npostgres\n')
+    shimmed.flag('pg_restore_fail')
+    dump = tmp_path / 'x.dump'
+    dump.write_text('PGDMP-test')
+    done = cli(shimmed, inst, 'db', 'restore', str(dump), '--yes')
+    assert done.returncode != 0
+    assert 'pg_restore failed' in done.stderr + done.stdout
+    calls = _docker_calls(shimmed)
+    assert calls[-1].endswith(' up -d')
+    assert not any('TRUNCATE' in c for c in calls)
+    assert sum('db-migrate' in c for c in calls) == 1
 
 
 def test_restore_without_yes_and_without_a_terminal_changes_nothing(

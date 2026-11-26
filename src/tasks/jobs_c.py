@@ -105,7 +105,8 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         queue = source_queue(source)
         if ctx.resume_from is None and ctx.params.get('fresh'):
             await asyncio.to_thread(queue.requeue_all)
-        await asyncio.to_thread(queue.release_claims)  # the claims of a run that died
+        # the claims of a run that died: files it may have stored without settling them
+        reclaimed = await asyncio.to_thread(queue.release_claims)
         scanned = ScanResult()
         if ctx.params.get('scan'):
             # a stop request ends the scan early: the files queued so far are still drained
@@ -119,14 +120,22 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
             project=str(ctx.project_slug),
             objects=source.backend == 's3',
         )
+        assert ctx.project_id is not None  # a project-scoped kind
         try:
             run = BulkIngestRun(
                 sender=sender,
-                ledger=DbLedger(ctx.session, uuid.UUID(source.source_id), ctx.job_id),
+                ledger=DbLedger(
+                    ctx.session,
+                    uuid.UUID(source.source_id),
+                    ctx.job_id,
+                    project_id=ctx.project_id,
+                    fencing_token=ctx.fencing_token,
+                ),
                 reporter=ctx,
                 options=BulkOptions(**ctx.params['options']),
                 run_id=str(ctx.job_id),
                 prior=ctx.resume_from,
+                reclaimed=reclaimed,
                 unreadable=scanned.unreadable,
                 unreadable_samples=scanned.unreadable_samples,
             )

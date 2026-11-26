@@ -39,7 +39,9 @@ if TYPE_CHECKING:
 APP_ROLE_SETTINGS = {
     'idle_in_transaction_session_timeout': '60s',
     'statement_timeout': '30s',
-    'lock_timeout': '5s',
+    # a request that waits for a lock is told 503 ``database_busy`` after this; it adds to the pool
+    # waits (``src/db/engine.py`` POOL_TIMEOUT_S), and both together stay under the 6 s bar
+    'lock_timeout': '2s',
     'timezone': 'UTC',
 }
 OWNER_ROLE_SETTINGS = {

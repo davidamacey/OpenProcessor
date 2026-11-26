@@ -380,7 +380,7 @@ async def test_two_writers_labelling_different_items_of_one_photo_do_not_wait_fo
     world: World, pg: PgDatabase
 ) -> None:
     """A plain label locks only the item it names (``ranked_together`` false), so while one writer holds
-    its transaction open another labels the sibling. ``op_app`` has a 5 s ``lock_timeout``: a wait ends in
+    its transaction open another labels the sibling. ``op_app`` has a 2 s ``lock_timeout``: a wait ends in
     an error here, not a hang."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         sibling = item(conn, world.project, world.photos[0], 'i0b')
