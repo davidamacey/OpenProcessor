@@ -110,7 +110,7 @@ async def test_the_tick_keys_the_scan_by_the_slot(started: list[tuple[Any, ...]]
 
 
 class _Run:
-    result: dict[str, Any] = {'failed': 0, 'unreadable': 0, 'cancelled': False}
+    result: dict[str, Any] = {'failed': 0, 'unreadable': 0, 'unaccounted': 0, 'cancelled': False}
 
     def __init__(self, **_: Any) -> None:
         pass
@@ -199,7 +199,9 @@ async def test_a_cancelled_run_starts_nothing(
         return True
 
     monkeypatch.setattr(chain, 'start_after_run', start)
-    monkeypatch.setattr(_Run, 'result', {'failed': 0, 'unreadable': 0, 'cancelled': True})
+    monkeypatch.setattr(
+        _Run, 'result', {'failed': 0, 'unreadable': 0, 'unaccounted': 0, 'cancelled': True}
+    )
 
     await handler(_ctx())
 
@@ -256,7 +258,9 @@ async def test_a_cancelled_run_starts_no_people_grouping(
         return True
 
     monkeypatch.setattr(people_chain, 'start_after_run', start)
-    monkeypatch.setattr(_Run, 'result', {'failed': 0, 'unreadable': 0, 'cancelled': True})
+    monkeypatch.setattr(
+        _Run, 'result', {'failed': 0, 'unreadable': 0, 'unaccounted': 0, 'cancelled': True}
+    )
 
     await handler(_ctx())
 
