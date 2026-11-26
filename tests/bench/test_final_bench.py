@@ -6,11 +6,11 @@ from __future__ import annotations
 import json
 import types
 import zipfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench.final import distinct_sets, report, stitch
+from scripts.bench.final import distinct_sets, ingest_holds as holds, report, stitch
 
 
 if TYPE_CHECKING:
@@ -264,3 +264,196 @@ def test_distinct_sets_sorts_by_file_name_not_by_archive_folder(tmp_path: Path) 
     summary = distinct_sets.make(zip_path, tmp_path / 'picked', 2)
     assert summary['files'] == 2
     assert sorted(p.name for p in (tmp_path / 'picked').glob('*.jpg')) == ['1.jpg', '2.jpg']
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class FakeApi:
+    """A bulk ingest of ``total`` photos at ``rate`` per second that a cancel stops after 3 s."""
+
+    def __init__(self, clock: Clock, total: int, rate: float, stuck: bool = False) -> None:
+        self.clock, self.total, self.rate, self.stuck = clock, total, rate, stuck
+        self.begun = 0.0
+        self.cancelled_at: float | None = None
+        self.calls: list[str] = []
+
+    def post(self, path: str, body: Any = None) -> dict[str, Any]:
+        self.calls.append(path)
+        if path.endswith('/cancel'):
+            self.cancelled_at = self.clock.now
+        else:
+            self.begun = self.clock.now
+        return {'run_id': 'r1'}
+
+    def get(self, path: str) -> dict[str, Any]:
+        elapsed = self.clock.now - self.begun
+        done = min(self.total, int(self.rate * elapsed))
+        status = 'running'
+        if (
+            self.cancelled_at is not None
+            and self.clock.now - self.cancelled_at >= 3
+            and not self.stuck
+        ):
+            status = 'cancelled'
+        if done >= self.total:
+            status = 'completed'
+        progress = {'ingested': done, 'failed': 0, 'duplicates': 0, 'skipped': 7, 'discovered': 99}
+        return {'run_id': 'r1', 'status': status, 'progress': progress}
+
+    def wait_event(self, path: str, wait_s: float) -> bool:
+        self.clock.now += wait_s
+        return True
+
+
+def test_a_hold_cancels_at_its_limit_and_waits_for_the_stop() -> None:
+    clock = Clock()
+    api = FakeApi(clock, total=100_000, rate=40.0)
+    driven = holds.drive_hold(api, '/p', 'src', 540, clock)
+    assert driven['cancelled'] is True
+    assert driven['run']['status'] == 'cancelled'
+    assert 540 <= driven['seconds'] <= 560
+    assert api.calls == ['/p/ingest/sources/src/run', '/p/ingest/bulk/r1/cancel']
+    assert driven['lead_in_s'] is not None
+    assert driven['lead_in_s'] < 15
+
+
+def test_a_hold_that_ends_on_its_own_is_finished_and_not_cancelled() -> None:
+    clock = Clock()
+    api = FakeApi(clock, total=2000, rate=40.0)
+    driven = holds.drive_hold(api, '/p', 'src', 540, clock)
+    assert driven['cancelled'] is False
+    assert driven['run']['status'] == 'completed'
+    assert 50 <= driven['seconds'] < 70
+    assert '/p/ingest/bulk/r1/cancel' not in api.calls
+
+
+def test_a_hold_that_will_not_stop_is_an_error_and_a_long_hold_is_refused() -> None:
+    clock = Clock()
+    with pytest.raises(holds.HoldError, match='did not stop'):
+        holds.drive_hold(FakeApi(clock, 100_000, 40.0, stuck=True), '/p', 's', 30, clock, 20)
+    with pytest.raises(holds.HoldError, match=r'within 0\.\.540'):
+        holds.drive_hold(FakeApi(clock, 10, 1.0), '/p', 's', 541, clock)
+
+
+def test_compute_apps_are_read_and_split_into_stack_and_foreign() -> None:
+    apps = holds.parse_compute_apps('101, 3000, GPU-a\n202, 800, GPU-a\n303, 500, GPU-b\nbad\n')
+    index = holds.parse_gpu_index('0, GPU-a\n1, GPU-b\n')
+    assert index == {'GPU-a': 0, 'GPU-b': 1}
+    by_service, foreign = holds.classify_apps(
+        apps, index, {'op-api-1': {101}, 'op-triton-1': {999}}, [0]
+    )
+    assert by_service == {'op-api-1': 3000}
+    assert foreign == [{'pid': 202, 'gpu': 0, 'mem_mib': 800}]  # card 1 is not watched
+
+
+def _sample(foreign: bool, mib: int) -> dict[str, Any]:
+    return {
+        'containers': {'op-api-1': {'cpu': '400.00%'}},
+        'gpu_mem_by_service_mib': {'op-api-1': mib},
+        'foreign': [{'pid': 5, 'gpu': 0, 'mem_mib': 10}] if foreign else [],
+    }
+
+
+def _record(
+    samples: list[dict[str, Any]], before: int | None = 100, after: int | None = 140
+) -> dict[str, Any]:
+    driven = {
+        'run': {
+            'run_id': 'r1',
+            'status': 'cancelled',
+            'progress': {
+                'ingested': 40,
+                'failed': 1,
+                'duplicates': 2,
+                'skipped': 5,
+                'discovered': 50,
+            },
+        },
+        'seconds': 545.0,
+        'lead_in_s': 3.0,
+    }
+    return holds.build_record(
+        index=2,
+        label='row',
+        driven=driven,
+        samples=samples,
+        cpu_services=['api'],
+        cards=1,
+        gpus_checked=True,
+        count_before=before,
+        count_after=after,
+        load_start=1.0,
+        load_end=2.0,
+        started_at='2026-11-26T10:00:00+00:00',
+    )
+
+
+def test_the_record_holds_what_stitch_reads_and_marks_a_shared_card() -> None:
+    clean = _record([_sample(False, 3000), _sample(False, 4200)])
+    assert (clean['photos'], clean['failed'], clean['duplicates']) == (40, 1, 2)
+    assert clean['finished'] is False
+    assert clean['discarded'] is False
+    assert clean['gpu_peak_mib_by_service'] == {'op-api-1': 4200}
+    assert clean['cpu_cores'] == pytest.approx(4.0)
+    assert clean['library_count_matches'] is True
+    shared = _record([_sample(False, 3000), _sample(True, 3000)], after=139)
+    assert shared['discarded'] is True
+    assert shared['foreign_gpu_users'][0]['pid'] == 5
+    assert shared['library_count_matches'] is False
+    assert _record([], before=None)['library_count_matches'] is None
+
+
+def test_hold_numbers_continue_and_jobs_get_their_seconds(tmp_path: Path) -> None:
+    assert holds.next_index(tmp_path) == 1
+    (tmp_path / 'hold_01.json').write_text('{}')
+    (tmp_path / 'hold_02.json').write_text('{}')
+    assert holds.next_index(tmp_path) == 3
+    rows = holds.job_rows(
+        [
+            {
+                'id': 'a',
+                'kind': 'vector_index_build',
+                'status': 'completed',
+                'started_at': '2026-11-26T10:00:00+00:00',
+                'finished_at': '2026-11-26T10:03:30+00:00',
+            },
+            {'id': 'b', 'kind': 'x', 'status': 'running', 'started_at': None, 'finished_at': None},
+        ]
+    )
+    assert rows[0]['seconds'] == 210.0
+    assert rows[1]['seconds'] is None
+    assert holds.bytes_per_photo(2_000_000, 1000) == 2000.0
+    assert holds.bytes_per_photo(None, 1000) is None
+
+
+def test_the_command_line_defaults_and_refusals() -> None:
+    args = holds.parse_args(
+        [
+            'hold',
+            '--project',
+            'p',
+            '--folder',
+            '/d',
+            '--label',
+            'l',
+            '--out-dir',
+            'o',
+            '--stack-prefix',
+            'op',
+            '--gpus',
+            '0,2',
+        ]
+    )
+    assert args.hold_seconds == 540
+    assert args.gpus == [0, 2]
+    assert args.cpu_services == ['api', 'cropwright']
+    with pytest.raises(SystemExit):
+        holds.parse_args(
+            ['hold', '--project', 'p', '--label', 'l', '--out-dir', 'o', '--stack-prefix', 'x']
+        )
