@@ -37,7 +37,7 @@ from run_log import RunLog, tee_to_run_log
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.storage.roots import build_rooted_store
-from src.clients.storage.scratch import ScratchFolder
+from src.clients.storage.scratch import ScratchFolder, require_free_space
 from src.config.storage import storage_root_paths
 from src.db.repos import gpu_devices, gpu_reservations as reservations, training_runs as runs_repo
 from src.domain.gpu_order import parse_order, position_of
@@ -219,7 +219,9 @@ def _download_export(
         msg = f"dataset_export_dir {raw['dataset_export_dir']} is not under this job's project_export_root {root_raw}"
         raise ExportOutsideProjectError(msg) from exc
     local = folder.path / 'export'
-    store.fetch_tree(_export_key(artifact_prefix, name), local)
+    key = _export_key(artifact_prefix, name)
+    require_free_space(folder.path, store.tree_size(key))
+    store.fetch_tree(key, local)
     _point_data_yaml_here(local)
     return local
 

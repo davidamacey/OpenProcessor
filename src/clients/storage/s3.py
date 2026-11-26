@@ -251,6 +251,23 @@ class S3Store:
         )
         return len(names)
 
+    def tree_size(self, prefix: str, skip: Collection[str] = ()) -> int:
+        """The total bytes :meth:`fetch_tree` of ``prefix`` with the same ``skip`` would download,
+        summed from the listing (``Size`` of each ``ListObjectsV2`` entry): no object is read."""
+        base = f'{self._s3_key(prefix)}/'
+        paginator = self._client.get_paginator('list_objects_v2')
+        total = 0
+        try:
+            for page in paginator.paginate(Bucket=self._bucket, Prefix=base):
+                for item in page.get('Contents', []):
+                    name = item['Key'].removeprefix(base)
+                    if name.endswith('/') or ('/' in name and name.split('/', 1)[0] in skip):
+                        continue
+                    total += int(item['Size'])
+        except ClientError as exc:
+            raise classify_client_error(exc) from exc
+        return total
+
     def list_folders(self, prefix: str) -> list[str]:
         """The names of the immediate sub-folders of ``prefix`` (S3 ``CommonPrefixes`` of a ``/``
         delimited listing, paged), sorted."""

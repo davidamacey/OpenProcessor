@@ -368,6 +368,24 @@ def test_the_folder_is_removed_after_a_failure(bucket_world, monkeypatch) -> Non
     assert files_under(bucket_world.scratch) == []
 
 
+def test_a_download_that_does_not_fit_the_scratch_volume_is_refused_before_it_starts(
+    bucket_world, monkeypatch
+) -> None:
+    from collections import namedtuple
+
+    from src.clients.storage import scratch as scratch_module
+
+    usage = namedtuple('usage', 'total used free')
+    monkeypatch.setattr(scratch_module.shutil, 'disk_usage', lambda _p: usage(100, 100, 1))
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+
+    with pytest.raises(scratch_module.ScratchSpaceError, match='not enough free space'):
+        asyncio.run(celery_tasks.train(bucket_world.ctx))
+
+    assert bucket_world.client.downloads == []
+    assert files_under(bucket_world.scratch) == []
+
+
 def test_the_folder_is_removed_after_a_cancel(bucket_world, monkeypatch) -> None:
     ctx = bucket_world.ctx
     monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit(hold_at=(1, ctx.cancel.set)))

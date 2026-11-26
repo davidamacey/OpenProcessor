@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.clients.storage.scratch import ScratchFolder
+from src.clients.storage.scratch import ScratchFolder, ScratchSpaceError, require_free_space
 
 
 if TYPE_CHECKING:
@@ -86,3 +86,13 @@ def test_remove_refuses_a_path_outside_the_scratch_root(
 
     assert (outside / 'keep.txt').read_text() == 'keep'
     assert folder.path.is_dir()
+
+
+def test_free_space_is_judged_with_the_margin(scratch: Path) -> None:
+    import shutil
+
+    free = shutil.disk_usage(scratch).free
+    require_free_space(scratch, 1)
+    with pytest.raises(ScratchSpaceError, match='not enough free space'):
+        require_free_space(scratch, free)  # fits by itself, not with the 10% margin
+    require_free_space(scratch, int(free * 0.9) - 1_000_000)
