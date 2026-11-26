@@ -106,12 +106,17 @@ def test_a_step_keeps_one_back_press_from_the_grid(stub, page, app_url):
 
 def test_the_filmstrip_shows_the_photos_around_and_a_tile_opens_one(stub, page, app_url):
     _, first = _open(stub, page, app_url, index=5)
-    items = page.get_by_test_id('filmstrip-item')
-    expect(items).to_have_count(7, timeout=ACTION_TIMEOUT_MS)
-    expect(items.nth(3)).to_have_attribute('aria-current', 'true')
-    expect(items.nth(3)).to_have_attribute('aria-label', 'Open photo 6 of 1,204')
-    expect(items.nth(3)).to_have_attribute('title', 'Open photo 6 of 1,204')
-    items.nth(5).click()
+    # The strip fills its width, so how many photos it holds depends on the viewport; the open
+    # photo is the one marked current and its neighbours are named by their place in the order.
+    current = page.locator('[data-testid="filmstrip-item"][aria-current="true"]')
+    expect(current).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    expect(current).to_have_attribute('aria-label', 'Open photo 6 of 1,204')
+    expect(current).to_have_attribute('title', 'Open photo 6 of 1,204')
+    for place in (3, 4, 5, 7, 8, 9):
+        expect(
+            page.get_by_role('button', name=f'Open photo {place} of 1,204', exact=True)
+        ).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('button', name='Open photo 8 of 1,204', exact=True).click()
     expect(page).to_have_url(_photo_url(app_url, photo_id(first, 7)))
 
 
