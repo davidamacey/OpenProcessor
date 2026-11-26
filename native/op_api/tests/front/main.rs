@@ -29,6 +29,8 @@ mod land_store;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
+mod photo_bucket;
+#[cfg(test)]
 mod photo_capture;
 #[cfg(test)]
 mod photo_fingerprint;
