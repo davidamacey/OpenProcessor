@@ -72,7 +72,7 @@ DEFAULT_DETECTOR_SIZE = 640
 FACE_CONFIDENCE = 0.5
 FACE_NMS = 0.4
 MAX_FACES = 128
-#: Faces per recogniser call the plan asks for; :func:`fit_face_batch` cuts it to the loaded model's limit.
+#: Faces per recogniser call the plan asks for; :func:`fit_batches` cuts it to the loaded model's limit.
 FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
@@ -324,23 +324,28 @@ async def model_max_batch(model_name: str) -> int:
     return served.max_batch
 
 
-async def fit_face_batch(plan: wire.EnginePlan) -> wire.EnginePlan:
-    """``plan`` with the faces' recogniser calls cut to the recogniser's own ``max_batch_size``.
+async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
+    """``plan`` with the calls of its face recogniser and crop encoder cut to each model's own
+    ``max_batch_size``.
 
-    The engine sends a photo's faces in calls of ``faces.batch`` and Triton refuses a call above
-    the model's limit, which would fail ``face_embed`` and leave every face of a crowd photo
-    without a vector. A smaller limit shrinks the calls; the photo's faces all still go out.
+    The engine sends a photo's faces (and boxes) in calls of ``faces.batch`` (``crop_embed.batch``)
+    and Triton refuses a call above the model's limit, which would fail ``face_embed``
+    (``embed_crops``) and leave every face of a crowd photo without a vector. A smaller limit
+    shrinks the calls; everything still goes out.
 
     Raises:
-        UpstreamError: Triton cannot say what the recogniser's limit is.
+        UpstreamError: Triton cannot say what a model's limit is.
     """
-    faces = plan.faces
-    if faces is None:
-        return plan
-    limit = await model_max_batch(faces.recogniser)
-    if faces.batch <= limit:
-        return plan
-    return dataclasses.replace(plan, faces=dataclasses.replace(faces, batch=limit))
+    changes: dict[str, Any] = {}
+    if (faces := plan.faces) is not None:
+        limit = await model_max_batch(faces.recogniser)
+        if faces.batch > limit:
+            changes['faces'] = dataclasses.replace(faces, batch=limit)
+    if (crops := plan.crop_embed) is not None:
+        limit = await model_max_batch(crops.model)
+        if crops.batch > limit:
+            changes['crop_embed'] = dataclasses.replace(crops, batch=limit)
+    return dataclasses.replace(plan, **changes) if changes else plan
 
 
 async def default_detector() -> wire.DetectorSpec:
@@ -373,7 +378,7 @@ async def run(
         pool = get_frame_engine_pool()
     for model in plan_models(plan):
         await ensure_loaded(pool, model)
-    plan = await fit_face_batch(plan)
+    plan = await fit_batches(plan)
     try:
         photo = await decode_input(photo)
     except RawPreviewError as exc:

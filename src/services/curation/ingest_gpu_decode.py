@@ -71,7 +71,7 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
-from src.services.engine_inference import FACE_CONFIDENCE, face_spec, fit_face_batch, ocr_spec
+from src.services.engine_inference import FACE_CONFIDENCE, face_spec, fit_batches, ocr_spec
 from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import TRITON_CALL_ERRORS
@@ -374,9 +374,9 @@ async def call_engine(
     except RawPreviewError as exc:
         return _raw_failure(exc)
     try:
-        plan = await fit_face_batch(plan)
-    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's faces
-        logger.warning('face_recogniser_limit_unreadable', caller=caller, error=str(exc))
+        plan = await fit_batches(plan)
+    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
+        logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
         return EngineFailure(CALL_FAILED, str(exc))
     try:
         answer = await frame_engine.process(pool, photo, plan, boxes, derived)
