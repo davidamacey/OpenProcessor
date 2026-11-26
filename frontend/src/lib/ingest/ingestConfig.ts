@@ -43,6 +43,8 @@ export const DEFAULT_UPLOAD_CONCURRENCY = 2;
 export interface ResolvedIngestConfig {
   uploadEnabled: boolean;
   uploadPersistsBytes: boolean;
+  /** The served `upload.direct`: bytes go straight to the store's bucket, not through the API. */
+  uploadDirect: boolean;
   uploadMaxImages: number;
   uploadMaxBytes: number;
   acceptedExtensions: string[];
@@ -80,6 +82,7 @@ export function resolveIngestConfig(served: IngestConfig): ResolvedIngestConfig 
   return {
     uploadEnabled: served.upload.enabled,
     uploadPersistsBytes: served.upload.persists_bytes,
+    uploadDirect: served.upload.direct,
     uploadMaxImages: served.upload.max_images_per_request,
     // The tighter of the two real limits: the nginx proxy's body-size cap
     // (deployment-owned, §A.4) and the backend's own enforced

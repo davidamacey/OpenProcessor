@@ -12,7 +12,7 @@ describe('resolveIngestConfig', () => {
           max_bytes_per_request: 10 * 1024 * 1024,
           accepted_extensions: ['.tif'],
           persists_bytes: true,
-          direct: false,
+          direct: true,
         },
         batch: { enabled: true, max_items: 500, source_roots: ['/data'] },
         region_drain: { poll_interval_s: 5, stable_polls: 4 },
@@ -22,6 +22,8 @@ describe('resolveIngestConfig', () => {
     expect(resolved.uploadMaxImages).toBe(64);
     expect(resolved.acceptedExtensions).toEqual(['.tif']);
     expect(resolved.uploadPersistsBytes).toBe(true);
+    expect(resolved.uploadDirect).toBe(true);
+    expect(resolveIngestConfig(servedConfig()).uploadDirect).toBe(false);
     expect(resolved.batchEnabled).toBe(true);
     expect(resolved.batchMaxItems).toBe(500);
     expect(resolved.batchSourceRoots).toEqual(['/data']);
