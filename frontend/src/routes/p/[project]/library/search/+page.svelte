@@ -22,6 +22,7 @@
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import EncoderMismatchNotice from '$components/library/encoder/EncoderMismatchNotice.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -38,6 +39,7 @@
   } from '$lib/library/facets';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
+  import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
@@ -80,7 +82,10 @@
   const searching = $derived(search.q !== '' || terms.length > 0);
 
   let echo = $state<string | null>(null);
+  // The served sentence when the library's photos are of another search model than the install's.
+  let mismatch = $state<string | null>(null);
   const results = createPager<SearchTile>({
+    onReset: () => (mismatch = null),
     fetchPage: async (cursor) => {
       const state = search;
       const res = await getSearch({
@@ -88,6 +93,9 @@
         q: state.q || null,
         cursor,
         limit: PAGE_SIZE,
+      }).catch((e: unknown) => {
+        mismatch = encoderMismatchMessage(e);
+        throw e;
       });
       if (cursor === null) echo = res.query_echo;
       return {
@@ -250,6 +258,8 @@
         />
       {:else if results.loading}
         <div data-testid="search-loading"><PhotoGridSkeleton /></div>
+      {:else if results.error && mismatch}
+        <EncoderMismatchNotice title="The search did not finish" message={mismatch} />
       {:else if results.error}
         <ErrorState
           title="The search did not finish"
