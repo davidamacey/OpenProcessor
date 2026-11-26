@@ -21,13 +21,14 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.main import app
-from src.schemas.curation.library_organise import FacetsQuery, SuggestQuery
+from src.schemas.curation.library_organise import FacetsQuery
 from src.schemas.curation.library_people import (
     FacesQuery,
     GroupingRunRequest,
     PeopleQuery,
     PersonPhotosQuery,
 )
+from src.schemas.curation.library_search import SuggestQuery
 from src.services.curation.list_cursor import CursorError
 from src.services.library import facets, search
 from src.services.library.people import faces, grouping, listing, photos

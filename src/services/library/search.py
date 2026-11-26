@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import library_search_reads as reads, vector_search
+from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
@@ -33,8 +34,8 @@ from src.domain.list_totals import Total
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import (
-    LibraryFilter,
+from src.schemas.curation.library_organise import LibraryFilter, PhotoNeighbours
+from src.schemas.curation.library_search import (
     LibrarySearch,
     SearchSuggest,
     SearchTile,
@@ -59,7 +60,8 @@ if TYPE_CHECKING:
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
     from src.domain.library_filter import LibraryFilterSpec
-    from src.schemas.curation.library_organise import PhotoTile, SearchQuery, SuggestQuery
+    from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile, SearchTerms
+    from src.schemas.curation.library_search import SearchQuery, SuggestQuery
     from src.services.curation.semantic_search_run import QueryVector
 
 # The constant of reciprocal rank fusion and the research run R3's confirmation of it: a hit at rank
@@ -220,49 +222,121 @@ async def search_library(
     Raises 400 (``ValueError``) for a query with both words and an example photo, a malformed filter
     value (a person id included) or cursor.
     """
-    words = _words_of(q.q)
-    if words is not None and q.example_image_id is not None:
-        msg = 'give q or example_image_id, not both'
-        raise ValueError(msg)
     f = timeline.filter_of(q)
     start = _start(q.cursor)
-    space = None if words is None and q.example_image_id is None else await frame_space()
+    words, space, vector = await _prepare(q, encoder)
+    async with project_tx(session, project_id):
+        scope = await timeline.scope_for(session, project_id, f)
+        found = await _ranked_in(session, scope, project_id, f, q, (words, space, vector))
+        if found is None:
+            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, '')
+        ranked, echo = found
+        tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
+    return _answer(ranked, tiles, start, q.limit, echo)
+
+
+async def search_neighbours(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_id: str,
+    q: NeighboursQuery,
+    encoder: TextEncoder,
+) -> PhotoNeighbours:
+    """The photos before and after ``image_id`` in the ranked list :func:`search_library` serves for
+    the same words, example photo and filter, its 0-based place in that list and its total. The list
+    is ranked again here (the words are encoded again, the fusion is the same), so what the viewer
+    steps through is what the results grid showed. A photo the search leaves out has no position and
+    no neighbours.
+
+    Raises:
+        PhotoNotInLibraryError: the photo is not in the library (404).
+        ValueError: both words and an example photo, or a malformed filter value (400).
+    """
+    f = timeline.filter_of(q)
+    words, space, vector = await _prepare(q, encoder)
+    async with project_tx(session, project_id):
+        scope = await timeline.scope_for(session, project_id, f)
+        own = await timeline.photo_key(session, project_id, image_id)
+        found = await _ranked_in(session, scope, project_id, f, q, (words, space, vector))
+        ranked = Ranked([], {}, bounded=False) if found is None else found[0]
+        total = _total(ranked)
+        if own not in ranked.keys:
+            return PhotoNeighbours(
+                previous_image_id=None, next_image_id=None, position=None, **total.as_wire()
+            )
+        at = ranked.keys.index(own)
+        previous_key = ranked.keys[at - 1] if at > 0 else None
+        next_key = ranked.keys[at + 1] if at + 1 < len(ranked.keys) else None
+        ids = await pin_image_ids(session, [k for k in (previous_key, next_key) if k is not None])
+    return PhotoNeighbours(
+        previous_image_id=None if previous_key is None else ids[previous_key],
+        next_image_id=None if next_key is None else ids[next_key],
+        position=at,
+        **total.as_wire(),
+    )
+
+
+_Prepared = tuple[str | None, 'ResolvedSpace | None', 'QueryVector | None']
+
+
+async def _prepare(terms: SearchTerms, encoder: TextEncoder) -> _Prepared:
+    """The words, the frame space and the encoded words a search of ``terms`` needs; nothing when it
+    has neither words nor an example. Runs before the database session opens."""
+    words = _words_of(terms.q)
+    if words is not None and terms.example_image_id is not None:
+        msg = 'give q or example_image_id, not both'
+        raise ValueError(msg)
+    space = None if words is None and terms.example_image_id is None else await frame_space()
     vector = None
     if words is not None and space is not None:
         vector = await encode_query_text(encoder.get(), encoder.executor, words, space)
-    async with project_tx(session, project_id):
-        scope = await timeline.scope_for(session, project_id, f)
-        if space is None:
-            query.build(scope, query.ListSpec(f))
-            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, '')
-        if q.example_image_id is not None:
-            stored, photo_key = await _example_vector(
-                session, project_id, space, q.example_image_id
-            )
-            ranked = await rank(
-                session,
-                scope,
-                project_id,
-                f,
-                words=None,
-                space=space,
-                vector=stored,
-                excluded=photo_key,
-            )
-            echo = f'like {q.example_image_id}'
-        else:
-            ranked = await rank(
-                session,
-                scope,
-                project_id,
-                f,
-                words=words,
-                space=space,
-                vector=None if vector is None else vector.literal,
-            )
-            echo = words or ''
-        tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
-    return _answer(ranked, tiles, start, q.limit, echo)
+    return words, space, vector
+
+
+async def _ranked_in(
+    session: AsyncSession,
+    scope: FilterScope,
+    project_id: uuid.UUID,
+    f: LibraryFilterSpec,
+    terms: SearchTerms,
+    prepared: _Prepared,
+) -> tuple[Ranked, str] | None:
+    """The ranked list of the search and the query as it was understood, or ``None`` when the search
+    has neither words nor an example (the filter is still checked by building it)."""
+    words, space, vector = prepared
+    if space is None:
+        query.build(scope, query.ListSpec(f))
+        return None
+    if terms.example_image_id is not None:
+        stored, example_key = await _example_vector(
+            session, project_id, space, terms.example_image_id
+        )
+        ranked = await rank(
+            session,
+            scope,
+            project_id,
+            f,
+            words=None,
+            space=space,
+            vector=stored,
+            excluded=example_key,
+        )
+        return ranked, f'like {terms.example_image_id}'
+    ranked = await rank(
+        session,
+        scope,
+        project_id,
+        f,
+        words=words,
+        space=space,
+        vector=None if vector is None else vector.literal,
+    )
+    return ranked, words or ''
+
+
+def _total(ranked: Ranked) -> Total:
+    count = len(ranked.keys)
+    return Total(count, capped=True) if ranked.bounded else Total.exact(count)
 
 
 def _answer(
@@ -271,8 +345,7 @@ def _answer(
     """The page: each tile with the cosine of the meaning list (0.0 for a photo only the words found)."""
     end = start + limit
     next_cursor = encode_cursor(_SORT_ID, [end]) if end < len(ranked.keys) else None
-    count = len(ranked.keys)
-    total = Total(count, capped=True) if ranked.bounded else Total.exact(count)
+    total = _total(ranked)
     photos = [
         SearchTile(**tile.model_dump(), score=round(ranked.cosines.get(key, 0.0), 4))
         for key, tile in tiles
@@ -333,5 +406,6 @@ __all__ = [
     'fuse_ranked',
     'rank',
     'search_library',
+    'search_neighbours',
     'suggest',
 ]

@@ -73897,7 +73897,7 @@
     },
     "/curation/projects/{project}/library/photos/{image_id}/neighbours": {
       "get": {
-        "description": "The photo before and after this one in `context`, its position and the context's total.",
+        "description": "The photo before and after this one in `context` (in `order`), its position and the\ncontext's total. A `search` context ranks `q` or `example_image_id` as `GET {L}/search` does.",
         "operationId": "get_photo_neighbours_curation_projects__project__library_photos__image_id__neighbours_get",
         "parameters": [
           {
@@ -73916,6 +73916,41 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Find photos like this one.",
+            "in": "query",
+            "name": "example_image_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Find photos like this one.",
+              "title": "Example Image Id"
             }
           },
           {
@@ -74279,14 +74314,30 @@
             }
           },
           {
-            "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
+            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
             "required": false,
             "schema": {
               "default": "timeline",
-              "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
+              "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
               "title": "Context",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order of a `timeline` or `smart_album` list, as its grid sorts it.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "taken",
+              "description": "The order of a `timeline` or `smart_album` list, as its grid sorts it.",
+              "enum": [
+                "taken",
+                "added"
+              ],
+              "title": "Order",
               "type": "string"
             }
           }
@@ -74922,6 +74973,41 @@
             }
           },
           {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Find photos like this one.",
+            "in": "query",
+            "name": "example_image_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Find photos like this one.",
+              "title": "Example Image Id"
+            }
+          },
+          {
             "description": "ISO date or local date-time, no zone.",
             "in": "query",
             "name": "taken_from",
@@ -75279,41 +75365,6 @@
               ],
               "title": "Visibility",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "q",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 500,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Q"
-            }
-          },
-          {
-            "description": "Find photos like this one.",
-            "in": "query",
-            "name": "example_image_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Find photos like this one.",
-              "title": "Example Image Id"
             }
           }
         ],

@@ -3785,13 +3785,9 @@
         "additionalProperties": false,
         "examples": [
           {
-            "class_name": [
-              "car"
-            ],
-            "place": [
-              "country:PT"
-            ],
-            "taken_from": "2019-06-01"
+            "context": "timeline",
+            "favourite": true,
+            "order": "added"
           }
         ],
         "properties": {
@@ -3841,9 +3837,22 @@
           },
           "context": {
             "default": "timeline",
-            "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
+            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "title": "Context",
             "type": "string"
+          },
+          "example_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Find photos like this one.",
+            "title": "Example Image Id"
           },
           "favourite": {
             "anyOf": [
@@ -3942,6 +3951,16 @@
             "default": null,
             "title": "On This Day"
           },
+          "order": {
+            "default": "taken",
+            "description": "The order of a `timeline` or `smart_album` list, as its grid sorts it.",
+            "enum": [
+              "taken",
+              "added"
+            ],
+            "title": "Order",
+            "type": "string"
+          },
           "person": {
             "anyOf": [
               {
@@ -4006,6 +4025,19 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Q"
           },
           "smart_album": {
             "anyOf": [
@@ -7500,6 +7532,45 @@
           "items"
         ],
         "title": "SearchSuggest",
+        "type": "object"
+      },
+      "SearchTerms": {
+        "additionalProperties": false,
+        "description": "What a search looks for: the words, or a photo as the example.",
+        "examples": [
+          {
+            "q": "beach"
+          }
+        ],
+        "properties": {
+          "example_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Find photos like this one.",
+            "title": "Example Image Id"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Q"
+          }
+        },
+        "title": "SearchTerms",
         "type": "object"
       },
       "SearchTile": {

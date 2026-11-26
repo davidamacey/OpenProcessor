@@ -21,7 +21,7 @@ from src.routers.curation._search_params import (
     require_search_enabled,
     search_executor,
 )
-from src.schemas.curation.library_organise import (
+from src.schemas.curation.library_search import (
     LibrarySearch,
     SearchQuery,
     SearchSuggest,

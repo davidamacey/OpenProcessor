@@ -1,0 +1,68 @@
+"""Wire models of the library search: the query, its ranked photos and the suggestions.
+
+The base classes, the filter, the tile and the examples helpers come from ``library_organise`` (one
+copy); ``SearchTerms`` (the words or example photo a search and a neighbours read share) stays there.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from src.schemas.curation.library_organise import (
+    CountedPage,
+    LibraryFilter,
+    LibraryResponse,
+    LibraryWire,
+    PageQuery,
+    PhotoTile,
+    SearchTerms,
+    collect_wire_models,
+    example,
+    page_example,
+    sample,
+)
+
+
+SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
+
+
+class SearchQuery(LibraryFilter, SearchTerms, PageQuery):
+    pass
+
+
+class SearchTile(PhotoTile):
+    model_config = example(**sample(PhotoTile), score=0.41)
+
+    score: float
+
+
+class LibrarySearch(CountedPage):
+    model_config = page_example(photos=[sample(SearchTile)], query_echo='beach')
+
+    photos: list[SearchTile]
+    query_echo: str = Field(description='The query as it was understood.')
+
+
+class SuggestQuery(LibraryWire):
+    model_config = example(q='lis')
+
+    q: str = Field(min_length=1, max_length=200)
+
+
+class SuggestItem(LibraryResponse):
+    model_config = example(kind='place', label='Portugal', filter={'place': ['country:PT']})
+
+    kind: SuggestKind
+    label: str
+    filter: LibraryFilter = Field(description='The filter to apply when the person picks it.')
+
+
+class SearchSuggest(LibraryResponse):
+    model_config = example(items=[sample(SuggestItem)])
+
+    items: list[SuggestItem]
+
+
+WIRE_MODELS = collect_wire_models(__name__, globals())
