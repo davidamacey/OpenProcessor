@@ -6,20 +6,30 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from src.clients.storage.base import BlobStat, BlobStore, ReadOnlyRootError
 from src.clients.storage.local import LocalFsStore
+from src.clients.storage.s3 import S3Store, s3_store
 from src.config.storage import PROJECT_STATE_ROOT
-from src.domain.storage_keys import is_store_writable, make_key, parse_key
+from src.domain.storage_keys import (
+    INCOMING_ROOT,
+    STORE_ROOT,
+    is_store_writable,
+    make_key,
+    parse_key,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from src.config.storage import StorageRootPaths
+    from src.config.storage import S3StoreSettings, StorageRootPaths
 
 # ``store`` is read only except four kinds of derived file (``is_store_writable``).
 READ_ONLY_ROOTS = frozenset({'source'})
-# Roots that exist only when a setting names a directory for them: the setting a message points at.
-_ROOT_SETTINGS = {'store': 'OP_STORAGE_URL (a file:// URL)'}
+# Roots that exist only when a setting names a directory or bucket for them: the setting a message points at.
+_ROOT_SETTINGS = {
+    STORE_ROOT: 'OP_STORAGE_URL (a file:// or s3:// URL)',
+    INCOMING_ROOT: 'OP_STORAGE_URL (an s3:// URL: the incoming root exists only with a bucket)',
+}
 # A project's bake-off results stay where 0.6.0 put them: ``<slug>/bakeoff_jobs/out/<job_id>``.
 BAKEOFF_RESULTS_LAYOUT = ('bakeoff_jobs', 'out')
 # Uploaded weights live on their own mount, not under the Triton model repository.
@@ -40,11 +50,19 @@ class RootedStore:
     """
 
     def __init__(
-        self, roots: dict[str, Path], source_roots: Mapping[str, Path] | None = None
+        self,
+        roots: dict[str, Path],
+        source_roots: Mapping[str, Path] | None = None,
+        s3: S3StoreSettings | None = None,
     ) -> None:
+        """``s3`` is the settings of an ``s3://`` store: its ``store`` and ``incoming`` roots are
+        then ``S3Store`` objects on one client, and ``roots`` holds no ``store`` folder."""
         self._stores: dict[str, BlobStore] = {
             name: LocalFsStore(p) for name, p in roots.items() if name != PYTORCH_MODELS_PART
         }
+        if s3 is not None:
+            self._stores[STORE_ROOT] = s3_store(s3)
+            self._stores[INCOMING_ROOT] = s3_store(s3, INCOMING_ROOT)
         self._sources: dict[str, BlobStore] = {
             name: LocalFsStore(p) for name, p in (source_roots or {}).items()
         }
@@ -52,7 +70,10 @@ class RootedStore:
             LocalFsStore(roots[PYTORCH_MODELS_PART]) if PYTORCH_MODELS_PART in roots else None
         )
 
-    def _route(self, key: str, *, write: bool = False) -> tuple[BlobStore, str]:
+    def _route(
+        self, key: str, *, write: bool = False, incoming_ok: bool = False
+    ) -> tuple[BlobStore, str]:
+        """``incoming_ok`` is set only by the two calls the ``incoming`` root allows."""
         parsed = parse_key(key)
         if write and parsed.root in READ_ONLY_ROOTS:
             raise ReadOnlyRootError(f'storage root {parsed.root!r} is read only')
@@ -78,6 +99,9 @@ class RootedStore:
             setting = _ROOT_SETTINGS.get(parsed.root, 'its setting')
             msg = f'storage root {parsed.root!r} has no directory here: set {setting}'
             raise RootNotConfiguredError(msg)
+        if parsed.root == INCOMING_ROOT and not incoming_ok:
+            msg = f'storage root {INCOMING_ROOT!r} allows only list_prefix and delete_prefix'
+            raise ReadOnlyRootError(msg)
         return store, '/'.join(parts)
 
     def _source_route(self, key: str, parts: tuple[str, ...]) -> tuple[BlobStore, str]:
@@ -107,7 +131,7 @@ class RootedStore:
 
     def list_prefix(self, prefix: str) -> list[str]:
         prefix = prefix.removesuffix('/')
-        store, rel = self._route(prefix)
+        store, rel = self._route(prefix, incoming_ok=True)
         root = parse_key(prefix).root
         found = [k.split('/') for k in store.list_prefix(rel)]
         if root == 'source':
@@ -122,7 +146,7 @@ class RootedStore:
     def delete_prefix(self, prefix: str) -> int:
         """Remove everything under ``prefix`` (``projects/<slug>/`` takes every area of a project)."""
         prefix = prefix.removesuffix('/')
-        store, rel = self._route(prefix, write=True)
+        store, rel = self._route(prefix, write=True, incoming_ok=True)
         return store.delete_prefix(rel)
 
     def delete_upload(self, key: str, project_slug: str) -> bool:
@@ -170,8 +194,22 @@ class RootedStore:
             raise ValueError(f'a commit stays in one root: {part_key!r} -> {final_key!r}')
         part_store.commit(part_rel, final_rel)
 
+    def remote(self, root: str) -> bool:
+        """Whether ``root`` is a bucket: its files have no path, only ``reserve_path`` and ``fetch``."""
+        return isinstance(self._stores.get(root), S3Store)
+
+    def fetch(self, key: str, dest_file: Path) -> None:
+        """Download a bucket object into ``dest_file``, a file under the scratch root. A local root
+        hands out a path instead (``local_path``): ask :meth:`remote` first."""
+        store, rel = self._route(key)
+        if not isinstance(store, S3Store):
+            raise ValueError(f'{key!r} is in a local root: use local_path, not fetch')
+        store.fetch(rel, dest_file)
+
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
+    if paths.s3 is not None and paths.store is not None:
+        raise ValueError('the store root is a folder or a bucket, not both')
     roots = {
         'projects': paths.projects,
         'models': paths.models,
@@ -181,5 +219,5 @@ def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
         PYTORCH_MODELS_PART: paths.pytorch_models,
     }
     if paths.store is not None:
-        roots['store'] = paths.store
-    return RootedStore(roots, paths.source_roots)
+        roots[STORE_ROOT] = paths.store
+    return RootedStore(roots, paths.source_roots, s3=paths.s3)

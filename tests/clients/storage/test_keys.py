@@ -49,6 +49,7 @@ def test_root_names_are_the_plan_roots() -> None:
         'upgrade',
         'bakeoff_results',
         'store',
+        'incoming',
     } == ROOT_NAMES
 
 
