@@ -335,7 +335,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             client_metadata=client_metadata,
         )
         await schedule_open_vocab_after_ingest(
-            sorted({r.image_id for r in batch.results if r.status == 'success'})
+            sorted({r.image_id for r in batch.results if r.status == 'success'}),
+            resent=sorted(
+                {r.image_id for r in batch.results if r.status == 'duplicate' and r.image_id}
+            ),
+            run_id=ingest_run_id,
         )
         return batch
 
