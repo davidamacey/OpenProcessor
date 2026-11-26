@@ -22,6 +22,7 @@ from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
@@ -270,3 +271,42 @@ async def photos_needing(
         },
     )
     return [r.photo_key for r in rows]
+
+
+# Photos of ``ids`` that ingest run :run stored and that have no ledger row of the kind: the run
+# stored them and never queued the step. Plan: ``uq_photos_image_id`` for the photos, the ledger's
+# primary key (photo, kind) for the NOT EXISTS.
+_RUN_WITHOUT_LEDGER = text(
+    """
+    SELECT p.image_id AS image_id FROM photos p
+    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+      AND p.ingest_run_tag = :run
+      AND NOT EXISTS (SELECT 1 FROM analysis_ledger l
+                      WHERE l.photo_key = p.photo_key AND l.kind = :kind)
+    ORDER BY p.photo_key
+    """
+)
+
+
+async def run_photos_without_ledger(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    run_tag: str,
+    image_ids: Sequence[str],
+    *,
+    kind: str,
+) -> list[str]:
+    """Of ``image_ids`` (wire form), the photos stored by ingest run ``run_tag`` that have no ledger
+    row of ``kind``, in wire form."""
+    if not image_ids:
+        return []
+    rows = await session.execute(
+        _RUN_WITHOUT_LEDGER,
+        {
+            'project': project_id,
+            'run': run_tag,
+            'kind': kind,
+            'ids': [to_uuid(i) for i in dict.fromkeys(image_ids)],
+        },
+    )
+    return [to_wire(r.image_id) for r in rows]

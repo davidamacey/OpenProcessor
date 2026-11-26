@@ -18,7 +18,12 @@ from typing import TYPE_CHECKING
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
+from src.db.repos.analysers import (
+    LedgerEntry,
+    get_or_create_analyser,
+    record_ledger,
+    run_photos_without_ledger,
+)
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.repos.rerun_reads import photos_in_ledger_states
 from src.db.session import async_session_factory, project_tx
@@ -29,7 +34,7 @@ from src.services.jobs.service import start_job
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_index import OpenVocabOrigin
@@ -78,15 +83,36 @@ async def _mark_pending(image_ids: list[str], origin: OpenVocabOrigin) -> None:
         )
 
 
-async def schedule_open_vocab_after_ingest(image_ids: list[str]) -> bool:
+async def _own_unqueued(image_ids: Sequence[str], run_id: str) -> list[str]:
+    """Of ``image_ids``, the photos ingest run ``run_id`` stored that have no ``open_vocab`` entry
+    at all (a photo the pass already tried or queued is left as it is)."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await run_photos_without_ledger(
+            session, project, run_id, image_ids, kind='open_vocab'
+        )
+
+
+async def schedule_open_vocab_after_ingest(
+    image_ids: list[str], *, resent: Sequence[str] = (), run_id: str | None = None
+) -> bool:
     """Mark ``image_ids`` pending and start the drain. ``False`` (nothing done) when there are
     no images, no active set, or the set does not opt in. A failure here is logged and never
-    fails the ingest that just succeeded."""
-    if not image_ids:
+    fails the ingest that just succeeded.
+
+    ``resent`` are the ``duplicate`` answers of a batch of ingest run ``run_id``: this step runs
+    after the request that stored a photo, so a request killed after its commit never reached it,
+    and the batch sent again finds the photo stored. Those the run stored itself and that have no
+    entry yet are queued with ``image_ids``; the rest are real duplicates and are left alone."""
+    if not image_ids and not (resent and run_id):
         return False
     try:
         active = await current_active_set()
         if active is None or not active[0].run_on_ingest:
+            return False
+        if resent and run_id:
+            image_ids = [*image_ids, *await _own_unqueued(resent, run_id)]
+        if not image_ids:
             return False
         await _mark_pending(image_ids, open_vocab_origin(*active))
         await start_drain()
