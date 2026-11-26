@@ -9,8 +9,13 @@ from fastapi.responses import FileResponse
 
 from src.core.logging import get_logger
 from src.routers._errors import server_error
-from src.services.curation.derived_files import DerivedBusyError, DerivedRenderError, served_file
-from src.services.curation.image_serving import source_missing_detail_for
+from src.services.curation.derived_files import (
+    DerivedBusyError,
+    DerivedRenderError,
+    DerivedSourceChangedError,
+    served_file,
+)
+from src.services.curation.image_serving import source_changed_detail, source_missing_detail_for
 
 
 if TYPE_CHECKING:
@@ -33,7 +38,8 @@ async def send_derived(
     key_of: Awaitable[str], image_path: str, headers: dict[str, str], failure: str
 ) -> Response:
     """Send the derived file ``key_of`` names. A miss makes the engine write it first: the typed
-    ``source_missing`` 404 when the original is gone, 400 for a box or size the key rule refuses,
+    ``source_missing`` 404 when the original is gone, the typed ``source_changed`` 409 when the original is no longer the ingested file,
+    400 for a box or size the key rule refuses,
     503 with ``Retry-After`` when the engine is busy, 500 when it could not write the file."""
     try:
         key = await key_of
@@ -46,6 +52,8 @@ async def send_derived(
         raise HTTPException(
             status_code=503, detail=_BUSY_DETAIL, headers={'Retry-After': str(exc.retry_after)}
         ) from exc
+    except DerivedSourceChangedError as exc:
+        raise HTTPException(status_code=409, detail=source_changed_detail(image_path)) from exc
     except DerivedRenderError as exc:
         raise server_error(500, failure, exc) from exc
     return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
