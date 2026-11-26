@@ -49,10 +49,22 @@ pub enum StorageError {
         /// The size found.
         found: u64,
     },
+    /// The bytes of an object do not hash to the SHA-256 its key names. Nothing is kept.
+    ContentMismatch {
+        /// The key.
+        key: String,
+    },
     /// No object has this key.
     NotFound {
         /// The key.
         key: String,
+    },
+    /// No byte of the object is in the range asked for (HTTP `416 Range Not Satisfiable`).
+    RangeNotSatisfiable {
+        /// The key.
+        key: String,
+        /// The size of the whole object.
+        total: u64,
     },
     /// A setting is missing or does not parse.
     Setting(EnvError),
@@ -110,7 +122,19 @@ impl fmt::Display for StorageError {
                 f,
                 "object {key:?} holds {found} bytes, not the {expected} that were to be stored"
             ),
+            Self::ContentMismatch { key } => {
+                write!(
+                    f,
+                    "the bytes of {key:?} do not hash to the SHA-256 in its key"
+                )
+            }
             Self::NotFound { key } => write!(f, "no object {key:?}"),
+            Self::RangeNotSatisfiable { key, total } => {
+                write!(
+                    f,
+                    "no byte of {key:?} ({total} bytes) is in the range asked for"
+                )
+            }
             Self::Setting(e) => e.fmt(f),
             Self::Config { key, reason } => write!(f, "{key} cannot be used: {reason}"),
             Self::Key(e) => e.fmt(f),
@@ -128,7 +152,9 @@ impl Error for StorageError {
             Self::Key(e) => Some(e),
             Self::OutsideRoot { .. }
             | Self::SizeMismatch { .. }
+            | Self::ContentMismatch { .. }
             | Self::NotFound { .. }
+            | Self::RangeNotSatisfiable { .. }
             | Self::Config { .. }
             | Self::Refused { .. } => None,
         }

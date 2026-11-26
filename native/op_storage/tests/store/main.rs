@@ -5,5 +5,6 @@
 mod derived_tests;
 mod durable_tests;
 mod erase_tests;
+mod originals_tests;
 mod s3_tests;
 mod support;
