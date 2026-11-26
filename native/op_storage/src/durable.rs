@@ -82,6 +82,7 @@ pub struct Durable {
     backend: Backend,
     remote: bool,
     local_root: Option<PathBuf>,
+    bucket: Option<String>,
 }
 
 enum Outcome {
@@ -136,20 +137,45 @@ impl Durable {
         let builder = configure_s3(AmazonS3Builder::from_env(), env, bucket)?;
         op_config::install_tls_provider();
         let store = builder.build().map_err(|e| config(&e.to_string()))?;
-        Ok(Self::from_store(Arc::new(store), Backend::Streamed, true))
+        Ok(Self::from_store_named(
+            Arc::new(store),
+            Backend::Streamed,
+            true,
+            Some(bucket.to_owned()),
+        ))
     }
 
     /// Wrap a store that is already built (tests, and callers that build their own). `remote` says
     /// whether it is a network store, which decides whether derived files get a local cache. The
-    /// wrapped store has no local directory ([`Durable::local_root`] answers `None`).
+    /// wrapped store has no local directory ([`Durable::local_root`] answers `None`) and no
+    /// bucket name ([`Durable::bucket`] answers `None`); [`Durable::from_store_named`] gives one.
     #[must_use]
     pub fn from_store(store: Arc<dyn ObjectStore>, backend: Backend, remote: bool) -> Self {
+        Self::from_store_named(store, backend, remote, None)
+    }
+
+    /// [`Durable::from_store`] for a store that knows its bucket's name: the one constructor that
+    /// carries it.
+    #[must_use]
+    pub fn from_store_named(
+        store: Arc<dyn ObjectStore>,
+        backend: Backend,
+        remote: bool,
+        bucket: Option<String>,
+    ) -> Self {
         Self {
             store,
             backend,
             remote,
             local_root: None,
+            bucket,
         }
+    }
+
+    /// The bucket this store writes to (`s3://<bucket>`), `None` for a local store.
+    #[must_use]
+    pub fn bucket(&self) -> Option<&str> {
+        self.bucket.as_deref()
     }
 
     /// The canonical directory of a store built from a `file://` URL, `None` for any other store.

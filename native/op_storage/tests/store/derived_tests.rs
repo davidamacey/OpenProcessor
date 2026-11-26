@@ -34,6 +34,19 @@ fn cache_file(w: &World, key: &StorageKey) -> std::path::PathBuf {
 }
 
 #[tokio::test]
+async fn derived_hands_out_the_durable_store_it_was_built_on() {
+    let store = Arc::new(InMemory::new());
+    let durable =
+        Durable::from_store_named(store.clone(), Backend::Streamed, true, Some("b".to_owned()));
+    let d = Derived::new(durable, None);
+    assert_eq!(d.durable().bucket(), Some("b"));
+    assert!(std::ptr::addr_eq(
+        Arc::as_ptr(d.durable().store()),
+        Arc::as_ptr(&store)
+    ));
+}
+
+#[tokio::test]
 async fn a_derived_file_is_written_read_replaced_and_deleted_by_prefix() {
     let w = world();
     let d = derived(&w, None);

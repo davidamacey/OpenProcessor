@@ -61,6 +61,12 @@ impl Derived {
         Self { durable, cache }
     }
 
+    /// The durable store these derived files live in.
+    #[must_use]
+    pub fn durable(&self) -> &Durable {
+        &self.durable
+    }
+
     /// Derived files with the cache the settings ask for: `OP_STORAGE_CACHE_MAX_BYTES` (default
     /// 1 GiB, 0 = off) in the directory `OP_STORAGE_CACHE_ROOT`, and only for a network store (a
     /// local store is already local disk), each file kept at most `OP_STORAGE_CACHE_MAX_AGE_S`

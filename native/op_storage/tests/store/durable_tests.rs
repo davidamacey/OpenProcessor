@@ -281,6 +281,25 @@ fn an_s3_store_takes_its_keys_from_files_and_a_half_pair_stops_it_naming_the_set
 }
 
 #[test]
+fn only_a_store_built_with_a_name_or_from_an_s3_url_knows_its_bucket() {
+    let w = world();
+    let (_, plain) = memory();
+    assert_eq!(plain.bucket(), None);
+    let named = Durable::from_store_named(
+        Arc::new(InMemory::new()),
+        Backend::Streamed,
+        true,
+        Some("b".to_owned()),
+    );
+    assert_eq!(named.bucket(), Some("b"));
+    assert!(named.is_remote());
+    assert_eq!(local_store(&w, true).bucket(), None);
+    let env = Env::from_pairs([(STORAGE_URL_KEY, "s3://photos")]);
+    let from_url = Durable::from_settings(&env, &w.roots).unwrap();
+    assert_eq!(from_url.bucket(), Some("photos"));
+}
+
+#[test]
 fn a_local_store_ignores_the_s3_settings() {
     let w = world();
     let env = Env::from_pairs([
