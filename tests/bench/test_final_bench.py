@@ -1,0 +1,193 @@
+"""Unit tests of the final benchmark scripts (``scripts/bench/final``): fake holds, fake archives,
+fake APIs and fake stores. No stack, no GPU, no network."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from scripts.bench.final import report, stitch
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _hold(index: int, rate: float, seconds: float, **extra: object) -> dict[str, object]:
+    return {
+        'index': index,
+        'photos': round(rate * seconds),
+        'seconds': seconds,
+        'failed': 0,
+        **extra,
+    }
+
+
+def test_stitched_rate_is_total_photos_over_total_seconds() -> None:
+    holds = [_hold(1, 40, 540), _hold(2, 42, 540), _hold(3, 38, 300)]
+    out = stitch.stitch(holds)
+    assert out.photos == 21600 + 22680 + 11400
+    assert out.seconds == 1380
+    assert out.rate == pytest.approx(55680 / 1380)
+    assert out.hold_rates == pytest.approx((40.0, 42.0, 38.0))
+    assert (out.rate_min, out.rate_max, out.rate_median) == pytest.approx((38.0, 42.0, 40.0))
+    assert out.spread_pct == pytest.approx(10.0)
+    assert out.sentence == 'stitched from 3 holds'
+
+
+def test_a_discarded_hold_is_left_out_and_named() -> None:
+    holds = [
+        _hold(1, 40, 540),
+        _hold(2, 5, 540, discarded=True, discard_reason='another process on card 0'),
+        _hold(3, 44, 540),
+    ]
+    out = stitch.stitch(holds)
+    assert out.photos == 21600 + 23760
+    assert out.seconds == 1080
+    assert out.holds_used == 2
+    assert [h.index for h in out.holds_discarded] == [2]
+    assert out.sentence == 'stitched from 2 holds (1 discarded and run again)'
+
+
+def test_gpu_hours_per_million_on_a_worked_number() -> None:
+    # 1,380 card-seconds for 55,680 photos: 1380 / 55680 * 1e6 / 3600 = 6.8846 hours per million
+    out = stitch.stitch([_hold(1, 40, 540), _hold(2, 42, 540), _hold(3, 38, 300)])
+    assert out.gpu_hours_per_million == pytest.approx(6.8846, abs=1e-4)
+    assert stitch.gpu_hours_per_million(1000, 3600.0) == pytest.approx(1000.0)
+
+
+def test_two_cards_double_the_card_seconds_and_halve_the_rate_per_card() -> None:
+    out = stitch.stitch([_hold(1, 40, 540, cards=2), _hold(2, 40, 540, cards=2)])
+    assert out.card_seconds == 2160
+    assert out.per_card == pytest.approx(20.0)
+
+
+def test_a_hold_without_a_failed_count_is_refused() -> None:
+    record = {'index': 4, 'photos': 100, 'seconds': 10.0}
+    with pytest.raises(stitch.StitchError, match="hold 4 has no 'failed'"):
+        stitch.stitch([record])
+
+
+def test_no_kept_hold_and_over_long_holds_are_refused() -> None:
+    with pytest.raises(stitch.StitchError, match='no kept hold'):
+        stitch.stitch([_hold(1, 40, 540, discarded=True)])
+    with pytest.raises(stitch.StitchError, match='over the 540 s limit'):
+        stitch.stitch([_hold(1, 40, 900)])
+
+
+def test_cores_are_read_from_docker_percentages() -> None:
+    samples = [
+        {'containers': {'op-api-1': {'cpu': '350.00%'}, 'op-cropwright-1': {'cpu': '50.00%'}}},
+        {'containers': {'op-api-1': {'cpu': '250.00%'}, 'op-postgres-1': {'cpu': '900.00%'}}},
+    ]
+    assert stitch.mean_cores(samples, ['api', 'cropwright']) == pytest.approx(3.25)
+    assert stitch.mean_cores([], ['api']) is None
+    assert stitch.parse_percent('--') == 0.0
+
+
+def test_per_core_rate_weights_each_hold_by_its_seconds() -> None:
+    out = stitch.stitch([_hold(1, 40, 540, cpu_cores=4.0), _hold(2, 40, 540, cpu_cores=6.0)])
+    assert out.cpu_cores == pytest.approx(5.0)
+    assert out.per_core == pytest.approx(8.0)
+    assert stitch.stitch([_hold(1, 40, 540)]).per_core is None
+
+
+def _write_holds(folder: Path, records: list[dict[str, object]]) -> None:
+    folder.mkdir(parents=True)
+    for number, record in enumerate(records, start=1):
+        (folder / f'hold_{number:02d}.json').write_text(json.dumps({'index': number, **record}))
+
+
+def _hold_record(photos: int, seconds: float, **extra: object) -> dict[str, object]:
+    return {
+        'photos': photos,
+        'seconds': seconds,
+        'failed': 0,
+        'finished': False,
+        'skipped': 0,
+        **extra,
+    }
+
+
+def test_report_writes_the_stitched_row_with_its_gpu_hours(tmp_path: Path) -> None:
+    _write_holds(
+        tmp_path / 'coco100k',
+        [
+            _hold_record(21600, 540),
+            _hold_record(22680, 540),
+            _hold_record(11400, 300, finished=True),
+        ],
+    )
+    text = report.render(tmp_path)
+    assert 'stitched from 3 holds' in text
+    assert '100,000 distinct public photos' in text
+    assert '55,680' in text
+    assert '6.88' in text
+
+
+def test_report_refuses_a_hold_without_a_failed_count(tmp_path: Path) -> None:
+    folder = tmp_path / 'coco2k'
+    folder.mkdir()
+    (folder / 'hold_01.json').write_text(json.dumps({'index': 1, 'photos': 5, 'seconds': 10.0}))
+    with pytest.raises(stitch.StitchError, match="no 'failed'"):
+        report.render(tmp_path)
+    assert report.main(['--dir', str(tmp_path)]) == 2
+
+
+def test_report_names_the_cause_of_a_failed_row(tmp_path: Path) -> None:
+    _write_holds(
+        tmp_path / 'coco2k',
+        [_hold_record(1990, 60, failed=10, finished=True, duplicates=3)],
+    )
+    text = report.render(tmp_path)
+    assert 'failed, cause: 10 photos failed' in text
+    assert '3 byte copies' in text
+    _write_holds(tmp_path / 'setp2k', [_hold_record(500, 540)])
+    assert 'failed, cause: the ingest did not run to its end' in report.render(tmp_path)
+
+
+def test_a_probe_hold_joins_the_memory_peak_but_not_the_rate(tmp_path: Path) -> None:
+    _write_holds(
+        tmp_path / 'libonly_minimal',
+        [
+            _hold_record(2000, 50, finished=True, gpu_peak_mib_by_service={'op-api-1': 4000}),
+            _hold_record(
+                0, 4, finished=True, skipped=2000, gpu_peak_mib_by_service={'op-api-1': 5200}
+            ),
+        ],
+    )
+    text = report.render(tmp_path)
+    assert '| library only, profile minimal (12 GB card) | op-api-1 | 5,200 |' in text
+    assert '| 2,000 |' in text
+    assert 'stitched from 1 hold' in text
+    assert 'stitched from 2 holds' not in text
+
+
+def test_report_renders_reads_and_vectors_from_their_files(tmp_path: Path) -> None:
+    folder = tmp_path / 'replica1m'
+    folder.mkdir()
+    rep = {'p50_ms': 5.0, 'p95_ms': 20.0, 'p99_ms': 30.0, 'calls': 30, 'errors': 0}
+    (folder / 'reads_routes.json').write_text(
+        json.dumps(
+            {
+                'column': '5m',
+                'library_rows': 1_000_000,
+                'runs': 30,
+                'rows': [
+                    {
+                        'row': 'timeline_buckets',
+                        'bar_ms': 400,
+                        'repetitions': [rep],
+                        'worst_p95_ms': 20.0,
+                        'verdict': 'pass',
+                        'load_avg': 1.5,
+                    }
+                ],
+            }
+        )
+    )
+    text = report.render(tmp_path)
+    assert '1,000,000 rows' in text
+    assert '| timeline_buckets | 400 | 20.0 |' in text
