@@ -1,4 +1,4 @@
--- alembic revision: 0020_library_advanced
+-- alembic revision: 0020a_utility_by_metadata
 --
 -- PostgreSQL database dump
 --
@@ -3614,7 +3614,8 @@ CREATE TABLE public.photo_state (
     caption text,
     stack_pick_group uuid,
     revision bigint NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    utility_by_metadata boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.photo_state FORCE ROW LEVEL SECURITY;
