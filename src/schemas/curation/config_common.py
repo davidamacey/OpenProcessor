@@ -47,6 +47,8 @@ ErrorCode = Literal[
     'protected_by_model',
     'detector_in_use',
     'slug_invalid',
+    # A workspace was asked for on an install without the project tiers (curation, vlm, trainer).
+    'project_tiers_off',
     'confirm_mismatch',
     'combine_invalid',
     'clone_source_not_ready',

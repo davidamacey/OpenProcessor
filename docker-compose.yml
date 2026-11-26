@@ -425,6 +425,8 @@ services:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
+      # The tiers the installer set up; empty (a checkout, a harness) counts every tier as installed.
+      - OP_TIERS=${OP_TIERS:-}
       # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
       - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}

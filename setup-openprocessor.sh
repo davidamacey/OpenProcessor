@@ -3184,6 +3184,7 @@ do_install() {
     done
     [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
     env_set COMPOSE_PROFILES "$(IFS=,; echo "${profiles[*]:-}")"
+    env_set OP_TIERS "${SELECTED_TIERS// /,}"
     host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
     if [[ -n "$OP_SOURCE_ROOT_HOST" ]]; then
         [[ -d "$OP_SOURCE_ROOT_HOST" ]] || log_warn "--source-root ${OP_SOURCE_ROOT_HOST} is not a directory yet; the API reads photos from it once it exists"

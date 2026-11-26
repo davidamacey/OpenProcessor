@@ -9935,6 +9935,7 @@
               "protected_by_model",
               "detector_in_use",
               "slug_invalid",
+              "project_tiers_off",
               "confirm_mismatch",
               "combine_invalid",
               "clone_source_not_ready",
