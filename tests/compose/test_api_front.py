@@ -85,9 +85,10 @@ def test_the_front_runs_without_privileges_and_without_a_writable_filesystem() -
     assert front['cap_drop'] == ['ALL']
     assert front['read_only'] is True
     assert not front.get('privileged')
-    # The one writable mount is the store; everything else the front mounts is read-only.
+    # The writable mounts are the store and the cache of bucket objects (lane BK8a); everything else
+    # the front mounts is read-only.
     writable = [t for t, m in _mounts(front).items() if not m['read_only']]
-    assert writable == ['/data/store']
+    assert writable == ['/data/store', '/data/store-cache']
     assert front['tmpfs'] == ['/tmp']
 
 

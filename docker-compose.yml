@@ -61,7 +61,13 @@ x-gateway-wrap: &gateway_wrap |
 # the variables below reach them. The store is mounted read-write (they write prepared versions,
 # kind `video`); every source root and the state volume stay as the library worker has them.
 x-media-env: &media-env
-  OP_STORAGE_URL: file:///data/store
+  OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///data/store}
+  OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+  OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+  OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+  OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/op_s3/access_key_id
+  OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/op_s3/secret_access_key
+  OP_STORAGE_SCRATCH_ROOT: /var/lib/openprocessor/scratch
   REMAP_SIGTERM: SIGQUIT
   PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
   OP_DB_HOST: ${OP_DB_HOST:-postgres}
@@ -94,6 +100,7 @@ x-media-worker: &media-worker
     - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
     - openprocessor-state:/var/lib/openprocessor
     - openprocessor-store:/data/store
+    - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
     - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
   depends_on:
     volumes-init:
@@ -236,9 +243,15 @@ services:
       # sources parent, projects/<key>/originals/... under the store.
       - OP_FRAME_ENGINE_LANDING_ROOT=/data/store/landing
       - OP_FRAME_ENGINE_SOURCE_ROOT=/data/keys
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
     volumes:
       - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
       # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
       # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
@@ -304,12 +317,20 @@ services:
       # Internal listener for Python's photo-path calls; never published.
       - OP_API_INTERNAL_LISTEN=0.0.0.0:8001
       - OP_LANDING_ROOT=/data/store/landing
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_CACHE_ROOT=/data/store-cache
       # The sources parent here (each source folder under it); in Python the same name is the
       # one source folder. Compose sets it per service.
       - OP_SOURCE_ROOT=/data/keys
     volumes:
       - openprocessor-store:/data/store
+      - openprocessor-store-cache:/data/store-cache
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
       # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
       # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
@@ -379,6 +400,7 @@ services:
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
@@ -405,7 +427,15 @@ services:
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
       - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_STORAGE_S3_PUBLIC_ENDPOINT=${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
+      - OP_UPLOAD_DIRECT=${OP_UPLOAD_DIRECT:-false}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
@@ -723,7 +753,13 @@ services:
         required: false
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -752,6 +788,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       # The promote job writes the served model under the Triton repository.
@@ -805,7 +842,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -825,6 +868,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -867,7 +911,14 @@ services:
         required: false
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_UPLOAD_DIRECT=${OP_UPLOAD_DIRECT:-false}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
@@ -898,6 +949,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       - ./models:/models:ro
@@ -942,7 +994,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # Derived files: a miss fingerprints the photo through the front.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -963,6 +1021,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -1003,7 +1062,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
@@ -1021,6 +1086,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -1061,7 +1127,13 @@ services:
         required: false
     environment:
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The front's internal listener (never published): the metadata scan, source scan, sidecar
@@ -1087,6 +1159,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -1179,6 +1252,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_render"]
@@ -1452,7 +1526,9 @@ services:
       # checks the request and names the file): the store holds the prepared versions and kept
       # originals, the source folder the originals read in place. Read-only, at the paths the internal
       # locations of frontend/nginx.conf alias. A deployment without them still plays: nginx asks the API
-      # to stream the bytes.
+      # to stream the bytes. With a bucket store these paths hold nothing and nginx serves nothing from
+      # them (the redirect is off for a bucket, lane BK5b), so the mount stays read-only and gets no
+      # credentials.
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     healthcheck:
@@ -1499,6 +1575,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # G-06: same source root, same container path, as api -- the
       # worker resolves item source paths written at ingest time against
       # this mount. See docs/CURATION.md "Mounting your image source".
@@ -1509,7 +1586,13 @@ services:
       # into the image (see Dockerfile); docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -1584,8 +1667,15 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
       # the passwords are files, never values (secrets/ is created by the installer).
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1645,7 +1735,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -1669,6 +1765,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -1719,7 +1816,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -1739,6 +1842,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -1786,7 +1890,13 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - REMAP_SIGTERM=SIGQUIT
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
@@ -1806,6 +1916,7 @@ services:
       - ./data:/app/data:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
     healthcheck:
       test: ["CMD-SHELL", "celery -A scripts.curation.bakeoff.bakeoff_tasks inspect ping --timeout 10 -d \"celery@$$(hostname)\" > /dev/null || exit 1"]
       interval: 60s
@@ -1929,6 +2040,7 @@ services:
       # string from the API container.
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # Frozen dataset exports, mounted at the same path api uses so the absolute
       # `dataset_export_dir` in job.json resolves identically. The store mount above is
       # read-write for the run's artifacts (run.log, weights, metrics), published under the
@@ -1938,7 +2050,13 @@ services:
       # read a served model's labels.txt (OP_TRITON_MODEL_REPO).
       - ./models:/models:ro
     environment:
-      - OP_STORAGE_URL=file:///data/store
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - REMAP_SIGTERM=SIGQUIT
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
@@ -2355,6 +2473,8 @@ volumes:
   # Uploaded originals (and, from stage D, derived files); the landing folder is inside it, so
   # keeping an upload is a hard link. Read-write in the front and the engine, read-only elsewhere.
   openprocessor-store:
+  # The front's local copy of bucket objects (OP_STORAGE_CACHE_ROOT); empty with a local store.
+  openprocessor-store-cache:
   openprocessor-pg:
   openprocessor-queue:
   mlflow_data:

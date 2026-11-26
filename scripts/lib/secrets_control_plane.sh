@@ -24,15 +24,30 @@ _cp_random() {
     head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'
 }
 
+# _cp_refuse_directory FILE -> fail when FILE is a directory. Docker creates a root-owned directory at a
+# missing bind-mount path; never delete it for the user.
+_cp_refuse_directory() {
+    local file="$1"
+    [[ -d "$file" ]] || return 0
+    echo "error: $file is a directory (Docker creates one when a container starts before the secrets exist)." >&2
+    echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$file'), then rerun." >&2
+    return 1
+}
+
+# _cp_ensure_empty_file FILE -> create an empty FILE at mode 600 when none exists; never writes into an
+# existing one. An empty credential file means "use the default chain" (the bucket settings, lane BK1).
+_cp_ensure_empty_file() {
+    local file="$1"
+    _cp_refuse_directory "$file" || return 1
+    [[ -e "$file" ]] && return 0
+    ( umask 077; : > "$file" ) || return 1
+    chmod 600 "$file"
+}
+
 # _cp_ensure_file FILE [PREFIX] -> create FILE with PREFIX + a random value unless it has content
 _cp_ensure_file() {
     local file="$1" prefix="${2:-}" value
-    if [[ -d "$file" ]]; then
-        # Docker creates a root-owned directory at a missing bind-mount path; never delete it for the user.
-        echo "error: $file is a directory (Docker creates one when a container starts before the secrets exist)." >&2
-        echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$file'), then rerun." >&2
-        return 1
-    fi
+    _cp_refuse_directory "$file" || return 1
     [[ -f "$file" && -s "$file" ]] && return 0
     value="$(_cp_random)" || return 1
     [[ -n "$value" ]] || return 1
@@ -51,16 +66,27 @@ _cp_fernet_key() {
 # a line on top by hand.
 _cp_ensure_fernet_file() {
     local file="$1" value
-    if [[ -d "$file" ]]; then
-        echo "error: $file is a directory (Docker creates one when a container starts before the secrets exist)." >&2
-        echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$file'), then rerun." >&2
-        return 1
-    fi
+    _cp_refuse_directory "$file" || return 1
     [[ -f "$file" && -s "$file" ]] && return 0
     value="$(_cp_fernet_key)" || return 1
     [[ "${#value}" -eq 44 ]] || return 1
     ( umask 077; printf '%s\n' "$value" > "$file" ) || return 1
     chmod 600 "$file"
+}
+
+# ensure_storage_secret_files ROOT -> secrets/storage_s3 (the bucket credentials the store services mount
+# at /run/secrets/op_s3) and secrets/storage_s3_local (the root user of the local S3 server profile),
+# each file empty at mode 600 when missing and never rotated; compose bind-mounts both folders.
+ensure_storage_secret_files() {
+    local sdir="${1:-.}/secrets" dir file
+    for dir in storage_s3 storage_s3_local; do
+        ( umask 077; mkdir -p "$sdir/$dir" ) || return 1
+        chmod 700 "$sdir/$dir"
+    done
+    for file in storage_s3/access_key_id storage_s3/secret_access_key \
+        storage_s3_local/root_user storage_s3_local/root_password; do
+        _cp_ensure_empty_file "$sdir/$file" || return 1
+    done
 }
 
 # ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library} under ROOT (and the
@@ -93,6 +119,7 @@ ensure_control_plane_secrets() {
     chmod 600 "$sdir/valkey/valkey.conf"
     _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
     _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
+    ensure_storage_secret_files "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then
         env_get_key "$root/.env" OP_UID >/dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1

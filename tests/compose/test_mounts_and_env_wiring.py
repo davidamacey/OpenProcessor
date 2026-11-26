@@ -309,4 +309,6 @@ def test_the_harness_gives_every_process_the_front_address_and_the_store() -> No
     the whole data folder (the store is inside it) into each."""
     harness = _load_yaml(REPO_ROOT / 'docker' / 'test' / 'compose.yml')
     assert harness['x-process-env']['OP_PHOTO_PATH_URL'].startswith('http://front:')
-    assert harness['x-process-env']['OP_STORAGE_URL'] == 'file:///verify-data/store'
+    assert (
+        harness['x-process-env']['OP_STORAGE_URL'] == '${OP_STORAGE_URL:-file:///verify-data/store}'
+    )

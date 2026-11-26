@@ -10,7 +10,7 @@ from compose._helpers import _services
 
 
 FRONT_URL = 'http://api:8001'
-STORE_URL = 'file:///data/store'
+STORE_URL = '${OP_STORAGE_URL:-file:///data/store}'
 
 
 def _env(service: dict) -> dict[str, str]:

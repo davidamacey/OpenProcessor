@@ -164,6 +164,73 @@ def test_no_value_appears_in_argv_or_in_the_output(tmp_path: Path) -> None:
                 assert token not in done.stdout + done.stderr, rel
 
 
+STORAGE_FILES = (
+    'storage_s3/access_key_id',
+    'storage_s3/secret_access_key',
+    'storage_s3_local/root_user',
+    'storage_s3_local/root_password',
+)
+
+
+def test_the_bucket_credential_files_are_made_empty_at_600_in_700_directories(
+    tmp_path: Path,
+) -> None:
+    """Empty means "use the instance role's chain" (BK1), so no random value is written."""
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    for rel in STORAGE_FILES:
+        path = tmp_path / 'secrets' / rel
+        assert path.is_file(), rel
+        assert path.stat().st_size == 0, rel
+        assert _mode(path) == 0o600, rel
+    for d in ('secrets/storage_s3', 'secrets/storage_s3_local'):
+        assert _mode(tmp_path / d) == 0o700, d
+
+
+def test_existing_bucket_credentials_are_kept_whether_empty_or_not(tmp_path: Path) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    secrets = tmp_path / 'secrets'
+    (secrets / 'storage_s3' / 'access_key_id').write_text('AKIAEXAMPLE')
+    assert _run(tmp_path, tmp_path, 'ensure_storage_secret_files')[0].returncode == 0
+    assert (secrets / 'storage_s3' / 'access_key_id').read_text() == 'AKIAEXAMPLE'
+    assert (secrets / 'storage_s3' / 'secret_access_key').read_text() == ''
+    assert _mode(secrets / 'storage_s3' / 'access_key_id') == 0o600
+
+
+@pytest.mark.parametrize('call', ['ensure_storage_secret_files', 'ensure_control_plane_secrets'])
+def test_a_directory_at_a_bucket_credential_path_is_refused(tmp_path: Path, call: str) -> None:
+    stray = tmp_path / 'secrets' / 'storage_s3' / 'secret_access_key'
+    stray.mkdir(parents=True)
+    done, _ = _run(tmp_path, tmp_path, call)
+    assert done.returncode != 0
+    assert 'is a directory' in done.stderr
+    assert str(stray) in done.stderr
+
+
+def test_both_file_helpers_refuse_a_directory_and_the_random_one_keeps_its_behaviour(
+    tmp_path: Path,
+) -> None:
+    stray = tmp_path / 'stray'
+    stray.mkdir()
+    for helper in ('_cp_ensure_file', '_cp_ensure_empty_file'):
+        done = subprocess.run(
+            ['bash', '-c', f'source "{LIB}"; {helper} "{stray}"'],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert done.returncode != 0, helper
+        assert 'is a directory' in done.stderr, helper
+    random_file = tmp_path / 'random'
+    subprocess.run(
+        ['bash', '-c', f'source "{LIB}"; _cp_ensure_file "{random_file}" pre-'],
+        check=True,
+        timeout=30,
+    )
+    assert random_file.read_text().startswith('pre-')
+    assert len(random_file.read_text()) > 20
+
+
 def test_the_cropwright_secret_helper_still_loads_beside_it() -> None:
     done = subprocess.run(
         [

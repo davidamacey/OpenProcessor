@@ -56,7 +56,15 @@ x-process-env: &process-env
   OP_FRAME_ENGINE_URL: frame-engine:8001
   # The durable store (a folder; the landing folder is inside it) and the Rust front's internal
   # listener, which Python calls for photo paths. In the harness the Python API is `api`.
-  OP_STORAGE_URL: file:///verify-data/store
+  OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+  OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+  OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+  OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+  OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+  OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+  OP_STORAGE_SCRATCH_ROOT: /verify-data/state/scratch
+  OP_STORAGE_S3_PUBLIC_ENDPOINT: ${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
+  OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
   OP_PHOTO_PATH_URL: http://front:8001
   # The deployment's secondary classifier. It is what makes `secondary_model` a classifier
   # class_source (the seeded cls* rows carry it) and what a project WITHOUT an active ingest
@@ -115,7 +123,9 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/store-cache
+        : > /verify-data/secrets/storage_s3/access_key_id
+        : > /verify-data/secrets/storage_s3/secret_access_key
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
@@ -235,7 +245,12 @@ services:
     environment:
       OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
       OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
-      OP_STORAGE_URL: file:///verify-data/store
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
     volumes:
       # The whole data folder read-only, so the mode file the live tests write and delete is seen
       # (a single-file mount would pin a deleted inode); the store inside it is read-write.
@@ -353,11 +368,19 @@ services:
       OP_API_LISTEN: 0.0.0.0:8000
       OP_API_INTERNAL_LISTEN: 0.0.0.0:8001
       OP_LANDING_ROOT: /verify-data/store/landing
-      OP_STORAGE_URL: file:///verify-data/store
+      OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
+      OP_STORAGE_S3_ENDPOINT: ${OP_STORAGE_S3_ENDPOINT:-}
+      OP_STORAGE_S3_ALLOW_HTTP: ${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
+      OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
+      OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+      OP_STORAGE_CACHE_ROOT: /verify-data/store-cache
       # The sources parent (each source folder under it); in Python the same name is one folder.
       OP_SOURCE_ROOT: /data/keys
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}/store:/verify-data/store
+      - ${VERIFY_DATA_DIR:-./verify-data}/store-cache:/verify-data/store-cache
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/storage_s3:/verify-data/secrets/storage_s3:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
