@@ -59,7 +59,7 @@ async fn handler(
 
 async fn tracks_of(state: &AppState, key: StorageKey) -> Result<Tracked, ItemError> {
     let path = file_of(state, key.clone()).await?;
-    let probe = path.clone();
+    let probe = path.to_path_buf();
     let size = on_blocking(move || std::fs::metadata(&probe).map(|m| m.len()))
         .await?
         .map_err(|e| {

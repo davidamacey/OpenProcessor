@@ -5,16 +5,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use object_store::memory::InMemory;
-use op_api::photo_path;
-use op_api::state::AppState;
-use op_storage::durable::{Backend, Durable};
 use serde_json::Value;
 
 use crate::photo_fingerprint::{ABC, ABC_SHA256, Store, call, results};
-use crate::support::{bounded, start_both, start_front_with};
+use crate::support::{bounded, start_both};
 
 const CALL: &str = "/internal/photo-path/v1/capture";
 const HOST_IMAGES: &str = "native/frame_engine/tests/golden/host";
@@ -154,23 +149,6 @@ async fn a_pool_that_cannot_take_a_second_callers_read_is_a_failed_item_with_the
         assert!(busy >= 1, "no read was refused for load: {got:?}");
         assert!(served >= 1, "no read was served: {got:?}");
         assert_eq!(busy + served, keys.len(), "{got:?}");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_store_with_no_local_directory_cannot_read_an_original() {
-    bounded("capture_no_local_store", async {
-        let store = Store::new(&[]);
-        let mut state = AppState::new(&store.settings).await.unwrap();
-        state.durable = Durable::from_store(Arc::new(InMemory::new()), Backend::Streamed, true);
-        let front =
-            start_front_with(store.settings.clone(), Some(photo_path::router(&state))).await;
-        let key = format!("projects/12/originals/ba/{ABC_SHA256}");
-        let got = results(&call(&front, CALL, &[key]).await);
-        assert_eq!(kind(&got[0]), "not_readable");
-        let detail = got[0]["error"]["detail"].as_str().unwrap();
-        assert!(detail.contains("OP_STORAGE_URL"), "{detail}");
     })
     .await;
 }

@@ -72,7 +72,7 @@ async fn preview_of(
     key: StorageKey,
 ) -> Result<Preview, ItemError> {
     let path = file_of(state, key.clone()).await?;
-    let hashed = path.clone();
+    let hashed = path.to_path_buf();
     let (file_size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
     let preview_key = StorageKey::raw_preview(project, &sha256);
     let made = |size: u64, created: bool| Preview {

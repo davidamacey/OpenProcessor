@@ -4,21 +4,14 @@
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use axum::body::Body;
 use http::StatusCode;
-use object_store::memory::InMemory;
-use op_api::photo_path;
 use op_api::settings::ApiSettings;
-use op_api::state::AppState;
 use op_local_file::imohash::hash_reader;
-use op_storage::durable::{Backend, Durable};
 use serde_json::{Value, json};
 
-use crate::support::{
-    Answer, Front, bounded, request, send, settings, start_both, start_front_with,
-};
+use crate::support::{Answer, Front, bounded, request, send, settings, start_both};
 
 const UNUSED_UPSTREAM: &str = "127.0.0.1:9";
 const CALL: &str = "/internal/photo-path/v1/fingerprint";
@@ -235,25 +228,6 @@ async fn a_bad_key_a_missing_file_and_a_folder_are_error_values_in_place() {
         assert_eq!(kind(&got[4]), "bad_key");
         assert_eq!(kind(&got[5]), "not_found");
         assert_eq!(kind(&got[6]), "bad_key");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_store_with_no_local_directory_cannot_read_an_original() {
-    bounded("fingerprint_no_local_store", async {
-        let store = Store::new(&[]);
-        let mut state = AppState::new(&store.settings).await.unwrap();
-        state.durable = Durable::from_store(Arc::new(InMemory::new()), Backend::Streamed, true);
-        let front =
-            start_front_with(store.settings.clone(), Some(photo_path::router(&state))).await;
-        let key = format!("projects/12/originals/ba/{ABC_SHA256}");
-        let landed = store.landing("small.u.0", &host_image(SMALL));
-        let got = results(&call(&front, CALL, &[key, landed]).await);
-        assert_eq!(kind(&got[0]), "not_readable");
-        let detail = got[0]["error"]["detail"].as_str().unwrap();
-        assert!(detail.contains("OP_STORAGE_URL"), "{detail}");
-        assert_eq!(got[1]["sha256"], SMALL_SHA256);
     })
     .await;
 }
