@@ -95,17 +95,14 @@ def test_an_album_order_needs_its_album_and_no_other_order_takes_one() -> None:
 def test_taken_asc_reads_the_timeline_index_backwards_and_the_row_before_reads_it_forwards() -> (
     None
 ):
-    from src.db.queries.library_filter import ORDERS, segment_order
+    from src.db.queries.library_filter import ORDERS, index_order
 
     sort = ORDERS['taken_asc'].sort
-    assert segment_order(sort, 'v') == 's.taken_local ASC NULLS FIRST, s.photo_key ASC'
-    assert (
-        segment_order(sort, 'v', reverse=True) == 's.taken_local DESC NULLS LAST, s.photo_key DESC'
-    )
-    assert segment_order(sort, 'n') == 's.photo_key ASC'
+    assert index_order(sort) == 's.taken_local ASC NULLS FIRST, s.photo_key ASC'
+    assert index_order(sort, reverse=True) == 's.taken_local DESC NULLS LAST, s.photo_key DESC'
     # the order every other list reads keeps its words
     taken = ORDERS['taken'].sort
-    assert segment_order(taken, 'v') == 's.taken_local DESC NULLS LAST, s.photo_key DESC'
+    assert index_order(taken) == 's.taken_local DESC NULLS LAST, s.photo_key DESC'
 
 
 def test_a_count_through_an_album_order_carries_the_join() -> None:
