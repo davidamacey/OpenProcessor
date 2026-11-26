@@ -26,6 +26,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.clients import photo_path
+from src.config.direct_upload import direct_upload_enabled
 from src.config.project_context import current_project, current_project_id
 from src.config.projects import CORE_SLUG
 from src.config.storage import configured_source_roots
@@ -282,6 +283,7 @@ async def ingest_config() -> IngestConfigResponse:
             max_bytes_per_request=cfg.upload_max_bytes_per_request,
             accepted_extensions=list(cfg.upload_accepted_extensions),
             persists_bytes=True,
+            direct=direct_upload_enabled(),
         ),
         batch=IngestBatchConfig(
             max_items=cfg.batch_max_items_per_request,

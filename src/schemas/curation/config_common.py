@@ -119,6 +119,8 @@ ErrorCode = Literal[
     's3_not_allowed',
     # a pending direct upload named on /ingest/objects; only its finish route ingests it
     'store_incoming_refused',
+    # POST /uploads/direct while OP_UPLOAD_DIRECT is off or the store is not a bucket
+    'direct_upload_off',
     'invalid_s3_event',
     'ingest_source_not_found',
     'ingest_source_exists',

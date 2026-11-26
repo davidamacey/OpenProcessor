@@ -38,6 +38,9 @@ class IngestUploadConfig(BaseModel):
     # future "uploads disabled" deployment mode can serve false here
     # without a wire-shape change.
     persists_bytes: bool = True
+    # True when POST /uploads/direct signs (OP_UPLOAD_DIRECT and a bucket store): the client
+    # then sends the bytes straight to the bucket instead of POST /ingest/upload.
+    direct: bool
 
 
 class IngestBatchConfig(BaseModel):

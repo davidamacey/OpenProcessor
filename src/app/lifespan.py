@@ -16,6 +16,7 @@ from src.app.resources import AppResources
 from src.clients.triton_pool_core import AsyncTritonPool
 from src.config import Settings, get_settings
 from src.config.api_pools import executor_threads, triton_channels, triton_inflight
+from src.config.direct_upload import check_direct_upload_config
 from src.core.dependencies import TritonClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
@@ -339,6 +340,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     _preflight()
     await _check_store_versioning()
+    check_direct_upload_config()
     await startup_gate.require_control_plane(settings)
     await _start_pools(settings)
     await _check_core_library()
