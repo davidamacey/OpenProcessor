@@ -97,13 +97,35 @@ def exit_code(rows: list[dict[str, Any]]) -> int:
 
 
 def write_exif_time(path: Path, taken: str) -> None:
-    """Write ``EXIF:DateTimeOriginal`` (``YYYY:MM:DD HH:MM:SS``) into the file at ``path`` (PyExifTool ``set_tags``)."""
-    from exiftool import ExifToolHelper
+    """Write ``EXIF:DateTimeOriginal`` (``YYYY:MM:DD HH:MM:SS``) into the file at ``path`` (PyExifTool ``set_tags``).
 
+    A file whose EXIF ExifTool refuses (a corrupt IFD0) has its metadata rebuilt the documented way,
+    https://exiftool.org/faq.html#Q20, and the time is written again; a file that still fails raises
+    ``RuntimeError`` naming it (a photo is never skipped, which would change the test set).
+    """
+    from exiftool import ExifToolHelper
+    from exiftool.exceptions import ExifToolExecuteError
+
+    tags = {'EXIF:DateTimeOriginal': taken}
+    params = ['-overwrite_original', '-n']
     with ExifToolHelper() as et:
-        et.set_tags(
-            str(path), {'EXIF:DateTimeOriginal': taken}, params=['-overwrite_original', '-n']
-        )
+        try:
+            et.set_tags(str(path), tags, params=params)
+            return
+        except ExifToolExecuteError:
+            pass
+        try:
+            # FAQ 20: exiftool -all= -tagsfromfile @ -all:all -unsafe -icc_profile bad.jpg
+            et.execute(
+                '-all=', '-tagsfromfile', '@', '-all:all', '-unsafe', '-icc_profile',
+                '-overwrite_original', str(path),
+            )  # fmt: skip
+            et.set_tags(str(path), tags, params=params)
+        except ExifToolExecuteError as exc:
+            raise RuntimeError(
+                f'cannot write a capture time into {path}: ExifTool fails even after the '
+                f'metadata rebuild: {exc.stderr.strip()}'
+            ) from exc
 
 
 def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> None:
