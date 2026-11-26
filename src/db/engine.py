@@ -58,6 +58,10 @@ POOL_RECYCLE_S = 1800
 JOB_STATEMENT_TIMEOUT = '30min'
 JOB_LOCK_TIMEOUT = '30s'
 CHILD_POOL_SIZE = 2
+# A Celery child's claim, heartbeat thread and terminal write share its two connections: a heartbeat
+# that gave up on a busy pool would lose the job's lease, so it keeps the 5 s wait it always had
+# and not the short request wait (``POOL_TIMEOUT_S``).
+CHILD_POOL_TIMEOUT_S = 5
 # A worker that shares its two connections among concurrent coroutines waits longer than a request.
 WORKER_POOL_TIMEOUT_S = 30
 # A periodic tick holds one connection for its advisory-lock transaction and opens its body's
@@ -186,7 +190,7 @@ def get_sync_engine(application_name: str | None = None) -> Engine:
         return create_engine(
             database_url(settings, application_name=application_name or f'op-job-{os.getpid()}'),
             connect_args=_connect_args(settings, job_limits=True),
-            **_pool_options(CHILD_POOL_SIZE),
+            **_pool_options(CHILD_POOL_SIZE, timeout=CHILD_POOL_TIMEOUT_S),
         )
 
     return _cached('sync', build)
