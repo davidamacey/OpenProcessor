@@ -8,14 +8,19 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 
+from src.clients.storage import s3 as s3_module
 from src.clients.storage.roots import RootedStore
 from src.clients.storage.s3 import S3Store
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _missing() -> ClientError:
@@ -93,6 +98,24 @@ class FakeBucketClient:
     def names(self, call: str) -> list[str]:
         """The keys of the recorded calls named ``call``, in call order."""
         return [key for name, key in self.calls if name == call]
+
+
+def use_bucket_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[FakeBucketClient, Path]:
+    """Make the deployment's store a bucket for this test: ``OP_STORAGE_URL=s3://photos``, a scratch
+    folder, the real ``build_rooted_store`` over the returned fake client, and the bound project
+    with the key 1. Returns the client and the scratch folder."""
+    from _default_record import DEFAULT_RECORD
+
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir(exist_ok=True)
+    client = FakeBucketClient()
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://photos')
+    monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(scratch))
+    monkeypatch.setattr(s3_module, 's3_client_for', lambda _settings: client)
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', 1)
+    return client, scratch
 
 
 def bucket_store(

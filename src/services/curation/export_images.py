@@ -23,20 +23,34 @@ never counted.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import random
 import re
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
+from itertools import batched
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.clients.s3_client import ObjectStoreError
+from src.clients.storage.scratch import remove_inside
+from src.config.storage import scratch_root
 from src.core.logging import get_logger
 from src.services.curation.export_readiness import NothingToExportError
-from src.services.curation.export_support import ImageJob, copy_image_jobs, even_stratified_sample
+from src.services.curation.export_support import (
+    ImageJob,
+    copy_image_jobs,
+    even_stratified_sample,
+    export_store,
+    is_stored_original,
+)
 from src.services.near_duplicates.collapse import collapse_near_duplicates as collapse_rows
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
     from src.services.curation.export_support import _ExportRow
 
@@ -44,6 +58,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]')
+# Stored originals of a bucket that are on the scratch disk at once for a byte copy.
+FETCH_BATCH = 200
+ORIGINALS_DIR = 'export-originals'
 
 
 @dataclass
@@ -159,12 +176,89 @@ async def copy_export_images(
     """Copy every image of ``jobs`` (``aspect`` resizes the long side down to ``image_size``, as
     the engine's derived whole-frame cut) and return the ``image_copy`` manifest block.
     ``strip_gps`` removes the GPS tags from byte copies (the project's ``drop`` location policy)."""
-    return await copy_image_jobs(
+    return await copy_image_jobs_from_store(
         jobs,
         max_side=image_size if resize_mode == 'aspect' else 0,
         max_workers=max_workers,
         strip_gps=strip_gps,
     )
+
+
+async def copy_image_jobs_from_store(
+    jobs: Sequence[ImageJob], *, max_side: int, max_workers: int, strip_gps: bool = False
+) -> dict[str, Any]:
+    """:func:`copy_image_jobs` for sources that may be stored originals of a bucket (``store/...``).
+
+    A cut or a resize is the engine's, which reads the bucket itself. A byte copy needs the file:
+    those originals are downloaded ``FETCH_BATCH`` at a time into a folder under the scratch root,
+    copied (or stripped of GPS) into the export tree, and the folder is removed before the next
+    batch. A local source folder, and every source of a local store, is read in place as always.
+    """
+    stored = [job for job in jobs if is_stored_original(job.src)]
+    engine = [job for job in stored if job.box is not None or max_side > 0]
+    plain = [job for job in stored if job.box is None and max_side == 0]
+    in_place = [job for job in jobs if not is_stored_original(job.src)]
+    blocks = [
+        await copy_image_jobs(
+            [*in_place, *engine], max_side=max_side, max_workers=max_workers, strip_gps=strip_gps
+        )
+    ]
+    # One batch at a time: the scratch disk holds at most FETCH_BATCH originals.
+    blocks.extend(
+        [
+            await _copy_fetched_batch(batch, max_workers=max_workers, strip_gps=strip_gps)
+            for batch in batched(plain, FETCH_BATCH)
+        ]
+    )
+    return {
+        'attempted': sum(b['attempted'] for b in blocks),
+        'copied': sum(b['copied'] for b in blocks),
+        'failed': sum(b['failed'] for b in blocks),
+        'errors': [error for b in blocks for error in b['errors']][:20],
+    }
+
+
+async def _copy_fetched_batch(
+    batch: Sequence[ImageJob], *, max_workers: int, strip_gps: bool
+) -> dict[str, Any]:
+    """Download ``batch`` into its own scratch folder, copy it, remove the folder (always)."""
+    folder = scratch_root() / ORIGINALS_DIR / uuid.uuid4().hex
+    try:
+        fetched = await _fetch_all(batch, folder, max_workers)
+        stats = await copy_image_jobs(
+            [job for job in fetched if isinstance(job, ImageJob)],
+            max_side=0,
+            max_workers=max_workers,
+            strip_gps=strip_gps,
+        )
+    finally:
+        remove_inside(folder)
+    errors = [error for error in fetched if isinstance(error, str)]
+    return {
+        'attempted': stats['attempted'] + len(errors),
+        'copied': stats['copied'],
+        'failed': stats['failed'] + len(errors),
+        'errors': [*errors, *stats['errors']],
+    }
+
+
+async def _fetch_all(
+    batch: Sequence[ImageJob], folder: Path, max_workers: int
+) -> list[ImageJob | str]:
+    """Each job of ``batch`` as the job on its downloaded file, or the error text of its download."""
+    store = export_store()
+    gate = asyncio.Semaphore(max_workers)
+
+    async def fetch_one(position: int, job: ImageJob) -> ImageJob | str:
+        local = folder / str(position)
+        async with gate:
+            try:
+                await asyncio.to_thread(store.fetch, job.src, local)
+            except (OSError, ObjectStoreError) as exc:
+                return f'{job.src}: {exc}'
+        return replace(job, src=str(local))
+
+    return await run_all([fetch_one(i, job) for i, job in enumerate(batch)])
 
 
 async def select_export_images(

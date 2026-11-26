@@ -20,6 +20,7 @@ from src.config import project_context
 from src.db.repos import dataset_exports as repo
 from src.schemas.curation.exports import ExportRef
 from src.services.curation import export_retention as retention
+from src.services.curation.export_support import export_path, export_store, exports_key
 from src.services.training import job_campaigns, jobs, lineage
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 from src.services.training.jobs import ResolvedDataset
@@ -104,62 +105,54 @@ async def test_an_export_with_no_photos_sends_no_member_statement() -> None:
 # --- retention ------------------------------------------------------------------------------------
 
 
-class _Store:
-    def __init__(self, root: Path) -> None:
-        self.root = root
-
-    def delete_prefix(self, key: str) -> None:
-        import shutil
-
-        shutil.rmtree(self.root / key.rsplit('/', 1)[-1])
-
-
-def _folder(root: Path, name: str, manifest: dict[str, Any] | None) -> Path:
-    folder = root / name
+def _folder(name: str, manifest: dict[str, Any] | None) -> str:
+    """A folder of the bound project's exports in the local store; its name."""
+    folder = export_path(exports_key(name), write=True)
     folder.mkdir(parents=True)
     if manifest is not None:
         (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
-    return folder
+    return name
 
 
 @pytest.fixture
-def forgotten(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[uuid.UUID]:
+def forgotten(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    request.getfixturevalue('export_store')  # a local store under tmp_path, the project has key 1
     seen: list[uuid.UUID] = []
-    monkeypatch.setattr(retention, 'build_rooted_store', lambda _roots: _Store(tmp_path))
-    monkeypatch.setattr(retention, 'storage_root_paths', dict)
-    monkeypatch.setattr(retention, 'exports_key', lambda name='': f'exports/{name}')
     monkeypatch.setattr(retention, '_forget_export', seen.append)
     return seen
 
 
 def test_a_pruned_folder_takes_its_export_row_and_a_pinned_one_keeps_it(
-    tmp_path: Path, forgotten: list[uuid.UUID]
+    forgotten: list[uuid.UUID],
 ) -> None:
     pruned_id, pinned_id, newest_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    pruned = _folder(tmp_path, '20260101T000000Z', {'dataset_export_id': str(pruned_id)})
-    pinned = _folder(tmp_path, '20260102T000000Z', {'dataset_export_id': str(pinned_id)})
-    _folder(tmp_path, '20260103T000000Z', {'dataset_export_id': str(newest_id)})
+    pruned = _folder('20260101T000000Z', {'dataset_export_id': str(pruned_id)})
+    pinned = _folder('20260102T000000Z', {'dataset_export_id': str(pinned_id)})
+    _folder('20260103T000000Z', {'dataset_export_id': str(newest_id)})
 
-    plan = retention.plan_export_prune(tmp_path, keep_last=1, pins={pinned})
+    plan = retention.plan_export_prune(
+        export_store().list_folders(exports_key()), keep_last=1, pins={pinned}
+    )
     assert plan == [pruned]
     assert retention.apply_export_prune(plan)['removed'] == 1
 
     assert forgotten == [pruned_id]
-    assert pinned.is_dir()
+    assert export_path(exports_key(pinned)).is_dir()
+    assert not export_path(exports_key(pruned)).exists()
 
 
 def test_a_folder_with_no_id_in_its_manifest_has_no_row_to_delete(
-    tmp_path: Path, forgotten: list[uuid.UUID]
+    forgotten: list[uuid.UUID],
 ) -> None:
-    without_id = _folder(tmp_path, '20260101T000000Z', {'dataset_sha': 'x'})
-    without_manifest = _folder(tmp_path, '20260102T000000Z', None)
+    without_id = _folder('20260101T000000Z', {'dataset_sha': 'x'})
+    without_manifest = _folder('20260102T000000Z', None)
     result = retention.apply_export_prune([without_id, without_manifest])
     assert result['removed'] == 2
     assert forgotten == []
 
 
 def test_a_database_error_on_the_row_is_logged_and_the_loop_goes_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgotten: list[uuid.UUID]
+    monkeypatch: pytest.MonkeyPatch, forgotten: list[uuid.UUID]
 ) -> None:
     del forgotten
 
@@ -167,8 +160,8 @@ def test_a_database_error_on_the_row_is_logged_and_the_loop_goes_on(
         raise OperationalError('DELETE', {}, Exception('connection lost'))
 
     monkeypatch.setattr(retention, '_forget_export', refuse)
-    first = _folder(tmp_path, '20260101T000000Z', {'dataset_export_id': str(uuid.uuid4())})
-    second = _folder(tmp_path, '20260102T000000Z', {'dataset_export_id': str(uuid.uuid4())})
+    first = _folder('20260101T000000Z', {'dataset_export_id': str(uuid.uuid4())})
+    second = _folder('20260102T000000Z', {'dataset_export_id': str(uuid.uuid4())})
     assert retention.apply_export_prune([first, second])['removed'] == 2
 
 
