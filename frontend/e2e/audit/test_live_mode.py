@@ -124,6 +124,73 @@ def test_a_library_screen_with_no_id_is_a_failure_that_names_why():
     assert line.startswith(PHOTO_ROUTE) and 'project lib' in line
 
 
+MEMORY_ROUTE = '/p/[project]/library/memories/[memoryId]'
+STACK_ROUTE = '/p/[project]/library/stacks/[group_id]'
+RULE_ROUTE = '/p/[project]/library/exclusions/[ruleId]'
+TRACK_ROUTE = '/p/[project]/library/tracks/[trackId]'
+
+
+def test_a_memory_and_a_stack_are_opened_by_the_first_of_their_lists():
+    answers = library_lists() | {
+        '/curation/projects/lib/library/memories': {'memories': [{'memory_id': 'mem-1'}]},
+        '/curation/projects/lib/library/stacks': {'stacks': [{'group_id': 'grp-1'}]},
+    }
+    found = resolve([MEMORY_ROUTE, STACK_ROUTE], answers)
+    assert found[MEMORY_ROUTE].path == '/p/lib/library/memories/mem-1'
+    assert found[STACK_ROUTE].path == '/p/lib/library/stacks/grp-1'
+
+
+def test_a_list_that_is_empty_in_the_chosen_library_is_read_from_another_library_project():
+    # project `lib` is the first library, `core` the reserved one; the rules and the memories sit in `other`
+    rows = projects_payload()['projects']
+    rows.insert(2, {'slug': 'other', 'kind': 'library', 'prefix': '/curation/projects/other'})
+    answers = library_lists() | {
+        '/curation/projects/lib/library/exclusions': {'rules': []},
+        '/curation/projects/lib/library/memories': {'memories': []},
+        '/curation/projects/other/library/exclusions': {'rules': [{'rule_id': 'rule-7'}]},
+        '/curation/projects/other/library/memories': {'memories': [{'memory_id': 'mem-3'}]},
+    }
+
+    def api(path: str) -> Any:
+        key = path.split('?', 1)[0]
+        if key == '/curation/projects':
+            return {'projects': rows}
+        if key not in answers:
+            raise OSError(f'404 {key}')
+        return answers[key]
+
+    found = live_routes.resolve_routes(
+        [RULE_ROUTE, MEMORY_ROUTE, ALBUM_ROUTE], api, api('/curation/projects')
+    )
+    by = {r.pattern: r for r in found}
+    assert by[RULE_ROUTE].path == '/p/other/library/exclusions/rule-7'
+    assert by[RULE_ROUTE].project == 'other'
+    assert by[MEMORY_ROUTE].path == '/p/other/library/memories/mem-3'
+    assert (
+        by[ALBUM_ROUTE].path == '/p/lib/library/albums/alb%201'
+    )  # a list that has ids stays in `lib`
+
+
+def test_a_list_empty_in_every_library_project_is_a_failure_naming_each_project():
+    answers = library_lists() | {
+        '/curation/projects/lib/library/tracks': {'tracks': []},
+        '/curation/projects/core/library/tracks': {'tracks': []},
+    }
+    found = resolve([TRACK_ROUTE], answers)
+    assert not found[TRACK_ROUTE].resolved and found[TRACK_ROUTE].required
+    assert 'project lib' in found[TRACK_ROUTE].reason and 'core' in found[TRACK_ROUTE].reason
+
+
+def test_a_named_library_project_is_the_only_one_read():
+    answers = library_lists() | {
+        '/curation/projects/lib/library/tracks': {'tracks': []},
+        '/curation/projects/core/library/tracks': {'tracks': [{'track_id': 'trk-9'}]},
+    }
+    api = fake_api(answers)
+    found = live_routes.resolve_routes([TRACK_ROUTE], api, api('/curation/projects'), library='lib')
+    assert not found[0].resolved
+
+
 PRESET_ROUTE = '/p/[project]/settings/presets/[kind]/[name]'
 
 

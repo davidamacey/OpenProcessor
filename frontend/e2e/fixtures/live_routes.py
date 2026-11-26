@@ -3,7 +3,7 @@
 The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
 For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
 this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
-`/tracks`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
+`/tracks`, `/smart_albums`, `/memories`, `/stacks`, the first month of `/timeline/photos`, and the config-store
 lists). Nothing is made up and nothing is written: every call is a GET.
 
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
@@ -14,7 +14,9 @@ library) or only a note (a combine job exists only after one has run).
 Scopes: `/p/[project]/library/...` opens on a `kind: library` project, every other
 `/p/[project]/...` on a `kind: workspace` project. The project is the one named by
 `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` / `OP_CROPWRIGHT_LIVE_PROJECT`, else the first served project of
-that kind (the reserved `core` library only when no other library exists).
+that kind (the reserved `core` library only when no other library exists). A library screen whose list
+is empty in that project is read from the other library projects the deployment serves, in the same
+order, before it counts as having no id; a project named by the environment is the only one read.
 """
 
 from __future__ import annotations
@@ -173,9 +175,15 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     '/library/exclusions/[ruleId]/review': lambda s: _first(
         s, '/library/exclusions', 'rules', 'rule_id'
     ),
+    '/library/memories/[memoryId]': lambda s: _first(
+        s, '/library/memories?limit=1', 'memories', 'memory_id'
+    ),
     '/library/photo/[photoId]': _first_photo,
     '/library/smart-albums/[smartAlbumId]': lambda s: _first(
         s, '/library/smart_albums?limit=1', 'smart_albums', 'smart_album_id'
+    ),
+    '/library/stacks/[group_id]': lambda s: _first(
+        s, '/library/stacks?limit=1', 'stacks', 'group_id'
     ),
     '/library/things/[thingId]': lambda s: _first(
         s, '/library/meanings?limit=1', 'items', 'meaning_id'
@@ -247,10 +255,20 @@ def resolve_routes(
     workspace_row = pick_project(projects, 'workspace', workspace)
     lib = _Scope(library_row['slug'], library_row['prefix'], api)
     ws = _Scope(workspace_row['slug'], workspace_row['prefix'], api)
-    return [_resolve_one(route, api, lib, ws) for route in routes]
+    others = [] if library else _other_libraries(projects, lib.slug, api)
+    return [_resolve_one(route, api, lib, ws, others) for route in routes]
 
 
-def _resolve_one(route: str, api: GetJson, lib: _Scope, ws: _Scope) -> LiveRoute:
+def _other_libraries(projects: dict[str, Any], chosen: str, api: GetJson) -> list[_Scope]:
+    """The served library projects besides `chosen`, the reserved one last."""
+    rest = [p for p in projects['projects'] if p['kind'] == 'library' and p['slug'] != chosen]
+    rest.sort(key=lambda p: p['slug'] == RESERVED_LIBRARY)
+    return [_Scope(p['slug'], p['prefix'], api) for p in rest]
+
+
+def _resolve_one(
+    route: str, api: GetJson, lib: _Scope, ws: _Scope, others: list[_Scope]
+) -> LiveRoute:
     if route == '/':
         return LiveRoute(route, '/', redirects_to='/p/')
     if route == '/[...legacy]':
@@ -268,10 +286,12 @@ def _resolve_one(route: str, api: GetJson, lib: _Scope, ws: _Scope) -> LiveRoute
         return LiveRoute(route, f'{base}{NO_SUCH_SCREEN}', project=scope.slug)
     if '[' not in sub:
         return LiveRoute(route, f'{base}{sub}', project=scope.slug)
-    return _resolve_with_ids(route, sub, scope, api, base)
+    return _resolve_with_ids(route, sub, scope, api, base, others if scope is lib else [])
 
 
-def _resolve_with_ids(route: str, sub: str, scope: _Scope, api: GetJson, base: str) -> LiveRoute:
+def _resolve_with_ids(
+    route: str, sub: str, scope: _Scope, api: GetJson, base: str, others: list[_Scope]
+) -> LiveRoute:
     required = sub not in _OPTIONAL
     try:
         if sub == '/settings/presets/[kind]':
@@ -296,8 +316,24 @@ def _resolve_with_ids(route: str, sub: str, scope: _Scope, api: GetJson, base: s
         found = reader(scope)
     except (OSError, ValueError, KeyError) as exc:
         return LiveRoute(route, None, required, f'reading its id failed: {exc}', '', scope.slug)
+    tried = [scope.slug]
+    if found is None:
+        for other in others:
+            tried.append(other.slug)
+            found = _first_readable(reader, other)
+            if found is not None:
+                scope, base = other, f'/p/{other.slug}'
+                break
     path = None if found is None else _fill(base, sub, found)
-    return _found(route, path, required, scope, 'the list the screen reads is empty')
+    return _found(route, path, required, scope, 'the list the screen reads is empty', tried)
+
+
+def _first_readable(reader: Callable[[_Scope], str | None], scope: _Scope) -> str | None:
+    """The id of another project's list, or None when it is empty or cannot be read there."""
+    try:
+        return reader(scope)
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def _fill(base: str, sub: str, value: str) -> str:
@@ -306,9 +342,19 @@ def _fill(base: str, sub: str, value: str) -> str:
     return f'{base}{head}{quote(value, safe="")}{tail}'
 
 
-def _found(route: str, path: str | None, required: bool, scope: _Scope, empty: str) -> LiveRoute:
+def _found(
+    route: str,
+    path: str | None,
+    required: bool,
+    scope: _Scope,
+    empty: str,
+    tried: list[str] | None = None,
+) -> LiveRoute:
     if path is None:
-        return LiveRoute(route, None, required, f'{empty} (project {scope.slug})', '', scope.slug)
+        more = f', also tried {", ".join(tried[1:])}' if tried and len(tried) > 1 else ''
+        return LiveRoute(
+            route, None, required, f'{empty} (project {scope.slug}{more})', '', scope.slug
+        )
     return LiveRoute(route, path, required, '', '', scope.slug)
 
 
