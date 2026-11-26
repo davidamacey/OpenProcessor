@@ -60,6 +60,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 
 | Module | Class | Line that decides it |
 |---|---|---|
+| test_live_bucket_store | a | `ingest_project('bucket')` and a library project of its own; reads only their `projects/<key>/` prefixes of the bucket and a `probe/` key; needs both S3 overlays (`compose.s3.yml` and `compose.store-s3.yml`, named in `VERIFY_COMPOSE_OVERLAYS`): skipped with that reason otherwise |
 | test_live_combine | a | `ingest_project` x2 plus a combine target; the project list is filtered to the target |
 | test_live_crop_space | a | `ingest_project('cropspace')` |
 | test_live_derived_files | a | `ingest_project('derived')`; reads its own project's folder of the store; `compose('exec', ...)` only removes that folder's files |
