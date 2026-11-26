@@ -224,9 +224,16 @@ async def ensure_core_library() -> ProjectRecord:
         await core_repo.lock_core_ensure(session)
         versions = await _versions_of(session, encoder)
         await _align_spaces(session, record, encoder, versions)
+    # A second transaction, after the swap committed: the swap's ``UPDATE projects`` holds
+    # ROW EXCLUSIVE on ``projects`` until then, and the vector table's foreign key needs SHARE ROW
+    # EXCLUSIVE on it from another session. The advisory lock is taken again so a second starter
+    # never races the DDL; running on every start also repairs a crash between the two.
+    async with (
+        async_session_factory()() as session,
+        deployment_tx(session, 'create the core library vector tables'),
+    ):
+        await core_repo.lock_core_ensure(session)
         live = await spaces_repo.list_spaces(session, record.id, live_only=True)
-        # inside the lock and the transaction, so a second starter never races the DDL; the
-        # tables also repair a crash between the row commit and their creation
         await create_space_tables(record.lock_key, live)
     return record
 
