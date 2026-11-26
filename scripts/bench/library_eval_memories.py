@@ -5,7 +5,8 @@ Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5
 
     # write the test library: copies of public photos with capture times, into --work
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
-        --commons <commons_faces dir> --utility <utility_photos dir> [--series 60] [--seed 0]
+        --commons <commons_faces dir> [--faces <commons_faces.npz>] --utility <utility_photos dir> \
+        [--series 60] [--seed 0]
 
     # exclude people, build events and memories, count the leaks (ingests the copies first when the
     # manifest has no image ids)
@@ -18,7 +19,9 @@ most photos), each written with capture times a few minutes apart; series start 
 event builder makes each series one event. The first series start in the month before the others, so the
 library's first month (a part month, never a period memory) holds as few photos as possible. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
 get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
-of the identities with enough photos are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
+of the identities with enough photos that can become a person (``identity_eligibility`` of the stored
+face extraction ``--faces``, default ``<commons>/commons_faces.npz``; the manifest counts the dropped per
+reason) are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
 ``block``). Public photos have no calendars: ``--prepare`` also writes ``calendar.ics``, one entry per
 series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
 an id.
@@ -87,7 +90,7 @@ from scripts.bench._eval_api import (
     wait_job,
     write_exif_time,
 )
-from scripts.bench.library_eval_exclusion import person_of
+from scripts.bench.library_eval_exclusion import identity_eligibility, person_of
 
 
 MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
@@ -159,15 +162,28 @@ def series_by_author(
     return out
 
 
-def excluded_identities(series: list[list[dict[str, Any]]], seed: int) -> set[str]:
-    """Half of the identities with ``MIN_PHOTOS_PER_EXCLUDED`` photos or more in the library."""
+def excluded_identities(
+    series: list[list[dict[str, Any]]], seed: int, eligibility: dict[str, str | None]
+) -> tuple[set[str], dict[str, int]]:
+    """Half of the identities with ``MIN_PHOTOS_PER_EXCLUDED`` photos or more, and the dropped per reason.
+
+    An identity ``eligibility`` marks ineligible (or does not know) can never become a person, so it is
+    dropped after the seeded cut: the cut of the others does not move, which is why the shuffle runs over
+    every identity with enough photos and the drop comes after it. The dropped count is per reason.
+    """
     counts: dict[str, int] = {}
     for s in series:
         for row in s:
             counts[row['identity']] = counts.get(row['identity'], 0) + 1
-    eligible = sorted(i for i, n in counts.items() if n >= MIN_PHOTOS_PER_EXCLUDED)
-    random.Random(seed + 1).shuffle(eligible)
-    return set(eligible[: len(eligible) // 2])
+    candidates = sorted(i for i, n in counts.items() if n >= MIN_PHOTOS_PER_EXCLUDED)
+    reasons = {i: eligibility.get(i, 'not_in_face_set') for i in candidates}
+    dropped: dict[str, int] = {}
+    for why in reasons.values():
+        if why:
+            dropped[why] = dropped.get(why, 0) + 1
+    random.Random(seed + 1).shuffle(candidates)
+    cut = candidates[: len(candidates) // 2]
+    return {i for i in cut if not reasons[i]}, dropped
 
 
 def utility_paths(root: Path) -> list[str]:
@@ -202,16 +218,20 @@ def calendar_ics(series_count: int) -> str:
 
 
 def plan_library(
-    commons_rows: list[dict[str, Any]], utility: list[str], count: int, seed: int
-) -> list[dict[str, Any]]:
-    """The photos of the test library in manifest order, without touching a file.
+    commons_rows: list[dict[str, Any]],
+    utility: list[str],
+    count: int,
+    seed: int,
+    eligibility: dict[str, str | None],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """The photos of the test library in manifest order, and the dropped identities per reason.
 
     Each entry has the ``source`` (``commons`` or ``utility``) and ``path`` to copy and the manifest fields
     ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is ``taken(series, slot)``
     with the slot its place in its series.
     """
     series = series_by_author(commons_rows, count, seed)
-    excluded = excluded_identities(series, seed)
+    excluded, dropped = excluded_identities(series, seed, eligibility)
     plan: list[dict[str, Any]] = []
     for k, rows in enumerate(series):
         plan.extend(
@@ -236,7 +256,7 @@ def plan_library(
             }
             for path in utility[k :: len(series)]
         )
-    return plan
+    return plan, dropped
 
 
 class SampleTooSmallError(Exception):
@@ -261,13 +281,16 @@ def prepare(
     work: Path,
     count: int,
     seed: int,
+    eligibility: dict[str, str | None],
     writer: Any = write_exif_time,
 ) -> dict[str, Any]:
     """Copy the series and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
     Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered sample.
     """
-    plan = plan_library(read_labels(commons / 'labels.jsonl'), utility_paths(utility), count, seed)
+    plan, dropped = plan_library(
+        read_labels(commons / 'labels.jsonl'), utility_paths(utility), count, seed, eligibility
+    )
     reach = predictions(plan)
     if reach['meanings_on'] < MIN_MEMORY_PHOTOS:
         raise SampleTooSmallError(
@@ -290,6 +313,7 @@ def prepare(
     manifest: dict[str, Any] = {
         'seed': seed,
         'series': len({p['series'] for p in photos}),
+        'identities_dropped': dropped,
         'photos': photos,
     }
     (work / 'manifest.json').write_text(json.dumps(manifest))
@@ -536,6 +560,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--prepare', action='store_true')
     ap.add_argument('--commons', type=Path, help='the commons_faces folder')
+    ap.add_argument(
+        '--faces',
+        type=Path,
+        help='the stored face extraction (default: <commons>/commons_faces.npz)',
+    )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument('--series', type=int, default=DEFAULT_SERIES)
     ap.add_argument('--seed', type=int, default=0)
@@ -570,12 +599,32 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     if args.prepare:
         if not (args.commons and args.utility and args.work):
             ap.error('--prepare needs --commons, --utility and --work')
+        faces = args.faces or args.commons / 'commons_faces.npz'
+        if not faces.is_file():
+            ap.error(
+                f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)'
+            )
         try:
-            manifest = prepare(args.commons, args.utility, args.work, args.series, args.seed)
+            manifest = prepare(
+                args.commons,
+                args.utility,
+                args.work,
+                args.series,
+                args.seed,
+                identity_eligibility(faces),
+            )
         except SampleTooSmallError as exc:
             print(f'not prepared: {exc}')
             return EXIT_TOO_FEW
-        print(json.dumps({'series': manifest['series'], 'photos': len(manifest['photos'])}))
+        print(
+            json.dumps(
+                {
+                    'series': manifest['series'],
+                    'photos': len(manifest['photos']),
+                    'identities_dropped': manifest['identities_dropped'],
+                }
+            )
+        )
         print(prediction_line(manifest['photos']))
         return 0
     if not args.project or not args.work:
