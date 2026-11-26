@@ -232,6 +232,69 @@ fn an_s3_store_builds_without_touching_the_network() {
 }
 
 #[test]
+fn an_s3_store_takes_its_keys_from_files_and_a_half_pair_stops_it_naming_the_setting() {
+    let w = world();
+    let key_file = |name: &str, text: &str| {
+        let path = w.base.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.display().to_string()
+    };
+    let id = key_file("key_id", "AKIATESTKEYID\n");
+    let secret = key_file("secret", "s3cr3t-value-never-shown\n");
+    let empty = key_file("empty", "");
+    let env = |pairs: &[(&str, &str)]| {
+        let mut all = vec![
+            (STORAGE_URL_KEY.to_owned(), "s3://photos".to_owned()),
+            ("OP_STORAGE_S3_REGION".to_owned(), "eu-west-3".to_owned()),
+        ];
+        all.extend(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
+        Env::from_pairs(all)
+    };
+
+    let both = env(&[
+        ("OP_STORAGE_S3_ACCESS_KEY_ID_FILE", &id),
+        ("OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE", &secret),
+    ]);
+    assert!(Durable::from_settings(&both, &w.roots).unwrap().is_remote());
+    let none = env(&[
+        ("OP_STORAGE_S3_ACCESS_KEY_ID_FILE", &empty),
+        ("OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE", &empty),
+    ]);
+    assert!(Durable::from_settings(&none, &w.roots).is_ok());
+
+    let half = env(&[
+        ("OP_STORAGE_S3_ACCESS_KEY_ID_FILE", &id),
+        ("OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE", &empty),
+    ]);
+    let err = Durable::from_settings(&half, &w.roots)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE"),
+        "{err}"
+    );
+    assert!(!err.contains("AKIATESTKEYID"), "{err}");
+}
+
+#[test]
+fn a_local_store_ignores_the_s3_settings() {
+    let w = world();
+    let env = Env::from_pairs([
+        (STORAGE_URL_KEY, format!("file://{}", w.base.display())),
+        (
+            "OP_STORAGE_S3_ACCESS_KEY_ID_FILE",
+            "/does/not/exist".to_owned(),
+        ),
+    ]);
+    let durable = Durable::from_settings(&env, &w.roots).unwrap();
+    assert!(!durable.is_remote());
+}
+
+#[test]
 fn building_an_s3_store_installs_the_ring_tls_provider_once() {
     let w = world();
     let env = Env::from_pairs([(STORAGE_URL_KEY, "s3://photos")]);

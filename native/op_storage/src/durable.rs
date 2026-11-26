@@ -13,11 +13,13 @@
 
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use object_store::aws::{AmazonS3Builder, Checksum, S3ConditionalPut};
 use object_store::local::LocalFileSystem;
 use object_store::{
-    ObjectStore, ObjectStoreExt, PutMode, PutPayload, WriteMultipart, path::Path as StorePath,
+    ClientOptions, ObjectStore, ObjectStoreExt, PutMode, PutPayload, WriteMultipart,
+    path::Path as StorePath,
 };
 use op_config::Env;
 use tokio::io::AsyncReadExt;
@@ -33,7 +35,16 @@ pub const STORAGE_URL_KEY: &str = "OP_STORAGE_URL";
 pub const S3_ENDPOINT_KEY: &str = "OP_STORAGE_S3_ENDPOINT";
 /// The setting that allows plain HTTP to that server (a local test server).
 pub const S3_ALLOW_HTTP_KEY: &str = "OP_STORAGE_S3_ALLOW_HTTP";
+/// The setting naming the S3 region (empty or unset: `AWS_REGION`, `AWS_DEFAULT_REGION`, else
+/// `us-east-1`, the crate's default).
+pub const S3_REGION_KEY: &str = "OP_STORAGE_S3_REGION";
+/// The setting naming a file (mode 600) whose trimmed text is the S3 access key id.
+pub const S3_ACCESS_KEY_ID_FILE_KEY: &str = "OP_STORAGE_S3_ACCESS_KEY_ID_FILE";
+/// The setting naming a file (mode 600) whose trimmed text is the S3 secret access key.
+pub const S3_SECRET_ACCESS_KEY_FILE_KEY: &str = "OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE";
 
+/// How long an S3 transfer may stay idle (no byte received) before it fails.
+const S3_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Up to this size a photo is written with one `put_opts(PutMode::Create)`.
 const SINGLE_PUT_MAX: u64 = 8 * 1024 * 1024;
 /// Part size of a multipart upload (S3 wants at least 5 MiB per part but the last).
@@ -80,15 +91,20 @@ enum Outcome {
 
 impl Durable {
     /// Build the store named by `OP_STORAGE_URL`: `file:///dir` (the directory must exist) or
-    /// `s3://bucket`. For S3 the endpoint and plain-HTTP switch come from `OP_STORAGE_S3_ENDPOINT`
-    /// and `OP_STORAGE_S3_ALLOW_HTTP`, and credentials and region from the standard `AWS_*`
-    /// variables (`AmazonS3Builder::from_env`); none is logged. Uploads carry a SHA-256 checksum
-    /// and `PutMode::Create` uses S3's conditional put (`If-None-Match`).
+    /// `s3://bucket`. For S3 the endpoint, plain-HTTP switch and region come from
+    /// `OP_STORAGE_S3_ENDPOINT`, `OP_STORAGE_S3_ALLOW_HTTP` and `OP_STORAGE_S3_REGION`, and the
+    /// credentials from the two files `OP_STORAGE_S3_ACCESS_KEY_ID_FILE` and
+    /// `OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE` (the trimmed text of each). With no key files the
+    /// standard `AWS_*` variables and credential chain apply (`AmazonS3Builder::from_env`), as
+    /// does their region when the region setting is blank; none is logged. Uploads carry a
+    /// SHA-256 checksum and `PutMode::Create` uses S3's conditional put (`If-None-Match`).
     ///
     /// # Errors
     ///
     /// [`StorageError::Setting`] for a missing or unparsable setting, [`StorageError::Config`]
-    /// for a URL that is neither form, [`StorageError::Store`] when the store cannot be built.
+    /// for a URL that is neither form, for one key file without the other, or for a key file that
+    /// cannot be read (naming the setting, never the key), [`StorageError::Store`] when the store
+    /// cannot be built.
     pub fn from_settings(env: &Env, roots: &LocalRoots) -> Result<Self, StorageError> {
         let url: String = env
             .require(STORAGE_URL_KEY)
@@ -117,20 +133,7 @@ impl Durable {
         if bucket.is_empty() || bucket.contains('/') {
             return Err(config("expected s3://bucket with no path"));
         }
-        let endpoint: String = env
-            .get(S3_ENDPOINT_KEY, String::new())
-            .map_err(StorageError::Setting)?;
-        let allow_http: bool = env
-            .get(S3_ALLOW_HTTP_KEY, false)
-            .map_err(StorageError::Setting)?;
-        let mut builder = AmazonS3Builder::from_env()
-            .with_bucket_name(bucket)
-            .with_checksum_algorithm(Checksum::SHA256)
-            .with_conditional_put(S3ConditionalPut::ETagMatch)
-            .with_allow_http(allow_http);
-        if !endpoint.is_empty() {
-            builder = builder.with_endpoint(endpoint);
-        }
+        let builder = configure_s3(AmazonS3Builder::from_env(), env, bucket)?;
         op_config::install_tls_provider();
         let store = builder.build().map_err(|e| config(&e.to_string()))?;
         Ok(Self::from_store(Arc::new(store), Backend::Streamed, true))
@@ -362,6 +365,93 @@ pub fn local_store_dir(url: &str) -> Result<Option<PathBuf>, StorageError> {
     }
 }
 
+/// The S3 builder the settings describe, on top of `builder` (the process's `AWS_*` variables in
+/// production, a blank builder in tests).
+fn configure_s3(
+    builder: AmazonS3Builder,
+    env: &Env,
+    bucket: &str,
+) -> Result<AmazonS3Builder, StorageError> {
+    let endpoint: String = env
+        .get(S3_ENDPOINT_KEY, String::new())
+        .map_err(StorageError::Setting)?;
+    let allow_http: bool = env
+        .get(S3_ALLOW_HTTP_KEY, false)
+        .map_err(StorageError::Setting)?;
+    let region: String = env
+        .get(S3_REGION_KEY, String::new())
+        .map_err(StorageError::Setting)?;
+    // `with_client_options` replaces every client option, so it comes before `with_allow_http`.
+    let mut builder = builder
+        .with_bucket_name(bucket)
+        .with_checksum_algorithm(Checksum::SHA256)
+        .with_conditional_put(S3ConditionalPut::ETagMatch)
+        .with_client_options(client_options())
+        .with_allow_http(allow_http);
+    if !endpoint.is_empty() {
+        builder = builder.with_endpoint(endpoint);
+    }
+    if !region.is_empty() {
+        builder = builder.with_region(region);
+    }
+    Ok(match s3_credentials(env)? {
+        Some((id, secret)) => builder
+            .with_access_key_id(id)
+            .with_secret_access_key(secret),
+        None => builder,
+    })
+}
+
+/// No whole-request timeout and a read timeout instead. The crate's default whole-request timeout
+/// (30 s) includes the body, so a 256 MiB original (`OP_S3_MAX_OBJECT_MB`) would need 70 Mbit/s;
+/// the read timeout is the idle time between bytes, so a stalled transfer still fails after
+/// [`S3_READ_TIMEOUT`]. The connect timeout (5 s) and the retries keep their defaults.
+/// <https://docs.rs/object_store/0.14.2/object_store/struct.ClientOptions.html>
+fn client_options() -> ClientOptions {
+    ClientOptions::new()
+        .with_timeout_disabled()
+        .with_read_timeout(S3_READ_TIMEOUT)
+}
+
+/// The key pair from the two secret files, `None` when neither names a key (both settings unset,
+/// blank, or naming empty files): the standard `AWS_*` chain then applies (an instance role).
+fn s3_credentials(env: &Env) -> Result<Option<(String, String)>, StorageError> {
+    let id = read_secret_file(env, S3_ACCESS_KEY_ID_FILE_KEY)?;
+    let secret = read_secret_file(env, S3_SECRET_ACCESS_KEY_FILE_KEY)?;
+    match (id, secret) {
+        (Some(id), Some(secret)) => Ok(Some((id, secret))),
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(half_a_key_pair(
+            S3_SECRET_ACCESS_KEY_FILE_KEY,
+            S3_ACCESS_KEY_ID_FILE_KEY,
+        )),
+        (None, Some(_)) => Err(half_a_key_pair(
+            S3_ACCESS_KEY_ID_FILE_KEY,
+            S3_SECRET_ACCESS_KEY_FILE_KEY,
+        )),
+    }
+}
+
+fn half_a_key_pair(missing: &'static str, given: &str) -> StorageError {
+    config_for(
+        missing,
+        &format!("names no key, but {given} does: set both files or neither"),
+    )
+}
+
+/// The trimmed text of the file `key` names, `None` when the setting is unset or blank or the
+/// file is empty. Never logged; an error names the setting and the kind of failure, not the text.
+fn read_secret_file(env: &Env, key: &'static str) -> Result<Option<String>, StorageError> {
+    let path: String = env.get(key, String::new()).map_err(StorageError::Setting)?;
+    if path.is_empty() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| config_for(key, &format!("cannot be read ({})", e.kind())))?;
+    let text = text.trim();
+    Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
 async fn sync_file(path: &FsPath) -> Result<(), StorageError> {
     let file = tokio::fs::File::open(path)
         .await
@@ -372,8 +462,142 @@ async fn sync_file(path: &FsPath) -> Result<(), StorageError> {
 }
 
 fn config(reason: &str) -> StorageError {
+    config_for(STORAGE_URL_KEY, reason)
+}
+
+fn config_for(key: &'static str, reason: &str) -> StorageError {
     StorageError::Config {
-        key: STORAGE_URL_KEY,
+        key,
         reason: reason.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use object_store::ClientConfigKey;
+    use object_store::aws::AmazonS3ConfigKey;
+    use tempfile::TempDir;
+
+    use super::*;
+
+    const ID: &str = "AKIATESTKEYID";
+    const SECRET: &str = "s3cr3t-value-never-shown";
+
+    fn secret_file(dir: &TempDir, name: &str, text: &str) -> String {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        path.display().to_string()
+    }
+
+    fn build(pairs: &[(&str, &str)]) -> Result<AmazonS3Builder, StorageError> {
+        let env = Env::from_pairs(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
+        configure_s3(AmazonS3Builder::new(), &env, "photos")
+    }
+
+    fn credentials(b: &AmazonS3Builder) -> (Option<String>, Option<String>) {
+        (
+            b.get_config_value(&AmazonS3ConfigKey::AccessKeyId),
+            b.get_config_value(&AmazonS3ConfigKey::SecretAccessKey),
+        )
+    }
+
+    #[test]
+    fn two_key_files_give_the_builder_its_keys_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = secret_file(&dir, "id", &format!("{ID}\n"));
+        let secret = secret_file(&dir, "secret", &format!("  {SECRET}\r\n"));
+        let b = build(&[
+            (S3_ACCESS_KEY_ID_FILE_KEY, &id),
+            (S3_SECRET_ACCESS_KEY_FILE_KEY, &secret),
+        ])
+        .unwrap();
+        assert_eq!(
+            credentials(&b),
+            (Some(ID.to_owned()), Some(SECRET.to_owned()))
+        );
+    }
+
+    #[test]
+    fn no_key_files_keep_the_standard_chain_whether_unset_blank_or_empty() {
+        assert_eq!(credentials(&build(&[]).unwrap()), (None, None));
+        let blank = build(&[
+            (S3_ACCESS_KEY_ID_FILE_KEY, ""),
+            (S3_SECRET_ACCESS_KEY_FILE_KEY, ""),
+        ]);
+        assert_eq!(credentials(&blank.unwrap()), (None, None));
+        let dir = tempfile::tempdir().unwrap();
+        let id = secret_file(&dir, "id", "\n");
+        let secret = secret_file(&dir, "secret", "");
+        let b = build(&[
+            (S3_ACCESS_KEY_ID_FILE_KEY, &id),
+            (S3_SECRET_ACCESS_KEY_FILE_KEY, &secret),
+        ])
+        .unwrap();
+        assert_eq!(credentials(&b), (None, None));
+    }
+
+    #[test]
+    fn one_key_without_the_other_is_refused_naming_the_setting_never_the_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = secret_file(&dir, "id", ID);
+        let empty = secret_file(&dir, "empty", "");
+        for pairs in [
+            vec![
+                (S3_ACCESS_KEY_ID_FILE_KEY, id.as_str()),
+                (S3_SECRET_ACCESS_KEY_FILE_KEY, empty.as_str()),
+            ],
+            vec![(S3_ACCESS_KEY_ID_FILE_KEY, id.as_str())],
+        ] {
+            let err = build(&pairs).unwrap_err().to_string();
+            assert!(err.contains(S3_SECRET_ACCESS_KEY_FILE_KEY), "{err}");
+            assert!(!err.contains(ID), "{err}");
+        }
+        let err = build(&[(S3_SECRET_ACCESS_KEY_FILE_KEY, &id)])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(S3_ACCESS_KEY_ID_FILE_KEY), "{err}");
+    }
+
+    #[test]
+    fn an_unreadable_key_file_is_refused_naming_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = secret_file(&dir, "secret", SECRET);
+        let missing = dir.path().join("absent").display().to_string();
+        let err = build(&[
+            (S3_ACCESS_KEY_ID_FILE_KEY, &missing),
+            (S3_SECRET_ACCESS_KEY_FILE_KEY, &secret),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(S3_ACCESS_KEY_ID_FILE_KEY), "{err}");
+        assert!(!err.contains(SECRET), "{err}");
+    }
+
+    #[test]
+    fn the_region_comes_from_its_setting_and_a_blank_one_keeps_the_default() {
+        let region = |v: &str| {
+            build(&[(S3_REGION_KEY, v)])
+                .unwrap()
+                .get_config_value(&AmazonS3ConfigKey::Region)
+        };
+        assert_eq!(region("eu-west-3").as_deref(), Some("eu-west-3"));
+        assert_eq!(region(""), None);
+    }
+
+    #[test]
+    fn the_client_has_no_whole_request_timeout_but_a_read_timeout() {
+        let b = build(&[(S3_ALLOW_HTTP_KEY, "true")]).unwrap();
+        let get = |k| b.get_config_value(&AmazonS3ConfigKey::Client(k));
+        assert_eq!(get(ClientConfigKey::Timeout), None);
+        assert!(
+            get(ClientConfigKey::ReadTimeout).is_some_and(|v| v.contains("30")),
+            "{:?}",
+            get(ClientConfigKey::ReadTimeout)
+        );
+        assert_eq!(get(ClientConfigKey::AllowHttp).as_deref(), Some("true"));
     }
 }
