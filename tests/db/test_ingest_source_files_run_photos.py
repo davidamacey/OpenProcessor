@@ -152,6 +152,8 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_inde
         r'(?<!:):(\w+)', r'%(\1)s', repo.stored_by_run_statement(space.vector_table).text
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # the seeded tables hold a handful of rows; the plan must show the index path it takes at size
+        conn.execute('SET enable_seqscan = off')
         plan = '\n'.join(
             row[0]
             for row in conn.execute(
