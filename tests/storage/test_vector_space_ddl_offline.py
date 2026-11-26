@@ -10,8 +10,11 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import psycopg.errors
 import pytest
+from sqlalchemy.exc import DBAPIError
 
+from src.db import lock_retry
 from src.services.embedding_spaces import ddl
 from src.services.projects import lifecycle
 
@@ -46,6 +49,7 @@ class _Engine:
         self.size_triggers: dict[str, int] = {}
         self.transactions: list[list[str]] = []
         self.isolation: list[str] = []
+        self.lock_waits_left = 0  # CREATE TABLEs that end on lock_timeout before one goes through
         self.disposed = False
 
     def execution_options(self, **options: Any) -> _Engine:
@@ -60,6 +64,10 @@ class _Engine:
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _Result:
         sql = str(statement)
         self.transactions[-1].append(sql)
+        if sql.startswith('CREATE TABLE') and self.lock_waits_left:
+            self.lock_waits_left -= 1
+            orig = psycopg.errors.LockNotAvailable('canceling statement due to lock timeout')
+            raise DBAPIError(sql, None, orig)  # a rolled-back transaction leaves no table
         if sql.startswith('SELECT to_regclass'):
             return _Result(params is not None and params['name'] in self.existing)
         if sql.startswith('SELECT relrowsecurity'):
@@ -83,6 +91,13 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
     fake = _Engine()
     monkeypatch.setattr(ddl, 'new_vector_async_engine', lambda _name: fake)
     monkeypatch.setenv('OP_DB_APP_USER', 'op_app')
+    monkeypatch.setattr(
+        lock_retry,
+        'DDL_POLICY',
+        lock_retry.LockRetryPolicy(
+            lock_timeout_s=5, budget_s=0.5, backoff_initial_s=0.001, backoff_max_s=0.002
+        ),
+    )
     return fake
 
 
@@ -94,12 +109,13 @@ def test_each_missing_table_is_made_whole_in_its_own_transaction_with_its_checks
 ) -> None:
     created = asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
     assert created == ['vec.v7_f_frame_pe', 'vec.v7_i_item_pe']
-    assert engine.isolation == ['READ COMMITTED']
+    assert engine.isolation == ['READ COMMITTED'] * 2
     assert len(engine.transactions) == 2
     for tx, key in zip(engine.transactions, ('f_frame_pe', 'i_item_pe'), strict=True):
-        assert tx[0].startswith('SELECT to_regclass')
-        assert tx[1] == "SET LOCAL lock_timeout = '30s'"
-        assert tx[2].startswith(f'CREATE TABLE vec.v7_{key} (')
+        assert tx[0] == "SET LOCAL lock_timeout = '5s'"
+        assert tx[1] == 'SELECT pg_backend_pid()'
+        assert tx[2].startswith('SELECT to_regclass')
+        assert tx[3].startswith(f'CREATE TABLE vec.v7_{key} (')
         assert f'GRANT SELECT, INSERT, DELETE ON vec.v7_{key} TO op_app' in tx
         assert tx[-1].startswith('SELECT relrowsecurity AND relforcerowsecurity')
     assert engine.disposed
@@ -109,14 +125,42 @@ def test_a_rerun_makes_nothing_and_checks_the_tables_again(engine: _Engine) -> N
     asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
     engine.transactions.clear()
     assert asyncio.run(ddl.create_space_tables(7, _SPACES)) == []  # type: ignore[arg-type]
-    assert [len(tx) for tx in engine.transactions] == [3, 3]
+    assert [len(tx) for tx in engine.transactions] == [5, 5]
     assert not any(s.startswith('CREATE') for tx in engine.transactions for s in tx)
+
+
+def test_a_create_that_waits_out_lock_timeout_is_retried_whole_and_made_once(
+    engine: _Engine,
+) -> None:
+    engine.lock_waits_left = 2
+    assert asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)])) == [  # type: ignore[list-item]
+        'vec.v7_i_item_pe'
+    ]
+    assert len(engine.transactions) == 3
+    for tx in engine.transactions:
+        assert tx[0] == "SET LOCAL lock_timeout = '5s'"
+        assert tx[2].startswith('SELECT to_regclass')  # each try looks again before it creates
+    created = [s for tx in engine.transactions for s in tx if s.startswith('CREATE TABLE')]
+    assert len(created) == 3  # two ended on the lock, one went through
+    assert sum('GRANT SELECT' in s for tx in engine.transactions for s in tx) == 1
+    assert engine.disposed
+
+
+def test_a_create_that_never_gets_its_lock_fails_naming_the_table_and_closes_the_pool(
+    engine: _Engine,
+) -> None:
+    engine.lock_waits_left = 10_000
+    with pytest.raises(lock_retry.LockWaitExhaustedError, match=re.escape('vec.v7_i_item_pe')):
+        asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)]))  # type: ignore[list-item]
+    assert engine.disposed
+    assert 'vec.v7_i_item_pe' not in engine.existing
 
 
 def test_a_table_made_before_the_size_counters_gets_its_triggers(engine: _Engine) -> None:
     engine.existing.add('vec.v7_i_item_pe')
     assert asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)])) == []  # type: ignore[list-item]
     (tx,) = engine.transactions
+    assert tx[0] == "SET LOCAL lock_timeout = '5s'"
     assert sum(s.startswith('CREATE OR REPLACE TRIGGER size_counter_') for s in tx) == 4
     assert engine.size_triggers == {'vec.v7_i_item_pe': 4}
 

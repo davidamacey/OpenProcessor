@@ -70,7 +70,7 @@ WORKER_POOL_TIMEOUT_S = 30
 # TICK_POOL_TIMEOUT_S with a pool timeout instead of hanging the tick.
 TICK_POOL_SIZE = 4
 TICK_POOL_TIMEOUT_S = 5
-VECTOR_POOL_SIZE = 1
+VECTOR_POOL_SIZE = 2  # one DDL connection and one that samples what blocks it (``lock_retry``)
 
 _lock = threading.Lock()
 _engines: dict[tuple[str, int], Any] = {}
