@@ -32,7 +32,9 @@ if TYPE_CHECKING:
 
 PLAYABLE_START_GRACE_S: Final = 60
 PLAYABLE_RETRY_AFTER_S: Final = 600
-RETRYABLE: Final = frozenset({'job_lost', 'timeout', 'cancelled', 'out_of_space'})
+RETRYABLE: Final = frozenset(
+    {'job_lost', 'timeout', 'cancelled', 'out_of_space', 'store_unavailable'}
+)
 #: The size a transcode is assumed to take per second of video (a 12 Mbit/s stream).
 TRANSCODE_BYTES_PER_S: Final = 12_000_000 // 8
 _GB: Final = 1024**3

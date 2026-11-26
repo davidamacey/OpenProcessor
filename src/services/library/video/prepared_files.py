@@ -21,6 +21,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
 from src.db.session import project_tx
 from src.domain import video_keys
+from src.services.library.job_scratch import in_bucket
 from src.services.library.video import lifecycle
 from src.services.library.video.transcode import INDEX_NAME
 
@@ -34,9 +35,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PreparedFile:
-    """``path`` is the file to send (``key`` is the storage key it was built from), or ``None`` with
-    ``retry`` set when the job is alive and has not written it yet (503 ``Retry-After``), else the file
-    is not there (404)."""
+    """``key`` is the storage key of the file to send and ``path`` where the API sees it (``None`` for an
+    object of a bucket store, which the front sends by key). ``key`` is ``None`` with ``retry`` set when the
+    job is alive and has not written the file yet (503 ``Retry-After``), else the file is not there (404)."""
 
     path: Path | None
     key: str | None = None
@@ -56,19 +57,22 @@ async def _view(
         return await lifecycle.view(session, project, video['video_key'], mode)
 
 
-def _local_path(key: str) -> Path:
+async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
+    """The file ``key`` names when it exists, else the answer for a file that is not there.
+
+    An object of a bucket store has no path: it is answered by its key alone (``path`` is ``None``).
+    """
+    path: Path | None = None
     try:
-        return build_rooted_store(storage_root_paths()).local_path_for(key)
+        store = build_rooted_store(storage_root_paths())
+        if in_bucket(key):
+            here = await asyncio.to_thread(store.exists, key)
+        else:
+            path = store.local_path_for(key)
+            here = await asyncio.to_thread(path.is_file)
     except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(status_code=404, detail='prepared video not reachable') from exc
-
-
-async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
-    """The file ``key`` names when it exists, else the answer for a file that is not there."""
-    path = _local_path(key)
-    if await asyncio.to_thread(path.is_file):
-        return PreparedFile(path, key)
-    return PreparedFile(None, retry=retry)
+    return PreparedFile(path, key) if here else PreparedFile(None, retry=retry)
 
 
 async def remux_answer(

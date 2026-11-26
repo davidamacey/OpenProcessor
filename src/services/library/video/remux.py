@@ -6,7 +6,9 @@ stream is copied (``-c:v copy``, ``hev1`` retagged ``hvc1``), the audio is copie
 decodes it and encoded to AAC when it does not, and ``+faststart`` moves the index to the front so
 playback starts at once (ffmpeg-formats, "mov, mp4, ismv": ``movflags``). The output is written
 to ``remux.mp4.part`` in the attempt's own folder and renamed when complete, so the file route never
-serves half a file, and a failure removes the folder. The job is written against the row's
+serves half a file, and a failure removes the folder. With the store on a bucket the original is
+fetched into a scratch folder first and the part file is written in the scratch root and uploaded when
+complete (``commit``). The job is written against the row's
 ``job_id``: a row that was replaced while the job waited matches nothing and the job ends quietly.
 """
 
@@ -84,38 +86,41 @@ async def _convert(
     store: job_common.Store,
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
 ) -> dict[str, Any]:
-    src = job_common.source_path(store, playable)
     final_key = video_keys.remux_file(folder)
-    part = store.reserve_path(video_keys.remux_part_file(folder))
-    argv = remux_argv(playable.facts, src, part)
-    progress = job_common.Progress(
-        ctx, playable.playable_key, lambda seconds: (seconds, job_common.path_bytes(part))
-    )
-    result = await asyncio.to_thread(
-        lambda: run_ffmpeg(
-            argv,
-            timeout_s=remux_timeout_s(playable.facts.size_bytes),
-            on_progress=progress,
-            cancelled=progress.stop_requested,
-        )
-    )
-    if not result.ok:
-        logger.warning(
-            'remux_failed job_id=%s returncode=%s stderr=%s',
-            ctx.job_id,
-            result.returncode,
-            result.stderr_tail[-500:],
-        )
-        raise job_common.failure(
-            ffmpeg.classify(
-                result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+    part_key = video_keys.remux_part_file(folder)
+    async with job_common.source_file(store, playable) as src:
+        part = store.reserve_path(part_key)
+        try:
+            argv = remux_argv(playable.facts, src, part)
+            progress = job_common.Progress(
+                ctx, playable.playable_key, lambda seconds: (seconds, job_common.path_bytes(part))
             )
-        )
-    store.commit(video_keys.remux_part_file(folder), final_key)
-    return {
-        'bytes': job_common.path_bytes(store.local_path_for(final_key)),
-        'ready_s': playable.facts.duration_s or 0.0,
-    }
+            result = await asyncio.to_thread(
+                lambda: run_ffmpeg(
+                    argv,
+                    timeout_s=remux_timeout_s(playable.facts.size_bytes),
+                    on_progress=progress,
+                    cancelled=progress.stop_requested,
+                )
+            )
+            if not result.ok:
+                logger.warning(
+                    'remux_failed job_id=%s returncode=%s stderr=%s',
+                    ctx.job_id,
+                    result.returncode,
+                    result.stderr_tail[-500:],
+                )
+                raise job_common.failure(
+                    ffmpeg.classify(
+                        result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+                    )
+                )
+            size = part.stat().st_size
+            await asyncio.to_thread(store.commit, part_key, final_key)
+        finally:
+            # a bucket's part file is in the scratch folder; a folder store's is removed with the attempt's folder
+            await asyncio.to_thread(job_common.drop_scratch_file, store, part)
+    return {'bytes': size, 'ready_s': playable.facts.duration_s or 0.0}
 
 
 async def execute(

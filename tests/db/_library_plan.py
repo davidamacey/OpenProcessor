@@ -249,6 +249,6 @@ TABLE_CHECKS = {
     ('video_playables', 'ck_video_playables_state'): ('preparing', 'ready', 'failed'),
     ('video_playables', 'ck_video_playables_failure'): (
         'source_unreadable', 'unsupported_input', 'out_of_space', 'timeout', 'encoder_unavailable',
-        'cancelled', 'job_lost',
+        'cancelled', 'job_lost', 'store_unavailable',
     ),
 }  # fmt: skip
