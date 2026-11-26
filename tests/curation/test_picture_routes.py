@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.derived_fakes import BOX, IMAGE_ID, JPEG, FakeDerivedEngine, put_derived
+from curation.derived_fakes import BOX, IMAGE_ID, JPEG, PROJECT_KEY, FakeDerivedEngine, put_derived
 from curation.picture_world import BASE, PictureWorld, picture_client
 from src.domain import derived_keys
 from src.domain.region_boxes import RegionBox, boxes_write_fields
@@ -39,8 +39,9 @@ def world(
     return picture_client(PictureWorld(images, items), monkeypatch)
 
 
-def _crop_file(name: str) -> str:
-    return f'/crops/{IMAGE_ID}/{name}'
+def _derived_key(kind: str, name: str) -> str:
+    """The key the front is told, in the Rust form (no ``store/``)."""
+    return f'projects/{PROJECT_KEY}/derived/{kind}/{IMAGE_ID}/{name}'
 
 
 PREVIEW = {'pad': 0.6, 'min_side': 320, 'max_side': 1024}
@@ -86,7 +87,8 @@ def test_a_stored_file_is_sent_with_no_engine_call(
     put_derived(derived_store, kind, name).write_bytes(b'\xff\xd8stored ' + name.encode())
     response = world.get(url, params=params)
     assert response.status_code == 200, response.text
-    assert response.content == b'\xff\xd8stored ' + name.encode()
+    assert response.content == b''  # the front sends the object named by the header
+    assert response.headers['x-op-store-key'] == _derived_key(kind, name)
     assert response.headers['content-type'] == 'image/jpeg'
     assert derived_engine.calls == []
 
@@ -94,6 +96,7 @@ def test_a_stored_file_is_sent_with_no_engine_call(
 @pytest.mark.parametrize(('url', 'params', 'kind', 'name'), ROUTES)
 def test_a_missing_file_is_written_by_one_engine_call_then_sent(
     world: TestClient,
+    derived_store: Path,
     derived_engine: FakeDerivedEngine,
     url: str,
     params: dict[str, Any],
@@ -102,7 +105,10 @@ def test_a_missing_file_is_written_by_one_engine_call_then_sent(
 ) -> None:
     response = world.get(url, params=params)
     assert response.status_code == 200, response.text
-    assert response.content == JPEG
+    assert response.content == b''
+    key = response.headers['x-op-store-key']
+    assert key == _derived_key(kind, name)
+    assert (derived_store / key).read_bytes() == JPEG  # the engine wrote the file the key names
     [call] = derived_engine.calls
     spec = call['derived']
     assert call['plan'].branches == ()
@@ -155,7 +161,7 @@ def test_a_crop_thumbnail_is_a_variant_only_when_the_crop_is_larger_than_the_siz
     assert response.status_code == 200, response.text
     if cut_max_side == 0:
         assert derived_engine.calls == []
-        assert response.content == b'\xff\xd8here'
+        assert response.headers['x-op-store-key'] == _derived_key('crops', plain)
     else:
         [call] = derived_engine.calls
         [cut] = call['derived'].cuts
@@ -260,7 +266,94 @@ def test_the_preview_is_revalidated_and_a_matching_etag_is_a_304(
 def test_a_preview_has_no_outline_parameter(world: TestClient) -> None:
     response = world.get(PREVIEW_URL, params={'outline': 'true'})
     assert response.status_code == 200
-    assert response.content == JPEG
+    assert response.headers['x-op-store-key'] == _derived_key(
+        'crops', derived_keys.crop_name(BOX, 0.6, 320, 1024)
+    )
+
+
+def _use_a_bucket(monkeypatch: pytest.MonkeyPatch, scratch: Path) -> None:
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://photos')
+    monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(scratch))
+
+
+def test_a_matching_etag_is_a_304_from_python_with_a_bucket_store(
+    world: TestClient,
+    derived_engine: FakeDerivedEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    etag = world.get(PREVIEW_URL).headers['etag']
+    derived_engine.calls.clear()
+    _use_a_bucket(monkeypatch, tmp_path)
+    again = world.get(PREVIEW_URL, headers={'If-None-Match': etag})
+    assert (again.status_code, again.content) == (304, b'')
+    assert 'x-op-store-key' not in again.headers
+    assert derived_engine.calls == []
+
+
+SHA = 'ab' * 32
+STORED_ORIGINAL = f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}'
+
+
+@pytest.fixture
+def stored_world(
+    derived_store: Path, derived_engine: FakeDerivedEngine, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    original = derived_store / STORED_ORIGINAL.removeprefix('store/')
+    original.parent.mkdir(parents=True)
+    original.write_bytes(ORIGINAL)
+    images = {
+        IMAGE_ID: {
+            'image_id': IMAGE_ID,
+            'image_path': str(original),
+            'storage_key': STORED_ORIGINAL,
+            'width': 400,
+            'height': 300,
+        }
+    }
+    return picture_client(PictureWorld(images, {}), monkeypatch)
+
+
+def test_a_stored_original_is_named_to_the_front_not_sent(
+    stored_world: TestClient, derived_engine: FakeDerivedEngine
+) -> None:
+    response = stored_world.get(f'{BASE}/images/{IMAGE_ID}/file')
+    assert response.status_code == 200
+    assert response.content == b''
+    assert response.headers['x-op-store-key'] == f'projects/{PROJECT_KEY}/originals/ab/{SHA}'
+    assert response.headers['cache-control'] == 'public, max-age=3600'
+    assert derived_engine.calls == []
+
+
+def test_a_stored_original_that_is_gone_is_the_typed_404(
+    stored_world: TestClient, derived_store: Path
+) -> None:
+    (derived_store / STORED_ORIGINAL.removeprefix('store/')).unlink()
+    response = stored_world.get(f'{BASE}/images/{IMAGE_ID}/file')
+    assert response.status_code == 404
+    assert response.json()['detail']['error'] == 'source_missing'
+
+
+@pytest.mark.parametrize('present', [True, False])
+def test_with_a_bucket_the_original_is_asked_of_the_store_by_key(
+    stored_world: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, present: bool
+) -> None:
+    from src.routers.curation import _derived_send
+
+    asked: list[str] = []
+
+    def stored(key: str) -> bool:
+        asked.append(key)
+        return present
+
+    _use_a_bucket(monkeypatch, tmp_path)
+    monkeypatch.setattr(_derived_send, 'stored_original_present', stored)
+    response = stored_world.get(f'{BASE}/images/{IMAGE_ID}/file')
+    assert asked == [STORED_ORIGINAL]
+    if present:
+        assert response.headers['x-op-store-key'] == f'projects/{PROJECT_KEY}/originals/ab/{SHA}'
+    else:
+        assert response.status_code == 404
 
 
 def test_min_side_above_max_side_is_refused(world: TestClient) -> None:

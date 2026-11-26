@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
 
-from src.routers.curation import _derived_send, library_photos
+from src.routers.curation import library_photos
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto
 
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 IMAGE = 'ab' * 16
 
@@ -76,7 +78,6 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[_Sessions, _
         library_photos, 'derived_photo', lambda source: DerivedPhoto(source.image_id, '/img/a.jpg')
     )
     monkeypatch.setattr(library_photos, 'rendition_store_key', engine)
-    monkeypatch.setattr(_derived_send, 'served_file', lambda key: tmp_path / 'preview_1600.jpg')
     return sessions, engine
 
 
@@ -89,7 +90,11 @@ async def test_a_miss_renders_once_and_the_second_request_is_a_hit(
     second = await library_photos.get_photo_preview(IMAGE)
     assert engine.renders == 1
     assert engine.sizes == [1600, 1600]
-    assert Path(str(first.path)).read_bytes() == b'\xff\xd8preview'  # type: ignore[attr-defined]
+    assert (first.body, first.headers['x-op-store-key']) == (
+        b'',
+        'projects/1/derived/thumbs/x/preview_1600.jpg',
+    )
+    assert (engine.folder / 'preview_1600.jpg').read_bytes() == b'\xff\xd8preview'
     assert second.headers['cache-control'] == 'public, max-age=31536000, immutable'
     assert second.media_type == 'image/jpeg'
     assert sessions.opened == 2
