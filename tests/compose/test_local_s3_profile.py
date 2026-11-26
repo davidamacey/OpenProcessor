@@ -138,13 +138,17 @@ def test_the_init_makes_the_bucket_the_limited_user_the_lifecycle_rule_and_the_c
     spec = _services()[INIT]
     script = _script(INIT)
     mounts = spec['volumes']
-    assert '${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro' in mounts
+    assert '${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3_app:ro' in mounts
     assert '${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro' in mounts
     assert 'MC_HOST_local=' in script, (
         'the alias is an exported variable, never an `alias set` argument'
     )
     assert 'alias set' not in script
-    assert 'OP_STORAGE_URL' in script
+    assert 'S3_LOCAL_STORE_URL' in script
+    assert (
+        _services()[INIT]['environment'][0]
+        == 'S3_LOCAL_STORE_URL=${OP_STORAGE_URL:-file:///data/store}'
+    )
     for verb in (
         'mcli mb --ignore-existing',
         'mcli admin user add',

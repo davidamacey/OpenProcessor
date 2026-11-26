@@ -2512,8 +2512,8 @@ services:
   # Runs once after the server is healthy and is safe to run again: the bucket named by
   # OP_STORAGE_URL (s3://bucket), a user that reaches only that bucket (its keys are the two files of
   # secrets/storage_s3, the ones the store services read), the lifecycle rule that expires
-  # incoming/ after one day and the browser CORS rule. It then probes the three server behaviours the
-  # store depends on and exits non-zero when one is missing. The alias is the exported variable
+  # incoming/ after one day and the browser CORS rule. It then probes the two server behaviours it can
+  # check from here (create-only put, CORS preflight; the POST policy size limit is not probed here) and exits non-zero when one is missing. The alias is the exported variable
   # MC_HOST_local (https://silo.pgsty.com/reference/minio-mc/minio-client-settings/), so no key is
   # an argument of `alias set`; `admin user add` takes the new key as arguments inside this
   # short-lived container. Credentials must not hold ':', '@' or '/' (the installer's are
@@ -2536,18 +2536,18 @@ services:
       - |
         set -euo pipefail
         fail() { echo "s3-local-init: $$*" >&2; exit 1; }
-        for f in op_s3_local/root_user op_s3_local/root_password op_s3/access_key_id op_s3/secret_access_key; do
+        for f in op_s3_local/root_user op_s3_local/root_password op_s3_app/access_key_id op_s3_app/secret_access_key; do
           [[ -s "/run/secrets/$$f" ]] || fail "/run/secrets/$$f is empty (secrets/storage_s3_local and secrets/storage_s3 hold the keys)"
         done
-        case "$${OP_STORAGE_URL:-}" in
-          s3://?*) bucket="$${OP_STORAGE_URL#s3://}" ;;
-          *) fail "OP_STORAGE_URL must be s3://<bucket>, it is '$${OP_STORAGE_URL:-}'" ;;
+        case "$${S3_LOCAL_STORE_URL:-}" in
+          s3://?*) bucket="$${S3_LOCAL_STORE_URL#s3://}" ;;
+          *) fail "OP_STORAGE_URL must be s3://<bucket> to use the s3local profile, it is '$${S3_LOCAL_STORE_URL:-}'" ;;
         esac
         [[ "$$bucket" != */* ]] || fail "OP_STORAGE_URL names a bucket only, no path: $$bucket"
         root_user="$$(< /run/secrets/op_s3_local/root_user)"
         root_password="$$(< /run/secrets/op_s3_local/root_password)"
-        app_key="$$(< /run/secrets/op_s3/access_key_id)"
-        app_secret="$$(< /run/secrets/op_s3/secret_access_key)"
+        app_key="$$(< /run/secrets/op_s3_app/access_key_id)"
+        app_secret="$$(< /run/secrets/op_s3_app/secret_access_key)"
         export MC_HOST_local="http://$${root_user}:$${root_password}@s3-local:9000"
         export MC_HOST_app="http://$${app_key}:$${app_secret}@s3-local:9000"
 
@@ -2584,10 +2584,12 @@ services:
         [[ "$$stored" == *ETag* ]] || fail "probe CORS: the stored rule does not expose ETag (lane BK11)"
         echo "s3-local-init: bucket $$bucket, user $$app_key and the lifecycle and CORS rules are in place"
     environment:
-      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      # Not named OP_STORAGE_URL: this container is not a store service (tests/compose/test_store_volume.py).
+      - S3_LOCAL_STORE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
     volumes:
-      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # Not /run/secrets/op_s3: only the store services mount that path (test_store_volume.py).
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3_app:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3_local:/run/secrets/op_s3_local:ro
     depends_on:
       s3-local:
