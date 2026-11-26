@@ -40,6 +40,17 @@ SCRATCH_ROOT_VAR = 'OP_STORAGE_SCRATCH_ROOT'
 DEFAULT_S3_REGION = 'us-east-1'
 
 
+def s3_region() -> str:
+    """The bucket's region, by the same rule as the Rust front (``op_storage``): the setting, else the
+    standard ``AWS_REGION`` / ``AWS_DEFAULT_REGION``, else ``us-east-1``. Both sides must sign for the
+    same region."""
+    for name in (S3_REGION_VAR, 'AWS_REGION', 'AWS_DEFAULT_REGION'):
+        value = env_str(name)
+        if value:
+            return value
+    return DEFAULT_S3_REGION
+
+
 @dataclass(frozen=True)
 class StorageRootPaths:
     # Root name to folder: the ``source/<root name>/...`` keys of photos read in place.
@@ -155,7 +166,7 @@ def store_s3_settings() -> S3StoreSettings:
     return S3StoreSettings(
         bucket=bucket,
         endpoint_url=endpoint,
-        region=env_str(S3_REGION_VAR, DEFAULT_S3_REGION),
+        region=s3_region(),
         access_key_id=key_id,
         secret_access_key=secret,
         scratch_root=scratch_root(),

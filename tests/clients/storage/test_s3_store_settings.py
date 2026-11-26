@@ -137,3 +137,19 @@ def test_the_scratch_root_is_required_with_a_bucket_and_must_be_absolute(
     monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', 'relative/dir')
     with pytest.raises(EnvError, match='absolute'):
         scratch_root()
+
+
+def test_a_blank_region_follows_the_aws_variables_like_the_rust_front(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.storage import s3_region
+
+    for name in ('OP_STORAGE_S3_REGION', 'AWS_REGION', 'AWS_DEFAULT_REGION'):
+        monkeypatch.delenv(name, raising=False)
+    assert s3_region() == 'us-east-1'
+    monkeypatch.setenv('AWS_DEFAULT_REGION', 'ap-south-1')
+    assert s3_region() == 'ap-south-1'
+    monkeypatch.setenv('AWS_REGION', 'eu-central-1')
+    assert s3_region() == 'eu-central-1'
+    monkeypatch.setenv('OP_STORAGE_S3_REGION', 'eu-west-1')
+    assert s3_region() == 'eu-west-1'
