@@ -227,6 +227,7 @@ async def create_project(
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
+        kind=body.kind,
     )
     started, row = await lifecycle.start_project_create(
         session,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.config.installed_tiers import PROJECT_TIERS, tiers_command_list, workspace_tiers_missing
 from src.config.project_context import bind_project
 from src.config.projects import (
     ARCHIVABLE_STATUSES,
@@ -76,22 +77,41 @@ async def _get_mutable_record(slug: str) -> ProjectRecord:
     return record
 
 
+def _require_project_tiers() -> None:
+    """A workspace needs the ``curation`` tier; refuse with the one installer command that adds the
+    project tiers (409: the install's state conflicts with the request)."""
+    missing = workspace_tiers_missing()
+    if 'curation' not in missing:
+        return
+    raise rejection(
+        409,
+        'project_tiers_off',
+        'This install has the photo library only. Workspaces for labelling and training need the '
+        f'tiers {", ".join(PROJECT_TIERS)}: run the installer again with '
+        f'--tiers {tiers_command_list()}.',
+    )
+
+
 async def validate_create(
     *,
     slug: str,
     clone_settings_from: str | None = None,
     clone_axes: list[str] | None = None,
     stages: CreateStages | None = None,
+    kind: str = 'workspace',
 ) -> None:
     """Every refusal a create can raise before its first write.
 
-    A refused create burns no slug and leaves no dirs."""
+    A refused create burns no slug and leaves no dirs. ``kind`` is the project kind; the other
+    creators (a send's new target, a combine) make workspaces, so the default is the workspace."""
     stages = stages or CreateStages()
     with stages.stage('project_create_validate'):
         if not is_valid_slug(slug):
             raise rejection(
                 422, 'slug_invalid', f"'{slug}' is not a valid project slug", project=slug
             )
+        if kind == 'workspace':
+            _require_project_tiers()
 
         if clone_settings_from:
             from src.services.projects.clone_validate import _validate_clone_source
