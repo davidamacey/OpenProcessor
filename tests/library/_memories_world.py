@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from _exclusion_worlds import _sql
 
 from src.config.project_context import bind_project
+from src.db.repos import library_memory_reads as reads
+from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.memories_profile import CandidateMinimums, MemoriesProfileBody
 from src.services.library.memories import builder, eligibility
 from src.services.library.memories.candidates import PRODUCERS, Candidate
@@ -28,6 +30,19 @@ if TYPE_CHECKING:
 
 NOW = dt.datetime(2020, 6, 4, 3, 0, tzinfo=dt.UTC)
 """Today in the tests: "on this day" of 2020 holds June 1 to 7 of 2019."""
+
+
+_JUNE_FIRST = dt.datetime.combine(dt.date(2019, 6, 1), dt.time.min)
+JUNE = [(_JUNE_FIRST, _JUNE_FIRST + dt.timedelta(days=30))]
+
+
+async def pool(world: dict[str, Any]) -> set[int]:
+    """The photos of June 2019 a memory may hold now (the eligibility conjuncts are the only filter)."""
+    async with async_session_factory()() as session:
+        e = await eligibility.eligibility(session, world['project'])
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        keys = await reads.photos_in_ranges(session, world['project'], JUNE, e.where, e.params, 100)
+    return set(keys)
 
 
 def small_profile(monkeypatch: pytest.MonkeyPatch) -> None:

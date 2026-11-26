@@ -24,7 +24,7 @@ from src.domain.claim_payloads import (
     TextSet,
 )
 from src.domain.claims import Claim, ClaimDraft, Subject, commit
-from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
+from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts, PhotoStateRow
 from src.domain.fold_photo import fold_photo
 
 
@@ -203,3 +203,24 @@ def test_revision_counts_every_claim_and_withdraw_of_the_photo(history: list[Any
         else:
             h.withdraw(what)
     assert fold_photo(None, h.claims).revision == len(history)
+
+
+@pytest.mark.parametrize(
+    ('facts', 'marked'),
+    [
+        (PhotoFileFacts('IMG_0001.jpg', 4000, 3000, 'Canon', 'EOS', None), False),
+        (PhotoFileFacts('/pics/Screenshot 2024-01-01.png', 4000, 3000), True),
+        (PhotoFileFacts('IMG_0002.jpg', 4000, 3000, 'Canon', 'EOS', 'Snagit 2024'), True),
+        (PhotoFileFacts('a.png', 4000, 3000), True),
+        (PhotoFileFacts('a.png', 4000, 3000, 'Canon', None, None), False),
+        (PhotoFileFacts('IMG_0003.jpg', 1170, 2532), True),
+    ],
+)
+def test_the_metadata_utility_verdict_is_stored_from_the_facts_of_the_file(
+    facts: PhotoFileFacts, marked: bool
+) -> None:
+    assert fold_photo(CAPTURE, [], facts).utility_by_metadata is marked
+
+
+def test_with_no_facts_of_the_file_no_photo_is_a_utility_photo() -> None:
+    assert fold_photo(CAPTURE, []).utility_by_metadata is False

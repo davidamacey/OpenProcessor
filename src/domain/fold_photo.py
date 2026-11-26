@@ -7,11 +7,14 @@ flags (favourite, pick, hidden, archived, trashed) default to their column defau
 ``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). ``revision`` is
 the number of the photo's ``photo`` and ``media`` claims plus the withdraws naming them, so it only
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
-blocked it) folds from ``None``: no time, so the undated bucket.
+blocked it) folds from ``None``: no time, so the undated bucket. ``utility_by_metadata`` is the rule of the
+file (:mod:`src.domain.utility_metadata`) over the facts the writer loads: it changes only when the file name, the
+size, the camera or the software does.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -25,7 +28,8 @@ from src.domain.claim_payloads import (
     StackPickSet,
     TextSet,
 )
-from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
+from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts, PhotoStateRow
+from src.domain.utility_metadata import utility_by_metadata
 
 
 if TYPE_CHECKING:
@@ -64,9 +68,14 @@ def _text(stored: str | None) -> str | None:
     return stored or None
 
 
-def fold_photo(capture: PhotoCaptureView | None, claims: Sequence[Claim]) -> PhotoStateRow:
-    """The ``photo_state`` values of one photo from its capture row and its claims (withdraws
-    included, as :func:`src.db.repos.claims.load_photo_claims` loads them)."""
+def fold_photo(
+    capture: PhotoCaptureView | None,
+    claims: Sequence[Claim],
+    file: PhotoFileFacts | None = None,
+) -> PhotoStateRow:
+    """The ``photo_state`` values of one photo from its capture row, its claims (withdraws
+    included, as :func:`src.db.repos.claims.load_photo_claims` loads them) and the facts of its file
+    (``None``: no rule of the file applies)."""
     base = capture or PhotoCaptureView()
     live = split_claims(claims).live
     taken_local, taken_utc, time_source = base.taken_local, base.taken_utc, base.time_source
@@ -105,4 +114,6 @@ def fold_photo(capture: PhotoCaptureView | None, claims: Sequence[Claim]) -> Pho
         caption=base.caption if caption is None else _text(caption.caption),
         stack_pick_group=None if stack_pick is None else stack_pick.group_id,
         revision=len(claims),
+        utility_by_metadata=file is not None
+        and utility_by_metadata(**dataclasses.asdict(file)) is not None,
     )

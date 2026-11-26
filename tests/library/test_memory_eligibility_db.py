@@ -8,34 +8,19 @@ again, so a rule added today removes the photo from a memory made yesterday.
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Any
 
 import pytest
 from _exclusion_worlds import _analyser, _face, _sql, add_june_photo, create_person_rule
-from _memories_world import bound, build, meanings_off, small_profile
+from _memories_world import bound, build, meanings_off, pool, small_profile
 
-from src.db.repos import library_memory_reads as reads
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library import timelines
 from src.services.library.memories import detail
-from src.services.library.memories.eligibility import eligibility
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
-
-_JUNE_FIRST = dt.datetime.combine(dt.date(2019, 6, 1), dt.time.min)
-JUNE = [(_JUNE_FIRST, _JUNE_FIRST + dt.timedelta(days=30))]
-
-
-async def pool(world: dict[str, Any]) -> set[int]:
-    """The photos of June 2019 a memory may hold now."""
-    async with async_session_factory()() as session:
-        e = await eligibility(session, world['project'])
-    async with async_session_factory()() as session, project_tx(session, world['project']):
-        keys = await reads.photos_in_ranges(session, world['project'], JUNE, e.where, e.params, 100)
-    return set(keys)
 
 
 @pytest.fixture(autouse=True)
