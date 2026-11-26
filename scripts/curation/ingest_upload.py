@@ -28,9 +28,9 @@ Direct upload: when the server serves it (``GET /ingest/config`` ``upload.direct
 a bucket and ``OP_UPLOAD_DIRECT`` is on) the bytes do not pass through the API. Each batch asks
 ``POST /uploads/direct`` for presigned requests, sends every file to the bucket (one POST form, or
 one ``PUT`` per part of a multipart upload) and calls ``.../finish``, which ingests the files. The
-photos are then identified by their bucket object, not by ``--path-map``, ``--source`` is not sent,
-and the ``/ingest/path_lookup`` pre-filter does not apply (content dedup still does). Against any
-other server the tool uses ``/ingest/upload`` as before.
+photos keep the identifier the other path would send (``--path-map`` applies), ``--source`` is
+sent with the finish, and the ``/ingest/path_lookup`` pre-filter applies. Against any other server
+the tool uses ``/ingest/upload`` as before.
 
 Resume: re-run the same command. Two mechanisms, cheapest first:
 
@@ -179,9 +179,19 @@ def _snippet(exc: httpx.HTTPStatusError, secret_url: bool) -> str:
 
 
 def _finish_entry(
-    index: int, name: str, multipart_id: str | None, parts: list[dict[str, Any]] | None
+    index: int,
+    name: str,
+    identifier: str,
+    multipart_id: str | None,
+    parts: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
-    return {'index': index, 'name': name, 'multipart_id': multipart_id, 'parts': parts}
+    return {
+        'index': index,
+        'name': name,
+        'identifier': identifier,
+        'multipart_id': multipart_id,
+        'parts': parts,
+    }
 
 
 def _failed(identifier: str | None, error: str) -> dict[str, Any]:
@@ -333,7 +343,7 @@ class UploadRunner:
         sent: list[dict[str, Any]] = []
         lost: list[dict[str, Any]] = []
         for entry, name, (ident, data) in zip(signed['files'], names, batch, strict=True):
-            done = await self._send_to_store(entry, name, data)
+            done = await self._send_to_store(entry, name, ident, data)
             if done is None:
                 lost.append(_failed(ident, 'upload to the store failed'))
             else:
@@ -345,17 +355,17 @@ class UploadRunner:
             functools.partial(
                 self.client.post,
                 f'{self.cfg.api_base}/uploads/direct/{signed["upload_id"]}/finish',
-                json={'files': sent},
+                json={'files': sent, 'source': self.cfg.source},
                 timeout=self.cfg.request_timeout_s,
             ),
         )
         return None if finish is None else _direct_result(finish.json(), lost)
 
     async def _send_to_store(
-        self, entry: dict[str, Any], name: str, data: bytes
+        self, entry: dict[str, Any], name: str, identifier: str, data: bytes
     ) -> dict[str, Any] | None:
-        """One signed file: a POST form, or a ``PUT`` per part. The finish entry of it, or ``None``
-        when the store refused it."""
+        """One signed file: a POST form, or a ``PUT`` per part. The finish entry of it (naming the
+        photo by ``identifier``), or ``None`` when the store refused it."""
         timeout = self.cfg.request_timeout_s
         if 'post' in entry:
             post = entry['post']
@@ -370,7 +380,11 @@ class UploadRunner:
                 ),
                 secret_url=True,
             )
-            return None if sent is None else _finish_entry(entry['index'], name, None, None)
+            return (
+                None
+                if sent is None
+                else _finish_entry(entry['index'], name, identifier, None, None)
+            )
         size = entry['part_size']
         parts: list[dict[str, Any]] = []
         for part in entry['parts']:
@@ -390,7 +404,7 @@ class UploadRunner:
                 logger.error('store part %d of %s: no ETag came back', part['number'], name)
                 return None
             parts.append({'number': part['number'], 'etag': etag})
-        return _finish_entry(entry['index'], name, entry['multipart_id'], parts)
+        return _finish_entry(entry['index'], name, identifier, entry['multipart_id'], parts)
 
     # ------------------------------------------------------------ pipeline
 
@@ -614,11 +628,7 @@ async def _async_main(args: argparse.Namespace) -> int:
             logger.error('cannot read the server upload settings: %s', type(exc).__name__)
             return 1
         if cfg.direct:
-            logger.info(
-                'direct upload: files go straight to the bucket; --path-map, --source and the '
-                'path lookup do not apply (content dedup does)'
-            )
-            cfg.path_lookup = False
+            logger.info('direct upload: files go straight to the bucket')
         counts = await UploadRunner(cfg, client).run(paths)
     logger.info('done %s', counts.as_dict())
     return 0 if counts.failed == 0 and counts.read_failed == 0 else 2
