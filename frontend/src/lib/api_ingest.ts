@@ -5,6 +5,10 @@
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
 import type {
   BatchIngestResponse,
+  DirectUploadFinishRequest,
+  DirectUploadFinishResponse,
+  DirectUploadSignRequest,
+  DirectUploadSignResponse,
   IngestBatchRequest,
   IngestConfig,
   IngestPathLookupResponse,
@@ -51,6 +55,31 @@ export function ingestUpload(
   return apiFetch<BatchIngestResponse>(
     `${scoped()}/ingest/upload`,
     { method: 'POST', body: fd },
+    signal,
+  );
+}
+
+/** `POST {API_PREFIX}/uploads/direct`: presigned POST forms and PUT part URLs for the bucket. */
+export function signDirectUpload(
+  req: DirectUploadSignRequest,
+  signal?: AbortSignal,
+): Promise<DirectUploadSignResponse> {
+  return apiFetch<DirectUploadSignResponse>(
+    `${scoped()}/uploads/direct`,
+    { method: 'POST', body: JSON.stringify(req) },
+    signal,
+  );
+}
+
+/** `POST {API_PREFIX}/uploads/direct/{upload_id}/finish`: the files are in the bucket, ingest them. */
+export function finishDirectUpload(
+  uploadId: string,
+  req: DirectUploadFinishRequest,
+  signal?: AbortSignal,
+): Promise<DirectUploadFinishResponse> {
+  return apiFetch<DirectUploadFinishResponse>(
+    `${scoped()}/uploads/direct/${encodeURIComponent(uploadId)}/finish`,
+    { method: 'POST', body: JSON.stringify(req) },
     signal,
   );
 }
