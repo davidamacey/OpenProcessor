@@ -26,6 +26,7 @@ from src.db.repos import core_reads
 from src.routers.core_binding import bind_core
 from src.services import core_face_search, core_search, engine_inference
 from src.services.inference import InferenceService
+from src.services.library.exclusion_filters import ViewFilter
 
 
 FACE = {'box': [0.1, 0.1, 0.4, 0.5], 'landmarks': [0.2] * 10, 'score': 0.97, 'quality': 0.8}
@@ -107,7 +108,14 @@ def _stub_space_reads(monkeypatch: pytest.MonkeyPatch, scores: list[float]) -> N
         monkeypatch.setattr(module, 'current_project_id', lambda: uuid.UUID(int=99))
         monkeypatch.setattr(module, 'embedding_space', space)
         monkeypatch.setattr(module, 'search_space', found)
-    monkeypatch.setattr(core_search, '_object_filter', object_filter)
+    monkeypatch.setattr(core_search, 'object_filter', object_filter)
+
+    # no hide-level exclusion rule in these libraries: the searches read an empty view
+    async def no_view(*_a: Any, **_k: Any) -> ViewFilter:
+        return ViewFilter()
+
+    for module in (core_search, core_face_search):
+        monkeypatch.setattr(module, 'view_filter', no_view)
     monkeypatch.setattr(core_reads, 'faces_by_keys', faces)
     monkeypatch.setattr(core_reads, 'items_by_keys', items)
     monkeypatch.setattr(core_reads, 'photos_by_keys', photos)
