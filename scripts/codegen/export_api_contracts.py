@@ -75,6 +75,7 @@ LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
     'src.schemas.curation.library_trash',
+    'src.schemas.curation.library_search',
     'src.schemas.curation.library_rules',
     'src.schemas.curation.library_metadata',
     'src.schemas.curation.library_people',

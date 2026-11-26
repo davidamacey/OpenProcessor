@@ -1254,6 +1254,8 @@ export interface MusicTracks {
 }
 
 export interface NeighboursQuery {
+  q: string | null;
+  example_image_id: string | null;
   taken_from: string | null;
   taken_to: string | null;
   on_this_day: boolean | null;
@@ -1278,6 +1280,7 @@ export interface NeighboursQuery {
   event: string[] | null;
   trip: string[] | null;
   context: string;
+  order: string;
 }
 
 export interface NewProject {
@@ -1751,6 +1754,8 @@ export interface RuleSchema {
 export interface SearchQuery {
   cursor: string | null;
   limit: number;
+  q: string | null;
+  example_image_id: string | null;
   taken_from: string | null;
   taken_to: string | null;
   on_this_day: boolean | null;
@@ -1774,12 +1779,15 @@ export interface SearchQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
-  q: string | null;
-  example_image_id: string | null;
 }
 
 export interface SearchSuggest {
   items: SuggestItem[];
+}
+
+export interface SearchTerms {
+  q: string | null;
+  example_image_id: string | null;
 }
 
 export interface SearchTile {

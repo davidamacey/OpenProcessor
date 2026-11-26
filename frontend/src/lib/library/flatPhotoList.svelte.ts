@@ -19,6 +19,12 @@ interface Tile {
   image_id: string;
 }
 
+function openBare(photo: Tile): void {
+  void goto(
+    resolve(libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/'),
+  );
+}
+
 export class FlatPhotoList {
   readonly selection = new LibrarySelection({ buckets: [], photosOf: () => null });
   /** The act running now; null when none. */
@@ -27,13 +33,21 @@ export class FlatPhotoList {
   readonly scope: string;
   readonly #filter: () => LibraryFilter;
   readonly #refresh: () => void;
+  readonly #open: (photo: Tile) => void;
 
   /** `scope` is the month every photo of the list is selected under (the selection keys photos
-   *  by month); `filter` is the list's current filter; `refresh` re-reads the list after an act. */
-  constructor(scope: string, filter: () => LibraryFilter, refresh: () => void) {
+   *  by month); `filter` is the list's current filter; `refresh` re-reads the list after an act;
+   *  `open` opens a pressed photo (the bare viewer unless the list hands the viewer its own list). */
+  constructor(
+    scope: string,
+    filter: () => LibraryFilter,
+    refresh: () => void,
+    open: (photo: Tile) => void = openBare,
+  ) {
     this.scope = scope;
     this.#filter = filter;
     this.#refresh = refresh;
+    this.#open = open;
   }
 
   /** The photo as the selection knows it. */
@@ -50,11 +64,7 @@ export class FlatPhotoList {
     if (e.shiftKey || e.ctrlKey || e.metaKey || !this.selection.empty) {
       this.selection.toggle(this.ref(photo));
     } else {
-      void goto(
-        resolve(
-          libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/',
-        ),
-      );
+      this.#open(photo);
     }
   }
 

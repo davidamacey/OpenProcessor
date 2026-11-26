@@ -34,13 +34,13 @@ from src.schemas.curation.library_organise import (
     AlbumCreate,
     LibrarySelection,
     NeighboursQuery,
-    SuggestQuery,
     TimelineBucketsQuery,
     TimelineLocateQuery,
     TimelinePhotosQuery,
     TrashRequest,
 )
 from src.schemas.curation.library_people import FacesQuery, PeopleMergeRequest, PeopleQuery
+from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import (
     album_members,
     albums,

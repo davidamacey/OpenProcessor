@@ -79,6 +79,20 @@ def _previous(p: Any) -> Statement:
     return sql, {**built.params, **keyset.params}
 
 
+def _previous_added(p: Any) -> Statement:
+    built = _built(p, order='added')
+    seg, keyset = before_segments(built.sort, [10**12])[0]
+    sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
+    return sql, {**built.params, **keyset.params}
+
+
+def _position_added(p: Any) -> Statement:
+    built = _built(p, order='added')
+    before = before_clause(built.sort, [10**12])
+    sql = capped_count_sql([*built.where, before.sql], cap_param='cap')
+    return sql, {**built.params, **before.params, 'cap': 10_001}
+
+
 def _locate(p: Any) -> Statement:
     built = _built(p, buckets='2022-06')
     before = before_clause(built.sort, [JUNE, 10**12])
@@ -166,6 +180,8 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('previous photo', 'ix_photo_state_taken', _previous),
     ('locate in a month', 'ix_photo_state_taken', _locate),
     ('neighbour position', 'ix_photo_state_taken', _position),
+    ('previous photo, added order', 'ix_photo_state_added', _previous_added),
+    ('neighbour position, added order', 'ix_photo_state_added', _position_added),
     ('favourite count', 'ix_photo_state_favourite', _count),
     ('grouped buckets', 'ix_photo_state_favourite', _grouped),
     ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),

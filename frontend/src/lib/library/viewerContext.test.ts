@@ -40,6 +40,10 @@ describe('the whole filter of a list rides in the address', () => {
       person: ['pe1'],
       person_any: ['pe2', 'pe3'],
       visibility: 'archived',
+      collapse_stacks: false,
+      quality: 'low',
+      event: ['ev1'],
+      trip: ['tr1'],
     },
   };
 
@@ -83,11 +87,54 @@ describe('photoHref', () => {
   });
 });
 
+describe('the order and the words of a list ride in the address', () => {
+  it('keeps Recently added in its own order, and leaves the default order out', () => {
+    const added = { context: 'timeline', filter: NO_FILTER, order: 'added' as const };
+    const href = photoHref('p1', added, 'holiday');
+    expect(href).toBe('/p/holiday/library/photo/p1?order=added');
+    expect(contextOf(new URL(`http://x${href}`))).toEqual(added);
+    expect(
+      photoHref(
+        'p1',
+        { context: 'timeline', filter: NO_FILTER, order: 'taken' },
+        'holiday',
+      ),
+    ).not.toContain('order');
+  });
+
+  it('keeps the words of a search beside its filter, so the viewer walks the ranked results', () => {
+    const search = {
+      context: 'search',
+      q: 'red car',
+      filter: { ...NO_FILTER, place: ['country:PT'] },
+    };
+    const href = photoHref('p1', search, 'holiday');
+    expect(href).toContain('context=search');
+    expect(contextOf(new URL(`http://x${href}`))).toEqual(search);
+  });
+
+  it('keeps a track as the context', () => {
+    const track = { context: 'track:t1', filter: NO_FILTER };
+    expect(contextOf(new URL(`http://x${photoHref('p1', track, 'holiday')}`))).toEqual(
+      track,
+    );
+  });
+});
+
 describe('neighboursQuery', () => {
   it('is the filter with the context, as the route reads it', () => {
     expect(neighboursQuery({ context: 'timeline', filter: NO_FILTER })).toEqual({
       ...NO_FILTER,
       context: 'timeline',
+      order: 'taken',
+      q: null,
+      example_image_id: null,
     });
+  });
+
+  it('asks for the order and the words of the list', () => {
+    expect(
+      neighboursQuery({ context: 'search', filter: NO_FILTER, order: 'added', q: 'dog' }),
+    ).toMatchObject({ context: 'search', order: 'added', q: 'dog' });
   });
 });

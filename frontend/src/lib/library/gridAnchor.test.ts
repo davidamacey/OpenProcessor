@@ -2,9 +2,31 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   rememberOpened,
   rememberViewing,
+  scrollTopForTile,
   takeAnchor,
   type OpenedPhoto,
 } from '$lib/library/gridAnchor';
+
+describe('the scroll position that brings a tile back in a plain list', () => {
+  // A scroller 600 tall scrolled 1000 down; its top is at y=100 on the screen.
+  const scroller = { scrollTop: 1000, top: 100, height: 600 };
+
+  it('puts a tile where it stood when it was opened', () => {
+    // the tile is now 50 below the scroller's top; it stood 120 below, so scroll 70 less
+    expect(scrollTopForTile(scroller, { top: 150, height: 200 }, 120)).toBe(930);
+  });
+
+  it('puts a tile that was stepped to in the middle', () => {
+    // 100 below the top now; centred it sits at (600 - 200) / 2 = 200, so scroll 100 less
+    expect(scrollTopForTile(scroller, { top: 200, height: 200 }, null)).toBe(900);
+  });
+
+  it('never scrolls above the top', () => {
+    expect(
+      scrollTopForTile({ ...scroller, scrollTop: 10 }, { top: 100, height: 200 }, 500),
+    ).toBe(0);
+  });
+});
 
 const OPENED: OpenedPhoto = {
   listKey: '/p/holiday/library',

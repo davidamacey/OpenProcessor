@@ -198,6 +198,27 @@ async def test_neighbours_cross_from_the_dated_to_the_undated_photos(world: dict
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_neighbours_in_the_added_order_walk_the_keys_newest_first(
+    world: dict[str, Any],
+) -> None:
+    newest_first = sorted(world['keys'], reverse=True)
+    for i in (0, 7, len(newest_first) - 1):
+        async with async_session_factory()() as session:
+            n = await timeline.neighbours(
+                session,
+                world['project'],
+                world['ids'][newest_first[i]],
+                NeighboursQuery(order='added'),
+            )
+        assert n.previous_image_id == (world['ids'][newest_first[i - 1]] if i > 0 else None)
+        assert n.next_image_id == (
+            world['ids'][newest_first[i + 1]] if i + 1 < len(newest_first) else None
+        )
+        assert (n.position, n.total) == (i, len(newest_first))
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_photo_the_context_leaves_out_has_no_neighbours(world: dict[str, Any]) -> None:
     dated = next(k for k in world['order'] if world['taken'][k] is not None)
     async with async_session_factory()() as session:

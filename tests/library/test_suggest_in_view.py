@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_search_reads as reads
 from src.domain.library_visibility import ActiveRule
-from src.schemas.curation.library_organise import SuggestQuery
+from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import search
 from src.services.library.exclusion_filters import ViewFilter, view_filter_of
 

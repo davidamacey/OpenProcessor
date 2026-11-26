@@ -12,8 +12,9 @@ field. Each model carries one example in ``json_schema_extra``; the frontend stu
 ``contracts/openapi/library_models.json``.
 
 What stays here: the shared bases and examples, the filter and the selection, the photo tile and
-detail, the summary, the timeline, the acts, albums, places, search and facets. The trash is
-``library_trash``; the saved rules and smart albums are ``library_rules``.
+detail, the summary, the timeline, the acts, albums, places and facets. The trash is
+``library_trash``; the saved rules and smart albums are ``library_rules``; the search and its
+suggestions are ``library_search``.
 """
 
 from __future__ import annotations
@@ -37,7 +38,6 @@ TimelineOrder = Literal['taken', 'added']
 AlbumKind = Literal['manual', 'favourites']
 AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
 PlaceLevel = Literal['country', 'admin1', 'locality']
-SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
 FacetField = Literal[
     'year', 'class_name', 'place_country', 'camera_model', 'lens_model', 'keyword', 'person'
 ]
@@ -602,10 +602,30 @@ class TimelineLocate(LibraryResponse):
     index: int = Field(description='Position of the date or photo inside the bucket.')
 
 
-class NeighboursQuery(LibraryFilter):
+class SearchTerms(LibraryWire):
+    """What a search looks for: the words, or a photo as the example."""
+
+    model_config = example(q='beach')
+
+    q: str | None = Field(default=None, max_length=500)
+    example_image_id: str | None = Field(default=None, description='Find photos like this one.')
+
+
+class NeighboursQuery(LibraryFilter, SearchTerms):
+    model_config = example(context='timeline', order='added', favourite=True)
+
     context: str = Field(
         default='timeline',
-        description='`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.',
+        description=(
+            '`timeline` (the list the library filter describes: an album, a person, a place, '
+            'Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the '
+            'ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the '
+            'photos taken along a track, oldest first).'
+        ),
+    )
+    order: TimelineOrder = Field(
+        default='taken',
+        description='The order of a `timeline` or `smart_album` list, as its grid sorts it.',
     )
 
 
@@ -744,44 +764,6 @@ class Places(CountedPage):
 
     level: PlaceLevel
     places: list[PlaceEntry]
-
-
-class SearchQuery(LibraryFilter, PageQuery):
-    q: str | None = Field(default=None, max_length=500)
-    example_image_id: str | None = Field(default=None, description='Find photos like this one.')
-
-
-class SearchTile(PhotoTile):
-    model_config = example(**sample(PhotoTile), score=0.41)
-
-    score: float
-
-
-class LibrarySearch(CountedPage):
-    model_config = page_example(photos=[sample(SearchTile)], query_echo='beach')
-
-    photos: list[SearchTile]
-    query_echo: str = Field(description='The query as it was understood.')
-
-
-class SuggestQuery(LibraryWire):
-    model_config = example(q='lis')
-
-    q: str = Field(min_length=1, max_length=200)
-
-
-class SuggestItem(LibraryResponse):
-    model_config = example(kind='place', label='Portugal', filter={'place': ['country:PT']})
-
-    kind: SuggestKind
-    label: str
-    filter: LibraryFilter = Field(description='The filter to apply when the person picks it.')
-
-
-class SearchSuggest(LibraryResponse):
-    model_config = example(items=[sample(SuggestItem)])
-
-    items: list[SuggestItem]
 
 
 class FacetsQuery(LibraryFilter):

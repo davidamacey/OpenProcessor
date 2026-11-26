@@ -11,7 +11,7 @@ import pytest
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos.vector_search import Hit
 from src.domain.library_filter import LibraryFilterSpec
-from src.schemas.curation.library_organise import SearchQuery
+from src.schemas.curation.library_search import SearchQuery
 from src.services.library import query, search
 from src.services.library.search import above_floor, fuse_ranked, rank
 from src.services.vector_index.search import SpaceHits

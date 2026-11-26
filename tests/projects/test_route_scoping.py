@@ -47,6 +47,7 @@ GLOBAL_ROUTES = frozenset(
         ('POST', f'{API}/projects/combine/{{job_id}}/cancel'),
         ('POST', f'{API}/projects/combine/{{job_id}}/resume'),
         ('GET', f'{API}/health'),
+        ('GET', f'{API}/system/status'),
         ('GET', f'{API}/events'),
         # a project create or delete belongs to no project, so its job is read here
         ('GET', f'{API}/jobs/{{job_id}}'),

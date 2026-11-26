@@ -14,7 +14,12 @@ from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
-from src.schemas.curation import library_organise as wire, library_rules, library_trash
+from src.schemas.curation import (
+    library_organise as wire,
+    library_rules,
+    library_search,
+    library_trash,
+)
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     WIRE_MODELS,
@@ -35,8 +40,14 @@ from src.schemas.curation.library_organise import (
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyRequest, TrashEmptyResponse
 
 
-# the organise phase's models, its saved rules (library_rules) and its trash (library_trash) included
-ORGANISE = (*WIRE_MODELS, *library_rules.WIRE_MODELS, *library_trash.WIRE_MODELS)
+# the organise phase's models: its saved rules (library_rules), trash (library_trash) and search
+# (library_search) included
+ORGANISE = (
+    *WIRE_MODELS,
+    *library_rules.WIRE_MODELS,
+    *library_trash.WIRE_MODELS,
+    *library_search.WIRE_MODELS,
+)
 MODELS = pytest.mark.parametrize('model', ORGANISE, ids=lambda m: m.__name__)
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'src' / 'schemas' / 'curation'
 FORBIDDEN_WORDS = ('opensearch', 'projection', 'drain', 'search_after', 'estimate', 'size_class')

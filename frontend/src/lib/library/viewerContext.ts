@@ -1,21 +1,31 @@
 /**
- * The context a photo is opened in: the served list its arrows and filmstrip walk (the timeline
- * by default, later an album or a search) and the filter that list was narrowed by. It lives in
- * the address (`?context=` and the list's own filter terms), so Back, a reload and a shared link
- * keep it. The list a photo is opened from hands over its whole filter, so the viewer walks the
- * photos the grid showed, not the whole timeline.
+ * The context a photo is opened in: the served list its arrows and filmstrip walk and what
+ * narrowed it. A list the filter describes (Photos, an album, a person, a place, Hidden, a
+ * keyword) is the `timeline` context with that filter and the order its grid sorts by; a search
+ * is `search` with its words; a track is `track:<id>`. It lives in the address (`?context=`,
+ * `?order=`, `?q=` and the list's own filter terms), so Back, a reload and a shared link keep it.
+ * The list a photo is opened from hands over all of it, so the viewer walks the photos the grid
+ * showed, not the whole timeline.
  */
 import type { LibraryFilter, NeighboursQuery } from '$contracts/ts/libraryWire';
+import type { TimelineOrder } from '$lib/api_library';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import { libraryHref } from '$lib/library/libraryUrl';
 
 const CONTEXT_KEY = 'context';
+const ORDER_KEY = 'order';
+const WORDS_KEY = 'q';
 const TIMELINE = 'timeline';
+const TAKEN: TimelineOrder = 'taken';
 
 export interface ViewerContext {
-  /** `timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`. */
+  /** `timeline`, `smart_album:<id>`, `search` or `track:<id>`. */
   context: string;
   filter: LibraryFilter;
+  /** The order the list is sorted in; the taken order when absent. */
+  order?: TimelineOrder;
+  /** The words of a `search` context. */
+  q?: string;
 }
 
 type FilterKey = keyof LibraryFilter;
@@ -31,12 +41,16 @@ const TEXT_TERMS = [
   'album',
   'text',
   'smart_album',
+  'quality',
 ] as const satisfies readonly FilterKey[];
+// `collapse_stacks` and `quality` are carried only when the person set them: left out, the server
+// applies the library's own defaults to the viewer's list as it does to the grid.
 const FLAG_TERMS = [
   'on_this_day',
   'favourite',
   'not_in_album',
   'has_location',
+  'collapse_stacks',
 ] as const satisfies readonly FilterKey[];
 const LIST_TERMS = [
   'class_name',
@@ -46,6 +60,8 @@ const LIST_TERMS = [
   'keyword',
   'person',
   'person_any',
+  'event',
+  'trip',
 ] as const satisfies readonly FilterKey[];
 
 type Params = { get(key: string): string | null; getAll(key: string): string[] };
@@ -82,23 +98,38 @@ function writeFilter(params: URLSearchParams, filter: LibraryFilter): void {
 }
 
 export function contextOf(url: { searchParams: Params }): ViewerContext {
-  return {
-    context: url.searchParams.get(CONTEXT_KEY) ?? TIMELINE,
-    filter: filterOfParams(url.searchParams),
+  const params = url.searchParams;
+  const ctx: ViewerContext = {
+    context: params.get(CONTEXT_KEY) ?? TIMELINE,
+    filter: filterOfParams(params),
   };
+  const order = params.get(ORDER_KEY);
+  if (order) ctx.order = order;
+  const words = params.get(WORDS_KEY);
+  if (words) ctx.q = words;
+  return ctx;
 }
 
-/** The app path of a photo in `ctx`. A context other than the timeline, and every term the
- *  list was narrowed by, ride in the query. */
+/** The app path of a photo in `ctx`. Whatever is not the default (a context other than the
+ *  timeline, an order other than taken, the words of a search) and every term the list was
+ *  narrowed by ride in the query. */
 export function photoHref(imageId: string, ctx: ViewerContext, slug?: string): string {
   const base = libraryHref(`/library/photo/${encodeURIComponent(imageId)}`, slug);
   const params = new URLSearchParams();
   if (ctx.context !== TIMELINE) params.set(CONTEXT_KEY, ctx.context);
+  if (ctx.order && ctx.order !== TAKEN) params.set(ORDER_KEY, ctx.order);
+  if (ctx.q) params.set(WORDS_KEY, ctx.q);
   writeFilter(params, ctx.filter);
   const q = params.toString();
   return q ? `${base}?${q}` : base;
 }
 
 export function neighboursQuery(ctx: ViewerContext): NeighboursQuery {
-  return { ...ctx.filter, context: ctx.context };
+  return {
+    ...ctx.filter,
+    context: ctx.context,
+    order: ctx.order ?? TAKEN,
+    q: ctx.q ?? null,
+    example_image_id: null,
+  };
 }

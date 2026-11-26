@@ -63,6 +63,25 @@ export interface GlobalHealth {
   api_version?: string;
 }
 
+/** One service of `GET {globalApi()}/system/status` (the readiness probes, one row each). */
+export interface SystemServiceRow {
+  /** `database`, `queue`, `inference`, `library`, `models`, `faces` or `disk`. */
+  key: string;
+  label: string;
+  /** False when the service is down; a service that only informs (faces) is always true. */
+  ok: boolean;
+  /** What the probe said, in words. */
+  detail: string;
+}
+
+/** `GET {globalApi()}/system/status`: always answered 200, so a service that is down is a row
+ *  with `ok` false. */
+export interface SystemStatus {
+  status: 'ready' | 'not_ready';
+  version: string;
+  services: SystemServiceRow[];
+}
+
 /** `GET {scoped()}/health` — today's project-scoped shape (P1 projects
  *  cutover) plus the bound `project` slug. `degraded` means a
  *  non-critical dependency (e.g. the VLM) is down; labeling still

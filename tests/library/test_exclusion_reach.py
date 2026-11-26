@@ -18,10 +18,10 @@ from src.schemas.curation.library_organise import (
     AlbumCreate,
     LibrarySelection,
     PageQuery,
-    SuggestQuery,
     TrashRequest,
 )
 from src.schemas.curation.library_people import ForgetRequest, PeopleQuery
+from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import album_members, albums, exclusions, photo_detail, search
 from src.services.library.metadata import tracks
 from src.services.library.people import faces, forget, listing

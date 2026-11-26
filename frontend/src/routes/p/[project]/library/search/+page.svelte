@@ -40,7 +40,9 @@
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { SEARCH_SCOPE, SearchReturn } from '$lib/library/searchReturn.svelte';
   import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
+  import { photoHref } from '$lib/library/viewerContext';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
   import { untrack } from 'svelte';
@@ -106,10 +108,28 @@
       : 'Done',
   );
 
+  let resultsEl = $state<HTMLDivElement | null>(null);
+  const searchReturn = new SearchReturn(() => resultsEl);
+
+  // The viewer walks the ranked results: it asks the server for the same search.
+  function open(photo: { image_id: string }): void {
+    searchReturn.opened(photo.image_id);
+    void goto(
+      resolve(
+        photoHref(photo.image_id, {
+          context: 'search',
+          filter: search.filter,
+          ...(search.q ? { q: search.q } : {}),
+        }) as '/',
+      ),
+    );
+  }
+
   const list = new FlatPhotoList(
-    'search',
+    SEARCH_SCOPE,
     () => search.filter,
     () => void results.loadFirst(),
+    open,
   );
   let filtersOpen = $state(false);
 
@@ -148,6 +168,19 @@
   }
 
   $effect(() => list.listen());
+
+  // Back from the viewer: read on until the photo it was left on is in the list, then scroll to it.
+  $effect(() => {
+    if (!results.loaded || results.items.length === 0) return;
+    untrack(
+      () =>
+        void searchReturn.settle(
+          (id) => results.items.some((p) => p.image_id === id),
+          () => results.hasMore,
+          () => results.loadMore(),
+        ),
+    );
+  });
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="search-screen">
@@ -204,6 +237,7 @@
 
   <div class="flex min-h-0 flex-1">
     <div
+      bind:this={resultsEl}
       class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
       style:padding-bottom={clearPadding()}
       data-testid="search-results"

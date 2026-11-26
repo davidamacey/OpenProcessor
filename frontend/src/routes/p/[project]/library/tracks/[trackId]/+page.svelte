@@ -26,7 +26,9 @@
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { TrackStore } from '$lib/library/trackStore.svelte';
+  import { photoHref as viewerHref } from '$lib/library/viewerContext';
   import { createPager } from '$lib/pager.svelte';
   import { SLIDER_STEPS, formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
 
@@ -78,8 +80,9 @@
 
   const videoHref = (videoId: string): string =>
     libraryHref(`/library/videos/${encodeURIComponent(videoId)}`);
+  // The viewer walks the photos taken along this track, oldest first, as the list beside the map.
   const photoHref = (imageId: string): string =>
-    libraryHref(`/library/photo/${encodeURIComponent(imageId)}`);
+    viewerHref(imageId, { context: `track:${trackId}`, filter: NO_FILTER });
   const openPhoto = (imageId: string): void =>
     void goto(resolve(photoHref(imageId) as '/'));
 </script>
