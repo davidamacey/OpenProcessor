@@ -12,8 +12,13 @@ managed transfer (:meth:`S3Store.commit`).
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from itertools import batched
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
+from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
 from src.clients.s3_client import ObjectGoneError, classify_client_error, make_s3_client
@@ -23,8 +28,7 @@ from src.clients.storage.scratch import require_inside
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Iterator
 
     from src.config.storage import S3StoreSettings
 
@@ -33,6 +37,12 @@ DELETE_BATCH = 1000
 RESERVED_DIR = 'reserved'
 # Connections a process may hold open to the bucket at once (managed transfers run threads).
 POOL_CONNECTIONS = 32
+# A folder moves 8 files at a time, each file's managed transfer on 4 threads: 8 x 4 = the 32
+# connections of the pool (the transfer default is 10 threads, which would overrun it).
+TREE_WORKERS = 8
+TREE_TRANSFER = TransferConfig(max_concurrency=4)
+# Transfers queued at once: a folder of 100,000 files never holds 100,000 pending calls.
+TREE_WINDOW = 4 * TREE_WORKERS
 
 
 class NoLocalPathError(RuntimeError):
@@ -172,18 +182,85 @@ class S3Store:
         path = self._scratch_path(part_key)
         if not path.is_file():
             raise FileNotFoundError(f'no finished file to commit for {part_key!r}')
-        self._client.upload_file(str(path), self._bucket, self._s3_key(final_key))
+        self._upload(path, final_key)
         path.unlink(missing_ok=True)
+
+    def _upload(self, path: Path, key: str, config: TransferConfig | None = None) -> None:
+        """The one upload: boto3's managed ``upload_file`` (multipart above its threshold)."""
+        options = {} if config is None else {'Config': config}
+        self._client.upload_file(str(path), self._bucket, self._s3_key(key), **options)
 
     def fetch(self, key: str, dest_file: Path) -> None:
         """Download ``key`` into ``dest_file``, a file under the scratch root (boto3's managed
         ``download_file``)."""
+        self._download(key, dest_file)
+
+    def _download(self, key: str, dest_file: Path, config: TransferConfig | None = None) -> None:
         dest = require_inside(dest_file, self._scratch)
         dest.parent.mkdir(parents=True, exist_ok=True)
+        options = {} if config is None else {'Config': config}
         try:
-            self._client.download_file(self._bucket, self._s3_key(key), str(dest))
+            self._client.download_file(self._bucket, self._s3_key(key), str(dest), **options)
         except ClientError as exc:
             raise self._raise(exc, key) from exc
+
+    def put_tree(self, local_dir: Path, prefix: str, last: str | None = None) -> int:
+        """Upload every file under ``local_dir`` to ``prefix/<relative path>``, at most 8 at once;
+        the file named ``last`` (relative to ``local_dir``) goes after all the others, so a reader
+        that finds it finds the whole tree. The first failure stops the transfers not yet started
+        and is raised, and ``last`` is then not sent. Returns how many files were sent."""
+        folder = Path(local_dir)
+        files = {
+            path.relative_to(folder).as_posix(): path
+            for path in folder.rglob('*')
+            if path.is_file()
+        }
+        if last is not None and last not in files:
+            raise FileNotFoundError(f'the tree {str(folder)!r} holds no file {last!r} to send last')
+        ordered = [name for name in sorted(files) if name != last]
+        _run_bounded(
+            partial(self._upload, files[name], f'{prefix}/{name}', TREE_TRANSFER)
+            for name in ordered
+        )
+        if last is not None:
+            self._upload(files[last], f'{prefix}/{last}')
+        return len(files)
+
+    def fetch_tree(self, prefix: str, dest_dir: Path) -> int:
+        """Download every object under ``prefix`` into ``dest_dir`` (a folder under the scratch
+        root), keeping the relative paths, at most 8 at once; returns how many. A prefix with no
+        object is ``FileNotFoundError``: an empty folder would pass for a real tree."""
+        dest = require_inside(dest_dir, self._scratch)
+        base = f'{self._s3_key(prefix)}/'
+        names = [key.removeprefix(base) for key in self._list(base.removesuffix('/'))]
+        names = [name for name in names if not name.endswith('/')]
+        if not names:
+            raise FileNotFoundError(f'no objects under {prefix!r}')
+        for name in names:
+            _segments(name)
+        _run_bounded(
+            partial(
+                self._download, f'{prefix}/{name}', dest.joinpath(*name.split('/')), TREE_TRANSFER
+            )
+            for name in names
+        )
+        return len(names)
+
+    def list_folders(self, prefix: str) -> list[str]:
+        """The names of the immediate sub-folders of ``prefix`` (S3 ``CommonPrefixes`` of a ``/``
+        delimited listing, paged), sorted."""
+        base = f'{self._s3_key(prefix)}/'
+        paginator = self._client.get_paginator('list_objects_v2')
+        names: list[str] = []
+        try:
+            for page in paginator.paginate(Bucket=self._bucket, Prefix=base, Delimiter='/'):
+                names.extend(
+                    item['Prefix'].removeprefix(base).rstrip('/')
+                    for item in page.get('CommonPrefixes', [])
+                )
+        except ClientError as exc:
+            raise classify_client_error(exc) from exc
+        return sorted(names)
 
     def check_unversioned(self) -> None:
         """Refuse a bucket that keeps old versions: deleting there only adds a delete marker, so an
@@ -209,6 +286,22 @@ class S3Store:
         if isinstance(error, ObjectGoneError):
             return FileNotFoundError(f'no such object: {key!r}')
         return error
+
+
+def _run_bounded(calls: Iterable[Callable[[], None]]) -> None:
+    """Run ``calls`` on at most ``TREE_WORKERS`` threads, ``TREE_WINDOW`` at a time. The first
+    failure cancels the calls of its window that have not started and is raised; no later
+    window starts."""
+    with ThreadPoolExecutor(max_workers=TREE_WORKERS) as pool:
+        for window in batched(calls, TREE_WINDOW):
+            futures = [pool.submit(call) for call in window]
+            try:
+                for future in futures:
+                    future.result()
+            except BaseException:
+                for future in futures:
+                    future.cancel()
+                raise
 
 
 _clients: dict[int, tuple[S3StoreSettings, Any]] = {}
