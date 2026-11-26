@@ -14,22 +14,30 @@ import asyncio
 import concurrent.futures
 import errno
 import os
+import posixpath
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from src.clients.s3_client import ObjectStoreError
 from src.clients.storage.roots import RootNotConfiguredError
+from src.clients.storage.scratch import remove_inside
 from src.db.repos import video_playables as repo
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
+from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.services.jobs.bound import bound_job_project
+from src.services.library.job_scratch import require_room, scratch_folder
 from src.services.library.video import ffmpeg
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from src.clients.storage.base import BlobStat
     from src.tasks.runtime.context import JobContext
 
 PROGRESS_EVERY_S: Final = 5.0
@@ -57,6 +65,12 @@ class Store(Protocol):
     def delete_prefix(self, prefix: str) -> int: ...
 
     def write_atomic(self, key: str, data: bytes) -> None: ...
+
+    def remote(self, root: str) -> bool: ...
+
+    def fetch(self, key: str, dest_file: Path) -> None: ...
+
+    def stat(self, key: str) -> BlobStat: ...
 
 
 Convert = Callable[['JobContext', repo.JobPlayable, str, Store], Awaitable[dict[str, Any]]]
@@ -143,19 +157,58 @@ async def finish(
         await asyncio.to_thread(store.delete_prefix, folder)
 
 
-def source_path(store: Store, playable: repo.JobPlayable) -> Path:
-    """The local path of the original a job reads.
+def drop_scratch_file(store: Store, path: Path) -> None:
+    """Remove a file or folder a bucket store handed out through ``reserve_path`` (it lives in the
+    scratch root); nothing for a folder store, whose files are the stored ones."""
+    if store.remote(STORE_ROOT):
+        remove_inside(path)
 
-    Raises:
-        JobFailedError: ``source_unreadable``: no root holds the key, or the file is gone or moved.
-    """
+
+def _local_source(store: Store, playable: repo.JobPlayable) -> Path:
     try:
         src = store.local_path_for(playable.path)
     except (RootNotConfiguredError, ValueError, OSError):
         raise failure('source_unreadable') from None
-    if playable.source_state != 'present' or not src.is_file():
+    if not src.is_file():
         raise failure('source_unreadable')
     return src
+
+
+def _fetch_source(store: Store, key: str, folder: Path) -> Path:
+    dest = folder / (posixpath.basename(key) or 'original')
+    require_room(folder, store.stat(key).size)
+    store.fetch(key, dest)
+    return dest
+
+
+@asynccontextmanager
+async def source_file(store: Store, playable: repo.JobPlayable) -> AsyncIterator[Path]:
+    """The local file of the original a job reads.
+
+    A ``source/...`` original, or a ``store/...`` one on a folder, is read in place. A ``store/...``
+    original in a bucket is fetched into a scratch folder this job owns, which is removed on exit
+    (success, failure or cancel), after a check that the volume has room for it.
+
+    Raises:
+        JobFailedError: ``source_unreadable``: no root holds the key, or the file is gone or moved;
+            ``out_of_space`` (as ``OSError`` ``ENOSPC``, mapped by :func:`execute`) when the volume
+            cannot hold the fetched copy.
+    """
+    if playable.source_state != 'present':
+        raise failure('source_unreadable')
+    try:
+        in_bucket = parse_key(playable.path).root == STORE_ROOT and store.remote(STORE_ROOT)
+    except ValueError:
+        raise failure('source_unreadable') from None
+    if not in_bucket:
+        yield await asyncio.to_thread(_local_source, store, playable)
+        return
+    async with scratch_folder('video-source') as folder:
+        try:
+            src = await asyncio.to_thread(_fetch_source, store, playable.path, folder)
+        except (ObjectStoreError, FileNotFoundError):
+            raise failure('source_unreadable') from None
+        yield src
 
 
 def project_of(ctx: JobContext) -> uuid.UUID:

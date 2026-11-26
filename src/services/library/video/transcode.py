@@ -10,6 +10,10 @@ writes its own ``ffmpeg.m3u8`` (``-hls_playlist_type event``, ``temp_file``: ffm
 which only this job reads, to learn how much is playable (``ready_s``). When ffmpeg ends, ``index.m3u8``
 is replaced by ffmpeg's final segment list under the same header.
 
+With the store on a bucket ffmpeg writes the folder in the scratch root and ``hls_publish`` uploads each
+file when it is whole; the VOD playlist goes up with the first segment, and the scratch folder and the
+fetched original are removed when the job ends.
+
 The filter chain and the NVIDIA options follow Jellyfin's ``EncodingHelper.cs`` (release 10.11:
 ``GetNvidiaVidFiltersPrefered``, ``GetHwTonemapFilter``, ``GetHwScaleFilter``,
 ``GetVideoTransposeDirection``, ``GetInputHdrParam``, and the ``-hwaccel cuda`` argument of
@@ -21,13 +25,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import re
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.queue import TaskQueues
 from src.db.repos import worker_liveness
 from src.domain import video_keys
+from src.domain.storage_keys import STORE_ROOT
 from src.domain.video_codec import (
     DEFAULT_FRAME_RATE,
     H264_FOURCCS,
@@ -37,6 +42,13 @@ from src.domain.video_codec import (
     transcode_size,
 )
 from src.services.library.video import ffmpeg, job_common
+from src.services.library.video.hls_publish import (
+    INDEX_NAME,
+    INIT_NAME,
+    HlsPublisher,
+    listed_segments,
+    read_text,
+)
 
 
 if TYPE_CHECKING:
@@ -52,7 +64,6 @@ MODE: Final = 'transcode'
 SOFT_LIMIT_S: Final = 7_200
 LIMIT_MARGIN_S: Final = 120
 SEGMENT_S: Final = 6
-INDEX_NAME: Final = 'index.m3u8'
 _NVDEC_FOURCCS: Final = frozenset({'vp09', 'av01'}) | H264_FOURCCS | HEVC_FOURCCS
 #: The H.264 profile_idc values NVDEC decodes (8-bit 4:2:0): Baseline, Main, Extended, High.
 _NVDEC_H264_PROFILES: Final = frozenset({66, 77, 88, 100})
@@ -71,7 +82,6 @@ _SDR_PARAMS: Final = 'setparams=color_primaries=bt709:color_trc=bt709:colorspace
 _TONEMAP: Final = (
     'tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0'
 )
-_EXTINF: Final = re.compile(r'#EXTINF:([0-9]+(?:\.[0-9]+)?)')
 
 
 # --- the pure parts --------------------------------------------------------------------------
@@ -163,7 +173,7 @@ def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[s
         '-force_key_frames', _KEYFRAMES, '-forced-idr', '1',
         '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
         '-f', 'hls', '-hls_time', str(SEGMENT_S), '-hls_playlist_type', 'event',
-        '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
+        '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', INIT_NAME,
         '-hls_segment_filename', str(out_dir / 'seg_%05d.m4s'),
         '-hls_flags', 'independent_segments+temp_file',
         str(out_dir / video_keys.FFMPEG_PLAYLIST),
@@ -177,7 +187,7 @@ def _header(target_s: int) -> list[str]:
         f'#EXT-X-TARGETDURATION:{target_s}',
         '#EXT-X-PLAYLIST-TYPE:VOD',
         '#EXT-X-INDEPENDENT-SEGMENTS',
-        '#EXT-X-MAP:URI="init.mp4"',
+        f'#EXT-X-MAP:URI="{INIT_NAME}"',
     ]
 
 
@@ -204,17 +214,7 @@ def vod_playlist(duration_s: float) -> str:
 def _segments(playlist_text: str) -> list[float]:
     """The durations of the segments a playlist lists: an ``#EXTINF`` counts only when its segment
     line follows."""
-    found: list[float] = []
-    pending: float | None = None
-    for raw in playlist_text.splitlines():
-        line = raw.strip()
-        match = _EXTINF.match(line)
-        if match:
-            pending = float(match.group(1))
-        elif line and not line.startswith('#') and pending is not None:
-            found.append(pending)
-            pending = None
-    return found
+    return [entry.seconds for entry in listed_segments(playlist_text)]
 
 
 def ready_seconds(ffmpeg_playlist_text: str) -> float:
@@ -241,20 +241,41 @@ def final_playlist(ffmpeg_playlist_text: str) -> str:
 # --- the job ---------------------------------------------------------------------------------
 
 
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding='utf-8', errors='replace')
-    except FileNotFoundError:
-        return ''
-
-
 def _measure(progress_path: Path, out_dir: Path) -> job_common.Measure:
     """What a progress write records: the seconds ffmpeg's playlist lists and the folder's bytes."""
 
     def measure(_encoded_s: float) -> tuple[float, int]:
-        return ready_seconds(_read_text(progress_path)), job_common.path_bytes(out_dir)
+        return ready_seconds(read_text(progress_path)), job_common.path_bytes(out_dir)
 
     return measure
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    """The output of one ffmpeg run: ffmpeg's playlist, its folder and, for a bucket store, the
+    publisher that uploads the folder's files as they are finished."""
+
+    progress_path: Path
+    out_dir: Path
+    publisher: HlsPublisher | None
+
+    def started(self) -> bool:
+        """Whether a segment was written (a bucket's published ones are already gone from the folder)."""
+        if self.publisher is not None:
+            return self.publisher.count > 0
+        return (self.out_dir / 'seg_00000.m4s').exists()
+
+    def progress_text(self) -> str:
+        return read_text(self.progress_path)
+
+
+def _attempt(store: job_common.Store, folder: str, playlist: bytes) -> _Attempt:
+    progress_path = store.reserve_path(video_keys.hls_file(folder, video_keys.FFMPEG_PLAYLIST))
+    out_dir = progress_path.parent
+    remote = store.remote(STORE_ROOT)
+    return _Attempt(
+        progress_path, out_dir, HlsPublisher(store, folder, out_dir, playlist) if remote else None
+    )
 
 
 async def _nvdec_proven(ctx: JobContext) -> bool:
@@ -283,49 +304,105 @@ async def _convert(
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
     nvdec: bool | None,
 ) -> dict[str, Any]:
-    src = job_common.source_path(store, playable)
+    async with job_common.source_file(store, playable) as src:
+        return await _hls(ctx, playable, folder, store, run_ffmpeg, nvdec, src)
+
+
+def _publishing(publisher: HlsPublisher, progress: job_common.Progress) -> Callable[[float], None]:
+    """Every progress line uploads the segments ffmpeg has finished; the row's write is throttled."""
+
+    def on_progress(seconds: float) -> None:
+        publisher(seconds)
+        progress(seconds)
+
+    return on_progress
+
+
+async def _run_attempt(
+    ctx: JobContext,
+    playable: repo.JobPlayable,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult],
+    src: Path,
+    attempt: _Attempt,
+    *,
+    hardware: bool,
+    started: float,
+) -> ffmpeg.RunResult:
+    argv = hls_argv(playable.facts, src, attempt.out_dir, hardware)
+    publisher = attempt.publisher
+    measure = (
+        _measure(attempt.progress_path, attempt.out_dir) if publisher is None else publisher.measure
+    )
+    progress = job_common.Progress(ctx, playable.playable_key, measure)
+    if not await progress.write(0.0, 0):  # the row was replaced while the job waited
+        raise job_common.failure('cancelled')
+    # the job runs now: the plan stops saying "waiting"
+    return await asyncio.to_thread(
+        run_ffmpeg,
+        argv,
+        timeout_s=_timeout_s(started),
+        on_progress=progress if publisher is None else _publishing(publisher, progress),
+        cancelled=progress.stop_requested,
+    )
+
+
+async def _complete(store: job_common.Store, index_key: str, attempt: _Attempt) -> dict[str, Any]:
+    """After a good run: upload what is left, replace the VOD playlist by ffmpeg's final list and
+    answer the row's numbers."""
+    if attempt.publisher is not None:
+        await asyncio.to_thread(attempt.publisher.publish, final=True)
+    text = attempt.progress_text()
+    final = final_playlist(text).encode()
+    await asyncio.to_thread(store.write_atomic, index_key, final)
+    size = (
+        job_common.path_bytes(attempt.out_dir)
+        if attempt.publisher is None
+        else attempt.publisher.size_bytes + len(final)
+    )
+    return {'bytes': size, 'ready_s': ready_seconds(text)}
+
+
+async def _hls(
+    ctx: JobContext,
+    playable: repo.JobPlayable,
+    folder: str,
+    store: job_common.Store,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult],
+    nvdec: bool | None,
+    src: Path,
+) -> dict[str, Any]:
     duration = playable.facts.duration_s
     if not duration or duration <= 0:
         raise ffmpeg.InputRefusedError('the scan stored no duration for this video')
     index_key = video_keys.hls_file(folder, INDEX_NAME)
-    progress_key = video_keys.hls_file(folder, video_keys.FFMPEG_PLAYLIST)
     playlist = vod_playlist(duration).encode()
     started = time.monotonic()
     hardware = await _nvdec_proven(ctx) if nvdec is None else nvdec
-    while True:
-        await asyncio.to_thread(store.write_atomic, index_key, playlist)
-        progress_path = store.reserve_path(progress_key)
-        out_dir = progress_path.parent
-        argv = hls_argv(playable.facts, src, out_dir, hardware)
-        progress = job_common.Progress(ctx, playable.playable_key, _measure(progress_path, out_dir))
-        if not await progress.write(0.0, 0):  # the row was replaced while the job waited
-            raise job_common.failure('cancelled')
-        # the job runs now: the plan stops saying "waiting"
-        result = await asyncio.to_thread(
-            run_ffmpeg,
-            argv,
-            timeout_s=_timeout_s(started),
-            on_progress=progress,
-            cancelled=progress.stop_requested,
-        )
-        if result.ok:
-            break
-        _log_failure(ctx, result)
-        reason = ffmpeg.classify(
-            result.returncode, result.stderr_tail, result.timed_out, result.cancelled
-        )
-        first_segment = out_dir / 'seg_00000.m4s'
-        if hardware and reason == 'unsupported_input' and not first_segment.exists():
-            hardware = False  # a decode error before any output: once more with software decode
-            await asyncio.to_thread(store.delete_prefix, folder)
-            continue
-        raise job_common.failure(reason)
-    final = final_playlist(_read_text(progress_path)).encode()
-    await asyncio.to_thread(store.write_atomic, index_key, final)
-    return {
-        'bytes': job_common.path_bytes(out_dir),
-        'ready_s': ready_seconds(_read_text(progress_path)),
-    }
+    attempt: _Attempt | None = None
+    try:
+        while True:
+            if not store.remote(STORE_ROOT):
+                # a folder store shows the whole VOD list from the start; a bucket gets it with the first segment
+                await asyncio.to_thread(store.write_atomic, index_key, playlist)
+            attempt = _attempt(store, folder, playlist)
+            result = await _run_attempt(
+                ctx, playable, run_ffmpeg, src, attempt, hardware=hardware, started=started
+            )
+            if result.ok:
+                return await _complete(store, index_key, attempt)
+            _log_failure(ctx, result)
+            reason = ffmpeg.classify(
+                result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+            )
+            if hardware and reason == 'unsupported_input' and not attempt.started():
+                hardware = False  # a decode error before any output: once more with software decode
+                await asyncio.to_thread(store.delete_prefix, folder)
+                await asyncio.to_thread(job_common.drop_scratch_file, store, attempt.out_dir)
+                continue
+            raise job_common.failure(reason)
+    finally:
+        if attempt is not None:
+            await asyncio.to_thread(job_common.drop_scratch_file, store, attempt.out_dir)
 
 
 async def execute(
