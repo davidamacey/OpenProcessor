@@ -10,9 +10,15 @@ import os
 import re
 import subprocess
 from collections import Counter
+from typing import TYPE_CHECKING
 
 import pytest
+from _setup_dry_run_helpers import dry
 from installer_harness import REPO_ROOT, SCRIPT
+
+
+if TYPE_CHECKING:
+    from installer_harness import Shimmed
 
 
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'vlm_catalog.sh'
@@ -486,3 +492,91 @@ def test_an_unsupported_crop_size_refuses_the_plan() -> None:
     rc, kv, _ = plan([(0, gb(24), 0)], '', 'crop_size=300')
     assert rc == 1
     assert 'PE_CROP_SIZE must be 224 or 336' in kv['refuse']
+
+
+def off_line(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) -> str:
+    """The `  OFF  ...` line print_gpu_plan prints for the plan these cards and tiers give."""
+    lines = '\n'.join(f'{i} {t} {u}' for i, t, u in gpus)
+    quoted = ' '.join(f"'{o}'" for o in opts)
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            (
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; '
+                f'p="$(recommend_plan "$1" "$2" {quoted})" || exit 1; print_gpu_plan "$p" 2>&1'
+            ),
+            '_',
+            lines,
+            tiers,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    found = [ln for ln in done.stdout.splitlines() if ln.startswith('  OFF  ')]
+    assert len(found) == 1, done.stdout
+    return found[0]
+
+
+def test_minimal_profile_has_no_ocr_model_and_the_off_line_says_so() -> None:
+    models = _profile_json('minimal')['models']
+    assert not any('ocr' in m.lower() for m in models)
+    for name in ('small', 'standard', 'full'):
+        assert _profile_json(name)['models'] == 'all'
+    line = off_line([(0, gb(10), 0)], 'core')
+    assert 'ocr (profile minimal)' in line
+
+
+def test_the_off_line_names_every_tier_a_library_only_install_leaves_out() -> None:
+    line = off_line([(0, 49140, 0), (1, 49140, 0)], 'core render')
+    for item in ('curation (tier off)', 'vlm (tier off)', 'trainer (tier off)'):
+        assert item in line
+    assert 'segmenter (tier off)' in line
+    assert 'ocr' not in line
+
+
+def test_the_off_line_says_nothing_only_with_every_tier_on() -> None:
+    line = off_line([(0, 49140, 0), (1, 49140, 0)], 'core curation segmenter vlm trainer')
+    assert line == '  OFF  nothing'
+
+
+@pytest.mark.parametrize(
+    ('gpus', 'profile'),
+    [
+        ([(0, gb(8), 0)], 'minimal'),
+        ([(0, gb(10), 0)], 'minimal'),
+        ([(0, gb(12), 0)], 'small'),
+        ([(0, gb(16), 0)], 'standard'),
+        ([(0, gb(24), 0)], 'standard'),
+        ([(0, 49140, 0)], 'standard'),
+        ([(0, gb(12), 0), (1, 49140, 0)], 'small'),
+        ([(0, 49140, 0), (1, 49140, 0)], 'full'),
+        ([(0, gb(24), 0), (1, gb(24), 0)], 'standard'),
+        ([(0, 12288, 12288 - 11711)], 'minimal'),
+    ],
+)
+def test_the_plan_for_every_card_shape_this_host_can_show(
+    gpus: list[tuple[int, int, int]], profile: str
+) -> None:
+    rc, kv, _ = plan(gpus, '', 'force=1')
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == profile
+    line = off_line(gpus, '', 'force=1')
+    assert ('ocr (profile minimal)' in line) == (profile == 'minimal')
+
+
+def test_a_dry_run_prints_the_off_line_and_mutates_nothing(shimmed: Shimmed) -> None:
+    done = dry(shimmed, tiers='core,render')
+    assert done.returncode == 0, done.stderr
+    assert '  OFF  ' in done.stdout
+    assert 'curation (tier off)' in done.stdout
+
+
+def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -> None:
+    rc, kv, _ = plan([(0, gb(24), 0), (1, 49140, 0)], 'core curation')
+    assert rc == 0
+    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '0'
+    assert kv['OP_FRAME_ENGINE_REGION_MIB'] == '16'
