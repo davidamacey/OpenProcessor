@@ -287,6 +287,27 @@ def test_editor_draws_moves_deletes_and_undoes_in_the_browser(
         canvas = page.get_by_test_id('editor-canvas')
         canvas.wait_for(timeout=POLL_TIMEOUT_S * 1000)
         page.locator('[data-testid="overlay-box"]').first.wait_for(timeout=POLL_TIMEOUT_S * 1000)
+        # The picture's frame moves while the editor lays out (the filmstrip row answers after the
+        # image does); `data-layout="settled"` is the editor's own "the canvas no longer moves".
+        # The frame follows the canvas through a ResizeObserver, so also wait until its box has
+        # held for two animation frames (the "stable" of
+        # https://playwright.dev/python/docs/actionability; `wait_for_function` polls on rAF).
+        page.locator('[data-testid="image-editor"][data-layout="settled"]').wait_for(
+            timeout=POLL_TIMEOUT_S * 1000
+        )
+        page.wait_for_function(
+            """() => {
+              const box = () => {
+                const r = document.querySelector('[data-testid="editor-frame"]').getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height].join();
+              };
+              const before = box();
+              return new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => done(box() === before))),
+              );
+            }""",
+            timeout=POLL_TIMEOUT_S * 1000,
+        )
 
         def at(fx: float, fy: float) -> tuple[float, float]:
             box = page.get_by_test_id('editor-frame').bounding_box()

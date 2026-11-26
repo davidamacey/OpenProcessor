@@ -73,7 +73,11 @@
   const dropCount = $derived(c.drop?.regionBoxIds.length ?? 0);
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="image-editor">
+<div
+  class="flex h-full min-h-0 flex-col"
+  data-testid="image-editor"
+  data-layout={c.layoutSettled ? 'settled' : 'loading'}
+>
   <EditorHeader
     {backHref}
     {fileName}
@@ -195,7 +199,16 @@
         </aside>
       </div>
 
-      {#if c.filmstrip && c.filmstrip.index !== null}
+      {#if !c.walkSettled}
+        <!-- The strip's row at its final height, so the canvas does not shrink when the walk answers. -->
+        <div
+          class="shrink-0 border-t border-line p-2"
+          aria-hidden="true"
+          data-testid="filmstrip-pending"
+        >
+          <div class="h-14"></div>
+        </div>
+      {:else if c.filmstrip && c.filmstrip.index !== null}
         <div class="shrink-0 border-t border-line p-2">
           <Filmstrip
             tiles={[

@@ -39,9 +39,21 @@ const served = () =>
     boxes: [imageBox({ crop_id: 'c1', bbox_norm: [0.1, 0.1, 0.3, 0.3], label: 'bus' })],
   });
 
+const LOCATED = {
+  image_id: 'img-1',
+  in_view: true,
+  index: 4,
+  total: 20,
+  cursor_before: 'cb',
+  cursor_after: 'ca',
+  previous_image_id: 'img-0',
+  reason: null,
+  reason_message: null,
+};
+
 const SEARCH = '?view=gallery&class_name=bus';
 
-async function render(search = SEARCH) {
+async function render(search = SEARCH, walked = true) {
   target = document.createElement('div');
   document.body.appendChild(target);
   instance = mount(ImageEditor, { target, props: { imageId: 'img-1', search } });
@@ -49,7 +61,7 @@ async function render(search = SEARCH) {
   await vi.waitFor(() =>
     expect(target.querySelector('[data-testid="editor-canvas"]')).not.toBeNull(),
   );
-  await vi.waitFor(() => expect(api.listImages).toHaveBeenCalled());
+  if (walked) await vi.waitFor(() => expect(api.listImages).toHaveBeenCalled());
   await Promise.resolve();
   flushSync();
 }
@@ -69,17 +81,7 @@ beforeEach(() => {
   nav.goto.mockReset();
   classesStore.classes = [cls(7, 'widget'), cls(8, 'bus')];
   api.getImage.mockImplementation(async () => served());
-  api.locateImage.mockResolvedValue({
-    image_id: 'img-1',
-    in_view: true,
-    index: 4,
-    total: 20,
-    cursor_before: 'cb',
-    cursor_after: 'ca',
-    previous_image_id: 'img-0',
-    reason: null,
-    reason_message: null,
-  });
+  api.locateImage.mockResolvedValue(LOCATED);
   api.listImages.mockResolvedValue({
     items: [{ image_id: 'img-2' }, { image_id: 'img-3' }],
   });
@@ -120,6 +122,24 @@ describe('ImageEditor', () => {
       'ca',
       expect.anything(),
     );
+  });
+
+  it('holds the filmstrip row at its final height until the walk answers, then reports settled', async () => {
+    let answer: (v: typeof LOCATED) => void = () => {};
+    api.locateImage.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await render(SEARCH, false);
+    const root = () => target.querySelector('[data-testid="image-editor"]')!;
+    await vi.waitFor(() =>
+      expect(target.querySelector('[data-testid="overlay-box"]')).not.toBeNull(),
+    );
+    expect(root().getAttribute('data-layout')).toBe('loading');
+    expect(target.querySelector('[data-testid="filmstrip-pending"]')).not.toBeNull();
+    expect(target.querySelector('[data-testid="filmstrip"]')).toBeNull();
+
+    answer(LOCATED);
+    await vi.waitFor(() => expect(root().getAttribute('data-layout')).toBe('settled'));
+    expect(target.querySelector('[data-testid="filmstrip-pending"]')).toBeNull();
+    expect(target.querySelector('[data-testid="filmstrip"]')).not.toBeNull();
   });
 
   it('draws a box, opens the picker, and Enter saves it with the first class', async () => {
