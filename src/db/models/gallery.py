@@ -230,6 +230,7 @@ class PhotoState(Base):
     stack_pick_group: Mapped[uuid.UUID | None]
     revision: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime]
+    utility_by_metadata: Mapped[bool] = mapped_column(server_default=text('false'))
 
 
 _TAKEN = (

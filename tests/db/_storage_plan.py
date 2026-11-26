@@ -319,6 +319,8 @@ ADDED_COLUMNS_0019 = library.ADDED_COLUMNS
 ADDED_COLUMNS_0019A = {'entities': ('machine_name',)}
 # revision 0020 (chapter 5, B0a): the columns it appends and drops; written out in _library_advanced_plan.py
 ADDED_COLUMNS_0020 = advanced.ADDED_COLUMNS
+# revision 0020a: the stored verdict of the metadata utility rule
+ADDED_COLUMNS_0020A = {'photo_state': ('utility_by_metadata',)}
 DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
 
 COLUMNS_NOW = {
@@ -330,6 +332,7 @@ COLUMNS_NOW = {
             *ADDED_COLUMNS_0019.get(t, ()),
             *ADDED_COLUMNS_0019A.get(t, ()),
             *ADDED_COLUMNS_0020.get(t, ()),
+            *ADDED_COLUMNS_0020A.get(t, ()),
         )
         for t, c in COLUMNS.items()
     },
