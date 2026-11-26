@@ -20,6 +20,12 @@ finished by the next call, never duplicated.
 operation services open their own transactions). :func:`import_after_commit` retries a database
 failure a few times and then raises it; the ingest reruns the group photo by photo on such a failure
 and the rerun imports again, safely, because of the operation id.
+
+**Durable by a mark.** A process killed between the group's commit and the import would leave the
+photo stored with its edits unread, and a resend answers ``duplicate`` without reading the sidecar.
+So the group transaction itself marks every photo that carries edits from another library
+(:func:`pending_marks`: the ``sidecar_import`` row of the analysis ledger, ``pending``) and
+:func:`import_exported_edits` clears the mark when the photo's edits are in.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.logging import get_logger
+from src.db.repos.analysers import LedgerEntry, settle_ledger, sidecar_import_analyser
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.records import get_label_operation
 from src.db.session import async_session_factory, project_tx
@@ -52,6 +59,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 KIND = 'sidecar_import'
+LEDGER_KIND: Final = 'sidecar_import'
+"""The analysis-ledger kind of the mark: ``pending`` until the photo's edits are imported."""
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_URL, 'openprocessor:sidecar_import')
 ATTEMPTS: Final = 3
 """Tries of :func:`import_after_commit` (the first and two retries)."""
@@ -163,6 +172,23 @@ async def _import_photo(
     return wrote
 
 
+async def pending_marks(
+    session: AsyncSession, project: uuid.UUID, edits: Mapping[int, Mapping[str, Any]]
+) -> list[LedgerEntry]:
+    """The ``pending`` ledger rows of the photos of ``edits`` that carry edits from another library,
+    for the ingest to record in the transaction that stores the photos."""
+    foreign = foreign_edits(project, edits)
+    if not foreign:
+        return []
+    analyser = await sidecar_import_analyser(session)
+    return [LedgerEntry(key, LEDGER_KIND, analyser, 'pending') for key in sorted(foreign)]
+
+
+async def _settle(project: uuid.UUID, photo_keys: list[int]) -> None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        await settle_ledger(session, project, LEDGER_KIND, photo_keys)
+
+
 async def import_exported_edits(
     project: uuid.UUID, edits: Mapping[int, Mapping[str, Any]]
 ) -> ImportOutcome:
@@ -172,6 +198,7 @@ async def import_exported_edits(
     foreign = foreign_edits(project, edits)
     own = len(edits) - len(foreign)
     if not foreign:
+        await _settle(project, sorted(edits))
         return ImportOutcome(0, own)
     image_ids = await _image_ids(project, sorted(foreign))
     imported = already = 0
@@ -182,6 +209,7 @@ async def import_exported_edits(
             imported += 1
         else:
             already += 1
+    await _settle(project, sorted(edits))  # every photo is in, or has nothing to import
     return ImportOutcome(imported, own, already)
 
 

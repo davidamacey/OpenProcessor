@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
@@ -219,6 +219,18 @@ async def memories_analyser(
     )
 
 
+SIDECAR_IMPORT_ANALYSER = 'sidecar_import'
+
+
+async def sidecar_import_analyser(session: AsyncSession) -> int:
+    """The analyser of the sidecar edit import (the ``sidecar_import`` ledger row: ``pending`` from the
+    ingest's group transaction until the edits are imported). The import has no model or
+    configuration, so version and parameters are fixed."""
+    return await get_or_create_analyser(
+        session, kind='import', name=SIDECAR_IMPORT_ANALYSER, version='1', params={}
+    )
+
+
 GEOCODER = 'geonames_nearest'
 GEOCODER_VERSION = '2'
 
@@ -271,6 +283,27 @@ async def record_ledger(
         key=('photo_key', 'kind'),
         set_extra={'updated_at': func.now()},
     )
+
+
+_SETTLE = text(
+    """
+    UPDATE analysis_ledger SET state = 'done', reason = NULL, updated_at = now()
+    WHERE project_id = :project AND kind = :kind AND photo_key = ANY(:keys) AND state <> 'done'
+    """
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def settle_ledger(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, photo_keys: Sequence[int]
+) -> int:
+    """Set the open ledger rows of ``kind`` of ``photo_keys`` to ``done`` (one statement on the primary
+    key); a photo with no row, or a done one, is left as it is. Returns the rows changed."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        _SETTLE, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 _WORK_LIST = text(
