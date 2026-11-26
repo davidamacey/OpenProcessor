@@ -60,6 +60,7 @@ class World:
     def __init__(self) -> None:
         self.timeline = _timeline()
         self.picked: tuple[str | None, float] | None = None
+        self.asked_length: str | None = None
         self.default_track: music_tracks.TrackRow | None = None
         self.known: dict[uuid.UUID, music_tracks.TrackRow] = {}
         self.inserted: dict[str, Any] = {}
@@ -74,9 +75,10 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
     state = World()
 
     async def timeline_for_render(
-        _s: Any, _p: Any, _memory: str, preset: str
+        _s: Any, _p: Any, _memory: str, preset: str, length: str | None
     ) -> tuple[Timeline, int]:
         assert preset == 'portrait_1080p'
+        state.asked_length = length
         return state.timeline, 11
 
     async def memory_row(*_a: Any) -> Any:
@@ -179,6 +181,11 @@ def test_the_requested_length_stands_in_for_the_timelines_when_the_track_is_pick
     world.default_track = _track(5)
     _start('long')
     assert world.picked == ('calm', 120.0)
+
+
+def test_the_requested_length_reaches_the_timeline_the_track_is_picked_for(world: World) -> None:
+    _start('short')
+    assert world.asked_length == 'short'
 
 
 def test_a_public_domain_track_puts_no_credit_on_the_end_card(world: World) -> None:

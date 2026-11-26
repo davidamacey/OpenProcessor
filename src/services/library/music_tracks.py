@@ -23,18 +23,18 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import library_memory_views as memory_views, music_tracks as tracks
+from src.db.repos import music_tracks as tracks
 from src.db.session import project_tx
+from src.domain.memory_timeline import MusicSeed, music_credit
 from src.domain.music_pick import TrackChoice, pick_track
-from src.schemas.curation.library_create import MusicSuggested, MusicTrack, MusicTracks
+from src.schemas.curation.library_create import MusicTrack, MusicTracks
 from src.services.jobs.service import start_job
-from src.services.library import timelines
 from src.services.library.render import music
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -265,6 +265,19 @@ async def delete_track(session: AsyncSession, project: uuid.UUID, track_id: str)
             await asyncio.to_thread(store.delete_prefix, key)
 
 
+def _default_among(
+    rows: Sequence[tracks.TrackRow], mood: str | None, length_s: float
+) -> tracks.TrackRow | None:
+    """The default track among the analysed ``rows`` (``pick_track``)."""
+    analysed = [r for r in rows if r.analysed_at is not None]
+    choice = pick_track(
+        [TrackChoice(r.music_track_key, r.mood, r.duration_s) for r in analysed], mood, length_s
+    )
+    return next(
+        (r for r in analysed if choice and r.music_track_key == choice.music_track_key), None
+    )
+
+
 async def pick_for(
     session: AsyncSession, project: uuid.UUID, mood: str | None, length_s: float
 ) -> tracks.TrackRow | None:
@@ -273,23 +286,28 @@ async def pick_for(
     first call of a library starts the analysis of the starter tracks."""
     await ensure_starter(session, project, analyse=True)
     async with project_tx(session, project):
-        rows = [r for r in await tracks.list_all(session, project) if r.analysed_at is not None]
-    choice = pick_track(
-        [TrackChoice(r.music_track_key, r.mood, r.duration_s) for r in rows], mood, length_s
+        return _default_among(await tracks.list_all(session, project), mood, length_s)
+
+
+async def default_seed(
+    session: AsyncSession, project: uuid.UUID, mood: str | None, length_s: float
+) -> MusicSeed | None:
+    """The default track of a memory as the builder takes it: its id, its analysed beat grid and the credit
+    its licence asks for (``None``: no track is analysed). Reads only, so a timeline that is served starts
+    no job; the caller is inside the project's transaction. A beats file that cannot be read gives a seed
+    with no beats: the track still plays and the cuts are by duration."""
+    row = _default_among(await tracks.list_all(session, project), mood, length_s)
+    if row is None:
+        return None
+    grid = (
+        music.BeatGrid([], [])
+        if row.beats_key is None
+        else await asyncio.to_thread(music.read_grid, row.beats_key)
     )
-    return next((r for r in rows if choice and r.music_track_key == choice.music_track_key), None)
-
-
-async def suggested(session: AsyncSession, project: uuid.UUID, memory_id: str) -> MusicSuggested:
-    """``GET {L}/memories/{memory_id}/music/suggested``: ``pick_for`` the memory's mood and the length of
-    its timeline as it is served now. The answer is empty until the first starter track is analysed.
-
-    Raises:
-        RequestRejectedError: 404 for a memory the library does not hold.
-    """
-    served = await timelines.get_timeline(session, project, memory_id)
-    length_s = max((s.start_s + s.duration_s for s in served.timeline.items), default=0.0)
-    async with project_tx(session, project):
-        memory = await memory_views.memory_row(session, project, uuid.UUID(memory_id))
-    chosen = await pick_for(session, project, None if memory is None else memory.mood, length_s)
-    return MusicSuggested(track=None if chosen is None else to_wire(chosen))
+    return MusicSeed(
+        str(row.track_id),
+        tuple(grid.beats),
+        tuple(grid.downbeats),
+        0.0,
+        music_credit(row.title, row.artist, row.licence, row.attribution),
+    )

@@ -994,9 +994,12 @@ a cut or a dissolve, a pan and zoom, an optional chapter title and caption), an 
 licence asks for a credit, and the music. The server builds it with pure code from the memory's photos and
 their stored boxes; no picture is opened.
 
-`GET {L}/memories/{memory_id}/timeline` answers the timeline, its `beats` (empty until a track's beat list
-exists: cuts are then placed by duration), a `preview_urls` entry per shot and its `revision`. A memory
-nobody has edited answers a timeline built on read at `revision` 0. A shot is held for 2, 4 or 8 beats of
+`GET {L}/memories/{memory_id}/timeline` answers the timeline, its `beats` (the beat times of its track; empty
+when the timeline has no analysed track: cuts are then placed by duration), a `preview_urls` entry per shot
+and its `revision`. A memory nobody has edited answers a timeline built on read at `revision` 0: the
+default track (the analysed track of the memory's mood, closest in length) is decided first and its beat
+grid places the cuts, so the timeline names the track and the end card carries its credit; a person's saved
+timeline keeps its own cuts and track. A shot is held for 2, 4 or 8 beats of
 the track, whichever is closest to 2.25 seconds at its tempo (the longer on a tie), so every cut is on a
 beat; with no beats a shot is held 2.4 seconds. Each shot is framed so that no face is cut: a crop of the
 preset's shape that keeps every face with a margin, a slow pan and zoom of at most 12 percent inside it,
