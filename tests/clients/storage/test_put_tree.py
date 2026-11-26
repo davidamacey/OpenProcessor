@@ -108,6 +108,35 @@ def test_fetch_tree_brings_back_the_same_bytes_in_the_same_places(
             assert (dest / path.relative_to(folder)).read_bytes() == path.read_bytes()
 
 
+def test_fetch_tree_skips_the_named_top_folders(tmp_path: Path, scratch: Path) -> None:
+    folder = tmp_path / 'build'
+    _tree(folder)
+    (folder / 'images' / 'train').mkdir(parents=True)
+    (folder / 'images' / 'train' / '0.jpg').write_bytes(b'jpeg')
+    (folder / 'labels' / 'images').mkdir()
+    (folder / 'labels' / 'images' / 'kept.txt').write_text('not the top-level images folder')
+    client = FakeBucketClient()
+    store = S3Store(client, 'photos', scratch)
+    store.put_tree(folder, PREFIX, last='manifest.json')
+
+    dest = scratch / 'jobs' / 'labels-only'
+    assert store.fetch_tree(PREFIX, dest, skip=('images',)) == 6
+
+    assert (dest / 'manifest.json').is_file()
+    assert (dest / 'labels' / 'train' / '1.txt').is_file()
+    assert (dest / 'labels' / 'images' / 'kept.txt').is_file()
+    assert not (dest / 'images').exists()
+    assert f'{PREFIX}/images/train/0.jpg' not in client.downloads
+
+
+def test_fetch_tree_with_everything_skipped_is_not_an_empty_folder(scratch: Path) -> None:
+    client = FakeBucketClient()
+    client.objects[f'{PREFIX}/images/train/0.jpg'] = b'jpeg'
+    store = S3Store(client, 'photos', scratch)
+    with pytest.raises(FileNotFoundError, match='no objects'):
+        store.fetch_tree(PREFIX, scratch / 'jobs' / 'one', skip=('images',))
+
+
 def test_fetch_tree_of_a_prefix_with_nothing_is_not_an_empty_folder(scratch: Path) -> None:
     store = S3Store(FakeBucketClient(), 'photos', scratch)
     with pytest.raises(FileNotFoundError, match='no objects'):

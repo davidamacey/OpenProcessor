@@ -28,7 +28,7 @@ from src.clients.storage.scratch import require_inside
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Collection, Iterable, Iterator
 
     from src.config.storage import S3StoreSettings
 
@@ -226,14 +226,19 @@ class S3Store:
             self._upload(files[last], f'{prefix}/{last}')
         return len(files)
 
-    def fetch_tree(self, prefix: str, dest_dir: Path) -> int:
+    def fetch_tree(self, prefix: str, dest_dir: Path, skip: Collection[str] = ()) -> int:
         """Download every object under ``prefix`` into ``dest_dir`` (a folder under the scratch
-        root), keeping the relative paths, at most 8 at once; returns how many. A prefix with no
-        object is ``FileNotFoundError``: an empty folder would pass for a real tree."""
+        root), keeping the relative paths, at most 8 at once; returns how many. The sub-folders
+        named in ``skip`` (directly below ``prefix``) are left out. A prefix with nothing to
+        download is ``FileNotFoundError``: an empty folder would pass for a real tree."""
         dest = require_inside(dest_dir, self._scratch)
         base = f'{self._s3_key(prefix)}/'
         names = [key.removeprefix(base) for key in self._list(base.removesuffix('/'))]
-        names = [name for name in names if not name.endswith('/')]
+        names = [
+            name
+            for name in names
+            if not name.endswith('/') and not ('/' in name and name.split('/', 1)[0] in skip)
+        ]
         if not names:
             raise FileNotFoundError(f'no objects under {prefix!r}')
         for name in names:
