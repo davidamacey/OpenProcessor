@@ -152,11 +152,15 @@ impl<D: Device> Work<'_, D> {
             let mut writes = Vec::new();
             let mut calls = Vec::new();
             while let Some(next) = late.peek() {
-                let bytes = next.call.3.bytes();
-                if !calls.is_empty() && !self.calls.within_window(bytes) {
+                let (bytes, stage) = (next.call.3.bytes(), next.stage);
+                let staged = !calls.is_empty();
+                let Some(slice) = self
+                    .calls
+                    .stage_next(self.clock, bytes, stage, staged)
+                    .await?
+                else {
                     break;
-                }
-                let slice = self.calls.stage(self.clock, bytes, next.stage).await?;
+                };
                 if let Some(l) = late.next() {
                     writes.push(Write {
                         input: slice,

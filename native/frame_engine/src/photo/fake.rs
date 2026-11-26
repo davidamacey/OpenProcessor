@@ -12,7 +12,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use gpu_frame::slab::Slab;
 use gpu_frame::{
-    CallError, CancelToken, JobError, JobHandle, OutputTensor, SliceError, WorkerPool,
+    CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError, WorkerPool,
 };
 use tokio::time::Instant;
 
@@ -291,6 +291,15 @@ impl Device for Fake {
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Slice, SliceError> {
         let off = self.slab.take(bytes, wait).await?;
+        Ok(Slice {
+            slab: Arc::clone(&self.slab),
+            off,
+            len: bytes,
+        })
+    }
+
+    fn slice_now(&self, bytes: usize) -> Result<Slice, Refused> {
+        let off = self.slab.take_now(bytes)?;
         Ok(Slice {
             slab: Arc::clone(&self.slab),
             off,

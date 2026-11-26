@@ -33,7 +33,7 @@ models take 17,408 MiB and the frame engine (the decode and every model call, on
 about 6 GB more at its working sizes. A 24 or 32 GB Triton card gets `standard` (the Triton models
 alone take 12,288 MiB). **Every photo of an ingest goes through the frame engine on every profile**;
 there is no host decode and no off switch. Below `full` the installer writes the engine's smallest
-sizes, which keep one decode lane and one worker: region 16 MiB, frame budget 630 MiB, pool cap
+sizes, which keep one decode lane and one worker: region 64 MiB, frame budget 630 MiB, pool cap
 727 MiB. The installer writes the engine's sizes for the profile into `.env`
 (`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
 `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
@@ -52,15 +52,26 @@ while it holds the whole budget (waiting cannot help it). A card that is only bu
 answers `gpu_memory`, which a bulk run retries later. Smaller sizes than these (282 MiB, the earlier
 smallest, held a 26 MP photo) failed the bigger photos of a library.
 
+**Why a 64 MiB region.** Every model input is a slice of the region, and with one worker one photo
+may use all of it. A photo's first round of inputs is written by one decode, so the region must hold
+them together: for the largest plan the product sends that is 4 detectors at 2,048 pixels, the
+336-pixel frame encoder, the 640-pixel face detector and the text detector at 1,920 x 1,920, 62,958,336
+bytes (60.0 MiB). The photo's size changes nothing else: every input is resized to a fixed size, and
+the text detector's side stops at 1,920. Later inputs (32 crops at 336 pixels, 10.3 MiB at most) go
+out one chunk at a time. A photo whose inputs do not fit the region even with the region to itself is
+refused at once as `over_budget`; one that only waits for other photos' inputs answers a retryable
+overload after `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`. The earlier 16 MiB region refused, after a wait,
+plans with several detectors and a large photo with text.
+
 The frame engine is a core service, so it runs on `minimal` too, where the models take the whole
-8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 1978 MiB on the card: 1,024 MiB for its CUDA
-context (a planning figure), 16 MiB region, 727 MiB pool cap and 211 MiB for one decode lane's
+8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 2026 MiB on the card: 1,024 MiB for its CUDA
+context (a planning figure), 64 MiB region, 727 MiB pool cap and 211 MiB for one decode lane's
 nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 2 GB over** its 8 GB model budget, and an
 8 GB card (under 8,192 MiB usable) does not hold the models and the engine together; it needs
-10,170 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
+10,218 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
 20 MP, 0 failed) the engine at the earlier, smaller sizes took **312 MiB idle and 730 MiB at its peak** (70 photos up to 20 MP;
-a larger photo raises the peak), so `minimal`
-needs about 8,922 MiB (about 9 GB): an 8 GB card is not supported for now. The 8,192 MiB of the models
+a larger photo raises the peak), so with the 48 MiB the region has grown since, `minimal`
+needs about 8,970 MiB (about 9 GB): an 8 GB card is not supported for now. The 8,192 MiB of the models
 is the installer's planning figure, not a measurement; it is measured when the model lineup changes.
 `./openprocessor gpu plan` shows the engine's share.
 
