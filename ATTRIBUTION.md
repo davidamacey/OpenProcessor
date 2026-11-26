@@ -16,7 +16,7 @@ Ultralytics code is vendored or modified here.
 
 ## Apple MobileCLIP
 
-MobileCLIP2-S2 generates the image and text embeddings of the core routes only when `OP_CORE_ENCODER=mobileclip` is set; the default is PE-Core (Apache-2.0), so a default install downloads and uses no `apple-amlr` weights.
+MobileCLIP2-S2 generates the image and text embeddings of the library side (the core routes and every library) only when `OP_CORE_ENCODER=mobileclip` is set, which the installer does for `--encoder mobileclip` or `--encoder both`; the default is PE-Core (Apache-2.0), so a default install downloads and uses no `apple-amlr` weights.
 
 ### Repository Information
 - **Repository:** https://github.com/apple/ml-mobileclip
@@ -30,9 +30,10 @@ The pretrained **weights** used by this project come from
 **Apple ML Research (`apple-amlr`) model license** — a research-only
 term distinct from both the Apache-licensed code and the code-level
 Apple Sample Code License above. **Not redistributable** for commercial
-use; the user downloads these weights themselves (`make
-export-mobileclip`) and is bound by `apple-amlr` directly. Verify
-current terms on the HuggingFace model card before any commercial
+use. The installer downloads these weights only for a person who chose them
+(`--encoder mobileclip` or `both`, or by typing `accept` when PE does not fit the card); that choice is
+the acceptance, and the user is bound by `apple-amlr` directly. The weights can also be fetched with `make
+export-mobileclip`. Verify current terms on the HuggingFace model card before any commercial
 deployment.
 
 ### Usage in This Project

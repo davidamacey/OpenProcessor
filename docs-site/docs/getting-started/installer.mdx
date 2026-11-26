@@ -81,8 +81,11 @@ self-hosted photo app. The **projects** side (label your own classes, train a mo
 
 Widening starts only the new containers and models; nothing is ingested again. Add `--dry-run` to see the GPU
 plan first: each `MEM` line is the planned card memory of one service, and the `OFF` line names what the plan
-leaves out (for example `curation (tier off), vlm (tier off)`). A card under 12 GB free gets the `minimal`
-profile: MobileCLIP2-S2 only, **no OCR and no PE encoders**, so no plate text and no PE search.
+leaves out (for example `curation (tier off), vlm (tier off)`); the `ENC` line names the library encoder. A card
+under 12 GB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
+and the library encoder you choose with `--encoder pe|mobileclip|both` (PE-Core where it fits, else
+MobileCLIP2-S2, whose weights are under Apple's research licence: the option is your acceptance of it).
+PE-Core is installed with the `curation` tier or as the library encoder; plate text needs the `curation` tier.
 
 With the project tiers off, creating a workspace is refused (HTTP 409 `project_tiers_off`) with one sentence
 that names the tiers and the installer command to run.

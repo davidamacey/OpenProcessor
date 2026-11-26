@@ -136,18 +136,31 @@ new models, and the photos, faces, places and memories you already have stay. `c
 `--dry-run` to either command to see the plan first.
 
 **What the plan says.** Before it starts anything the installer prints the GPU plan. Each `MEM` line is the
-planned card memory of one service (Triton models, the PE encoders, the frame engine, and the VLM only when
-its tier is on); these are planned figures, not measured peaks. The `OFF` line names what the plan leaves
-out and why, for example `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
+planned card memory of one service (Triton models, the PE encoders, the MobileCLIP2-S2 engines, the frame
+engine, and the VLM only when its tier is on); these are planned figures, not measured peaks. The `ENC` line
+names the library encoder and its licence. The `OFF` line names what the plan leaves out and why, for example
+`OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
 The profile follows the free memory of the Triton card (`full` at 40 GB or more free, `standard` at 16 GB,
 `small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
-12 GB free gets `minimal`: seven models, MobileCLIP2-S2 as the only image encoder, **no OCR and no PE encoders**.
-So on `minimal` the plan shows `ocr (profile minimal)` on the `OFF` line, and plate text and PE search are
-not available; move to a bigger card for them.
+12 GB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
+(below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
+library encoder; plate text needs the `curation` tier.
 
-**Encoders.** PE-Core is the library's and the projects' encoder where it is installed (`standard` and
-larger). MobileCLIP2-S2 is the small encoder; it is the only one on `minimal`, and a deployment can serve
-it on the core routes with `OP_CORE_ENCODER=mobileclip` (see below the flag table).
+**Encoders.** The library (the built-in `core` library and every library) searches, groups and finds
+near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.
+`--encoder pe` is PE-Core L/14-336 (Apache-2.0 weights, needs about 2 GB more card memory than MobileCLIP2-S2).
+`--encoder mobileclip` is MobileCLIP2-S2, the small encoder for a card that cannot hold PE; its weights are
+Apple's research licence (`apple-amlr`, [ATTRIBUTION.md](ATTRIBUTION.md)), so the option is your acceptance
+of that licence and the installer never picks it silently. `--encoder both` builds both engine sets (the
+licence applies) so a later switch is a re-embed with no install; PE keeps serving unless
+`OP_CORE_ENCODER=mobileclip` is in the environment or `.env`. With no `--encoder`, PE is used where it fits
+the Triton card next to the profile's models; where it does not, an unattended run stops with exit 9 and the
+words of the licence (`--yes` is not consent) and an interactive run asks you to type `accept`.
+`--encoder pe` on a card where PE does not fit is refused. A re-run keeps the encoder in `.env`. Changing it
+(`--encoder` with the other value) means each library needs a re-embed (`POST
+/curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the models of the first encoder
+stay exported and loaded, so the old vectors can be read until the re-embed is done, and
+`./openprocessor models install` builds the engine sets the install recorded.
 
 **Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409
 `project_tiers_off` and one sentence in the dialog: "This install has the photo library only. Workspaces for
@@ -192,6 +205,7 @@ Every flag also has an environment variable (the flag wins).
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
+| `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research licence for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
 | `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
 | `--no-start` | | configure and pull only; start nothing |
@@ -206,7 +220,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Curation and the gallery always use PE.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Workspaces (curation projects) always use PE; every library follows this setting, and changing it is a re-embed per library (the `--encoder` section above), not a re-ingest.
 
 Consent variables for unattended runs:
 

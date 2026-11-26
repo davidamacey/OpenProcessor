@@ -37,20 +37,26 @@ model_setup_core_encoder() {
 }
 
 # model_setup_groups_for_tiers "core curation ..." -> ordered group names
-# (the faces group is left out when OP_FACES_ENABLED is false). pe runs for the core and the curation
-# tier; mobileclip only on a core install that chose it (OP_CORE_ENCODER=mobileclip: Apple's research
-# licence, ATTRIBUTION.md).
+# (the faces group is left out when OP_FACES_ENABLED is false). The library's image encoder is the
+# core encoder (OP_CORE_ENCODER, the one that serves): the pe group runs when the curation tier is
+# on (workspaces are PE) or the core tier has encoder pe, the mobileclip group when the core tier
+# has encoder mobileclip (Apple's research licence, ATTRIBUTION.md). MODEL_SETUP_BOTH_ENCODERS=1
+# (the installer's --encoder both, recorded in .install/state.json) builds both sets whichever serves.
 model_setup_groups_for_tiers() {
-    local tiers=" $1 " g faces_rc=0 encoder
+    local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0
     model_setup_faces_enabled || faces_rc=$?
     (( faces_rc == 2 )) && return 2
     encoder="$(model_setup_core_encoder)" || return 2
+    [[ "$tiers" == *" core "* ]] && core=1
+    [[ "$tiers" == *" curation "* ]] && curation=1
+    [[ "$encoder" == pe || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && pe=1
+    [[ "$encoder" == mobileclip || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && mobileclip=1
     for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
         [[ "$g" == faces && $faces_rc -eq 1 ]] && continue
         case "$g" in
-            pe) [[ "$tiers" == *" curation "* || "$tiers" == *" core "* ]] && echo "$g" ;;
-            mobileclip) [[ "$tiers" == *" core "* && "$encoder" == mobileclip ]] && echo "$g" ;;
-            *) [[ "$tiers" == *" core "* ]] && echo "$g" ;;
+            pe) (( curation || (core && pe) )) && echo "$g" ;;
+            mobileclip) (( core && mobileclip )) && echo "$g" ;;
+            *) (( core )) && echo "$g" ;;
         esac
     done
     return 0
@@ -123,8 +129,8 @@ model_setup_all_models() {
 }
 
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
-# models the API's /health waits on. OCR is skipped by the minimal profile and the PE text
-# tower stays optional for readiness (the ONNX Runtime fallback build exists), so neither gates it.
+# models the API's /health waits on. OCR is installed on every profile but does not gate readiness, and
+# the PE text tower stays optional (the ONNX Runtime fallback build exists).
 model_setup_required_models() {
     local g m out=() groups
     groups="$(model_setup_groups_for_tiers "$1")" || return 2

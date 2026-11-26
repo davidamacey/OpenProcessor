@@ -290,7 +290,7 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/faces/verify` | POST | 1:1 face comparison (two images) |
 | | `/faces/search` | POST | Find similar faces in the index |
 | | `/faces/identify` | POST | 1:N face identification |
-| Embeddings | `/embed/image`, `/embed/text` | POST | Embeddings of the core encoder (`OP_CORE_ENCODER`: `pe`, 1024-dim, the default, or `mobileclip`, 512-dim) |
+| Embeddings | `/embed/image`, `/embed/text` | POST | Embeddings of the library encoder (`OP_CORE_ENCODER`: `pe`, 1024-dim, the default, or `mobileclip`, 512-dim; set at install with `--encoder pe\|mobileclip\|both`) |
 | | `/embed/batch` | POST | Batch image embeddings |
 | | `/embed/boxes` | POST | Per-box crop embeddings |
 | Search | `/search/image` | POST | Image-to-image similarity |
@@ -392,9 +392,9 @@ throughput: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 | YOLO11 / YOLO26 | Object detection (both served by one Triton and one API) | TensorRT |
 | SCRFD-10G | Face detection + landmarks | TensorRT |
 | ArcFace | Face embeddings (512-dim) | TensorRT |
-| MobileCLIP | Core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research licence, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
+| MobileCLIP | Library and core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research licence, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
 | PP-OCRv6 | Text detection + recognition | TensorRT |
-| PE-Core-L14-336 | Curation embeddings and, by default, the core routes' (1024-dim, image and text) | TensorRT image, Triton CPU text |
+| PE-Core-L14-336 | Curation embeddings and, by default, the library's and the core routes' (1024-dim, image and text) | TensorRT image, Triton CPU text |
 | Segmenter | Region proposals from a text prompt (optional) | HTTP service |
 | VLM | Class labels and region verdicts (optional) | OpenAI-compatible endpoint |
 

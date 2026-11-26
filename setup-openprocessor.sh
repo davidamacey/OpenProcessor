@@ -862,6 +862,21 @@ pe_need_gb() {
     echo $(( ((PE_FRAME_MIB + crop) * 2 + 1024) / 2048 ))
 }
 
+# mobileclip_need_gb: whole GB the MobileCLIP2-S2 engines (image + text) need on a card, to the nearest GB
+# with half rounding up. The planning figure is an upper estimate from the measured loadout
+# (docs-site/docs/deployment/gpu-sizing.mdx: about 1.7 GB for the image engine, built FP32 at the time,
+# plus 0.7 GB for the text engine); the resident figure of the current FP16 build replaces it once
+# measured (card P5, measurement M5).
+MOBILECLIP_MIB=2560
+mobileclip_need_gb() {
+    echo $(( (MOBILECLIP_MIB * 2 + 1024) / 2048 ))
+}
+
+# Labels and licences of the two library encoders (the ENC line of the plan, the consent words).
+ENCODER_PE_LABEL="PE-Core L/14-336 (Apache-2.0)"
+ENCODER_MOBILECLIP_LABEL="MobileCLIP2-S2 (apple-amlr)"
+MOBILECLIP_LICENCE_URL="https://huggingface.co/apple/MobileCLIP2-S2"
+
 # crop_size_setting: the crop encoder's input size, the shell's PE_CROP_SIZE first, else .env's
 # (empty when neither sets it).
 crop_size_setting() {
@@ -870,6 +885,7 @@ crop_size_setting() {
 
 # recommend_plan GPUS TIERS [force=0|1] [vlm_id=ID] [gpu_plan=k=v,...]
 #                [profile=NAME] [remote=0|1] [crop_size=224|336]
+#                [encoder=pe|mobileclip|both] [active=pe|mobileclip]
 # GPUS: "index total_mib used_mib" lines. TIERS: requested closure
 # (space-separated) or "" to recommend. Pure: reads only the VLM catalog.
 # Prints key=value lines; every key at most once, "warn=" may repeat.
@@ -877,9 +893,11 @@ crop_size_setting() {
 recommend_plan() {
     local gpus="$1" req_tiers="$2"
     shift 2
-    local force=0 vlm_id="" gpu_plan="" profile_ovr="" remote=0 crop_size="" kv
+    local force=0 vlm_id="" gpu_plan="" profile_ovr="" remote=0 crop_size="" enc_sets="" enc_active="" kv
     for kv in "$@"; do
         case "$kv" in
+            encoder=*) enc_sets="${kv#encoder=}" ;;
+            active=*) enc_active="${kv#active=}" ;;
             force=*) force="${kv#force=}" ;;
             vlm_id=*) vlm_id="${kv#vlm_id=}" ;;
             gpu_plan=*) gpu_plan="${kv#gpu_plan=}" ;;
@@ -1167,6 +1185,49 @@ recommend_plan() {
         [[ -n "${why[vlm]:-}" && "$remote" != 1 ]] && warns+=("local VLM not offered: ${why[vlm]}")
     fi
 
+    # The library's image encoder (OP_CORE_ENCODER). With none requested PE is chosen where it fits the Triton
+    # card next to the profile's models (and always with the curation tier, whose workspaces are PE);
+    # where it does not fit the plan says "ask": MobileCLIP2-S2 is under Apple's research licence and the
+    # installer never picks it silently.
+    local curation_on=0 pe_in=0 mc_in=0 mc_need enc_need
+    [[ ",$final," == *",curation,"* ]] && curation_on=1
+    mc_need="$(mobileclip_need_gb)"
+    if [[ -z "$enc_sets" ]]; then
+        if (( curation_on == 1 || free[tri] >= tn + pe_need )); then
+            enc_sets=pe
+        elif [[ "$force" == 1 ]]; then
+            enc_sets=pe
+            warns+=("PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs $(( tn + pe_need )) GB); forced")
+        else
+            enc_sets=ask
+        fi
+    fi
+    if [[ "$enc_sets" != ask ]]; then
+        [[ -n "$enc_active" ]] || { [[ "$enc_sets" == mobileclip ]] && enc_active=mobileclip || enc_active=pe; }
+        [[ "$enc_sets" == pe || "$enc_sets" == both ]] && pe_in=1
+        [[ "$enc_sets" == mobileclip || "$enc_sets" == both ]] && mc_in=1
+        (( curation_on == 1 )) && pe_in=1
+        enc_need=$(( tn + pe_in * pe_need + mc_in * mc_need ))
+        if (( enc_need > free[tri] )); then
+            local enc_msg
+            case "$enc_sets" in
+                pe)
+                    enc_msg="PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs ${enc_need} GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's licence (apple-amlr, ${MOBILECLIP_LICENCE_URL})" ;;
+                both)
+                    enc_msg="--encoder both: PE-Core and MobileCLIP2-S2 together need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free; use --encoder pe or --encoder mobileclip" ;;
+                *)
+                    enc_msg="the Triton models and MobileCLIP2-S2 need ${enc_need} GB on GPU ${ids[tri]} and it has ${free[tri]} GB free" ;;
+            esac
+            if [[ "$force" != 1 ]] && { [[ "$enc_sets" == both ]] || { [[ "$enc_sets" == pe ]] && (( curation_on == 0 )); }; }; then
+                echo "gpu_count=${n}"
+                echo "refuse=${enc_msg}"
+                for kv in "${warns[@]}"; do echo "warn=${kv}"; done
+                return 1
+            fi
+            warns+=("${enc_msg}$([[ "$force" == 1 ]] && echo '; forced')")
+        fi
+    fi
+
     if [[ ",$final," == *",vlm,"* ]] && (( single == 1 || tri == vlm )); then
         warns+=("the VLM shares GPU ${ids[vlm]} with Triton; it gets only the VRAM left after Triton and the segmenter")
     fi
@@ -1211,6 +1272,14 @@ recommend_plan() {
     echo "VLM_GPU_MEMORY_UTILIZATION=${util}"
     echo "recommended_tiers=${rec}"
     echo "tiers=${final}"
+    echo "ENCODER_SETS=${enc_sets}"
+    if [[ "$enc_sets" == ask ]]; then
+        echo "encoder_gpu=${ids[tri]}"
+        echo "encoder_free_gb=${free[tri]}"
+        echo "encoder_need_gb=$(( tn + pe_need ))"
+    else
+        echo "ENCODER=${enc_active}"
+    fi
     for kv in "${warns[@]}"; do echo "warn=${kv}"; done
     return 0
 }
@@ -1617,6 +1686,45 @@ assert_compose_config() {
     log_success "compose config: ${#names[@]} containers, all '${OP_PROJECT}-*', network ${OP_PROJECT}_triton_net"
 }
 
+# --- The library's image encoder: the request, the sets built, the licence consent ---
+
+# encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the
+# same one, else both (an encoder's models stay exported and loaded once built).
+encoder_sets_union() {
+    if [[ -z "$1" ]]; then echo "$2"; elif [[ -z "$2" || "$1" == "$2" ]]; then echo "$1"; else echo both; fi
+}
+
+# resolve_encoder_request: ENC_CURRENT (the encoder serving now: OP_CORE_ENCODER from the environment, else
+# the install's .env), ENC_REQUEST (the sets asked for: --encoder, else the current one, else none) and
+# ENC_ACTIVE (the one that serves; --encoder both keeps the current one, else pe). An encoder already in
+# the environment or .env counts as chosen, MobileCLIP's licence included.
+resolve_encoder_request() {
+    ENC_CURRENT="${OP_CORE_ENCODER:-$(read_env_var "$ENV_FILE" OP_CORE_ENCODER || true)}"
+    case "$ENC_CURRENT" in
+        ""|pe|mobileclip) ;;
+        *) die "OP_CORE_ENCODER=${ENC_CURRENT}: not one of pe, mobileclip" "$EXIT_USAGE" ;;
+    esac
+    ENC_REQUEST="${ENCODER_FLAG:-$ENC_CURRENT}"
+    case "$ENCODER_FLAG" in
+        both) ENC_ACTIVE="${ENC_CURRENT:-pe}" ;;
+        "") ENC_ACTIVE="$ENC_CURRENT" ;;
+        *) ENC_ACTIVE="$ENCODER_FLAG" ;;
+    esac
+}
+
+# require_mobileclip_consent PLAN: the plan said "ask" (PE does not fit and no --encoder was given). Prints
+# the licence words and takes the typed word `accept`; --yes and --unattended are no consent (exit 9).
+require_mobileclip_consent() {
+    local plan="$1" words reply
+    words="MobileCLIP2-S2 is published by Apple under its research licence (apple-amlr, ${MOBILECLIP_LICENCE_URL}). It may be used for research, not in a commercial product. PE-Core, the default, is Apache-2.0. PE-Core does not fit GPU $(plan_get "$plan" encoder_gpu) ($(plan_get "$plan" encoder_free_gb) GB free, needs $(plan_get "$plan" encoder_need_gb) GB). To use MobileCLIP2-S2 re-run with --encoder mobileclip, which means you accept Apple's licence."
+    printf '%s\n' "$words" >&2
+    if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
+        die "no library encoder fits this GPU without the MobileCLIP2-S2 licence: pass --encoder mobileclip to accept it (--yes is not consent)" "$EXIT_CONSENT"
+    fi
+    prompt_line reply "Type 'accept' to use MobileCLIP2-S2: " "--encoder mobileclip"
+    [[ "$reply" == accept ]] || die "licence not accepted; nothing was installed (re-run with a larger GPU, or --encoder mobileclip to accept it)" "$EXIT_CONSENT"
+}
+
 # --- 7. Security: bind address and external VLM consent ---
 require_bind_consent() {
     local addr="$1" reply
@@ -1933,6 +2041,7 @@ state_write() {
         echo "  \"installed_at\": $(_json_str "${INSTALLED_AT:-}"),"
         echo "  \"updated_at\": $(_json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"),"
         echo "  \"tiers\": $(_json_str "${SELECTED_TIERS:-}"),"
+        echo "  \"encoders\": $(_json_str "${ENCODER_SETS_INSTALLED:-$(state_get encoders || true)}"),"
         echo "  \"with_monitoring\": $(_json_str "${OP_WITH_MONITORING:-0}"),"
         echo "  \"gpu_plan\": $(_json_str "${GPU_PLAN_SUMMARY:-}"),"
         echo "  \"ports\": $(_json_str "${PORTS_SUMMARY%,}"),"
@@ -2423,6 +2532,10 @@ Usage: setup-openprocessor.sh [options]
   --gpu-plan K=V,...      override placement: triton=1,segmenter=0,vlm=2,trainer=0
                           (triton=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|full (Triton instance profile)
+  --encoder pe|mobileclip|both
+                          the library's image encoder (OP_CORE_ENCODER): pe is PE-Core L/14-336 (Apache-2.0,
+                          the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research licence,
+                          apple-amlr: this option is your acceptance of it), both builds both engine sets
   --vlm-remote URL --vlm-model NAME [--vlm-key-file PATH]
   --vlm-model-id ID       choose a VLM catalog entry explicitly
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
@@ -2476,6 +2589,7 @@ parse_args() {
     OP_IMAGE_REPO="${OP_IMAGE_REPO:-$OP_IMAGE_NAMESPACE}"
     OP_GPU_PLAN="${OP_GPU_PLAN:-}"
     GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
+    ENCODER_FLAG=""
     OP_VLM_URL="${OP_VLM_URL:-}"
     OP_VLM_MODEL="${OP_VLM_MODEL:-}"
     OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
@@ -2506,6 +2620,7 @@ parse_args() {
             --all) OP_TIERS="$(IFS=,; echo "${TIER_LIST[*]}")"; shift ;;
             --gpu-plan) need_arg "$@"; OP_GPU_PLAN="$2"; shift 2 ;;
             --profile) need_arg "$@"; GPU_PROFILE_FLAG="$2"; shift 2 ;;
+            --encoder) need_arg "$@"; ENCODER_FLAG="$2"; shift 2 ;;
             --vlm-remote) need_arg "$@"; OP_VLM_URL="$2"; shift 2 ;;
             --vlm-model) need_arg "$@"; OP_VLM_MODEL="$2"; shift 2 ;;
             --vlm-key-file) need_arg "$@"; OP_VLM_KEY_FILE="$2"; shift 2 ;;
@@ -2565,6 +2680,9 @@ parse_args() {
     fi
     if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|full)$ ]]; then
         die "--profile must be minimal, small, standard or full" "$EXIT_USAGE"
+    fi
+    if [[ -n "$ENCODER_FLAG" && ! "$ENCODER_FLAG" =~ ^(pe|mobileclip|both)$ ]]; then
+        die "--encoder must be pe, mobileclip or both" "$EXIT_USAGE"
     fi
     if [[ -n "$OP_IMAGE_TAG" && ! "$OP_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
         die "--image-tag is not a valid Docker tag" "$EXIT_USAGE"
@@ -2697,26 +2815,40 @@ print_gpu_plan() {
         printf '  %-22s %s\n' "$key" "$(plan_get "$plan" "$key")"
     done
     gpu_plan_memory_lines "$plan"
+    gpu_enc_line "$plan"
     gpu_plan_off_line "$plan"
     while IFS= read -r key; do
         log_warn "${key#warn=}"
     done < <(printf '%s\n' "$plan" | grep '^warn=' || true)
 }
 
+# _plan_installs_pe PLAN: the pe model group is installed (the curation tier, or the library encoder
+# set holds PE); reads SELECTED_TIERS like _has_tier.
+_plan_installs_pe() {
+    local sets
+    sets="$(plan_get "$1" ENCODER_SETS)"
+    [[ "$sets" == pe || "$sets" == both ]] || _has_tier curation
+}
+
 # gpu_plan_memory_lines PLAN: one "  MEM  <service>: <card memory>" line per service the plan places on
-# a card, from the tables that already decide the profile (_triton_need_gb, pe_need_gb, the frame
-# engine sizes of the plan) and the VLM catalog; the VLM line only with its tier on. These are planned
-# figures, not peaks (peaks are measured at the release gate). A refused plan has no profile and prints
-# nothing. The minimal profile loads no PE encoder (config_templates/profiles/minimal.json).
+# a card, from the tables that already decide the profile (_triton_need_gb, pe_need_gb,
+# mobileclip_need_gb, the frame engine sizes of the plan) and the VLM catalog; the VLM line only with
+# its tier on, the PE line whenever the pe group is installed, the MobileCLIP line when the library
+# encoder set holds it. These are planned figures, not peaks (peaks are measured at the release gate).
+# A refused plan has no profile and prints nothing.
 gpu_plan_memory_lines() {
-    local plan="$1" profile primary pe_gb vlm_id vlm_gpu
+    local plan="$1" profile primary pe_gb vlm_id vlm_gpu sets
     profile="$(plan_get "$plan" GPU_PROFILE)"
     [[ -n "$profile" ]] || return 0
     primary="$(plan_get "$plan" TRITON_GPU_ID)"
     primary="${primary%%,*}"
+    sets="$(plan_get "$plan" ENCODER_SETS)"
     printf '  MEM  Triton models: %s GB on GPU %s (profile %s)\n' "$(_triton_need_gb "$profile")" "$primary" "$profile"
-    if [[ "$profile" != minimal ]] && pe_gb="$(pe_need_gb "$(crop_size_setting)")"; then
+    if _plan_installs_pe "$plan" && pe_gb="$(pe_need_gb "$(crop_size_setting)")"; then
         printf '  MEM  PE encoders: %s GB on each Triton card\n' "$pe_gb"
+    fi
+    if [[ "$sets" == mobileclip || "$sets" == both ]]; then
+        printf '  MEM  MobileCLIP2-S2: %s GB on GPU %s\n' "$(mobileclip_need_gb)" "$primary"
     fi
     printf '  MEM  Frame engine: region %s MiB, pool %s MiB, %s decode lane(s) on GPU %s\n' \
         "$(plan_get "$plan" OP_FRAME_ENGINE_REGION_MIB)" "$(plan_get "$plan" OP_FRAME_ENGINE_POOL_MIB)" \
@@ -2728,17 +2860,35 @@ gpu_plan_memory_lines() {
     fi
 }
 
+# gpu_enc_line PLAN: the "  ENC  library encoder: <label> (<licence>)" line of a plan that chose its
+# encoder; with both sets built it names the one that serves first and the other as also built.
+gpu_enc_line() {
+    local plan="$1" sets active
+    sets="$(plan_get "$plan" ENCODER_SETS)"
+    active="$(plan_get "$plan" ENCODER)"
+    case "$sets" in
+        pe) printf '  ENC  library encoder: %s\n' "$ENCODER_PE_LABEL" ;;
+        mobileclip) printf '  ENC  library encoder: %s\n' "$ENCODER_MOBILECLIP_LABEL" ;;
+        both)
+            if [[ "$active" == mobileclip ]]; then
+                printf '  ENC  library encoder: %s; %s also built\n' "$ENCODER_MOBILECLIP_LABEL" "$ENCODER_PE_LABEL"
+            else
+                printf '  ENC  library encoder: %s; %s also built\n' "$ENCODER_PE_LABEL" "$ENCODER_MOBILECLIP_LABEL"
+            fi
+            ;;
+    esac
+}
+
 # gpu_plan_off_line PLAN: one "  OFF  a (why), b (why)" line naming what the plan leaves out, read
-# from the plan's own values (its tiers, SEGMENTER_GPU_ID, VLM_CATALOG_ID, GPU_PROFILE); a refused
-# plan has no tiers and prints nothing. The minimal profile has no OCR model
-# (config_templates/profiles/minimal.json; tests/installer/test_gpu_plan.py reads it).
+# from the plan's own values (its tiers, SEGMENTER_GPU_ID, VLM_CATALOG_ID, ENCODER_SETS); a refused
+# plan has no tiers and prints nothing. OCR is installed on every profile, so it is never named here.
 gpu_plan_off_line() {
     local plan="$1" tiers off=()
     tiers="$(plan_get "$plan" tiers)"
     [[ -n "$tiers" ]] || return 0
     # shellcheck disable=SC2034  # read by _has_tier
     local SELECTED_TIERS="${tiers//,/ }"
-    [[ "$(plan_get "$plan" GPU_PROFILE)" == minimal ]] && off+=("ocr (profile minimal)")
+    _plan_installs_pe "$plan" || off+=("pe (library encoder $(plan_get "$plan" ENCODER), curation off)")
     _has_tier curation || off+=("curation (tier off)")
     if ! _has_tier segmenter; then
         off+=("segmenter (tier off)")
@@ -3083,10 +3233,17 @@ do_install() {
     fi
     local remote=0
     [[ -n "$OP_VLM_URL" ]] && remote=1
-    local -a plan_args=("force=${OP_FORCE}" "vlm_id=${OP_VLM_CATALOG_ID}" "gpu_plan=${OP_GPU_PLAN}" "profile=${GPU_PROFILE_FLAG}" "remote=${remote}" "crop_size=$(crop_size_setting)")
+    resolve_encoder_request
+    local -a plan_args=("force=${OP_FORCE}" "vlm_id=${OP_VLM_CATALOG_ID}" "gpu_plan=${OP_GPU_PLAN}" "profile=${GPU_PROFILE_FLAG}" "remote=${remote}" "crop_size=$(crop_size_setting)" "encoder=${ENC_REQUEST}" "active=${ENC_ACTIVE}")
     if ! plan="$(recommend_plan "$gpus" "$tiers_arg" "${plan_args[@]}")"; then
         print_gpu_plan "$plan"
         die "GPU plan refused: $(plan_get "$plan" refuse)" "$EXIT_GPU"
+    fi
+    if [[ "$(plan_get "$plan" ENCODER_SETS)" == ask ]]; then
+        require_mobileclip_consent "$plan"
+        ENC_REQUEST=mobileclip; ENC_ACTIVE=mobileclip
+        plan_args+=("encoder=mobileclip" "active=mobileclip")
+        plan="$(recommend_plan "$gpus" "$tiers_arg" "${plan_args[@]}")" || die "GPU plan refused: $(plan_get "$plan" refuse)" "$EXIT_GPU"
     fi
     print_gpu_plan "$plan"
     local busy line
@@ -3131,6 +3288,24 @@ do_install() {
         fi
     done
     [[ -n "${OP_FACES_ENABLED:-}" ]] && env_set OP_FACES_ENABLED "$OP_FACES_ENABLED"; OP_FACES_ENABLED="$(read_env_var "$ENV_FILE" OP_FACES_ENABLED || true)"; export OP_FACES_ENABLED
+    # The library encoder: written (a re-run keeps it), and the engine sets this install builds are the earlier
+    # ones plus the asked-for ones (an encoder built once stays exported and loaded).
+    local prev_sets prev_encoder
+    prev_sets="$(state_get encoders || true)"
+    prev_encoder="$ENC_CURRENT"
+    if (( existing )); then
+        [[ -n "$prev_sets" ]] || prev_sets=pe
+        [[ -n "$prev_encoder" ]] || prev_encoder=pe
+    fi
+    OP_CORE_ENCODER="$(plan_get "$plan" ENCODER)"
+    env_set OP_CORE_ENCODER "$OP_CORE_ENCODER"
+    ENCODER_SETS_INSTALLED="$(encoder_sets_union "$prev_sets" "$(plan_get "$plan" ENCODER_SETS)")"
+    MODEL_SETUP_BOTH_ENCODERS=0
+    [[ "$ENCODER_SETS_INSTALLED" == both ]] && MODEL_SETUP_BOTH_ENCODERS=1
+    export OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS
+    if [[ -n "$prev_encoder" && "$prev_encoder" != "$OP_CORE_ENCODER" ]]; then
+        log_warn "the library encoder changes from ${prev_encoder} to ${OP_CORE_ENCODER}: each library needs a re-embed (POST /curation/projects/{project}/library/encoder/re_embed), not a re-ingest. The ${prev_encoder} models stay exported and loaded, so the old vectors can still be read until the re-embed is done"
+    fi
     env_set OP_GPU_LABELS "$(printf '%s\n' "$raw_gpus" | gpu_labels)"; env_set OP_REQUIRED_MODELS "$(model_setup_required_models "$SELECTED_TIERS")"
     GPU_PROFILE="$(read_env_var "$ENV_FILE" GPU_PROFILE)"
     GPU_PLAN_SUMMARY="triton=$(read_env_var "$ENV_FILE" TRITON_GPU_ID),segmenter=$(read_env_var "$ENV_FILE" SEGMENTER_GPU_ID),vlm=$(read_env_var "$ENV_FILE" VLM_GPU_ID),trainer=$(read_env_var "$ENV_FILE" OP_TRAIN_GPU_ORDER),profile=${GPU_PROFILE}"

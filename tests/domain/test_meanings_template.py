@@ -1,15 +1,19 @@
 """The shipped set of meanings (``examples/meanings/default.json``).
 
-Source of the numbers of the event kinds and of mountains: run R8's per-word thresholds, one file per encoder
-(``artifacts_local/research/R8/arm_a_pe_core_l14_336.json`` and ``arm_a_mobileclip2_s2.json``, key
-``thresholds``) and its vocabulary (``scripts/research/title_model/scene_vocabulary.json``, ``words[].phrases``).
+Source of the numbers of the event kinds and of mountains: run R8's per-word thresholds for PE
+(``artifacts_local/research/R8/arm_a_pe_core_l14_336.json``, key ``thresholds``) and, for MobileCLIP2-S2 version 2,
+the lane P5 measurement M1 through the product API ``/embed/*`` of a stack with ``OP_CORE_ENCODER=mobileclip``
+(``artifacts_local/research/P5/arm_b_mobileclip2_s2_bench.json``, 26 Nov 2026; version 1's R8 numbers are retired),
+both over R8's vocabulary (``scripts/research/title_model/scene_vocabulary.json``, ``words[].phrases``).
 The pairs below are copied from those files; the build never reads them. Run R9 was not run: a meaning
 whose name is not a word of that vocabulary has no number of its own and is judged by the encoder's phrase
-floor. A group-mode meaning's group number is R8's number as well: it was not measured for groups.
+floor. A group-mode meaning's group number is the word's number as well: it was not measured for groups.
 
 The PE numbers of snow, sunset, forest, water and pets are not R8's: they were measured on the meaning's
 whole phrase set as the product applies it (``scripts/bench/library_eval_meaning_threshold.py``, reports in
-``artifacts_local/research/meanings_2026-11-26/``); their MobileCLIP numbers (snow, sunset, forest) are R8's.
+``artifacts_local/research/meanings_2026-11-26/``). A one-phrase word number lets false matches in for a meaning
+that applies the best of several phrases, so those five have no MobileCLIP number until the same tool has measured
+them on a MobileCLIP library: they use its phrase floor.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS
 from src.services.library.meanings import document, template
 
 
-PE, MOBILE = 'pe_core_l14_336@1', 'mobileclip2_s2@1'
+PE, MOBILE = 'pe_core_l14_336@1', 'mobileclip2_s2@2'
 
 NAMES = {
     'event_kind': [
@@ -34,29 +38,29 @@ NAMES = {
     'setting': ['city', 'nature', 'indoor', 'pets'],
 }  # fmt: skip
 
-# name -> (R8 word, R8 phrase, PE number, MobileCLIP number)
+# name -> (R8 word, R8 phrase, PE number, MobileCLIP v2 number); a MobileCLIP number of None: not shipped
 MEASURED = {
-    'snow': ('snow', 'a photo of a snowy landscape', 0.14, 0.1585278958082199),
-    'sunset': ('sunset', 'a photo of a sunset over the horizon', 0.20, 0.19032210111618042),
-    'forest': ('forest', 'a photo of a forest with tall trees', 0.20, 0.18608064949512482),
-    'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24816271662712097),
+    'snow': ('snow', 'a photo of a snowy landscape', 0.14, None),
+    'sunset': ('sunset', 'a photo of a sunset over the horizon', 0.20, None),
+    'forest': ('forest', 'a photo of a forest with tall trees', 0.20, None),
+    'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24775052070617676),
     'hiking': (
-        'hiking', 'a photo of people hiking on a trail', 0.20213092863559723, 0.2415863424539566,
+        'hiking', 'a photo of people hiking on a trail', 0.20213092863559723, 0.2416216880083084,
     ),
-    'camping': ('camping', 'a photo of a camping tent', 0.14475689828395844, 0.23038235306739807),
-    'cycling': ('cycling', 'a photo of people cycling', 0.1698397994041443, 0.2145383656024933),
+    'camping': ('camping', 'a photo of a camping tent', 0.14475689828395844, 0.23012369871139526),
+    'cycling': ('cycling', 'a photo of people cycling', 0.1698397994041443, 0.21423077583312988),
     'concert': (
-        'concert', 'a photo of a live concert on a stage', 0.16023114323616028, 0.23585215210914612,
+        'concert', 'a photo of a live concert on a stage', 0.16023114323616028,
+        0.23546911776065826,
     ),
-    'wedding': ('wedding', 'a photo of a wedding', 0.20116311311721802, 0.2610306739807129),
+    'wedding': ('wedding', 'a photo of a wedding', 0.20116311311721802, 0.2612541913986206),
     'birthday': (
         'birthday', 'a photo of a birthday cake with candles', 0.1954215168952942,
-        0.2689524292945862,
+        0.26871615648269653,
     ),
 }  # fmt: skip
 
-
-# measured on the whole phrase set, PE only (MobileCLIP uses the phrase floor)
+# measured on the whole phrase set as the product applies it, PE only (MobileCLIP uses the phrase floor)
 PE_ONLY_MEASURED = {'water': 0.20, 'pets': 0.185}
 
 SNOW_PHRASES = [
@@ -97,8 +101,10 @@ def test_no_phrase_is_longer_than_the_limit_and_each_meaning_has_two_to_five(bod
 def test_a_meaning_named_like_an_r8_word_has_r8s_number_for_each_encoder(body, name: str) -> None:
     _word, phrase, pe, mobile = MEASURED[name]
     entry = _by_name(body)[name]
-    assert set(entry.thresholds) == {PE, MOBILE}
+    assert set(entry.thresholds) == ({PE, MOBILE} if mobile is not None else {PE})
     for key, number in ((PE, pe), (MOBILE, mobile)):
+        if number is None:
+            continue
         got = entry.thresholds[key]
         assert got.photo == number
         # not measured for groups: the group number of a group-mode meaning is the photo number
@@ -162,13 +168,16 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
 ) -> None:
     for model in (PE, MOBILE):
         limits = document.limits_for(body, model)
-        city, snow = limits['city'], limits['snow']
+        city, mountains, snow = limits['city'], limits['mountains'], limits['snow']
         assert city is not None
+        assert mountains is not None
         assert snow is not None
         assert city.source == 'phrase_floor'
         assert city.photo == phrase_floor(model)
-        assert snow.source == 'measured'
-        assert document.n_not_measured(body, model) == (16 if model == PE else 23)
+        assert mountains.source == 'measured'
+        # snow was measured as applied for PE only: MobileCLIP judges it by the phrase floor until it is
+        assert snow.source == ('measured' if model == PE else 'phrase_floor')
+        assert document.n_not_measured(body, model) == (16 if model == PE else 26)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:
