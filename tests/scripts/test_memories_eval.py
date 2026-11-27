@@ -632,13 +632,21 @@ def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
 
 
 def _ratings(
-    path: Path, n: int, selection: int = 4, period: int = 2, source: str = 'template'
+    path: Path,
+    n: int,
+    selection: int = 4,
+    period: int = 2,
+    source: str = 'template',
+    rediscover: int = 3,
+    calendar: int = 2,
+    calendar_kind: str = 'calendar',
 ) -> Path:
+    kinds = ['period'] * period + ['rediscover'] * rediscover + [calendar_kind] * calendar
     with path.open('w', newline='') as h:
         w = csv.writer(h)
         w.writerow(['memory_id', 'kind', 'title_source', 'title', 'photos', *mem.CRITERIA])
         for i in range(n):
-            kind = 'period' if i < period else 'trip'
+            kind = kinds[i] if i < len(kinds) else 'trip'
             w.writerow([f'm{i}', kind, source, f'T{i}', 10, selection, 4, 4, 4])
     return path
 
@@ -659,11 +667,39 @@ def test_the_rating_sheet_carries_the_served_title_source_of_each_memory(tmp_pat
     assert [row[c] for c in mem.CRITERIA] == [''] * len(mem.CRITERIA)
 
 
+def test_the_rating_sheet_carries_stage_the_reason_shown_today_and_photos_added(
+    tmp_path: Path,
+) -> None:
+    card: dict[str, Any] = {
+        'stage': 'draft',
+        'surfaced': {'label': 'Years ago', 'value': '5'},
+    }
+    assert mem.surfaced_reason(card['surfaced']) == 'Years ago: 5'
+    assert mem.surfaced_reason(None) == ''
+    sheet = tmp_path / 'sheet.csv'
+    mem.write_rating_sheet(
+        sheet,
+        [
+            {
+                'memory_id': 'm1', 'kind': 'trip', 'title_source': 'template', 'title': 'T',
+                'stage': 'draft', 'surfaced_reason': 'Years ago: 5', 'n_added': 2, 'photos': ['a'],
+            }
+        ],
+    )  # fmt: skip
+    (row,) = csv.DictReader(sheet.open(newline=''))
+    assert (row['stage'], row['surfaced_reason'], row['n_added']) == ('draft', 'Years ago: 5', '2')
+
+
+def test_a_memory_card_without_the_new_fields_still_makes_a_sheet_row() -> None:
+    (m,) = mem.memories_with_photos(Library({'m1': ['f1']}, {}))
+    assert (m['stage'], m['surfaced_reason'], m['n_added']) == ('ready', '', 0)
+
+
 @pytest.mark.parametrize('source', sorted(mem.TITLE_SOURCES_ALLOWED))
 def test_every_allowed_title_source_passes_the_count(tmp_path: Path, source: str) -> None:
-    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 20, source=source))
+    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 30, source=source))
     assert code == 0
-    assert result['title_sources'] == {source: 20}
+    assert result['title_sources'] == {source: 30}
     assert result['titles_outside_allowed'] == 0
 
 
@@ -671,17 +707,35 @@ def test_every_allowed_title_source_passes_the_count(tmp_path: Path, source: str
 def test_a_title_from_outside_the_allowed_sources_fails_the_count(
     tmp_path: Path, source: str
 ) -> None:
-    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 20, source=source))
+    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 30, source=source))
     assert code == 1
     assert result['verdict'] == 'fail'
-    assert result['titles_outside_allowed'] == 20
+    assert result['titles_outside_allowed'] == 30
 
 
 def test_the_rating_bar_needs_mean_floor_sample_and_period_memories(tmp_path: Path) -> None:
-    assert mem.score_ratings(_ratings(tmp_path / 'a.csv', 20))[1] == 0
-    assert mem.score_ratings(_ratings(tmp_path / 'b.csv', 19))[1] == 3
-    assert mem.score_ratings(_ratings(tmp_path / 'c.csv', 20, period=1))[1] == 3
-    assert mem.score_ratings(_ratings(tmp_path / 'd.csv', 20, selection=2))[1] == 1
+    assert mem.score_ratings(_ratings(tmp_path / 'a.csv', 30))[1] == 0
+    assert mem.score_ratings(_ratings(tmp_path / 'b.csv', 29))[1] == 3
+    assert mem.score_ratings(_ratings(tmp_path / 'c.csv', 30, period=1))[1] == 3
+    assert mem.score_ratings(_ratings(tmp_path / 'd.csv', 30, selection=2))[1] == 1
+    assert mem.score_ratings(_ratings(tmp_path / 'e.csv', 30, rediscover=2))[1] == 3
+    assert mem.score_ratings(_ratings(tmp_path / 'f.csv', 30, calendar=1))[1] == 3
+
+
+def test_a_tradition_counts_with_a_calendar_memory_for_the_calendar_minimum(tmp_path: Path) -> None:
+    result, code = mem.score_ratings(_ratings(tmp_path / 'a.csv', 30, calendar_kind='tradition'))
+    assert code == 0
+    assert result['calendar_or_tradition_memories'] == 2
+    assert result['rediscover_memories'] == 3
+
+
+def test_compare_prints_both_means(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    now = _ratings(tmp_path / 'now.csv', 30)
+    earlier = _ratings(tmp_path / 'earlier.csv', 20, selection=3)
+    assert mem.main(['--ratings', str(now), '--compare', str(earlier)]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed['mean'] == pytest.approx(4.0)
+    assert printed['earlier_mean'] == pytest.approx(3.75)
 
 
 # ------------------------------------------------------------------ framing

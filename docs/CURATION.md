@@ -972,6 +972,28 @@ another utility photo, is below the culling profile's blur limit, is not the top
 `block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
 today removes the photo from today's strip.
 
+## Checking memories and calendar albums
+
+`scripts/bench/library_eval_memories_life.py` checks the chapter 8 rows on public photos only, through the
+product's own routes, for one image encoder at a time. It builds on the memories test library of
+`scripts/bench/library_eval_memories.py` (copies of public photos with capture times, utility photos, a
+`calendar.ics`) and adds what late photos, named people, repeating entries and photos added by hand need.
+
+```bash
+.venv/bin/python -I scripts/bench/library_eval_memories_life.py --prepare --work <dir> \
+  --commons <commons_faces> --utility <utility_photos> --fill <coco val2017> --fill-annotations <instances.json>
+.venv/bin/python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
+  --ingest-root <path of the work folder as the API sees it> --row all
+```
+
+`--bars` prints every bar before anything is scored. The rows are `albums` (an album of an entry holds the entry's
+eligible photos and nothing foreign; `--window plain` scores the same albums against the entry's own window),
+`late` (photos that arrive after the albums and the memories were made), `named` (a person named in an entry's
+title), `twins`, `rediscover` and `leaks`. Run one project per encoder; a row that needs a route the build does
+not serve yet stops with exit 8 and names it, a sample below its minimum exits 3 and a missed bar exits 1.
+`--ratings <sheet>` counts the owner's rating of 30 memories and `--compare <earlier sheet>` prints the earlier mean
+beside it.
+
 ## Memories from your words
 
 `POST {L}/memories/from_prompt` (`prompt`, up to 500 characters, and `length`: `short`, `standard` or `long`) starts
