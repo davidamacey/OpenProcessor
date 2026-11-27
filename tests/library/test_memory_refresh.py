@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
+import uuid
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,8 @@ import pytest
 from _exclusion_worlds import _sql, add_june_photo
 from _memories_world import JUNE, NOW, bound, meanings_off, small_profile
 
+from src.config.job_kinds import library_memories as library_memories_kinds
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory
 from src.schemas.curation.library_create import (
@@ -21,7 +24,7 @@ from src.schemas.curation.library_create import (
     MemoryPatch,
     MemoryPhotosRemoveRequest,
 )
-from src.services.library.memories import builder, detail, edits
+from src.services.library.memories import builder, detail, edits, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
 
 
@@ -140,6 +143,170 @@ def test_a_saved_draft_becomes_ready_once_its_quiet_days_have_passed(
         _stored(recent, 'saved', stage='draft', built_at=BUILT), recent, DAY + dt.timedelta(days=9)
     )
     assert calls.ready == [1]
+
+
+# --- the route and the job, offline --------------------------------------------------------------
+
+PROJECT = uuid.UUID(int=7)
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def _route(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    row: Any,
+    enabled: bool = True,
+    candidate: bool = True,
+) -> list[dict[str, Any]]:
+    started: list[dict[str, Any]] = []
+
+    async def memory_row(*_a: Any) -> Any:
+        return row
+
+    async def on(*_a: Any) -> bool:
+        return enabled
+
+    async def has(_project: Any, _producer: Any, subject: str, _now: Any) -> bool:
+        started.append({'checked': subject})
+        return candidate
+
+    async def start_job(_session: Any, kind: str, project: Any, **fields: Any) -> Any:
+        started.append({'kind': kind, 'project': project, **fields})
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=9)))
+
+    monkeypatch.setattr(refresh, 'project_tx', lambda *_a: _Tx())
+    monkeypatch.setattr(refresh.views, 'memory_row', memory_row)
+    monkeypatch.setattr(refresh, 'memories_enabled', on)
+    monkeypatch.setattr(refresh.builder, 'has_candidate', has)
+    monkeypatch.setattr(refresh, 'start_job', start_job)
+    return started
+
+
+def _memory(kind: str = 'trip', subject: str | None = 'trip:7') -> Any:
+    reasons = {} if subject is None else {'subject': subject}
+    return SimpleNamespace(kind=kind, reasons=reasons)
+
+
+def _start(memory_id: str | None = None) -> str:
+    return asyncio.run(
+        refresh.start(None, PROJECT, memory_id or str(uuid.uuid4()))  # type: ignore[arg-type]
+    )
+
+
+def test_the_refresh_queues_one_job_for_the_memory_by_its_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = _route(monkeypatch, row=_memory())
+    assert _start() == str(uuid.UUID(int=9))
+    assert started[-1]['kind'] == 'library_memory_refresh'
+    assert started[-1]['params'] == {'kind': 'trip', 'subject': 'trip:7'}
+
+
+@pytest.mark.parametrize('given', ['not-an-id', None])
+def test_an_unknown_memory_is_404(monkeypatch: pytest.MonkeyPatch, given: str | None) -> None:
+    _route(monkeypatch, row=None)
+    with pytest.raises(RequestRejectedError) as refused:
+        _start(given)
+    assert refused.value.status_code == 404
+
+
+def test_a_refresh_while_memories_are_off_is_409(monkeypatch: pytest.MonkeyPatch) -> None:
+    _route(monkeypatch, row=_memory(), enabled=False)
+    with pytest.raises(RequestRejectedError) as refused:
+        _start()
+    assert (refused.value.status_code, refused.value.detail['error']) == (409, 'memories_disabled')
+
+
+@pytest.mark.parametrize(
+    ('row', 'candidate'),
+    [
+        (_memory(), False),  # its candidate no longer exists
+        (_memory('prompt', 'prompt:job-1'), True),  # made from words: no producer
+        (_memory(subject=None), True),
+    ],
+)
+def test_a_memory_no_candidate_makes_any_more_is_409_with_a_sentence(
+    monkeypatch: pytest.MonkeyPatch, row: Any, candidate: bool
+) -> None:
+    started = _route(monkeypatch, row=row, candidate=candidate)
+    with pytest.raises(RequestRejectedError) as refused:
+        _start()
+    assert (refused.value.status_code, refused.value.detail['error']) == (
+        409,
+        'invalid_transition',
+    )
+    assert 'nothing to refresh' in refused.value.detail['message']
+    assert not [s for s in started if 'kind' in s]
+
+
+def test_a_refresh_while_a_build_runs_is_409_job_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    _route(monkeypatch, row=_memory())
+
+    async def busy(*_a: Any, **_k: Any) -> None:
+        raise RequestRejectedError(409, {'error': 'job_busy'})
+
+    monkeypatch.setattr(refresh, 'start_job', busy)
+    with pytest.raises(RequestRejectedError) as refused:
+        _start()
+    assert refused.value.detail['error'] == 'job_busy'
+
+
+def test_the_refresh_job_shares_the_exclusive_group_of_the_build() -> None:
+    kinds = {k.name: k for k in library_memories_kinds.KINDS}
+    assert (
+        kinds['library_memory_refresh'].exclusive_group
+        == kinds['library_memories_build'].exclusive_group
+    )
+    assert kinds['library_memory_refresh'].exclusive_group is not None
+
+
+def test_the_job_rebuilds_the_one_memory_and_reports_a_candidate_that_went_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextlib.asynccontextmanager
+    async def bound(_ctx: Any) -> Any:
+        yield PROJECT
+
+    class Session:
+        async def __aenter__(self) -> Session:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    asked: list[tuple[str, str]] = []
+    found = {'done': True}
+
+    async def one(_project: Any, kind: str, _producer: Any, subject: str, **_k: Any) -> bool:
+        asked.append((kind, subject))
+        return found['done']
+
+    async def on(*_a: Any) -> bool:
+        return True
+
+    async def none() -> None:
+        return None
+
+    monkeypatch.setattr(refresh, 'bound_job_project', bound)
+    monkeypatch.setattr(refresh, 'async_session_factory', lambda: Session)
+    monkeypatch.setattr(refresh, 'memories_enabled', on)
+    monkeypatch.setattr(refresh.builder, 'refresh_one', one)
+    monkeypatch.setattr(refresh.document, 'load_set', none)
+    ctx = SimpleNamespace(params={'kind': 'trip', 'subject': 'trip:7'})
+    assert asyncio.run(refresh.run_refresh_job(ctx)) == {'refreshed': 1, 'skipped': None}  # type: ignore[arg-type]
+    found['done'] = False
+    assert asyncio.run(refresh.run_refresh_job(ctx)) == {  # type: ignore[arg-type]
+        'refreshed': 0,
+        'skipped': 'candidate_gone',
+    }
+    assert asked == [('trip', 'trip:7')] * 2
 
 
 # --- database tier (pending the wave run) ----------------------------------------------------------
@@ -317,3 +484,61 @@ async def test_a_photo_the_person_took_out_is_not_counted_as_new(world: dict[str
         )
         await _build(world, NOW + dt.timedelta(days=1))
     assert _n_new(world) == 0
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_rules')
+async def test_a_refresh_takes_the_late_photos_and_keeps_the_persons_title_removal_and_state(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        await _build(world)
+        memory = await _only(world)
+        gone = memory.chapters[0].photos[-1].image_id
+        await _save(world, 'Our June')
+        await edits.remove_photos(
+            world['project'], memory.memory_id, MemoryPhotosRemoveRequest(image_ids=[gone])
+        )
+        late = await _late_photo(world, 5)
+        await _build(world, NOW + dt.timedelta(days=1))
+        assert _n_new(world) == 1
+        done = await builder.refresh_one(
+            world['project'], 'trip', OLD, 'trip:1', loaded=None, now=NOW + dt.timedelta(days=2)
+        )
+        after = await _only(world)
+    assert done is True
+    assert (after.title, after.state) == ('Our June', 'saved')
+    photos = {p.image_id for c in after.chapters for p in c.photos}
+    assert gone not in photos
+    assert world['ids'][late] in photos
+    assert (after.n_new_photos, _n_new(world)) == (0, 0)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_rules')
+async def test_a_refresh_of_a_memory_whose_candidate_is_gone_is_409_and_one_during_a_build_is_409(
+    world: dict[str, Any],
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.services.library.memories import job
+
+    async with bound(world):
+        await _build(world)
+        memory = await _only(world)
+        gone = await builder.refresh_one(
+            world['project'],
+            'trip',
+            trip(dt.date(2018, 1, 1), dt.date(2018, 1, 2), 'event'),
+            'x',
+            loaded=None,
+            now=NOW,
+        )
+        assert gone is False
+        async with async_session_factory()() as session:
+            await job.start_build(session, world['project'], None)  # a build is queued
+        with pytest.raises(RequestRejectedError) as busy:
+            async with async_session_factory()() as session:
+                await refresh.start(session, world['project'], memory.memory_id)
+    assert busy.value.status_code == 409

@@ -1,6 +1,7 @@
 """A person's edits of a memory survive a rebuild (database tier, pending the wave run).
 
-A title, a save and a removed photo are claims over the generator's base: the rebuild keeps the entity,
+A title, a save and a removed photo are claims over the generator's base: the rebuild (a refresh, for a
+saved memory) keeps the entity,
 rewrites its photos from the library as it is now, and never puts a removed photo back, not even as the
 cover. Each edit is one library operation the library's undo takes back.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _memories_world import bound, build, meanings_off, small_profile
+from _memories_world import NOW, bound, build, meanings_off, producer_of, small_profile
 
 from src.db.session import async_session_factory
 from src.schemas.curation.library_create import (
@@ -20,7 +21,7 @@ from src.schemas.curation.library_create import (
     MemoryPhotosRemoveRequest,
 )
 from src.services.library import operations
-from src.services.library.memories import detail, edits
+from src.services.library.memories import builder, detail, edits
 from src.services.record.human import RevisionConflictError
 
 
@@ -66,7 +67,16 @@ async def test_a_title_a_save_and_a_removed_photo_survive_a_rebuild(world: dict[
         )
 
         again = await build(world, 'on_this_day')
-        assert (again.created, again.rebuilt) == (0, 1)
+        assert (again.created, again.rebuilt) == (0, 0)  # the memory is saved: the build leaves it
+        refreshed = await builder.refresh_one(
+            world['project'],
+            'on_this_day',
+            producer_of('on_this_day'),
+            f'on_this_day:{NOW.date().isoformat()}',
+            loaded=None,
+            now=NOW,
+        )
+        assert refreshed is True
         after = await _only_memory(world)
 
     assert after.memory_id == memory.memory_id

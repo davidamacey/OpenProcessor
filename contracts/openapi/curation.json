@@ -86155,6 +86155,59 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/refresh": {
+      "post": {
+        "description": "Queue the refresh of one memory: it takes the photos that arrived since it was built, and keeps the\nperson's title, note, removed and added photos and state. 404 for an unknown memory; 409 `job_busy`\nwhile a build runs; 409 `invalid_transition` when no candidate makes the memory any more.",
+        "operationId": "refresh_memory_curation_projects__project__library_memories__memory_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Memory",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories/{memory_id}/renders": {
       "post": {
         "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicence asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",

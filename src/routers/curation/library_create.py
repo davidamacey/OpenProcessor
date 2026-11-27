@@ -107,6 +107,22 @@ async def finish_memory_now(session: DbSessionDep, memory_id: str) -> Memory:
 
 
 @router.post(
+    '/library/memories/{memory_id}/refresh',
+    response_model=JobRefWire,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def refresh_memory(session: DbSessionDep, memory_id: str) -> JobRefWire:
+    """Queue the refresh of one memory: it takes the photos that arrived since it was built, and keeps the
+    person's title, note, removed and added photos and state. 404 for an unknown memory; 409 `job_busy`
+    while a build runs; 409 `invalid_transition` when no candidate makes the memory any more."""
+    job_id = await refresh.start(session, current_project_id(), memory_id)
+    return JobRefWire(
+        kind=refresh.JOB_KIND, kind_label=refresh.JOB_LABEL, id=job_id, label=refresh.JOB_LABEL
+    )
+
+
+@router.post(
     '/library/memories/{memory_id}/photos/remove',
     response_model=Memory,
     tags=[TAG],

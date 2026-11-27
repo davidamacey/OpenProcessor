@@ -2,7 +2,8 @@
 asked-for build of "on this day", trip, event, person and period memories, the day's featured photos and a
 memory made from a person's words. A build slice per memory kind commits whole memories, so a killed or
 paused job resumes where it was; two builds never overlap, while any number of memories from words may run
-(each is its own job and its own memory)."""
+(each is its own job and its own memory). A refresh of one saved memory shares the build's exclusive group, so
+it never runs beside a build."""
 
 from __future__ import annotations
 
@@ -18,6 +19,17 @@ KINDS: tuple[JobKind, ...] = (
         project_scope='project',
         soft_limit_s=2 * 60 * 60,
         hard_limit_s=2 * 60 * 60 + 300,
+        max_queue_wait_s=3600,
+        exclusive_group='library_memories',
+        auto_resume=True,
+    ),
+    JobKind(
+        name='library_memory_refresh',
+        task_name='op.library_memory_refresh.run',
+        queue=TaskQueues.LIBRARY,
+        project_scope='project',
+        soft_limit_s=20 * 60,
+        hard_limit_s=20 * 60 + 300,
         max_queue_wait_s=3600,
         exclusive_group='library_memories',
         auto_resume=True,
