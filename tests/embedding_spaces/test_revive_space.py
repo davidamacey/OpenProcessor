@@ -127,3 +127,20 @@ async def test_the_loser_of_two_revivers_is_refused(monkeypatch: pytest.MonkeyPa
         await _revive(world)
     assert err.value.code == 'embedding_space_state'
     assert world.moves == [Status.PENDING]
+
+
+@pytest.mark.asyncio
+async def test_a_revive_never_opens_the_vector_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The revive runs in the API process, which holds no ``op_vector`` password."""
+    from src.services.embedding_spaces import ddl
+    from src.services.vector_index import build
+
+    def refuse(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('the API process must not open the op_vector role')
+
+    monkeypatch.setattr(ddl, 'new_vector_async_engine', refuse)
+    monkeypatch.setattr(build, 'new_vector_async_engine', refuse)
+    world = _Repo(
+        monkeypatch, space(Target.FRAME, KEY_CLIP, role=Role.OPTIONAL, status=Status.RETIRED)
+    )
+    assert (await _revive(world)).status is Status.PENDING
