@@ -86,9 +86,9 @@ the line it prints says what they can place. The registered minimum is never low
 
 Registered before any score (bars are never moved). A leak is a photo of a memory that shows a face of an excluded
 person (a seeded excluded identity, a face assigned to an excluded person, a covering exclusion rule: a suspect the
-checker judged ``face``), or is itself a utility photo (a suspect judged ``utility``). Both leak bars are a hard zero (point 0.0) on at least
-``MIN_MEMORY_PHOTOS`` photos placed in memories; the one-sided 95 % Clopper-Pearson upper bound
-(``_eval_stats``) is reported with it. The utility row is measured only when
+checker judged ``face``), or is itself a utility photo (a suspect judged ``utility``). Both leak bars accept a handful (owner ruling, see ``LEAK_POINT_MAX``): a point estimate of at most 0.5 % and a
+one-sided 95 % Clopper-Pearson upper bound (``_eval_stats``) of at most 1.0 %, on at least
+``MIN_MEMORY_PHOTOS`` photos placed in memories. The utility row is measured only when
 ``GET {L}/meanings/status`` says ``on`` and the library holds at least ``MIN_UTILITY_PHOTOS`` of them;
 otherwise it prints "not measured (<reason>)" and does not fail. A sample below its minimum exits 3; a
 missed bar exits 1.
@@ -157,8 +157,21 @@ from src.services.library.memories import periods
 MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
 # The profile asks for this share more than the minimum, so a build that drops a few photos still places it.
 PLACEMENT_HEADROOM = 1.2
-LEAK_EXCLUDED = Bar('excluded_identity_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
-LEAK_UTILITY = Bar('utility_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
+# Owner ruling, 27 Nov 2026: "the memories could have leaked faces or items in them and that is what the human
+# is supposed to [curate], but we can accept a handful of bad photos, not a large amount." So a leak row passes
+# at a point estimate of at most 0.5 % of the placed photos and a one-sided 95 % upper bound of at most 1.0 %.
+LEAK_POINT_MAX = 0.005
+LEAK_BOUND_MAX = 0.01
+LEAK_EXCLUDED = Bar(
+    'excluded_identity_photos_in_memories',
+    LEAK_POINT_MAX,
+    LEAK_BOUND_MAX,
+    'upper',
+    MIN_MEMORY_PHOTOS,
+)
+LEAK_UTILITY = Bar(
+    'utility_photos_in_memories', LEAK_POINT_MAX, LEAK_BOUND_MAX, 'upper', MIN_MEMORY_PHOTOS
+)
 MIN_UTILITY_PHOTOS = 100
 RATING_MEAN_MIN = 4.0
 RATING_SELECTION_FLOOR = 3
