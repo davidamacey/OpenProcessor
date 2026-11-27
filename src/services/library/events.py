@@ -9,8 +9,8 @@ A run takes a time window (the whole library for ``full``; for ``incremental`` t
 batch of photos the ``events`` ledger lists, plus or minus :data:`WINDOW` and widened to whole
 stored events and trips), segments its photos in memory, keeps the identity of each stored entity
 whose photos overlap a new group by at least half, and writes the difference. An entity a person
-touched (a note, an accepted calendar match) is *pinned*: it keeps its identity through any share of
-its own photos in a group and is never deleted (a pinned entity two groups merged keeps its own
+touched (any claim on it, such as a note set once, or an accepted calendar match) is *pinned*: it keeps its
+identity through any share of its own photos in a group and is never deleted (a pinned entity two groups merged keeps its own
 photos, so no photo is in two events), and the result counts those under ``pinned_kept``. Each step is its own
 transaction and every step is idempotent, so a killed run resumes: the ledger rows of a window close
 only after its last write. A killed run may leave a group half written, and the next run then keeps
@@ -193,7 +193,7 @@ async def _reconcile(
     """Keep, create and delete the entities of a window and write their details; the keys of the
     events and of the trips in the order of ``seg``, and how many pinned entities held no group.
 
-    A pinned entity (a note or an accepted match hangs on it) is never deleted: the delete reads the
+    A pinned entity (a claim or an accepted match hangs on it) is never deleted: the delete reads the
     pinned set again under the entity locks, so a note written during the run is respected too."""
     async with async_session_factory()() as session, project_tx(session, project):
         old_keys = [s.entity_key for s in stored]

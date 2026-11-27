@@ -4,6 +4,7 @@ never deletes one."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 
 import pytest
@@ -12,7 +13,7 @@ from library.test_calendar_events_db import Calendar, timed
 from library.test_events_incremental import DAY1, DAY3, _build, _burst, _events
 
 from src.db.repos import library_events as repo
-from src.services.library import events
+from src.services.library import events, notes
 
 
 pytestmark = pytest.mark.db
@@ -193,12 +194,32 @@ def test_a_noted_event_none_of_whose_photos_is_in_the_window_keeps_its_edges(
     assert len(w.sql('SELECT 1 FROM entity_edges WHERE entity_key = %s', noted)) == 12
 
 
-def test_an_event_whose_note_was_cleared_is_treated_as_any_other(w: PeopleWorld) -> None:
+def _person_note(w: PeopleWorld, event: int, note: str | None) -> None:
+    """The note set or cleared through the person's path (``notes.set_note``), so it writes its claim."""
+    ((wire_id, revision),) = w.sql(
+        'SELECT e.entity_id, s.revision FROM entities e JOIN entity_state s USING (entity_key) '
+        'WHERE e.entity_key = %s',
+        event,
+    )
+    with w.bound():
+        asyncio.run(notes.set_note(w.project, 'event', str(wire_id), note, revision))
+
+
+def test_an_event_whose_note_was_cleared_keeps_its_claims_and_so_its_identity(
+    w: PeopleWorld,
+) -> None:
+    """The claims stay (the log is append-only), so the delete of a re-keyed event would be refused by
+    ``claims_append_only`` and fail every run: any claim row, live or withdrawn, pins the event."""
     _burst(w, 1, 20, DAY1)
     _build(w)
     [(event, _count)] = _events(w).items()
-    w.sql('UPDATE entity_state SET note = %s WHERE entity_key = %s', 'x', event)
-    w.sql('UPDATE entity_state SET note = NULL WHERE entity_key = %s', event)
+    _person_note(w, event, 'x')
+    _person_note(w, event, None)
+    assert w.sql('SELECT note FROM entity_state WHERE entity_key = %s', event) == [(None,)]
+    assert w.run(lambda s: repo.pinned_among(s, [event])) == {event}
     late = _burst(w, 200, 21, DAY1 + dt.timedelta(minutes=20))
-    _build(w, _window(DAY1), extra=tuple(late))
-    assert event not in _events(w)
+    counts = _build(w, _window(DAY1), extra=tuple(late))
+    assert event in _events(w)
+    assert counts['pinned_kept'] == 0
+    assert _held(w, event) >= set(late)
+    _no_photo_in_two_events_or_trips(w)
