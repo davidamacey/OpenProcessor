@@ -11,7 +11,9 @@ pooled connection.
 
 A request that cannot get a connection in time, or waits on a lock past the role's ``lock_timeout``,
 is told to retry (503 ``database_busy`` with ``Retry-After``); a request that cannot reach the database at all gets 503
-``database_unavailable``. Neither is a 500, and neither is retried in-process.
+``database_unavailable``. Neither is a 500, and neither is retried in-process. A request that needs a role
+whose password file this service does not hold gets 503 ``database_role_unavailable`` naming the variable
+(an operator fixes the deployment; a retry does not help, so there is no ``Retry-After``).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger, get_request_id
 from src.db.session import async_session_factory
 
@@ -94,7 +97,26 @@ async def database_unavailable_response(request: Request, exc: OperationalError)
     )
 
 
+async def database_role_unavailable_response(
+    request: Request, exc: DatabaseConfigError
+) -> JSONResponse:
+    """A database role's setting or password file cannot be used by this process: 503 with the
+    variable's name (never the file path), not a bare 500."""
+    req_id = get_request_id()
+    logger.error('database_role_unavailable', path=request.url.path, error=str(exc))
+    return JSONResponse(
+        status_code=503,
+        content={
+            'detail': f'A database role this request needs is not available here ({exc.name})',
+            'code': 'database_role_unavailable',
+            'request_id': req_id,
+        },
+        headers={'X-Request-ID': req_id},
+    )
+
+
 def install_database_error_handlers(application: FastAPI) -> None:
+    application.exception_handler(DatabaseConfigError)(database_role_unavailable_response)
     application.exception_handler(PoolTimeoutError)(database_busy_response)
     application.exception_handler(OperationalError)(database_unavailable_response)
 

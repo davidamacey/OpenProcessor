@@ -1,0 +1,2 @@
+# Lane fx-vecpw: the revive moves the row only; the build job empties the table (the API holds no vector role).
+tests/embedding_spaces/test_revive_space.py::test_a_retired_space_is_emptied_then_becomes_a_pending_candidate	python: tests/embedding_spaces/test_revive_space.py::test_a_retired_space_becomes_a_pending_candidate_without_touching_its_table

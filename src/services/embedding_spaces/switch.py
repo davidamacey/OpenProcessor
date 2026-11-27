@@ -34,7 +34,6 @@ from src.services.embedding_spaces import flip, reindex_runs, spaces, start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy, queue_dependents
 from src.services.embedding_spaces.reindex import ReindexMode
-from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.projects.store import versions_of_encoder
 
 
@@ -172,13 +171,6 @@ async def read(session: AsyncSession, project_id: uuid.UUID) -> Snapshot:
     return Snapshot(rows, wanted, runs, subjects, frame_model)
 
 
-async def _empty_table(row: repo.SpaceRow) -> None:
-    """Make a space's table and empty it (what a revive does before the space builds again)."""
-    index = RecordReindexIndex()
-    await index.prepare(row)
-    await index.clear(row)
-
-
 def _clearing(w: Wanted) -> EmbeddingSpaceError:
     return EmbeddingSpaceError(
         'embedding_space_state',
@@ -245,9 +237,7 @@ async def _start_target(
         await _clear_again(session, project_id, space, requested_by)
         raise _clearing(w)
     if space.status is Status.RETIRED:
-        await spaces.revive_space(
-            session, project_id, target=w.target, key=w.space_key, empty=_empty_table
-        )
+        await spaces.revive_space(session, project_id, target=w.target, key=w.space_key)
         return await build(ReindexMode.BUILD)
     if space.role is Role.OPTIONAL:
         # a former primary that was demoted without its clear: its vectors are stale, never reused

@@ -200,14 +200,8 @@ async def _rows(session: Any, project: uuid.UUID) -> dict[tuple[Target, str], re
 
 async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
     """The switch there and back: the same rows come back as fresh builds, one epoch bump per
-    flip, never more than three live spaces of a target, and the old table is empty before the
-    rebuild."""
+    flip, never more than three live spaces of a target."""
     project, _ = make_project(pg_env.conninfo('super'))
-    emptied: list[str] = []
-
-    async def empty(row: repo.SpaceRow) -> None:
-        emptied.append(row.vector_table)
-
     async with async_session_factory()() as session:
         await _pe_primaries(session, project)
         old = await _rows(session, project)
@@ -225,9 +219,7 @@ async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
 
         pe_key = 'pe_core_l14_336_v1'
         for target in TARGETS:
-            revived = await spaces.revive_space(
-                session, project, target=target, key=pe_key, empty=empty
-            )
+            revived = await spaces.revive_space(session, project, target=target, key=pe_key)
             assert (revived.status, revived.role, revived.retired_at) == (
                 Status.PENDING,
                 Role.CANDIDATE,
@@ -241,7 +233,6 @@ async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
             await spaces.mark_ready(session, project, target=target, key=pe_key)
             async with project_tx(session, project):
                 assert await repo.count_live_spaces(session, project, target) <= 3
-        assert sorted(emptied) == sorted(old[(t, pe_key)].vector_table for t in TARGETS)
 
         back = await promote_all(
             session, project, [(t, pe_key) for t in TARGETS], force=True, retire_previous=True
@@ -296,11 +287,7 @@ async def test_two_revivers_one_wins(pg_env, catalog) -> None:
             try:
                 outcomes.append(
                     await spaces.revive_space(
-                        session,
-                        project,
-                        target=Target.FRAME,
-                        key='pe_core_l14_336_v1',
-                        empty=_noop_mapping,
+                        session, project, target=Target.FRAME, key='pe_core_l14_336_v1'
                     )
                 )
             except EmbeddingSpaceError as exc:
@@ -353,7 +340,5 @@ async def test_revive_refused_at_the_live_limit(pg_env, catalog) -> None:
                     ),
                 )
         with pytest.raises(EmbeddingSpaceError) as err:
-            await spaces.revive_space(
-                session, project, target=Target.ITEM, key=KEY, empty=_noop_mapping
-            )
+            await spaces.revive_space(session, project, target=Target.ITEM, key=KEY)
         assert err.value.code == 'embedding_space_limit'

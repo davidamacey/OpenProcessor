@@ -1,4 +1,4 @@
-"""``spaces.revive_space``: a retired space becomes a pending candidate with an empty table.
+"""``spaces.revive_space``: a retired space becomes a pending candidate (the build job empties its table).
 
 The repository and the transaction are stand-ins; the real round trip (same row, one epoch bump per
 flip, two revivers, the live limit) runs in ``test_switch_db.py``.
@@ -62,12 +62,6 @@ class _Repo:
         monkeypatch.setattr(spaces.repo, 'set_role', set_role)
         monkeypatch.setattr(spaces, 'project_tx', project_tx)
 
-    def empty(self) -> Any:
-        async def empty(_row: Any) -> None:
-            self.order.append('empty')
-
-        return empty
-
 
 async def _revive(world: _Repo) -> Any:
     return await spaces.revive_space(
@@ -75,12 +69,11 @@ async def _revive(world: _Repo) -> Any:
         PROJECT,
         target=Target.FRAME,
         key=KEY_CLIP,
-        empty=world.empty(),
     )
 
 
 @pytest.mark.asyncio
-async def test_a_retired_space_is_emptied_then_becomes_a_pending_candidate(
+async def test_a_retired_space_becomes_a_pending_candidate_without_touching_its_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _Repo(
@@ -88,7 +81,7 @@ async def test_a_retired_space_is_emptied_then_becomes_a_pending_candidate(
     )
     revived = await _revive(world)
     assert (revived.status, revived.role) == (Status.PENDING, Role.CANDIDATE)
-    assert world.order == ['empty', 'move'], 'the table is emptied before the row moves'
+    assert world.order == ['move'], 'the build job empties the table, not the revive'
 
 
 @pytest.mark.asyncio
@@ -134,3 +127,20 @@ async def test_the_loser_of_two_revivers_is_refused(monkeypatch: pytest.MonkeyPa
         await _revive(world)
     assert err.value.code == 'embedding_space_state'
     assert world.moves == [Status.PENDING]
+
+
+@pytest.mark.asyncio
+async def test_a_revive_never_opens_the_vector_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The revive runs in the API process, which holds no ``op_vector`` password."""
+    from src.services.embedding_spaces import ddl
+    from src.services.vector_index import build
+
+    def refuse(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('the API process must not open the op_vector role')
+
+    monkeypatch.setattr(ddl, 'new_vector_async_engine', refuse)
+    monkeypatch.setattr(build, 'new_vector_async_engine', refuse)
+    world = _Repo(
+        monkeypatch, space(Target.FRAME, KEY_CLIP, role=Role.OPTIONAL, status=Status.RETIRED)
+    )
+    assert (await _revive(world)).status is Status.PENDING
