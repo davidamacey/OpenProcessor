@@ -76,9 +76,6 @@ REGIONS = ('us', 'eu', 'br')
 ALL = 'all'
 TODAYS = 'todays'
 LINE_READER = 'line_reader'  # the value of the profile field ``text_recognizer`` that lane T1 added
-OCR_READER = (
-    'ocr'  # the ``reader`` of ``POST region_text/reread``: the profile's recogniser, not the VLM
-)
 DEFAULT_API = 'http://127.0.0.1:4603'
 DEFAULT_ROW = 'cct-s-v2-global-model'  # the R7 row that the line reader is held to
 MATCH_TOLERANCE = 0.002  # normalised box edge, covers the rounding of a stored box
@@ -467,9 +464,9 @@ def list_crops(api: HttpApi) -> list[dict[str, Any]]:
 
 
 def reread(api: HttpApi) -> None:
-    """``POST region_text/reread`` over every item with the profile's own recogniser (reader ``ocr``);
+    """``POST region_text/reread`` over every item with the profile's own recogniser;
     it answers a ``JobRefWire``, whose ``id`` is the job to wait on."""
-    job = api.post('/region_text/reread', {'filter': None, 'reader': OCR_READER})
+    job = api.post('/region_text/reread', {'filter': None})
     wait_for(api, job['id'])
 
 
