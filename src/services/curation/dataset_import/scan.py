@@ -83,6 +83,9 @@ class ScanEntry:
     """How an OpenProcessor-export stem resolves to existing docs: a
     whole frame (``image_id``) or an item crop (``crop_id``). ``None`` for
     every other source."""
+    stored_key: str | None = None
+    """The key of the stored original an OpenProcessor-export stem resolved to (``resolve_stems``):
+    the entry is loaded by this key, never from ``abs_image_path``."""
 
 
 @dataclass
