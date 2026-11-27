@@ -322,7 +322,9 @@ def test_albums_of_a_clean_library_pass_and_a_utility_photo_inside_a_window_is_n
 ) -> None:
     fake, work = stack
     rows = _by_bar(_albums(fake, work))
-    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, {
+        b: (r['k'], r['n'], r['verdict']) for b, r in rows.items()
+    }
     assert rows[life.ALBUM_FOREIGN.name]['k'] == 0
     assert rows[life.ALBUM_RECALL.name]['rate'] == 1.0
     assert rows[life.ALBUM_UTILITY.name]['n'] > 0
@@ -395,3 +397,184 @@ def test_a_sample_under_its_minimum_exits_3(stack: tuple[Stack, Path]) -> None:
     rows = _albums(fake, work)
     assert {r['verdict'] for r in rows} == {'too_few'}
     assert life.exit_code(rows) == 3
+
+
+# ------------------------------------------------------------------ row late
+
+
+class LateStack(Stack):
+    """The fake stack with memories, late ingest, refresh and album suggestions."""
+
+    def __init__(self, work: Path) -> None:
+        super().__init__(work)
+        self.ingested: set[str] = set()
+        self.memories: dict[str, dict[str, Any]] = {}
+        self.draft = False
+        self.refresh_does_nothing = False
+        self.suggest = True
+        self.events_run = False
+        self.late_missing_from_album: set[str] = set()
+
+    def _album(self, k: int) -> set[str]:
+        held = {
+            self._id(p['file'])
+            for p in self.photos
+            if p['series'] == k
+            and data.eligible(p)
+            and (p['group'] in ('base', 'edge') or self._id(p['file']) in self.ingested)
+        }
+        return (held | self.extra.get(k, set())) - self.drop - self.late_missing_from_album
+
+    def _memory(self, mid: str) -> dict[str, Any]:
+        if not self.memories:
+            for k in sorted(self.entries):
+                if len([p for p in self.photos if p['series'] == k]) >= mem.EVENT_PHOTOS:
+                    self.memories[f'm{k}'] = {
+                        'k': k, 'state': 'suggested', 'title': f'Series {k}',
+                        'members': self._album(k), 'removed': set(), 'n_new': 0,
+                    }  # fmt: skip
+        return self.memories[mid]
+
+    def _card(self, mid: str) -> dict[str, Any]:
+        m = self._memory(mid)
+        day = self.windows[m['k']][0].date().isoformat()
+        return {
+            'memory_id': mid, 'kind': 'event', 'state': m['state'], 'stage': 'ready',
+            'period_start': day, 'period_end': day, 'photo_count': len(m['members']),
+            'n_new_photos': m['n_new'], 'title': m['title'],
+        }  # fmt: skip
+
+    def _rebuild(self, mid: str) -> None:
+        m = self.memories[mid]
+        pool = self._album(m['k'])
+        if m['state'] == 'suggested':
+            m['members'] = pool
+        else:
+            m['n_new'] = len(pool - m['members'] - m['removed'])
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/memories':
+            self._memory('m0')
+            if params.get('stage') == 'draft':
+                return {'memories': [{'memory_id': 'd', 'stage': 'draft'}] if self.draft else []}
+            cards = [self._card(mid) for mid in self.memories]
+            return {'memories': cards, 'next_cursor': None}
+        if path.startswith('/library/memories/'):
+            m = self._memory(path.rsplit('/', 1)[1])
+            return {
+                **self._card(path.rsplit('/', 1)[1]), 'revision': 1, 'title': m['title'],
+                'chapters': [{'photos': [{'image_id': i} for i in sorted(m['members'])]}],
+            }  # fmt: skip
+        if path == '/library/calendar/albums':
+            late_series = self.plan['all_late']
+            held = {self._id(p['file']) for p in self.photos if p['series'] in late_series}
+            seen = self.suggest and self.events_run and bool(held & self.ingested)
+            cards = [{'entry': {'calendar_event_id': self.entries[k]}} for k in late_series if seen]
+            return {'albums': cards, 'next_cursor': None}
+        return super().get(path, **params)
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/ingest/image':
+            out = super().post(path, body)
+            self.ingested.add(out['image_id'])
+            self.events_run = self.events_run and not body['path'].count('/late/')
+            return out
+        if path == '/library/events/rebuild':
+            self.events_run = True
+            return {'id': 'job'}
+        if path == '/library/memories/build':
+            self._memory('m0')
+            for mid in self.memories:
+                self._rebuild(mid)
+            return {'id': 'job'}
+        if path.startswith('/library/memories/'):
+            m = self._memory(path.split('/')[3])
+            if path.endswith('/photos/remove'):
+                m['members'] -= set(body['image_ids'])
+                m['removed'] |= set(body['image_ids'])
+            elif path.endswith('/photos'):
+                m['members'] |= set(body['image_ids'])
+            elif path.endswith('/refresh') and not self.refresh_does_nothing:
+                m['members'] |= self._album(m['k']) - m['members'] - m['removed']
+                m['n_new'] = 0
+            return {'id': 'job'}
+        return super().post(path, body)
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        m = self._memory(path.rsplit('/', 1)[1])
+        m['state'], m['title'] = body['state'], body['title']
+        return {}
+
+
+@pytest.fixture
+def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
+    _fake, work = stack
+    return LateStack(work), work
+
+
+def _late(stack: LateStack, work: Path) -> dict[str, dict[str, Any]]:
+    run = life.prepare_run(stack, work, str(work), False)
+    life.row_albums(run)
+    return _by_bar(life.row_late(run))
+
+
+def test_a_library_that_takes_late_photos_well_passes_every_late_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    rows = _late(fake, work)
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, {
+        b: (r['k'], r['n'], r['verdict']) for b, r in rows.items()
+    }
+    assert rows[life.LATE_IN_ALBUM.name]['rate'] == 1.0
+    assert rows[life.LATE_SAVED.name]['n'] == life.SAVED_MEMORIES
+    assert rows[life.LATE_SUGGESTION.name]['n'] == data.ALL_LATE_SERIES
+
+
+def test_a_draft_after_the_first_build_fails_the_drafts_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.draft = True
+    assert _late(fake, work)[life.LATE_DRAFTS.name]['verdict'] == 'fail'
+
+
+def test_one_missing_late_photo_in_an_album_fails_the_album_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    late = next(
+        p
+        for p in fake.photos
+        if p['group'] == 'late' and data.eligible(p) and p['series'] not in fake.plan['all_late']
+    )
+    fake.late_missing_from_album = {fake._id(late['file'])}
+    assert _late(fake, work)[life.LATE_IN_ALBUM.name]['verdict'] == 'fail'
+
+
+def test_an_entry_with_no_suggestion_after_the_events_run_fails_the_suggestion_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.suggest = False
+    assert _late(fake, work)[life.LATE_SUGGESTION.name]['verdict'] == 'fail'
+
+
+def test_a_saved_memory_that_a_refresh_does_not_fill_fails_the_saved_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    fake.refresh_does_nothing = True
+    assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
+
+
+def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    run = life.prepare_run(fake, work, str(work), False)
+    life.row_albums(run)
+    next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_late(run)
+    assert exit_info.value.code == 8

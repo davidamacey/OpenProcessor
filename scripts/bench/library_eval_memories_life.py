@@ -48,6 +48,7 @@ import httpx
 
 from scripts.bench import _eval_life_data as data, library_eval_memories as lm
 from scripts.bench._eval_api import (
+    MAX_PAGES,
     Bar,
     HttpApi,
     exit_code,
@@ -487,7 +488,166 @@ def row_albums(run: Run) -> list[dict[str, Any]]:
     return [{**r, 'window': 'plain' if run.plain else 'default'} for r in rows]
 
 
-ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {'albums': row_albums}
+# ------------------------------------------------------------------ row late
+
+SAVED_MEMORIES = 12  # memories a person saves, edits and later refreshes
+EVENT_KIND = 'event'
+
+
+def listing(api: Any, path: str, **params: Any) -> list[dict[str, Any]]:
+    """The rows of every page of a cursor list whose row key this script does not need to know."""
+    rows: list[dict[str, Any]] = []
+    cursor: str | None = None
+    for _ in range(MAX_PAGES):
+        extra = {'cursor': cursor} if cursor else {}
+        page = api.get(path, limit=100, **params, **extra)
+        rows += next((v for v in page.values() if isinstance(v, list)), [])
+        cursor = page.get('next_cursor')
+        if not cursor:
+            return rows
+    raise SystemExit(f'{path} has more than {MAX_PAGES} pages')
+
+
+def series_of_card(card: dict[str, Any]) -> int | None:
+    return data.series_index(date.fromisoformat(card['period_start'][:10]))
+
+
+def eligible_late(run: Run, series: int) -> list[dict[str, Any]]:
+    return [
+        p for p in run.photos if p['series'] == series and p['group'] == 'late' and data.eligible(p)
+    ]
+
+
+def suggested_series(run: Run) -> set[int]:
+    """The held-back series whose entry has a suggested album now (the card is searched for the entry's id)."""
+    cards = routed('GET calendar/albums', partial(listing, run.api, '/library/calendar/albums'))
+    text = json.dumps(cards)
+    return {k for k in run.plan['all_late'] if run.entries[k]['calendar_event_id'] in text}
+
+
+def memory_ids(detail: dict[str, Any]) -> list[str]:
+    return [p['image_id'] for chapter in detail['chapters'] for p in chapter['photos']]
+
+
+def edit_saved(run: Run, card: dict[str, Any], n: int, series: int) -> dict[str, Any]:
+    """Save a memory, rename it, take a photo out and put one of another series in; what must survive a refresh."""
+    api, path = run.api, f'/library/memories/{card["memory_id"]}'
+    detail = api.get(path)
+    title = f'Kept {n}'
+    api.patch(path, {'title': title, 'state': 'saved', 'expected_revision': detail['revision']})
+    removed = memory_ids(detail)[0]
+    api.post(f'{path}/photos/remove', {'image_ids': [removed]})
+    added = next(
+        p['image_id']
+        for p in run.with_group('base')
+        if p['series'] != series and data.eligible(p) and p.get('image_id')
+    )
+    routed('POST memories/photos', partial(api.post, f'{path}/photos', {'image_ids': [added]}))
+    return {
+        'memory_id': card['memory_id'],
+        'series': series,
+        'title': title,
+        'removed': removed,
+        'added': added,
+        'count': api.get(path)['photo_count'],
+    }
+
+
+def track_memories(run: Run, ready: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The memories of series that will get late photos: the first few saved and edited, the rest left suggested."""
+    saved: list[dict[str, Any]] = []
+    suggested: list[dict[str, Any]] = []
+    for card in ready:
+        k = series_of_card(card)
+        if card['kind'] != EVENT_KIND or card['state'] != 'suggested' or k is None:
+            continue
+        if not eligible_late(run, k):
+            continue
+        if len(saved) < SAVED_MEMORIES:
+            saved.append(edit_saved(run, card, len(saved), k))
+        else:
+            suggested.append({'series': k, 'count': card['photo_count']})
+    return {'saved': saved, 'suggested': suggested}
+
+
+def late_in_albums(run: Run) -> dict[str, Any]:
+    hit = wanted = 0
+    for series, album_id in run.plan['albums'].items():
+        want = {p['image_id'] for p in eligible_late(run, int(series))}
+        hit += len(want & album_photo_ids(run.api, album_id))
+        wanted += len(want)
+    return judge(LATE_IN_ALBUM, hit, wanted, len(run.plan['albums']))
+
+
+def saved_kept(run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]]) -> bool:
+    """A saved memory is unchanged by the build, counts the new photos, and after refresh holds them and keeps the edits."""
+    api, path = run.api, f'/library/memories/{t["memory_id"]}'
+    new = len(eligible_late(run, t['series']))
+    card = cards.get(t['memory_id'], {})
+    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != new:
+        return False
+    ref = routed('POST memories/refresh', partial(api.post, f'{path}/refresh', {}))
+    if wait_job(api, ref['id'], JOB_TIMEOUT) != 'completed':
+        return False
+    after = api.get(path)
+    ids = memory_ids(after)
+    return (
+        after['photo_count'] == t['count'] + new
+        and after.get('n_new_photos') == 0
+        and after['title'] == t['title']
+        and t['removed'] not in ids
+        and t['added'] in ids
+    )
+
+
+def row_late(run: Run) -> list[dict[str, Any]]:
+    api = run.api
+    late = run.with_group('late')
+    if 'albums' not in run.plan:
+        refuse('row late needs the albums row first: it reads the albums that row saved')
+    if any(p.get('image_id') for p in late):
+        refuse('the held-back photos are already in this library: use a fresh project for row late')
+    drafts = routed(
+        'GET memories?stage=draft',
+        partial(listing, api, '/library/memories', stage='draft'),
+        (422,),
+    )
+    if any(c.get('stage') != 'draft' for c in drafts):
+        refuse(
+            'GET memories?stage=draft does not filter by stage in this build: this row needs stage 1'
+        )
+    ready = listing(api, '/library/memories')
+    rows = [judge(LATE_DRAFTS, len(drafts), len(drafts) + len(ready), 0)]
+    before = suggested_series(run)
+    tracked = track_memories(run, ready)
+    failed = ingest(api, late, run.root, lm.SOURCE)
+    run.save()
+    if failed:
+        raise SystemExit(report_ingest_failures(failed, len(late)))
+    rows.append(late_in_albums(run))
+    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    ok = (set(run.plan['all_late']) - before) & suggested_series(run)
+    rows.append(judge(LATE_SUGGESTION, len(ok), len(run.plan['all_late']), 0))
+    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    cards = {c['memory_id']: c for c in listing(api, '/library/memories')}
+    counted = [
+        c['photo_count'] - t['count'] == len(eligible_late(run, t['series']))
+        for t in tracked['suggested']
+        for c in cards.values()
+        if c['kind'] == EVENT_KIND
+        and c['state'] == 'suggested'
+        and series_of_card(c) == t['series']
+    ]
+    rows.append(judge(LATE_IN_MEMORY, sum(counted), len(tracked['suggested']), 0))
+    kept = [saved_kept(run, t, cards) for t in tracked['saved']]
+    rows.append(judge(LATE_SAVED, sum(kept), len(tracked['saved']), 0))
+    return rows
+
+
+ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
+    'albums': row_albums,
+    'late': row_late,
+}
 
 
 def print_row(row: dict[str, Any]) -> None:
