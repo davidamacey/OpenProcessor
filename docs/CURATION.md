@@ -397,7 +397,7 @@ and no item waits for the region stage. No write sets a flag: the tick compares 
 the stored readings with the one the last vote covered.
 `POST /curation/projects/{project}/region_text/reread` puts the items of a filter back to the region
 worker, which reads their boxes again with the reader of the active profile (a filter that names a
-text, and a reader chosen for one pass, are refused with 422). Both answer a job reference and
+text is refused with 422). Both answer a job reference and
 refuse with 409 `job_busy` while one of the two runs. `GET /curation/projects/{project}/region_text/runs`
 lists the runs with their counts, newest first; a run holds codes and counts, never a reading.
 

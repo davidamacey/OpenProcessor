@@ -51,20 +51,13 @@ async def start_reread(
     session: AsyncSession,
     project: uuid.UUID,
     item_filter: ItemFilter | None,
-    reader: str | None,
     idempotency_key: str | None,
 ) -> JobRefWire:
     """Queue the re-read of the filter's items.
 
     Raises:
-        RereadRefusedError: a reader override (the region worker reads with the profile's reader
-            only) or a filter that holds a reading (a job row never carries one).
+        RereadRefusedError: a filter that holds a reading (a job row never carries one).
     """
-    if reader is not None:
-        raise RereadRefusedError(
-            'reader_override_unsupported',
-            'a re-read uses the reader of the active region profile; change the profile instead',
-        )
     if item_filter is not None and filter_has_text(item_filter):
         raise RereadRefusedError(
             'identity_text_filter_refused', 'a re-read filter cannot name a text'

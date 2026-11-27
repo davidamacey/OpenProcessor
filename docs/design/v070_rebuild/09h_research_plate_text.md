@@ -456,7 +456,7 @@ None of these routes exist yet. Proposed, written without a leading slash:
 |---|---|---|---|
 | `curation/projects/{project}/identity_text/policy` | GET | mode, ceiling, effective mode, `key_version`, `raw_retention_days`, revision | never the salt |
 | `curation/projects/{project}/identity_text/policy` | PUT | 200; 409 `revision_conflict`; 422 `identity_text_mode_above_ceiling` | `expected_revision` required |
-| `curation/projects/{project}/region_text/reread` | POST | 202 + job id | body: item filter, optional reader override; `Idempotency-Key` accepted (D-58) |
+| `curation/projects/{project}/region_text/reread` | POST | 202 + job id | body: item filter; `Idempotency-Key` accepted (D-58) |
 | `curation/projects/{project}/region_text/consensus` | POST | 202 + job id | recompute all or a filter |
 | `curation/projects/{project}/region_text/runs` | GET | runs with counts | no text |
 | `curation/projects/{project}/identity_text/groups` | GET | raw mode: folded text, item count, first and last `indexed_at`, a representative box; keyed mode: counts and representative box only | paged, `confident` tier only |

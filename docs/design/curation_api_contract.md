@@ -3124,7 +3124,7 @@ mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project
 | `PUT identity_text/policy` | `IdentityTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `IdentityTextPolicy`; `409 revision_conflict` and `422 identity_text_mode_above_ceiling` carry `IdentityTextErrorDetail`; the first call of a project creates its row |
 | `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
 | `GET identity_text/words` | none | `IdentityTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
-| `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter` and an optional `reader` mode; `Idempotency-Key` accepted | `202` `JobRefWire` |
+| `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `POST region_text/vote` | `RegionTextVoteRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `GET region_text/runs` | `PageQuery` | `RegionTextRuns`: runs with codes and counts, never a reading |
 

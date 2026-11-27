@@ -19,18 +19,11 @@ STARTED = dt.datetime(2026, 1, 1, 12, 0, 0, 123456, tzinfo=dt.UTC)
 
 
 @pytest.mark.asyncio
-async def test_a_reader_for_one_pass_is_refused_before_a_job_starts() -> None:
-    with pytest.raises(jobs.RereadRefusedError) as refused:
-        await jobs.start_reread(None, PROJECT, None, 'ocr', None)  # type: ignore[arg-type]
-    assert refused.value.code == 'reader_override_unsupported'
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('field', ['region_text', 'item_text'])
 async def test_a_filter_that_names_a_text_is_refused_before_a_job_starts(field: str) -> None:
     item_filter = ItemFilter(**{field: 'CANARYAAAA01'})
     with pytest.raises(jobs.RereadRefusedError) as refused:
-        await jobs.start_reread(None, PROJECT, item_filter, None, None)  # type: ignore[arg-type]
+        await jobs.start_reread(None, PROJECT, item_filter, None)  # type: ignore[arg-type]
     assert refused.value.code == 'identity_text_filter_refused'
     assert 'CANARY' not in str(refused.value)
 
