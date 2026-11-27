@@ -127,3 +127,22 @@ def during_entries(rule: Mapping[str, Any]) -> list[str]:
                 except ValueError:
                     continue
     return list(out)
+
+
+def frozen_rule(lo: dt.datetime, hi: dt.datetime) -> dict[str, Any]:
+    """The rule an album keeps once its entry is gone: the photos taken from ``lo`` to just before ``hi``
+    (the rule field ``taken_at`` is inclusive at both ends, an album's window is not)."""
+    last = hi - dt.timedelta(microseconds=1)
+    return {
+        'match': 'all',
+        'rules': [
+            {
+                'field': 'taken_at',
+                'op': 'between',
+                'value': [
+                    lo.isoformat(timespec='microseconds'),
+                    last.isoformat(timespec='microseconds'),
+                ],
+            }
+        ],
+    }

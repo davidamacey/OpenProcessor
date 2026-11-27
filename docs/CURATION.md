@@ -983,6 +983,11 @@ is the other's undo); `PATCH .../mode` sets `sync` (the rule alone) or `add_only
 when the mode is set, and every photo that arrives after, stays in it). The three routes answer `409` for an
 album that is not of a calendar entry. The list of smart albums leaves out suggested and dismissed ones.
 
+An album outlives its entry. When an entry is deleted (its calendar's owner removed it, or you disconnected the
+calendar and purged its entries), each saved album keeps its photos as a date range (the last window it had) with
+your adds and removals, and still leaves out excluded people and utility photos; a suggested or dismissed album is
+deleted with its entry.
+
 ## Featured photos
 
 `GET {L}/featured` answers up to six photos from earlier years, with `years_ago` for each. The job

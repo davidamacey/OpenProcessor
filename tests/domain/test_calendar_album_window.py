@@ -18,6 +18,7 @@ from src.domain.calendar_albums import (
     count_cap,
     during_entries,
     during_rule,
+    frozen_rule,
     has_started,
     state_for,
     title_of,
@@ -177,3 +178,10 @@ def test_only_as_many_photos_are_counted_as_the_decision_needs() -> None:
     assert count_cap(None) == MIN_ALBUM_PHOTOS
     assert count_cap(3) == MIN_ALBUM_PHOTOS
     assert count_cap(40) == 40
+
+
+def test_the_frozen_rule_is_the_last_window_closed_just_before_its_end() -> None:
+    rule = frozen_rule(wall(2026, 6, 13, 15), wall(2026, 6, 14, 1))
+    (condition,) = rule['rules']
+    assert (condition['field'], condition['op']) == ('taken_at', 'between')
+    assert condition['value'] == ['2026-06-13T15:00:00.000000', '2026-06-14T00:59:59.999999']

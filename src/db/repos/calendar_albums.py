@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, func, select, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, delete, func, select, text
 
 from src.config.advisory_locks import LIBRARY_CALENDAR_ALBUMS
 from src.db.models.library import SmartAlbum
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _KEYS = ARRAY(BigInteger())
@@ -404,3 +405,50 @@ async def override_counts(
         added, removed = out.get(int(key), (0, 0))
         out[int(key)] = (added + n, removed) if decision == 'added' else (added, removed + n)
     return out
+
+
+async def albums_of_entries(
+    session: AsyncSession, project: uuid.UUID, where: ColumnElement[bool]
+) -> list[tuple[int, str, EntryTimes]]:
+    """The calendar albums (key, state) of the entries ``where`` names (a condition on ``calendar_events``),
+    each with its entry's window fields: one statement over ``uq_smart_albums_calendar_event``."""
+    rows = await session.execute(
+        select(
+            SmartAlbum.smart_album_key,
+            SmartAlbum.state,
+            CalendarEvent.calendar_event_id,
+            CalendarEvent.start_at,
+            CalendarEvent.end_at,
+            CalendarEvent.start_date,
+            CalendarEvent.end_date,
+            CalendarEvent.time_zone,
+        )
+        .join(CalendarEvent, CalendarEvent.calendar_event_key == SmartAlbum.calendar_event_key)
+        .where(SmartAlbum.project_id == project, where)
+    )
+    return [(int(r[0]), r[1], EntryTimes(*r[2:])) for r in rows]
+
+
+FREEZE_RULES = text(
+    'UPDATE smart_albums a SET rule = CAST(t.rule AS jsonb), revision = a.revision + 1, updated_at = now() '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:rules AS text[])) AS t(key, rule) '
+    'WHERE a.project_id = :project AND a.smart_album_key = t.key'
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('rules', type_=_TEXTS))
+
+
+async def freeze_rules(session: AsyncSession, project: uuid.UUID, rules: Mapping[int, str]) -> None:
+    """Replace the rule of each album (by key) with its JSON text, in one statement."""
+    if rules:
+        await session.execute(
+            FREEZE_RULES, {'project': project, 'keys': list(rules), 'rules': list(rules.values())}
+        )
+
+
+async def delete_albums(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> None:
+    """Delete these albums (their overrides go with them by the foreign key)."""
+    if keys:
+        await session.execute(
+            delete(SmartAlbum).where(
+                SmartAlbum.project_id == project, SmartAlbum.smart_album_key.in_(list(keys))
+            )
+        )

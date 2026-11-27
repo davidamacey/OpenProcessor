@@ -7,10 +7,25 @@ database test at the end, pending the wave run).
 
 from __future__ import annotations
 
+import ast
 import asyncio
+import datetime as dt
 import uuid
+from pathlib import Path
+from typing import Any
 
 import pytest
+from _calendar_album_world import (
+    JUNE_FIRST,
+    entry,
+    image_ids,
+    make,
+    photos_of,
+    run,
+    serve,
+    source,
+    suggest,
+)
 from _calendar_fakes import (
     CANARIES,
     NO_SESSION,
@@ -23,10 +38,13 @@ from _calendar_fakes import (
     install_grants,
     secrets_folder,
 )
+from _exclusion_worlds import _sql, create_person_rule
 from cryptography.fernet import Fernet
 
 from src.core.exceptions import RequestRejectedError
-from src.services.library.calendar import accounts, secrets as calendar_secrets
+from src.db.repos import library_calendar
+from src.schemas.curation.library_today import SmartAlbumPhotosRequest
+from src.services.library.calendar import accounts, albums, secrets as calendar_secrets
 
 
 class Setup:
@@ -214,3 +232,179 @@ def test_an_unknown_account_is_a_404_and_touches_nothing(setup: Setup) -> None:
         assert caught.value.status_code == 404
     assert setup.google.calls == []
     assert setup.listed() == [setup.wire_id]
+
+
+# --- an album outlives its entry (pending the wave run: needs the test database) -------------------------
+
+
+def _two_days(world: dict[str, Any], source_key: int, name: str = 'Weekend') -> tuple[int, str]:
+    return entry(world, source_key, name, JUNE_FIRST, JUNE_FIRST + dt.timedelta(days=1, hours=8))
+
+
+def _external_id(world: dict[str, Any], key: int) -> str:
+    return _sql(
+        world['pg'], 'SELECT external_id FROM calendar_events WHERE calendar_event_key = %s', key
+    )[0][0]
+
+
+def _album(world: dict[str, Any], album_id: str) -> tuple[Any, ...]:
+    return _sql(
+        world['pg'],
+        'SELECT kind, state, calendar_event_key, rule FROM smart_albums WHERE smart_album_id = %s',
+        album_id,
+    )[0]
+
+
+def _delete(world: dict[str, Any], fn: Any) -> int:
+    return asyncio.run(run(world, fn))
+
+
+@pytest.mark.db
+def test_a_saved_album_keeps_its_photos_when_its_entry_is_deleted(world: dict[str, Any]) -> None:
+    src = source(world)
+    key, entry_id = _two_days(world, src)
+    album = asyncio.run(make(world, entry_id))
+    body = SmartAlbumPhotosRequest(image_ids=image_ids(world, 5))
+    asyncio.run(
+        serve(world, lambda s: albums.add_photos(s, world['project'], album.smart_album_id, body))
+    )
+    gone = SmartAlbumPhotosRequest(image_ids=image_ids(world, 0))
+    asyncio.run(
+        serve(
+            world, lambda s: albums.remove_photos(s, world['project'], album.smart_album_id, gone)
+        )
+    )
+    before = asyncio.run(photos_of(world, album.smart_album_id))
+    assert before == {world['keys'][i] for i in (1, 5)}
+    external = _external_id(world, key)
+    assert (
+        _delete(
+            world, lambda s: library_calendar.delete_events(s, world['project'], src, [external])
+        )
+        == 1
+    )
+    kind, state, event_key, rule = _album(world, album.smart_album_id)
+    assert (kind, state, event_key) == ('calendar_album', 'saved', None)
+    assert rule['rules'][0]['field'] == 'taken_at'
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == before
+
+
+@pytest.mark.db
+def test_a_frozen_album_still_leaves_out_the_blocked_person_and_a_utility_photo(
+    world: dict[str, Any],
+) -> None:
+    src = source(world)
+    key, entry_id = entry(
+        world, src, 'Four days', JUNE_FIRST, JUNE_FIRST + dt.timedelta(days=3, hours=8)
+    )
+    album = asyncio.run(make(world, entry_id))
+    asyncio.run(create_person_rule(world, 'block'))
+    before = asyncio.run(photos_of(world, album.smart_album_id))
+    assert world['keys'][0] not in before
+    assert world['keys'][3] in before
+    _delete(world, lambda s: library_calendar.delete_events_not_in(s, world['project'], src, []))
+    assert _album(world, album.smart_album_id)[2] is None
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == before
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = %s',
+        world['keys'][1],
+    )
+    assert world['keys'][1] not in asyncio.run(photos_of(world, album.smart_album_id))
+    assert key
+
+
+@pytest.mark.db
+def test_a_suggested_or_dismissed_album_is_deleted_with_its_entry(world: dict[str, Any]) -> None:
+    src = source(world)
+    suggested, _ = entry(world, src, 'One')
+    dismissed, _ = entry(world, src, 'Two')
+    saved_id = entry(world, src, 'Three')[1]
+    asyncio.run(suggest(world, [suggested, dismissed]))
+    (mine,) = _sql(
+        world['pg'],
+        'SELECT smart_album_id FROM smart_albums WHERE calendar_event_key = %s',
+        dismissed,
+    )
+    asyncio.run(serve(world, lambda s: albums.dismiss(s, world['project'], str(mine[0]))))
+    asyncio.run(make(world, saved_id))
+    _delete(world, lambda s: library_calendar.delete_events_not_in(s, world['project'], src, []))
+    left = _sql(
+        world['pg'], 'SELECT state FROM smart_albums WHERE project_id = %s', world['project']
+    )
+    assert left == [('saved',)]
+
+
+@pytest.mark.db
+def test_the_occurrences_of_a_recurring_entry_freeze_their_albums_too(
+    world: dict[str, Any],
+) -> None:
+    src = source(world)
+    key, entry_id = _two_days(world, src)
+    _sql(
+        world['pg'],
+        "UPDATE calendar_events SET recurring_event_id = 'master' WHERE calendar_event_key = %s",
+        key,
+    )
+    album = asyncio.run(make(world, entry_id))
+    before = asyncio.run(photos_of(world, album.smart_album_id))
+    assert (
+        _delete(
+            world,
+            lambda s: library_calendar.delete_instances_not_in(
+                s, world['project'], src, 'master', []
+            ),
+        )
+        == 1
+    )
+    assert _album(world, album.smart_album_id)[:3] == ('calendar_album', 'saved', None)
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == before
+
+
+@pytest.mark.db
+def test_a_purge_of_the_account_freezes_the_albums_of_its_entries(world: dict[str, Any]) -> None:
+    src = source(world)
+    _, entry_id = _two_days(world, src)
+    album = asyncio.run(make(world, entry_id))
+    before = asyncio.run(photos_of(world, album.smart_album_id))
+    (account,) = _sql(
+        world['pg'], 'SELECT account_key FROM calendar_sources WHERE source_key = %s', src
+    )[0]
+    _delete(world, lambda s: library_calendar.delete_account(s, world['project'], account))
+    assert (
+        _sql(
+            world['pg'],
+            'SELECT count(*) FROM calendar_events WHERE project_id = %s',
+            world['project'],
+        )[0][0]
+        == 0
+    )
+    assert _album(world, album.smart_album_id)[:3] == ('calendar_album', 'saved', None)
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == before
+
+
+def test_entries_are_deleted_only_by_the_helpers_that_freeze_albums_first() -> None:
+    """No caller can forget the freeze: the one module that deletes entries does it behind one function, and
+    every other module reaches deletion through that module's helpers."""
+    root = Path(__file__).resolve().parents[2] / 'src'
+    deleting = sorted(
+        str(p.relative_to(root))
+        for p in root.rglob('*.py')
+        if 'delete(CalendarEvent' in p.read_text() or 'DELETE FROM calendar_events' in p.read_text()
+    )
+    assert deleting == ['db/repos/library_calendar.py']
+    tree = ast.parse((root / 'db/repos/library_calendar.py').read_text())
+    freezing = {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef)
+        and any(isinstance(n, ast.Name) and n.id == 'freeze_albums_of' for n in ast.walk(node))
+    }
+    assert {'_delete_entries', 'delete_account'} <= freezing
+    for name in ('delete_events', 'delete_events_not_in', 'delete_instances_not_in'):
+        node = next(
+            n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == name
+        )
+        assert any(isinstance(n, ast.Name) and n.id == '_delete_entries' for n in ast.walk(node)), (
+            name
+        )
