@@ -196,6 +196,8 @@ def test_the_init_fails_closed_and_probes_the_server_features_other_lanes_need()
 # ---- the harness overlay -------------------------------------------------------------------------
 
 STORE_OVERLAY = HARNESS_DIR / 'compose.store-s3.yml'
+STORE_SETUP = 'store-bucket-setup'
+"""The overlay's one-shot that makes the bucket; every other overlay service is a reader."""
 
 
 def _store_readers() -> set[str]:
@@ -219,7 +221,7 @@ def _env(spec: dict[str, Any]) -> dict[str, str]:
 
 def test_the_store_overlay_covers_every_service_that_reads_the_store() -> None:
     overlay = _load_yaml(STORE_OVERLAY)['services']
-    assert set(overlay) == _store_readers()
+    assert set(overlay) - {STORE_SETUP} == _store_readers()
 
 
 def test_the_store_overlay_points_the_store_at_the_throwaway_server_with_its_fixed_keys() -> None:
@@ -231,6 +233,8 @@ def test_the_store_overlay_points_the_store_at_the_throwaway_server_with_its_fix
     }
     overlay = _load_yaml(STORE_OVERLAY)['services']
     for name, spec in overlay.items():
+        if name == STORE_SETUP:
+            continue
         env = _env(spec)
         assert env['OP_STORAGE_URL'] == 's3://op-store-test', name
         assert env['OP_STORAGE_S3_ENDPOINT'] == 'http://minio:9000', name
@@ -277,3 +281,19 @@ def test_the_store_overlay_renders_with_the_harness_base_and_the_s3_overlay(tmp_
         assert env['OP_STORAGE_S3_ENDPOINT'] == 'http://minio:9000', name
         assert env['AWS_ACCESS_KEY_ID'] == 'verify-s3-access', name
     assert 'minio' in services
+
+
+def test_the_store_overlay_makes_its_bucket_before_any_reader_starts() -> None:
+    # The API refuses a store whose bucket versioning cannot be read (NoSuchBucket included), so the
+    # bucket exists before any reader starts; the tests' own make-if-missing comes too late.
+    overlay = _load_yaml(STORE_OVERLAY)
+    setup = overlay['services'][STORE_SETUP]
+    assert setup['profiles'] == ['s3test']
+    assert setup['depends_on'] == {'minio': {'condition': 'service_healthy'}}
+    script = '\n'.join(setup['command']) if isinstance(setup['command'], list) else setup['command']
+    assert 'mcli mb --ignore-existing' in script
+    assert 'op-store-test' in script
+    assert 'alias set' not in script
+    for name in _store_readers():
+        waits = overlay['services'][name].get('depends_on', {})
+        assert waits.get(STORE_SETUP) == {'condition': 'service_completed_successfully'}, name

@@ -20,6 +20,11 @@
 #   tests/compose/test_local_s3_profile.py computes it from compose.yml and fails when one is missing.
 # =============================================================================
 x-store-bucket: &store-bucket
+  # The API refuses a store whose bucket versioning cannot be read (a missing bucket too), so every reader
+  # waits for the one-shot that makes the bucket.
+  depends_on:
+    store-bucket-setup:
+      condition: service_completed_successfully
   environment:
     OP_STORAGE_URL: s3://op-store-test
     OP_STORAGE_S3_ENDPOINT: http://minio:9000
@@ -28,6 +33,27 @@ x-store-bucket: &store-bucket
     AWS_SECRET_ACCESS_KEY: verify-s3-secret
 
 services:
+  # One-shot: the store's bucket, made once the throwaway server is healthy (safe to run again).
+  # mcli pages: https://silo.pgsty.com/reference/minio-mc/ (mb --ignore-existing).
+  store-bucket-setup:
+    profiles: ['s3test']
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - verify_net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        export MC_HOST_t="http://verify-s3-access:verify-s3-secret@minio:9000"
+        mcli mb --ignore-existing t/op-store-test
   api:
     <<: *store-bucket
   front:
