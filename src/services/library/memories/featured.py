@@ -141,10 +141,13 @@ async def get_featured(
 
     The strip is a photo list, so it keeps what ``query.build`` keeps for every other list (the view and
     exclusion clauses, in one place) and, besides, what a memory may hold (the eligibility conjuncts)."""
-    day = day or await library_settings.local_today(session, project)
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)
         view = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+    day = day or scope.today
+    if day is None:
+        msg = 'the library scope carries no day'
+        raise ValueError(msg)
     e = await eligibility(session, project)
     async with project_tx(session, project):
         keys = await reads.photos_of_day(session, project, day)

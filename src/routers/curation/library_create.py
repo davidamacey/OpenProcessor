@@ -41,7 +41,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library import memory_music, music_tracks, renders, timelines
-from src.services.library.memories import detail, edits, featured, from_prompt, job
+from src.services.library.memories import detail, edits, featured, from_prompt, job, refresh
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError
 
@@ -57,7 +57,8 @@ UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 @router.get('/library/memories', response_model=Memories, tags=[TAG], dependencies=LIBRARY)
 async def list_memories(session: DbSessionDep, q: Annotated[MemoriesQuery, Query()]) -> Memories:
-    """The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of
+    """The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out
+    means the ready ones; `draft` lists what still collects photos). Each count and cover is of
     the photos the library's rules let a memory show now, and `total` counts only the memories that have
     at least one such photo. A memory in the page is marked seen: `is_new` is what it was before this
     call."""
@@ -94,6 +95,15 @@ async def patch_memory(memory_id: str, body: MemoryPatch) -> Memory:
         return await edits.patch_memory(current_project_id(), memory_id, body)
     except RevisionConflictError as exc:
         raise revision_conflict_error(memory_id, exc.actual) from exc
+
+
+@router.post(
+    '/library/memories/{memory_id}/ready', response_model=Memory, tags=[TAG], dependencies=LIBRARY
+)
+async def finish_memory_now(session: DbSessionDep, memory_id: str) -> Memory:
+    """ "Finish now": a memory that still collects photos (`stage` `draft`) is ready at once. It stays
+    ready for good, and a later build keeps it. 404 for an unknown memory."""
+    return await refresh.finish_now(session, current_project_id(), memory_id)
 
 
 @router.post(

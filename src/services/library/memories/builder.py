@@ -22,6 +22,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
 from src.domain.library_day import local_midnight
 from src.domain.memory_selection import Selection, select
+from src.domain.memory_stage import READY, stage_of
 from src.domain.memory_titles import (
     GROUP_SHARE,
     PERSON_SHARE,
@@ -411,6 +412,7 @@ class _Targets:
     stored: Mapping[str, writes.StoredMemory]
     todo: Sequence[Candidate]
     n_candidates: int
+    quiet_days: int
 
 
 async def _targets(
@@ -459,7 +461,65 @@ async def _targets(
             stored,
             [*rebuild, *new],
             len(candidates),
+            profile.lifecycle.quiet_days,
         )
+
+
+def _lifecycle(
+    plan: MemoryPlan,
+    existing: writes.StoredMemory | None,
+    *,
+    today: dt.date,
+    quiet_days: int,
+    now: dt.datetime,
+) -> MemoryPlan:
+    """The plan with its stage and times: a memory stored as ready (or with ``ready_at``) stays ready for
+    good, ``ready_at`` is set the first time the memory is ready, and ``built_at`` is this write."""
+    c = plan.candidate
+    kept = None
+    if existing is not None:
+        kept = existing.ready_at or (now if existing.stage == READY else None)
+    stage = stage_of(c.kind, c.period_end, today, quiet_days, kept)
+    ready_at = kept if kept is not None else (now if stage == READY else None)
+    return replace(plan, stage=stage, ready_at=ready_at, built_at=now)
+
+
+async def _write_one(
+    project: uuid.UUID,
+    t: _Targets,
+    c: Candidate,
+    existing: writes.StoredMemory | None,
+    *,
+    loaded: LoadedSet | None,
+    now: dt.datetime,
+) -> bool:
+    """Plan, finish and write the memory of one candidate (new, or the rebuild of ``existing``); ``False``
+    when no eligible photo is left for it."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        draft = await _plan(
+            session,
+            t.ctx,
+            c,
+            existing,
+            history=t.history,
+            loaded=loaded,
+            templates=t.templates,
+            language=t.language,
+            vlm_titles=t.vlm_titles,
+            now=now,
+        )
+    if draft is None:
+        return False
+    plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
+    plan = _lifecycle(plan, existing, today=t.ctx.today, quiet_days=t.quiet_days, now=now)
+    await write_memory(
+        project,
+        plan,
+        None if existing is None else existing.entity_key,
+        t.analyser_id,
+        GENERATOR_VERSION,
+    )
+    return True
 
 
 async def build_kind(
@@ -478,29 +538,8 @@ async def build_kind(
         if cancelled():
             break
         existing = t.stored.get(c.subject)
-        async with async_session_factory()() as session, project_tx(session, project):
-            draft = await _plan(
-                session,
-                t.ctx,
-                c,
-                existing,
-                history=t.history,
-                loaded=loaded,
-                templates=t.templates,
-                language=t.language,
-                vlm_titles=t.vlm_titles,
-                now=now,
-            )
-        if draft is None:
+        if not await _write_one(project, t, c, existing, loaded=loaded, now=now):
             continue
-        plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
-        await write_memory(
-            project,
-            plan,
-            None if existing is None else existing.entity_key,
-            t.analyser_id,
-            GENERATOR_VERSION,
-        )
         if existing is None:
             created += 1
         else:

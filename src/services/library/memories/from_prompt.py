@@ -239,7 +239,7 @@ async def _stored(
     after = None
     while True:
         page = await views.list_page(
-            session, project, state=None, kind='prompt', after=after, limit=PAGE
+            session, project, state=None, kind='prompt', stage='ready', after=after, limit=PAGE
         )
         for row in page:
             if isinstance(row.reasons, dict) and row.reasons.get('subject') == subject:

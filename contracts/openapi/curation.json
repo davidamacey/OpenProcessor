@@ -85619,7 +85619,7 @@
     },
     "/curation/projects/{project}/library/memories": {
       "get": {
-        "description": "The memories, newest period first; `state` and `kind` narrow the list. Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen: `is_new` is what it was before this\ncall.",
+        "description": "The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out\nmeans the ready ones; `draft` lists what still collects photos). Each count and cover is of\nthe photos the library's rules let a memory show now, and `total` counts only the memories that have\nat least one such photo. A memory in the page is marked seen: `is_new` is what it was before this\ncall.",
         "operationId": "list_memories_curation_projects__project__library_memories_get",
         "parameters": [
           {
@@ -86096,6 +86096,59 @@
           }
         },
         "summary": "Remove Memory Photos",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}/ready": {
+      "post": {
+        "description": "\"Finish now\": a memory that still collects photos (`stage` `draft`) is ready at once. It stays\nready for good, and a later build keeps it. 404 for an unknown memory.",
+        "operationId": "finish_memory_now_curation_projects__project__library_memories__memory_id__ready_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Memory Now",
         "tags": [
           "Curation",
           "Library memories"

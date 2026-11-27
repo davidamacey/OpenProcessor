@@ -28,6 +28,7 @@ from src.db.session import async_session_factory, project_tx
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,6 +52,12 @@ class MemoryPlan:
     reasons: tuple[tuple[str, str], ...]
     chapter_captions: tuple[str | None, ...] = ()
     """One caption per chapter title; none given (a memory made from a person's words) means no captions."""
+    stage: str = 'ready'
+    """``draft`` or ``ready`` (:func:`src.domain.memory_stage.stage_of`)."""
+    ready_at: dt.datetime | None = None
+    """When the memory first became ready; ``None`` leaves a stored value alone (the generator never clears it)."""
+    built_at: dt.datetime | None = None
+    """The instant of this write; ``None`` leaves a stored value alone."""
 
 
 def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
@@ -59,7 +66,13 @@ def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
 
 def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict[str, Any]:
     c = plan.candidate
+    lifecycle: dict[str, Any] = {'stage': plan.stage, 'n_new_photos': 0}
+    if plan.ready_at is not None:
+        lifecycle['ready_at'] = plan.ready_at
+    if plan.built_at is not None:
+        lifecycle['built_at'] = plan.built_at
     return {
+        **lifecycle,
         'entity_key': key,
         'kind': c.kind,
         'period_start': c.period_start,

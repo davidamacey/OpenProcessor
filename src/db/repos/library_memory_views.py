@@ -41,7 +41,7 @@ TOTAL_CAP = 10_000
 _CARD = (
     'SELECT d.entity_key, e.entity_id, d.kind, es.name, d.subtitle, es.description, d.period_start, '
     'd.period_end, d.mood, d.title_source, d.reasons, es.state, d.seen_at, es.cover_photo_key, '
-    'es.revision FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+    'es.revision, d.stage, d.n_new_photos FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
     'JOIN entity_state es ON es.entity_key = d.entity_key '
 )
 
@@ -63,6 +63,8 @@ class MemoryRow:
     seen_at: dt.datetime | None
     cover_photo_key: int | None
     revision: int
+    stage: str
+    n_new_photos: int
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,7 @@ class MemberRow:
 _FILTERS = (
     'AND (CAST(:state AS text) IS NULL OR es.state = CAST(:state AS text)) '
     'AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
+    'AND d.stage = :stage '
 )
 
 
@@ -95,10 +98,11 @@ async def list_page(
     *,
     state: str | None,
     kind: str | None,
+    stage: str,
     after: tuple[dt.date, int] | None,
     limit: int,
 ) -> list[MemoryRow]:
-    """A page of memories, newest period first, after a keyset position."""
+    """A page of the memories of one ``stage``, newest period first, after a keyset position."""
     rows = await session.execute(
         text(
             f'{_CARD}WHERE d.project_id = :project {_FILTERS}'  # nosec B608  constant fragments; values are bound
@@ -110,6 +114,7 @@ async def list_page(
             'project': project,
             'state': state,
             'kind': kind,
+            'stage': stage,
             'after_start': None if after is None else after[0],
             'after_key': 0 if after is None else after[1],
             'limit': limit,
@@ -124,6 +129,7 @@ async def total(
     *,
     state: str | None,
     kind: str | None,
+    stage: str,
     where: Sequence[str],
     params: Mapping[str, Any],
 ) -> tuple[int, bool]:
@@ -146,7 +152,7 @@ async def total(
         "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
         f'{and_conjuncts(where)} LIMIT 1) shown ON true '
         'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
-        'LIMIT :cap) c'
+        'AND d.stage = :stage LIMIT :cap) c'
     )
     value = (
         await session.execute(
@@ -155,6 +161,7 @@ async def total(
                 **params,
                 'project': project,
                 'kind': kind,
+                'stage': stage,
                 'cap': TOTAL_CAP + 1,
                 **({} if state is None else {'state': state}),
             },

@@ -25,6 +25,7 @@ from src.db.repos import (
     photo_reads,
 )
 from src.db.session import project_tx
+from src.domain.memory_stage import READY
 from src.schemas.curation.library_create import (
     Memories,
     MemoriesQuery,
@@ -81,6 +82,8 @@ def _card(row: views.MemoryRow, n: int, cover_image_id: str) -> MemoryCard:
             'state': row.state,
             'is_new': row.seen_at is None,
             'mood': row.mood,
+            'stage': row.stage,
+            'n_new_photos': row.n_new_photos,
         }
     )
 
@@ -92,10 +95,17 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         CursorError: a foreign or malformed cursor (400).
     """
     after = _after(q.cursor)
+    stage = q.stage or READY
     e = await eligibility(session, project)
     async with project_tx(session, project):
         rows = await views.list_page(
-            session, project, state=q.state, kind=q.kind, after=after, limit=q.limit + 1
+            session,
+            project,
+            state=q.state,
+            kind=q.kind,
+            stage=stage,
+            after=after,
+            limit=q.limit + 1,
         )
         page = rows[: q.limit]
         keys = [r.entity_key for r in page]
@@ -103,7 +113,13 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         covers = await views.eligible_covers(session, project, keys, e.where, e.params)
         ids = await photo_reads.pin_image_ids(session, list(covers.values()))
         total, capped = await views.total(
-            session, project, state=q.state, kind=q.kind, where=e.where, params=e.params
+            session,
+            project,
+            state=q.state,
+            kind=q.kind,
+            stage=stage,
+            where=e.where,
+            params=e.params,
         )
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
         cards = [_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
@@ -123,7 +139,8 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
     )
 
 
-def _not_found(memory_id: str) -> Exception:
+def not_found(memory_id: str) -> Exception:
+    """The 404 of a memory that is unknown, another library's or has no photo to show."""
     return rejection(404, 'not_found', f'no memory {memory_id} with photos to show in this library')
 
 
@@ -137,17 +154,17 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
     try:
         wanted = uuid.UUID(memory_id)
     except ValueError as exc:
-        raise _not_found(memory_id) from exc
+        raise not_found(memory_id) from exc
     e = await eligibility(session, project)
     async with project_tx(session, project):
         row = await views.memory_row(session, project, wanted)
         if row is None:
-            raise _not_found(memory_id)
+            raise not_found(memory_id)
         members = await views.member_page(
             session, project, row.entity_key, e.where, e.params, MAX_DETAIL_PHOTOS
         )
         if not members:
-            raise _not_found(memory_id)
+            raise not_found(memory_id)
         stored = await views.chapters(session, row.entity_key)
         scope = await query.library_scope(session, project, positions=False)
         tiles = dict(await keyed_tiles_for(session, scope, [m.photo_key for m in members]))

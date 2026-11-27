@@ -369,3 +369,22 @@ def test_no_file_of_this_lane_writes_a_rule_of_its_own() -> None:
                 assert word not in text, f'{name} names {word}: the rule lives in eligibility.py'
     one_place = Path(elig_module.__file__).read_text(encoding='utf-8')
     assert 'created_clauses' in one_place  # the scan looks for a word that the one place holds
+
+
+def test_the_strip_of_no_given_day_is_the_day_the_library_scope_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch, stored=[1], eligible={1})
+    asked: list[dt.date] = []
+
+    async def scope(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(today=dt.date(2026, 6, 15))
+
+    async def photos_of_day(_s: Any, _p: Any, day: dt.date) -> list[int]:
+        asked.append(day)
+        return []
+
+    monkeypatch.setattr(featured.query, 'library_scope', scope)
+    monkeypatch.setattr(featured.reads, 'photos_of_day', photos_of_day)
+    asyncio.run(featured.get_featured(None, PROJECT))  # type: ignore[arg-type]
+    assert asked == [dt.date(2026, 6, 15)]
