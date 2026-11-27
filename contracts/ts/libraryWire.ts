@@ -133,6 +133,7 @@ export interface CalendarAlbumCard {
   calendar_event: CalendarEventRow | null;
   photo_count: number;
   photo_count_capped: boolean;
+  count_unknown: boolean;
   cover_url: string | null;
 }
 
@@ -189,6 +190,7 @@ export interface CalendarLabels {
   providers: Record<string, string>;
   states: Record<string, string>;
   match_states: Record<string, string>;
+  decided_by: Record<string, string>;
 }
 
 export interface CalendarMatch {
@@ -201,6 +203,7 @@ export interface CalendarMatch {
 }
 
 export interface CalendarMatchRef {
+  calendar_event_id: string;
   summary: string;
   state: string;
 }
@@ -231,6 +234,8 @@ export interface CalendarSource {
   last_synced_at: string | null;
   auto_album_min_photos: number | null;
   auto_accept_min_score: number | null;
+  default_auto_album_min_photos: number;
+  default_auto_accept_min_score: number;
   trust: SourceTrust | null;
 }
 
@@ -239,6 +244,7 @@ export interface CalendarSourceToggle {
   enabled: boolean;
   auto_album_min_photos: number | null;
   auto_accept_min_score: number | null;
+  trust_offer_dismissed: string | null;
 }
 
 export interface CalendarSources {
@@ -1783,6 +1789,7 @@ export interface RankingPatch {
 
 export interface RankingStatus {
   state: string;
+  state_label: string;
   reason: string | null;
   n_decisions: number;
   n_saved: number;
@@ -2006,12 +2013,24 @@ export interface SmartAlbum {
   n_removed: number;
 }
 
+export interface SmartAlbumCandidates {
+  smart_album_id: string;
+  photos: MemoryCandidate[];
+  next_cursor: string | null;
+}
+
 export interface SmartAlbumModePatch {
   mode: string;
 }
 
 export interface SmartAlbumPhotosRequest {
   image_ids: string[];
+}
+
+export interface SmartAlbumTakeOut {
+  album: SmartAlbum;
+  n_photos: number;
+  op_id: string | null;
 }
 
 export interface SmartAlbumWrite {

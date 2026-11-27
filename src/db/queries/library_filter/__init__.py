@@ -331,7 +331,10 @@ def _calendar_album_clause(
     anything the library makes (``block`` and ``hide``, and the face test that fails closed) apply to
     every photo; the utility test applies to the photos the rule matched and to the photos matching pinned
     (a machine decision), so only a photo the person added is in when it is a screenshot; a photo the person
-    took out is out. No quality or stack test: an album keeps every shot."""
+    took out is out. No quality or stack test: an album keeps every shot. With ``album.candidates``
+    the test is the complement inside the rule: what the album could take (a utility photo, or one
+    the person took out)."""
+    matched = compile_rule(rule, scope, b)
     added, pinned, removed = (
         ('FALSE', 'FALSE', 'FALSE')
         if album.album_key is None
@@ -341,10 +344,14 @@ def _calendar_album_clause(
             collections.album_override(album.album_key, 'removed', b),
         )
     )
-    kept = ' AND '.join(
-        [f'({compile_rule(rule, scope, b)} OR {pinned})', *utility_clause(album.meanings_on)]
-    )
+    kept = ' AND '.join([f'({matched} OR {pinned})', *utility_clause(album.meanings_on)])
     created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    if album.candidates:
+        return (
+            '('
+            + ' AND '.join([*created, matched, f'(NOT (({kept}) OR {added}) OR {removed})'])
+            + ')'
+        )
     return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
 
 

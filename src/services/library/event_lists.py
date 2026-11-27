@@ -69,6 +69,7 @@ def _match_ref(ref: match_reads.MatchRef | None) -> CalendarMatchRef | None:
         return None
     private = ref.visibility in PRIVATE_VISIBILITIES
     return CalendarMatchRef(
+        calendar_event_id=str(ref.calendar_event_id),
         summary=PRIVATE_SUMMARY if private else ref.summary,
         state=ref.state,  # 'suggested' or 'accepted': a rejected one is never read
     )

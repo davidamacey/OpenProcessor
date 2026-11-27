@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * "Memories that learn": whether the ranking fitted to the person's own saved and dismissed
-   * memories is off, offered or on. The state and its sentences are served; this screen words
-   * the state, and only offers "Turn on" when it is `offered` and "Reset" when it is `on`.
+   * memories is off, offered or on. The state, its word and its sentences are served; this screen
+   * only offers "Turn on" when it is `offered` and "Reset" when it is `on`.
    */
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -13,14 +13,6 @@
   import { getRanking, patchRanking } from '$lib/api_libraryRanking';
   import type { RankingPatch, RankingStatus } from '$contracts/ts/libraryWire';
   import { toastStore } from '$stores/toast.svelte';
-
-  const STATE_WORDS: Record<string, string> = {
-    not_enough: 'Not enough yet',
-    no_gain: 'No gain',
-    offered: 'Ready',
-    on: 'On',
-    off: 'Off',
-  };
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let loadError = $state<unknown>(null);
@@ -89,7 +81,7 @@
     {:else}
       <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
         <Badge tone={ranking.state === 'on' ? 'success' : 'neutral'}
-          >{STATE_WORDS[ranking.state] ?? ranking.state}</Badge
+          >{ranking.state_label}</Badge
         >
         {#if ranking.reason}
           <span data-testid="ranking-reason">{ranking.reason}</span>

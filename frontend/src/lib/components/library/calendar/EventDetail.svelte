@@ -5,6 +5,7 @@
    * the event the server answers. A person's note sits under the calendar entry; when the entry
    * has a description the server offers it as the note, and using it is one click with Undo.
    */
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import NoteBox from '$components/library/notes/NoteBox.svelte';
   import Badge from '$components/ui/Badge.svelte';
@@ -19,7 +20,7 @@
   import type { Event } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
-  import { getEvent, patchEvent } from '$lib/api_libraryCalendar';
+  import { createCalendarAlbum, getEvent, patchEvent } from '$lib/api_libraryCalendar';
   import { toastStore } from '$stores/toast.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -49,6 +50,41 @@
       expected_revision: before.revision,
     });
     return true;
+  }
+
+  let makingAlbum = $state(false);
+
+  /** "Make an album" for the entry this event is matched with; a second ask answers the album
+   *  that exists. */
+  async function makeAlbum(entryId: string): Promise<void> {
+    if (makingAlbum) return;
+    makingAlbum = true;
+    try {
+      const album = await createCalendarAlbum({
+        calendar_event_id: entryId,
+        mode: 'sync',
+      });
+      toastStore.push({
+        kind: 'success',
+        text: `Album "${album.title}" made`,
+        ttl_ms: 8000,
+        action: {
+          label: 'Open',
+          run: () =>
+            void goto(
+              resolve(
+                libraryHref(
+                  `/library/smart-albums/${encodeURIComponent(album.smart_album_id)}`,
+                ) as '/',
+              ),
+            ),
+        },
+      });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      makingAlbum = false;
+    }
   }
 
   let using = $state(false);
@@ -148,6 +184,16 @@
             <Badge
               tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}
               >{wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}</Badge
+            >
+            <Button
+              size="sm"
+              variant="ghost"
+              class="max-md:min-h-11"
+              icon="plus"
+              loading={makingAlbum}
+              data-testid="event-make-album"
+              onclick={() => void makeAlbum(event!.calendar_match!.calendar_event_id)}
+              >Make an album</Button
             >
             <a
               class="btn-sm btn-ghost max-md:min-h-11"

@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from calendar_stub import ALBUM_ID, SENTENCE_NO_PHOTOS, SENTENCE_STALE_EVENT, serve_calendar
+from fixtures.wire import library_model
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -132,12 +133,12 @@ def test_the_switches_are_off_and_a_limit_is_written_only_when_saved(stub, page,
     albums.check()
     field = page.get_by_test_id('limit-auto_album_min_photos').first
     expect(field).to_be_focused()
-    expect(page.get_by_test_id('limit-save-auto_album_min_photos').first).to_be_disabled()
+    expect(field).to_have_value('20')
     assert _writes(stub, 'PATCH') == []
-    field.fill('20')
+    field.fill('30')
     page.get_by_test_id('limit-save-auto_album_min_photos').first.click()
-    expect(page.get_by_text('Albums are saved automatically from 20 photos')).to_be_visible()
-    assert data.sources['acct-google'][0]['auto_album_min_photos'] == 20
+    expect(page.get_by_text('Albums are saved automatically from 30 photos')).to_be_visible()
+    assert data.sources['acct-google'][0]['auto_album_min_photos'] == 30
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_test_id('switch-auto_album_min_photos').first).not_to_be_checked(
         timeout=ACTION_TIMEOUT_MS
@@ -160,15 +161,32 @@ def test_a_limit_outside_the_served_range_is_not_sent(stub, page, app_url):
     assert _writes(stub, 'PATCH') == []
 
 
-def test_the_trust_offer_is_a_banner_with_its_served_sentence_and_no_not_now(stub, page, app_url):
+def test_the_trust_offer_is_a_banner_with_its_served_sentence_and_two_acts(stub, page, app_url):
     data = serve_calendar(stub, offer='disable')
     _open_family(page, app_url)
     offer = page.get_by_test_id('trust-offer')
     expect(offer).to_contain_text('You rejected 9 of 10 matches')
-    expect(offer.get_by_role('button')).to_have_count(1)
+    expect(offer.get_by_role('button')).to_have_count(2)
     offer.get_by_role('button', name='Turn this calendar off').click()
     expect(page.get_by_text('Family is off')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert data.sources['acct-google'][0]['enabled'] is False
+
+
+def test_not_now_stores_the_answer_and_the_banner_goes_with_a_toast_that_undoes_it(
+    stub, page, app_url
+):
+    data = serve_calendar(stub, offer='disable')
+    _open_family(page, app_url)
+    page.get_by_test_id('trust-later').click()
+    expect(page.get_by_text('this offer will not be made again')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('trust-offer')).to_have_count(0)
+    assert data.dismissed == ['disable']
+    assert data.sources['acct-google'][0]['enabled'] is True
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_test_id('trust-offer')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.dismissed == ['disable', None]
 
 
 def test_accepting_its_matches_opens_the_limit_and_writes_nothing_yet(stub, page, app_url):
@@ -210,6 +228,49 @@ def test_take_out_of_album_sends_the_photo_ids_and_updates_the_count(stub, page,
     )
     assert data.album_writes[-1][0] == 'remove'
     assert len(data.album_writes[-1][1]) == 1
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_text('1 photo taken out of the album')).to_have_count(
+        0, timeout=ACTION_TIMEOUT_MS
+    )
+    assert any(
+        method == 'POST' and path.endswith('/operations/op-takeout-1/undo')
+        for method, path, _ in stub.calls
+    )
+
+
+def test_add_photos_lists_the_candidates_pages_them_adds_the_chosen_and_undoes(stub, page, app_url):
+    data = serve_calendar(stub, with_album_page=True)
+    _open(page, app_url, ALBUM, 'add-to-album')
+    page.get_by_test_id('add-to-album').click()
+    checks = page.get_by_test_id('add-photo-check')
+    expect(checks).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('add-photo-mark')).to_have_text('You took it out')
+    page.get_by_test_id('add-photos-more').click()
+    expect(checks).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('add-photos-more')).to_have_count(0)
+    checks.first.check()
+    page.get_by_test_id('add-photos-submit').click()
+    expect(page.get_by_text('1 photo added to the album')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.album_writes[-1] == ('add', ['cand-0'])
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_text('1 photo taken out again')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.album_writes[-1] == ('remove', ['cand-0'])
+
+
+def test_the_event_page_makes_the_album_of_the_calendar_entry_it_is_matched_with(
+    stub, page, app_url
+):
+    data = serve_calendar(stub)
+    one = data.events[0]['event_id']
+    data.extras[one] = {
+        'note': None,
+        'revision': 2,
+        'calendar_match': library_model('CalendarMatchRef', calendar_event_id='ce-album-0'),
+    }
+    _open(page, app_url, f'{LIBRARY_URL}/events/{one}', 'event-make-album')
+    page.get_by_test_id('event-make-album').click()
+    expect(page.get_by_text('Album "Easter weekend" made')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.created == [{'calendar_event_id': 'ce-album-0', 'mode': 'sync'}]
 
 
 def test_an_event_note_is_saved_with_its_revision_and_a_stale_one_is_refused(stub, page, app_url):

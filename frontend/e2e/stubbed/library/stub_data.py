@@ -332,6 +332,7 @@ def ranking_status(state: str) -> dict[str, Any]:
     return model(
         'RankingStatus',
         state=state,
+        state_label=RANKING_WORDS[state],
         reason=RANKING_REASONS[state],
         n_decisions=64,
         n_saved=40,

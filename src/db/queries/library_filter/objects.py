@@ -66,6 +66,9 @@ class CalendarAlbumScope:
     an entry that no longer exists has none."""
     meanings_on: bool
     """Whether the library's meanings are on: what the utility test of a created output depends on."""
+    candidates: bool = False
+    """Read the photos the album could take instead of the photos it holds: those of its rule that the
+    created-output rules allow and that are not in it (a utility photo, or one the person took out)."""
 
 
 @dataclasses.dataclass(frozen=True)

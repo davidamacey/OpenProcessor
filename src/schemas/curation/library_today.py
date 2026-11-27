@@ -26,8 +26,10 @@ from src.schemas.curation.library_calendar import (
     CalendarEventRow,
 )
 from src.schemas.curation.library_create import EVENT_ID, MEMORY_ID, FeaturedPhoto, MemoryCard, Note
+from src.schemas.curation.library_metadata import OP_ID
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
+    MAX_PAGE,
     PERSON_ID,
     CountedPage,
     LibraryResponse,
@@ -37,6 +39,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.library_rules import SmartAlbum
 
 
 SurfacedReason = Literal[
@@ -109,6 +112,7 @@ class CalendarAlbumCard(LibraryResponse):
         calendar_event=sample(CalendarEventRow),
         photo_count=64,
         photo_count_capped=False,
+        count_unknown=False,
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
     )
 
@@ -123,6 +127,9 @@ class CalendarAlbumCard(LibraryResponse):
         ge=0, description="The photos in the entry's window by the album's test."
     )
     photo_count_capped: bool = Field(description='The album has more photos than `photo_count`.')
+    count_unknown: bool = Field(
+        description='The count did not finish in time: `photo_count` is then 0 and means nothing.'
+    )
     cover_url: str | None
 
 
@@ -178,6 +185,21 @@ class SmartAlbumPhotosRequest(LibraryWire):
     model_config = example(image_ids=[IMAGE_ID])
 
     image_ids: list[str] = Field(min_length=1, max_length=MAX_ALBUM_PHOTOS_PER_CALL)
+
+
+class SmartAlbumTakeOut(LibraryResponse):
+    """``POST {L}/smart_albums/{smart_album_id}/photos/remove``: the album as it is now and the operation that
+    undoes the take-out."""
+
+    model_config = example(album=sample(SmartAlbum), n_photos=3, op_id=OP_ID)
+
+    album: SmartAlbum
+    n_photos: int = Field(
+        ge=0, description='Photos taken out by this call; one already out is not counted.'
+    )
+    op_id: str | None = Field(
+        description='The recorded operation (undo it by id); null when no photo changed.'
+    )
 
 
 class SmartAlbumModePatch(LibraryWire):
@@ -283,6 +305,19 @@ class MemoryCandidates(LibraryResponse):
     photos: list[MemoryCandidate] = Field(max_length=MAX_MEMORY_CANDIDATES)
 
 
+class SmartAlbumCandidates(LibraryResponse):
+    """``GET {L}/smart_albums/{smart_album_id}/candidates``: the photos of the entry's window the album does not
+    hold (a utility photo, or one taken out), as the same tile a memory's candidates are, paged by cursor."""
+
+    model_config = example(
+        smart_album_id=SMART_ALBUM_ID, photos=[sample(MemoryCandidate)], next_cursor=None
+    )
+
+    smart_album_id: str
+    photos: list[MemoryCandidate] = Field(max_length=MAX_PAGE)
+    next_cursor: str | None
+
+
 # --- the view beacon -------------------------------------------------------------------------
 
 
@@ -302,6 +337,7 @@ class RankingStatus(LibraryResponse):
 
     model_config = example(
         state='offered',
+        state_label='Ready',
         reason=None,
         n_decisions=64,
         n_saved=40,
@@ -316,6 +352,7 @@ class RankingStatus(LibraryResponse):
     )
 
     state: RankingState
+    state_label: str = Field(description='The served word for `state`.')
     reason: str | None = Field(
         description='The served sentence for `not_enough` and `no_gain`; null otherwise.'
     )

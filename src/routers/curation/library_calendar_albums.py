@@ -21,8 +21,10 @@ from src.schemas.curation.library_rules import SmartAlbum
 from src.schemas.curation.library_today import (
     CalendarAlbumCreate,
     CalendarAlbums,
+    SmartAlbumCandidates,
     SmartAlbumModePatch,
     SmartAlbumPhotosRequest,
+    SmartAlbumTakeOut,
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.calendar import albums
@@ -100,16 +102,34 @@ async def post_album_photos(
         raise _bad_request(exc) from exc
 
 
+@router.get(
+    '/library/smart_albums/{smart_album_id}/candidates',
+    response_model=SmartAlbumCandidates,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_album_candidates(
+    session: DbSessionDep, smart_album_id: str, page: Annotated[PageQuery, Query()]
+) -> SmartAlbumCandidates:
+    """The photos of the entry's window the album does not hold (a utility photo, or one taken out), paged;
+    each carries the served mark that says why it is not in."""
+    try:
+        return await albums.candidates(session, current_project_id(), smart_album_id, page)
+    except CursorError as exc:
+        raise _bad_request(exc) from exc
+
+
 @router.post(
     '/library/smart_albums/{smart_album_id}/photos/remove',
-    response_model=SmartAlbum,
+    response_model=SmartAlbumTakeOut,
     tags=[TAG],
     dependencies=LIBRARY,
 )
 async def post_album_photos_remove(
     session: DbSessionDep, smart_album_id: str, body: SmartAlbumPhotosRequest
-) -> SmartAlbum:
-    """Take photos out of the album of a calendar entry by hand; `.../photos` is its undo."""
+) -> SmartAlbumTakeOut:
+    """Take photos out of the album of a calendar entry by hand, as one operation: `op_id` undoes it
+    (`POST {L}/operations/{op_id}/undo`)."""
     try:
         return await albums.remove_photos(session, current_project_id(), smart_album_id, body)
     except ValueError as exc:

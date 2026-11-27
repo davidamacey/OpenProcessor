@@ -20,6 +20,19 @@ export function formatTotal(total: number, capped: boolean, unknown: boolean): s
   return capped ? `${total.toLocaleString()}+` : total.toLocaleString();
 }
 
+/**
+ * The same where the count may not have finished (`unknown`): "— photos", never "0 photos".
+ */
+export function pluralOrUnknown(
+  total: number,
+  capped: boolean,
+  unknown: boolean,
+  singular: string,
+  pluralForm = `${singular}s`,
+): string {
+  return unknown ? `— ${pluralForm}` : pluralTotal(total, capped, singular, pluralForm);
+}
+
 /** "1,204 photos", "10,000+ photos" (a capped count is always plural), "1 photo". */
 export function pluralTotal(
   total: number,

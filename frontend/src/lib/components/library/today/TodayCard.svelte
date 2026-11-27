@@ -15,7 +15,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { CalendarAlbumCard } from '$contracts/ts/libraryWire';
-  import { plural } from '$lib/format/plural';
+  import { pluralOrUnknown } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
   import TodayMemory from './TodayMemory.svelte';
   import { TodayStore } from './todayStore.svelte';
@@ -36,7 +36,12 @@
 
   /** "12 June to 14 June, 30 photos" for a suggested album, or the count alone. */
   function albumDetail(a: CalendarAlbumCard): string {
-    const count = plural(a.photo_count, 'photo');
+    const count = pluralOrUnknown(
+      a.photo_count,
+      a.photo_count_capped,
+      a.count_unknown,
+      'photo',
+    );
     const ev = a.calendar_event;
     return ev
       ? `${periodText(ev.start.slice(0, 10), (ev.end ?? ev.start).slice(0, 10))}, ${count}`

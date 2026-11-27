@@ -37,6 +37,7 @@ const card = (id: string, title: string, over: Record<string, unknown> = {}) => 
   },
   photo_count: 31,
   photo_count_capped: false,
+  count_unknown: false,
   cover_url: null,
   ...over,
 });
@@ -80,6 +81,16 @@ describe('AlbumSuggestions', () => {
     expect(rows(el)[0]!.textContent).toContain('Easter 2026');
     expect(rows(el)[0]!.textContent).toContain('31 photos');
     expect(rows(el)[1]!.textContent).toContain('10,000+ photos');
+  });
+
+  it('shows a dash, not 0, for a count the server could not finish', async () => {
+    getCalendarAlbums.mockResolvedValue(
+      page([card('a1', 'Easter 2026', { photo_count: 0, count_unknown: true })]),
+    );
+    const el = mountUi(AlbumSuggestions);
+    await settle();
+    expect(rows(el)[0]!.textContent).toContain('— photos');
+    expect(rows(el)[0]!.textContent).not.toContain('0 photos');
   });
 
   it('says why it is empty and shows the served failure with a retry', async () => {

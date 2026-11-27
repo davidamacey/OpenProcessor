@@ -790,7 +790,9 @@ off until you pick.
 switches per calendar, both off (null) until you turn them on: `auto_album_min_photos` (1 or more) saves an album
 suggestion that holds at least that many photos, and `auto_accept_min_score` (0.5 to 1) accepts a match that scores at
 least that, recorded as decided automatically (`decided_by: auto`). A field left out of a row is unchanged, an explicit
-null turns the switch off, and a value out of range is `422`. The machine accepts only a match that is still
+null turns the switch off, and a value out of range is `422`. Each calendar also serves `default_auto_album_min_photos`
+(20) and `default_auto_accept_min_score` (0.85): the limits a switch starts at when you turn it on, which the screen
+puts in the field. The machine accepts only a match that is still
 suggested: one you accepted or rejected is never touched. Both run whenever matching runs, after a sync of the calendar
 and after the events job, so an entry added before the trip gets its album suggestion when the photos arrive.
 Each calendar in the answer also carries `trust` once you have decided any of its matches: the matches you accepted and
@@ -799,7 +801,8 @@ sentence. With at least 10 decisions a rate of accepted of 0.2 or less offers `d
 from this calendar. Turn it off?") and 0.9 or more offers `auto_accept` (accept its matches of 85% or more without
 asking). Nothing is done until you take it: turning the calendar off is `enabled: false`, and the automatic accept is
 `auto_accept_min_score` in the same patch. A calendar already off is not offered to be turned off, nor one that already
-accepts offered that. Every
+accepts offered that. "Not now" is `trust_offer_dismissed` (`disable` or `auto_accept`) in the same patch: the offer is
+not made again, the other one still can be, a field left out is unchanged and `null` forgets the answer. Every
 15 minutes a job
 (`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
 read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`
@@ -897,10 +900,11 @@ names count. A private or confidential entry never gets this reason, and the rea
 are worked out when a pair is scored, so naming a person takes effect at the next sync of that calendar or the next
 events run over those photos. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
 event card and the reasons (`Photos inside the entry`, `Place agrees`, `Named in the title`) and who decided
-(`decided_by`: `person`, or null while suggested or decided before this was recorded); `POST {L}/calendar/matches/{match_id}/accept`
+(`decided_by`: `person` or `auto`, or null while suggested or decided before this was recorded; the words for the codes are
+`labels.decided_by` of `GET {L}/calendar/accounts`); `POST {L}/calendar/matches/{match_id}/accept`
 and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
 a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
-(`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
+(`calendar_match`, with the entry's `calendar_event_id`, which `POST {L}/calendar/albums` takes). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
 entries of a calendar that is switched off own no event, and an event or trip longer than 45 days is not a candidate.
 
 **Birthdays.** A birthday entry (Google's own type `birthday`, or a yearly repeating all-day entry of an ICS
@@ -1025,10 +1029,13 @@ suggestions exist at once; the rest wait. `POST {L}/calendar/albums/{smart_album
 an entry at once and brings back a dismissed one; a second call answers the album that exists. Nothing is saved
 without you unless you set `auto_album_min_photos` on a calendar.
 
-`POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out (each
-is the other's undo); `PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
+`POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out. A take-out
+is one recorded operation (`smart_album_take_out`): the answer holds the album, the photos taken out and its `op_id`,
+and `POST {L}/operations/{op_id}/undo` puts every override back as it was (a photo you put back by hand since stays).
+`GET {L}/smart_albums/{smart_album_id}/candidates` lists, paged by cursor, the photos of the entry's window the album does
+not hold: a utility photo or one you took out, each with a served `mark` that says which. `PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
 when the mode is set, and every photo that arrives after, stays in it, unless the library finds it is a utility
-photo such as a screenshot; only a photo you add by hand stays whatever it is). The three routes answer `409` for an
+photo such as a screenshot; only a photo you add by hand stays whatever it is). The four routes answer `409` for an
 album that is not of a calendar entry. The list of smart albums leaves out suggested and dismissed ones.
 
 An album outlives its entry. When an entry is deleted (its calendar's owner removed it, or you disconnected the

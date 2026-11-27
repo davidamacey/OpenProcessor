@@ -21,6 +21,7 @@ from src.domain.library_operations import (
     LIBRARY_OPERATION_KINDS,
     MEDIA_OPERATION_KINDS,
     OPERATION_SENTENCES,
+    SMART_ALBUM_TAKE_OUT,
     photo_count,
 )
 from src.schemas.curation.library_metadata import (
@@ -33,6 +34,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import annotations as photo_acts, exclusions, media_trash, stacks
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
+from src.services.library.calendar import albums as calendar_albums
 from src.services.record.human import undo_gallery_operation
 
 
@@ -136,6 +138,10 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     if row.kind == EXCLUSION_RULE_DELETE:
         async with async_session_factory()() as session:
             n = await exclusions.undo_rule_delete(session, project, key, row.params)
+        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
+    if row.kind == SMART_ALBUM_TAKE_OUT:
+        async with async_session_factory()() as session:
+            n = await calendar_albums.undo_take_out(session, project, key, row.params)
         return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
     if row.kind == 'stack_edit' and is_stack_edit(row.params):
         async with async_session_factory()() as session:

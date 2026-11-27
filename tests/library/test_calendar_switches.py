@@ -310,9 +310,50 @@ def test_a_calendar_that_is_switched_off_accepts_nothing_and_only_the_asked_entr
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
+def test_the_ref_of_an_event_names_the_entry_it_is_matched_with(seeded: Any) -> None:
+    entry = seeded.match(seeded.source(), score=0.9, state='accepted')
+    event_key, entry_id = seeded.w.sql(
+        'SELECT m.event_entity_key, c.calendar_event_id FROM calendar_matches m '
+        'JOIN calendar_events c USING (calendar_event_key) WHERE c.calendar_event_key = %s',
+        entry,
+    )[0]
+    got = seeded.w.run(lambda s: repo.refs_of(s, [event_key]))
+    assert got[event_key].calendar_event_id == entry_id
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
 def test_the_album_limits_are_those_of_the_calendars_of_the_entries(seeded: Any) -> None:
     a = seeded.source(auto_album_min_photos=20)
     b = seeded.source()
     entries = [seeded.match(a, score=0.9), seeded.match(a, score=0.9), seeded.match(b, score=0.9)]
     got = seeded.w.run(lambda s: repo.album_limits(s, seeded.w.project, entries))
     assert got == {a: 20, b: None}
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_dismissed_offer_is_stored_beside_the_limits_and_a_column_not_named_stays(
+    seeded: Any,
+) -> None:
+    from src.db.repos import library_calendar as calendars
+
+    a = seeded.source(auto_album_min_photos=20)
+    source_id = seeded.w.sql('SELECT source_id FROM calendar_sources WHERE source_key = %s', a)[0][
+        0
+    ]
+    seeded.w.run(
+        lambda s: calendars.set_enabled(
+            s,
+            seeded.w.project,
+            seeded.account,
+            [source_id],
+            True,
+            limits={'trust_offer_dismissed': 'disable'},
+        )
+    )
+    row = seeded.w.sql(
+        'SELECT trust_offer_dismissed, auto_album_min_photos FROM calendar_sources WHERE source_key = %s',
+        a,
+    )[0]
+    assert tuple(row) == ('disable', 20)

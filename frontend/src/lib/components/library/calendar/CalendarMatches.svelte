@@ -25,12 +25,13 @@
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
-  import {
-    DECIDED_BY_LABELS,
-    MATCH_STATE_LABELS,
-    formatSpan,
-    wordsOf,
-  } from './calendarLabels';
+  import { MATCH_STATE_LABELS, formatSpan } from './calendarLabels';
+
+  interface Props {
+    /** Who decided a match, in the server's words by code (the accounts answer's labels). */
+    decidedBy: Record<string, string>;
+  }
+  let { decidedBy }: Props = $props();
 
   const EMPTY: Record<string, { title: string; description: string }> = {
     suggested: {
@@ -157,10 +158,10 @@
                     {formatSpan(m.calendar_event.start, m.calendar_event.end)}
                   </p>
                   <p class="text-meta text-fg-3">{m.calendar_event.source_title}</p>
-                  {#if m.decided_by}
+                  {#if m.decided_by && decidedBy[m.decided_by]}
                     <p class="mt-1" data-testid="match-decided-by">
                       <Badge tone={m.decided_by === 'auto' ? 'info' : 'neutral'}
-                        >{wordsOf(DECIDED_BY_LABELS, m.decided_by)}</Badge
+                        >{decidedBy[m.decided_by]}</Badge
                       >
                     </p>
                   {/if}

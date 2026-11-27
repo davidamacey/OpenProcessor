@@ -66,6 +66,7 @@ function served(over: Partial<Today> = {}): Today {
         calendar_event: null,
         photo_count: 31,
         photo_count_capped: false,
+        count_unknown: false,
         cover_url: null,
       },
     ],

@@ -7,6 +7,13 @@ from types import SimpleNamespace
 from typing import Any
 
 
+_KEYS = {
+    'auto_album_min_photos': 'album',
+    'auto_accept_min_score': 'accept',
+    'trust_offer_dismissed': 'dismissed',
+}
+
+
 class Tx:
     """``project_tx`` that opens nothing."""
 
@@ -72,4 +79,4 @@ class SourcesRepo:
         for sid in ids:
             self.rows[sid]['enabled'] = enabled
             for column, value in (limits or {}).items():
-                self.rows[sid]['album' if column == 'auto_album_min_photos' else 'accept'] = value
+                self.rows[sid][_KEYS[column]] = value

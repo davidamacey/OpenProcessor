@@ -19,6 +19,7 @@ from src.config.advisory_locks import LIBRARY_CALENDAR_ALBUMS
 from src.db.models.library import SmartAlbum
 from src.db.models.library_advanced import CalendarEvent, CalendarSource
 from src.db.models.library_memories import SmartAlbumOverride
+from src.db.queries.library_filter.meanings import utility_clause
 from src.domain.calendar_matching import SKIPPED_TYPES
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 
@@ -388,6 +389,78 @@ async def set_overrides(
         {'album': album_key, 'project': project, 'decision': decision, 'keys': list(photo_keys)},
     )
     return len(found.all())
+
+
+_OVERRIDES_OF = text(
+    'SELECT photo_key, decision FROM smart_album_overrides '
+    'WHERE smart_album_key = :album AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+_RESTORE_ADDED = text(
+    "UPDATE smart_album_overrides SET decision = 'added', created_at = now() "
+    "WHERE smart_album_key = :album AND photo_key = ANY(:keys) AND decision = 'removed' RETURNING 1"
+).bindparams(bindparam('keys', type_=_KEYS))
+_CLEAR_REMOVED = text(
+    'DELETE FROM smart_album_overrides '
+    "WHERE smart_album_key = :album AND photo_key = ANY(:keys) AND decision = 'removed' RETURNING 1"
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def overrides_of(
+    session: AsyncSession, album_key: int, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """The decision (``added`` or ``removed``) the person recorded for each of these photos of an album, in one
+    read of the primary key's leading column; a photo with none is left out."""
+    if not photo_keys:
+        return {}
+    found = await session.execute(_OVERRIDES_OF, {'album': album_key, 'keys': list(photo_keys)})
+    return {int(k): d for k, d in found}
+
+
+async def restore_overrides(
+    session: AsyncSession, album_key: int, *, added: Sequence[int], cleared: Sequence[int]
+) -> int:
+    """Put the overrides of a take-out back: the ``added`` photos that are still taken out are added again and
+    the ``cleared`` ones, that had no override, lose theirs. A photo the person decided on again since is left
+    as they decided. Returns the overrides changed."""
+    changed = 0
+    for statement, keys in ((_RESTORE_ADDED, added), (_CLEAR_REMOVED, cleared)):
+        if keys:
+            found = await session.execute(statement, {'album': album_key, 'keys': list(keys)})
+            changed += len(found.all())
+    return changed
+
+
+def candidate_marks_sql(*, meanings_on: bool) -> str:
+    """The utility test and the person's take-out of each photo of ``:keys`` for the album ``:album``, in one
+    statement: the photo state by its primary key and the override by its primary key."""
+    kept = ' AND '.join(utility_clause(meanings_on))
+    return (
+        f'SELECT s.photo_key, NOT ({kept}) AS utility, '  # nosec B608  constant fragments; values are bound
+        "COALESCE(o.decision = 'removed', false) AS taken_out "
+        'FROM photo_state s LEFT JOIN smart_album_overrides o '
+        'ON o.smart_album_key = :album AND o.photo_key = s.photo_key '
+        'WHERE s.project_id = :project AND s.photo_key = ANY(:keys)'
+    )
+
+
+async def candidate_marks(
+    session: AsyncSession,
+    project: uuid.UUID,
+    album_key: int,
+    photo_keys: Sequence[int],
+    *,
+    meanings_on: bool,
+) -> dict[int, tuple[bool, bool]]:
+    """For each photo ``(is a utility photo, was taken out by the person)``."""
+    if not photo_keys:
+        return {}
+    statement = text(candidate_marks_sql(meanings_on=meanings_on)).bindparams(
+        bindparam('keys', type_=_KEYS)
+    )
+    found = await session.execute(
+        statement, {'album': album_key, 'project': project, 'keys': list(photo_keys)}
+    )
+    return {int(k): (bool(u), bool(t)) for k, u, t in found}
 
 
 async def override_counts(

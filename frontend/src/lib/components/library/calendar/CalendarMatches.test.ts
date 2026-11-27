@@ -15,6 +15,8 @@ vi.mock('$lib/api_libraryCalendar', () => ({
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 
+const DECIDED_BY = { person: 'Decided by you', auto: 'Accepted automatically' };
+
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -57,24 +59,31 @@ beforeEach(() => {
 });
 
 describe('CalendarMatches', () => {
-  it('says who decided a match in the words of the table, and shows the new reason as served', async () => {
+  it('says who decided a match in the words the server served, and shows the new reason as served', async () => {
     getMatches.mockResolvedValue({
       matches: [row('m1', 'auto'), row('m2', 'person'), row('m3', null)],
       next_cursor: null,
     });
-    const el = mountUi(CalendarMatches);
+    const el = mountUi(CalendarMatches, { decidedBy: DECIDED_BY });
     await settle();
     const said = [...el.querySelectorAll('[data-testid="match-decided-by"]')].map((n) =>
       n.textContent!.trim(),
     );
     expect(said).toEqual(['Accepted automatically', 'Decided by you']);
+  });
+
+  it('has no word of its own: a code the server gave no word for shows no badge', async () => {
+    getMatches.mockResolvedValue({ matches: [row('m1', 'auto')], next_cursor: null });
+    const el = mountUi(CalendarMatches, { decidedBy: {} });
+    await settle();
+    expect(el.querySelector('[data-testid="match-decided-by"]')).toBeNull();
     expect(el.textContent).toContain('Named in the title');
   });
 
   it('Make an album sends the entry and its mode, and says what was made', async () => {
     getMatches.mockResolvedValue({ matches: [row('m1', null)], next_cursor: null });
     createCalendarAlbum.mockResolvedValue({ title: 'Easter weekend' });
-    const el = mountUi(CalendarMatches);
+    const el = mountUi(CalendarMatches, { decidedBy: DECIDED_BY });
     await settle();
     el.querySelector<HTMLButtonElement>('[data-testid="match-make-album"]')!.click();
     await settle();
@@ -88,7 +97,7 @@ describe('CalendarMatches', () => {
   it('shows the served refusal when the album cannot be made', async () => {
     getMatches.mockResolvedValue({ matches: [row('m1', null)], next_cursor: null });
     createCalendarAlbum.mockRejectedValue(new Error('That entry has no photos yet.'));
-    const el = mountUi(CalendarMatches);
+    const el = mountUi(CalendarMatches, { decidedBy: DECIDED_BY });
     await settle();
     el.querySelector<HTMLButtonElement>('[data-testid="match-make-album"]')!.click();
     await settle();

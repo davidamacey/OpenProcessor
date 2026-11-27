@@ -23,6 +23,7 @@ const album = (id: string): CalendarAlbumCard => ({
   calendar_event: null,
   photo_count: 10,
   photo_count_capped: false,
+  count_unknown: false,
   cover_url: null,
 });
 const today = (): Today => ({
