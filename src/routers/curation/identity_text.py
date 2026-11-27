@@ -72,11 +72,10 @@ async def reread_region_text(
     """Read the boxes of the items the filter keeps again, with the reader of the active region
     profile. The items go back to the region worker, which reads them; a person's boxes and typed
     readings are never touched. 409 `job_busy` while a re-read or a vote runs; 422
-    `reader_override_unsupported` for a reader of this pass and `identity_text_filter_refused` for a
-    filter that names a text."""
+    `identity_text_filter_refused` for a filter that names a text."""
     try:
         return await region_text_jobs.start_reread(
-            session, current_project_id(), body.filter, body.reader, idempotency_key
+            session, current_project_id(), body.filter, idempotency_key
         )
     except region_text_jobs.RereadRefusedError as exc:
         raise HTTPException(

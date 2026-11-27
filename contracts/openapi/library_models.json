@@ -14793,8 +14793,7 @@
               "class_names": [
                 "car"
               ]
-            },
-            "reader": "ocr"
+            }
           }
         ],
         "properties": {
@@ -14809,25 +14808,6 @@
             ],
             "default": null,
             "description": "The items to read again; null reads every item."
-          },
-          "reader": {
-            "anyOf": [
-              {
-                "enum": [
-                  "vlm",
-                  "ocr",
-                  "vlm_then_ocr",
-                  "both"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "A reader mode for this pass instead of the profile's own.",
-            "title": "Reader"
           }
         },
         "title": "RegionTextRereadRequest",

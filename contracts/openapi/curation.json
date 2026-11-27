@@ -44738,8 +44738,7 @@
               "class_names": [
                 "car"
               ]
-            },
-            "reader": "ocr"
+            }
           }
         ],
         "properties": {
@@ -44753,24 +44752,6 @@
               }
             ],
             "description": "The items to read again; null reads every item."
-          },
-          "reader": {
-            "anyOf": [
-              {
-                "enum": [
-                  "vlm",
-                  "ocr",
-                  "vlm_then_ocr",
-                  "both"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A reader mode for this pass instead of the profile's own.",
-            "title": "Reader"
           }
         },
         "title": "RegionTextRereadRequest",
@@ -99874,7 +99855,7 @@
     },
     "/curation/projects/{project}/region_text/reread": {
       "post": {
-        "description": "Read the boxes of the items the filter keeps again, with the reader of the active region\nprofile. The items go back to the region worker, which reads them; a person's boxes and typed\nreadings are never touched. 409 `job_busy` while a re-read or a vote runs; 422\n`reader_override_unsupported` for a reader of this pass and `identity_text_filter_refused` for a\nfilter that names a text.",
+        "description": "Read the boxes of the items the filter keeps again, with the reader of the active region\nprofile. The items go back to the region worker, which reads them; a person's boxes and typed\nreadings are never touched. 409 `job_busy` while a re-read or a vote runs; 422\n`identity_text_filter_refused` for a filter that names a text.",
         "operationId": "reread_region_text_curation_projects__project__region_text_reread_post",
         "parameters": [
           {

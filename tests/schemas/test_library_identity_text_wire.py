@@ -9,7 +9,6 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
-from src.domain.text_consensus import TEXT_READER_MODES, TEXT_READER_NONE
 from src.schemas.curation import library_identity_text as wire
 from src.schemas.curation.library_identity_text import (
     MAX_RETENTION_DAYS,
@@ -149,15 +148,13 @@ def test_a_run_carries_codes_and_counts_only() -> None:
 # --- the job routes ---------------------------------------------------------
 
 
-def test_the_reader_override_is_a_reader_mode_that_reads() -> None:
-    assert set(wire.RereadReader.__args__) == TEXT_READER_MODES - {TEXT_READER_NONE}  # type: ignore[attr-defined]
+def test_a_reread_names_no_reader_the_profile_decides() -> None:
     with pytest.raises(ValidationError):
-        RegionTextRereadRequest.model_validate({'reader': TEXT_READER_NONE})
+        RegionTextRereadRequest.model_validate({'reader': 'ocr'})
 
 
 def test_reread_and_vote_take_an_optional_item_filter() -> None:
     assert RegionTextRereadRequest().filter is None
-    assert RegionTextRereadRequest().reader is None
     assert RegionTextVoteRequest().filter is None
     kept = RegionTextVoteRequest.model_validate({'filter': {'class_names': ['car']}})
     assert kept.filter is not None

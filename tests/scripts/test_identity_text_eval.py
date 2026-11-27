@@ -258,7 +258,7 @@ def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
     assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 0}
     assert api.posted['profile']['body']['identity_text'] is True
     assert api.posted['profile']['body']['text_recognizer'] == 'ocr'
-    assert api.rereads == [{'filter': None, 'reader': 'ocr'}]
+    assert api.rereads == [{'filter': None}]
     assert '_comment' not in api.posted['profile']['body']
     imp = api.posted['import']
     assert imp['mapping'] == [{'dataset_class': CLASS, 'action': 'region'}]

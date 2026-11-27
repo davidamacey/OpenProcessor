@@ -1648,7 +1648,6 @@ export interface ReasonItem {
 
 export interface RegionTextRereadRequest {
   filter: ItemFilter | null;
-  reader: string | null;
 }
 
 export interface RegionTextRun {
