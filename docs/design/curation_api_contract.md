@@ -3229,3 +3229,34 @@ which ranks the stored tops of every stack again.
 `PhotoTile` gains `stack_size` (the photos of the stack, in view, the new `stack` value of `badges` stands for; `null` when the photo is in no
 stack). `PhotoDetail` gains `excluded_by`: a list of `ExcludedBy` (`rule_id`, `level`: `show_less`, `block` or `hide`, and the served
 `reason_label`), empty when no rule covers the photo.
+
+## Memories and calendar albums, chapter 8
+
+`src/schemas/curation/library_today.py` holds the wire models of chapter 8; three leaves sit beside the models that hold them
+(`FactItem` and `MemoryKindCount` in `library_create`, `SourceTrust` in `library_calendar`) because those modules cannot import
+`library_today`. They are exported with the other library models. No route serves them yet: each route is added by the lane
+named in `chapters/8_lanes/INTERFACE.md` section 8. Every field added to a model that exists has a default, so an answer built
+the way chapter 5 built it still validates; the exported answer schema marks every field required.
+
+| Model | Carries | Served by |
+|---|---|---|
+| `Today`, `TodayMemory`, `TodayBirthday` | the library's day, up to 20 picks with the served reason, this day in earlier years, today's birthdays, at most 2 album suggestions, the newest draft | `GET {L}/today` |
+| `CalendarAlbums`, `CalendarAlbumCard`, `CalendarAlbumCreate` | the album of a calendar entry (`state` `suggested`, `saved` or `dismissed`; `mode` `sync` or `add_only`) | `GET`, `POST {L}/calendar/albums` |
+| `SmartAlbumPhotosRequest` (1 to 500 ids), `SmartAlbumModePatch` | adds, removes and the mode of a calendar album | `POST {L}/smart_albums/{id}/photos`, `.../photos/remove`, `PATCH .../mode` |
+| `EventPatch`, `MemoryPatch.note` | a note of 1 to 2,000 characters, or `null` to clear it, with `expected_revision` | `PATCH {L}/events/{event_id}`, `PATCH {L}/memories/{memory_id}` |
+| `CollectionHit`, `LibrarySearch.collections` | events, trips, albums and memories found by the words of a title or note | `GET {L}/search` |
+| `BirthDate`, `Person.birth_date`, `Person.age_years`, `PersonPatch.birth_date`, `PhotoPersonWire.age_years` | `{month, day, year}`; `year` may be `null` (no age); 29 February is allowed; a day the month lacks is 422; the year is 1850 to 2200; `PersonPatch.birth_date: null` clears it | `PATCH {L}/people/{person_id}` |
+| `MemoryPhotosAddRequest` (1 to 200 ids), `MemoryCandidates`, `MemoryCandidate` | photos of a memory's period that are not in it, with a served `mark` for a utility photo | `POST {L}/memories/{id}/photos`, `GET .../candidates` |
+| `PhotosViewedRequest` (1 to 200 ids) | the viewer's beacon | `POST {L}/photos/viewed` (204) |
+| `RankingStatus`, `RankingPatch` | state `not_enough`, `no_gain`, `offered`, `on` or `off`; `reset` goes with `off` | `GET`, `PATCH {L}/memories_ranking` |
+| `MemoryCard.stage`, `n_new_photos`, `surfaced`; `Memory.note`, `facts`, `n_added`; `Memories.kinds`; `MemoriesQuery.stage` | the lifecycle (`draft` or `ready`), served `kinds` with counts | `GET {L}/memories` |
+| `Event.note`, `note_suggestion`, `revision` | the note and the revision `EventPatch` edits against | `GET {L}/events/{event_id}` |
+| `LibrarySettings.time_zone`, `time_zone_options`, `LibrarySettingsPatch.time_zone` | the library's day starts in this IANA zone; `null` is UTC | `GET`, `PATCH {L}/settings` |
+| `CalendarSource.auto_album_min_photos`, `auto_accept_min_score`, `trust`; the same two on `CalendarSourceToggle`; `CalendarMatch.decided_by` | in a toggle a switch left out is unchanged and `null` is off | `PATCH {L}/calendar/accounts/{account_id}/sources` |
+| `SmartAlbum.kind` (`calendar_album` added), `state`, `mode`, `calendar_event`, `n_added`, `n_removed` | `SmartAlbumWrite.kind` stays `smart_album` or `saved_search`, so a hand `PUT` of a `calendar_album` is 422 | the smart album routes |
+
+`MemoryKind` gains `rediscover` and `tradition`; `MemoryLifecycleStage` (`draft`, `ready`) is the stage of a memory (the name
+`MemoryStage` belongs to a frontend component). The body of the `memories_profile` document gains `lifecycle`
+(`quiet_days` 7, `stale_days` 14, `anniversary_years` 1, 2, 5, 10), `rediscover` (`min_age_years` 2, `unseen_days` 365,
+`min_photos` 12, `per_year` 60) and `surfacing.year_in_review_from` and `_to` (`MM-DD`, `12-20` and `01-06`); a stored document
+without them loads with these defaults.
