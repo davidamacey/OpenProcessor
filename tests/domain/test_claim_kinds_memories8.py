@@ -1,14 +1,18 @@
-"""The two claim kinds of chapter 8 (INTERFACE section 4): catalogue rows and payloads.
+"""The two claim kinds of chapter 8 (INTERFACE section 4): catalogue rows, payloads and builders.
 
 Both are entity kinds that change no rank, have a payload model that refuses extra fields, and are the kinds
-the migration seeds.
+the migration seeds. A builder refuses an entity of a kind the claim is not about.
 """
 
 from __future__ import annotations
 
+import uuid
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
+from src.domain import claim_builders_library_advanced as b
 from src.domain.claim_kinds import (
     KINDS,
     RANK_CHANGING_KINDS,
@@ -27,6 +31,10 @@ from src.domain.claim_payloads import (
 )
 
 
+if TYPE_CHECKING:
+    from src.domain.claims import ClaimDraft
+
+OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000aa'))
 NEW_KINDS = (ClaimKind.ENTITY_NOTE_SET, ClaimKind.PERSON_BIRTH_DATE_SET)
 
 
@@ -108,3 +116,55 @@ def test_a_date_that_is_not_a_date_is_refused(month, day, year) -> None:
 def test_a_birth_date_refuses_extra_fields() -> None:
     with pytest.raises(ValidationError):
         PersonBirthDateSet.model_validate({'month': 1, 'day': 1, 'year': None, 'age': 3})
+
+
+def _note(kind: str, text: str | None) -> ClaimDraft:
+    return b.entity_note_set(7, entity_kind=kind, note=text, op_id=OP)
+
+
+def _born(month: int | None, day: int | None, year: int | None) -> ClaimDraft:
+    return b.person_birth_date_set(
+        7, entity_kind='person', month=month, day=day, year=year, op_id=OP
+    )
+
+
+@pytest.mark.parametrize('kind', ['person', 'album', 'keyword', 'place', 'meaning'])
+def test_a_note_on_an_entity_that_takes_none_is_refused_by_the_builder(kind: str) -> None:
+    with pytest.raises(
+        ValueError, match='a note is about an entity of kind event or trip or memory'
+    ):
+        _note(kind, 'x')
+
+
+@pytest.mark.parametrize('kind', ['event', 'trip', 'memory', 'album', 'keyword'])
+def test_a_birth_date_on_anything_but_a_person_is_refused_by_the_builder(kind: str) -> None:
+    with pytest.raises(ValueError, match='a birth date is about an entity of kind person'):
+        b.person_birth_date_set(7, entity_kind=kind, month=1, day=1, year=None, op_id=OP)
+
+
+@pytest.mark.parametrize('text', ['', '   ', 'x' * 2001])
+def test_the_note_builder_refuses_an_empty_or_too_long_text(text: str) -> None:
+    with pytest.raises(ValueError, match='note'):
+        _note('event', text)
+
+
+def test_the_birth_date_builder_refuses_a_date_that_is_not_one() -> None:
+    with pytest.raises(ValueError, match='no day 30'):
+        _born(2, 30, None)
+    with pytest.raises(ValueError, match='together'):
+        _born(2, None, None)
+
+
+def test_each_builder_makes_a_human_entity_claim_that_round_trips() -> None:
+    for draft, kind in (
+        (_note('event', 'a note'), ClaimKind.ENTITY_NOTE_SET),
+        (_note('memory', None), ClaimKind.ENTITY_NOTE_SET),
+        (_born(3, 14, 2019), ClaimKind.PERSON_BIRTH_DATE_SET),
+        (_born(None, None, None), ClaimKind.PERSON_BIRTH_DATE_SET),
+    ):
+        assert draft.kind is kind
+        assert draft.subject.kind is SubjectKind.ENTITY
+        assert draft.subject.entity_key == 7
+        assert draft.op_id == OP
+        assert isinstance(draft.payload, PAYLOAD_MODELS[kind])
+        assert parse_payload(kind, payload_json(draft.payload)) == draft.payload

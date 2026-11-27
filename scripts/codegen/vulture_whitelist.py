@@ -226,3 +226,5 @@ _.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {
 _.PhotosViewedRequest  # src/schemas/curation/library_today.py: the body of the view beacon: first caller lane L-X (chapter 8); entry removed by that lane
 _.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
+_.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
+_.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
