@@ -47,6 +47,8 @@
     order?: TimelineOrder;
     /** Buttons beside the title. */
     actions?: Snippet;
+    /** A block under the title, above the filter bar (the Today card of Photos). */
+    top?: Snippet;
     /** The screen's own filter chips, in the filter bar under the title. */
     chips?: Snippet;
     /** What the list says and offers when it holds no photos. */
@@ -63,6 +65,7 @@
     filter,
     order,
     actions,
+    top,
     chips,
     empty,
     selectionActs,
@@ -201,6 +204,10 @@
       />
     </div>
   </PageShell>
+
+  {#if top}
+    <div class="px-4 md:px-gutter">{@render top()}</div>
+  {/if}
 
   {#if selectionActs && !selection.empty}
     <div

@@ -18,9 +18,10 @@
   const filter = $derived(filterOf(page.url));
 </script>
 
-<div class="px-4 pt-4 md:px-gutter"><TodayCard /></div>
-
 <LibraryPhotoList title="Photos" {filter} failedTitle="Your photos did not load">
+  {#snippet top()}
+    <TodayCard />
+  {/snippet}
   {#snippet chips()}
     {#if filter.class_name}
       {#each filter.class_name as name (name)}
