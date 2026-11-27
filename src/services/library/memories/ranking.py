@@ -80,17 +80,28 @@ def _usable(row: reads.DecisionRow) -> rules.Decision | None:
     return rules.Decision(row.entity_key, row.kind, row.saved, terms, row.decided_at, row.claim_id)
 
 
+MAX_WALK: Final = 4 * rules.MAX_DECISIONS
+"""The most decided memories one fit reads: four times what it keeps. The walk is by size (the index of
+``entity_state`` has no decision time), so it cannot stop at the newest 5,000; a library that decided more
+than this fits on the first ``MAX_WALK`` in that order."""
+
+
 async def _newest_decisions(session: AsyncSession, project: uuid.UUID) -> list[rules.Decision]:
-    """The newest :data:`~src.domain.memory_ranking.MAX_DECISIONS` decided memories, read in keyset pages."""
+    """The newest :data:`~src.domain.memory_ranking.MAX_DECISIONS` of the first :data:`MAX_WALK` decided
+    memories, read in keyset pages."""
     kept: list[rules.Decision] = []
     after: tuple[int, int] | None = None
+    walked = 0
     while True:
-        page = await reads.decision_page(session, project, after=after)
+        page = await reads.decision_page(
+            session, project, after=after, limit=min(reads.PAGE, MAX_WALK - walked)
+        )
+        walked += len(page)
         found = [d for r in page if (d := _usable(r)) is not None]
         kept = heapq.nlargest(
             rules.MAX_DECISIONS, [*kept, *found], key=lambda d: (d.decided_at, d.claim_id)
         )
-        if len(page) < reads.PAGE:
+        if len(page) < reads.PAGE or walked >= MAX_WALK:
             return kept
         after = (page[-1].member_count, page[-1].entity_key)
 

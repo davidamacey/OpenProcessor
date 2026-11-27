@@ -180,6 +180,41 @@ async def test_the_fit_is_queued_once_a_day_of_the_libraries_own_day(
     assert keys == [f'{ranking.JOB_KIND}:holiday:2026-06-19']
 
 
+@pytest.mark.asyncio
+async def test_the_walk_of_decided_memories_stops_at_its_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A library with more decided memories than the walk allows: it reads ``MAX_WALK`` rows in pages and
+    keeps the newest ``MAX_DECISIONS``; it never reads on."""
+    asked: list[int] = []
+    terms = dict.fromkeys(rules.FITTED, 1.0)
+
+    async def page(
+        _s: Any, _p: Any, *, after: tuple[int, int] | None = None, limit: int = ranking.reads.PAGE
+    ) -> list[ranking.reads.DecisionRow]:
+        first = len(asked) * ranking.reads.PAGE
+        asked.append(limit)
+        return [
+            ranking.reads.DecisionRow(
+                first + i,
+                10**6 - first - i,
+                True,
+                'trip',
+                terms,
+                first + i,
+                T0 + dt.timedelta(minutes=first + i),
+            )
+            for i in range(limit)
+        ]
+
+    monkeypatch.setattr(ranking.reads, 'decision_page', page)
+    kept = await ranking._newest_decisions(None, uuid.uuid4())  # type: ignore[arg-type]
+    assert sum(asked) == ranking.MAX_WALK
+    assert len(asked) == ranking.MAX_WALK // ranking.reads.PAGE
+    assert len(kept) == rules.MAX_DECISIONS
+    assert min(d.claim_id for d in kept) == ranking.MAX_WALK - rules.MAX_DECISIONS
+
+
 def test_scikit_learn_is_imported_only_inside_the_function_that_fits() -> None:
     tree = ast.parse(SOURCE.read_text())
     top = [n for n in tree.body if isinstance(n, ast.Import | ast.ImportFrom)]
