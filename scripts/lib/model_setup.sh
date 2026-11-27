@@ -332,7 +332,7 @@ _ms_pe_trtexec() {
         --saveEngine="/models/${model}/1/model.plan" \
         --minShapes=images:1x3x"${size}"x"${size}" \
         --optShapes=images:8x3x"${size}"x"${size}" \
-        --maxShapes=images:"$(trt_max_batch "$model" 32)"x3x"${size}"x"${size}" \
+        --maxShapes=images:"$(trt_max_batch "$model")"x3x"${size}"x"${size}" \
         --memPoolSize=workspace:"$(trt_workspace_gb "$model")"G \
         --skipInference
 }

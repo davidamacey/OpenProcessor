@@ -40,7 +40,7 @@ from trt_build_settings import max_batch, workspace_bytes
 # ArcFace configuration
 INPUT_SIZE = 112  # Standard ArcFace aligned face size
 EMBEDDING_DIM = 512  # Output embedding dimension
-MAX_BATCH_SIZE = max_batch('arcface_w600k_r50', 128)  # Max batch for TensorRT (faces per image)
+MAX_BATCH_SIZE = max_batch('arcface_w600k_r50')  # Max batch for TensorRT (faces per image)
 
 # Paths
 ONNX_PATH = Path('pytorch_models/arcface_w600k_r50.onnx')

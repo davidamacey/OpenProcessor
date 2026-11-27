@@ -71,7 +71,7 @@ _ms_pe_flags() {
     build="$(_ms_build_flags "$1")" || return 1
     size="$(_ms_pe_size "$1")" || return 1
     printf 'min1/opt8/max%s %sx%s %s strongly-typed input=uint8' \
-        "$(trt_max_batch "$1" 32)" "$size" "$size" "$build"
+        "$(trt_max_batch "$1")" "$size" "$size" "$build"
 }
 
 # _ms_build_gpu_id MODEL: the card MODEL's engine is built on. The PE trtexec runs in a

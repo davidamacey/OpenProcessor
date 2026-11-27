@@ -60,16 +60,23 @@ def test_shell_workspace_table_agrees_with_python(
     assert int(out) * GB == tbs.workspace_bytes(model)
 
 
-@pytest.mark.parametrize('default', [128, 64, 32, 16, 8, 4])
+@pytest.mark.parametrize('model', tbs._default_max_batches())
 @pytest.mark.parametrize('target', ['default', 'small'])
 def test_shell_max_batch_agrees_with_python(
-    bash, monkeypatch: pytest.MonkeyPatch, target: str, default: int
+    bash, monkeypatch: pytest.MonkeyPatch, target: str, model: str
 ) -> None:
-    out = bash(
-        f'source {LIB}; OP_TRT_BUILD_TARGET={target} trt_max_batch pe_image_encoder {default}'
-    ).stdout.strip()
+    out = bash(f'source {LIB}; OP_TRT_BUILD_TARGET={target} trt_max_batch {model}').stdout.strip()
     monkeypatch.setenv('OP_TRT_BUILD_TARGET', target)
-    assert int(out) == tbs.max_batch('pe_image_encoder', default)
+    assert int(out) == tbs.max_batch(model)
+
+
+def test_shell_and_python_refuse_a_model_without_a_table_row(
+    bash, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = bash(f'source {LIB}; trt_max_batch nope; echo "rc=$?"')
+    assert 'rc=1' in out.stdout
+    with pytest.raises(ValueError, match='nope'):
+        tbs.max_batch('nope')
 
 
 @pytest.mark.parametrize('bad', ['0', 'x', '-3', '2G'])
