@@ -1350,6 +1350,14 @@ environment-variable prefixes are rejected at startup by
 - Text reading and the OCR text hint are not previewed by the profile test route.
 - The trainer needs internet access on first use of a base checkpoint unless you point
   `hyperparameters.model` at a local file.
+- On MobileCLIP2-S2 (the small-card encoder) some events are recognised less reliably than on
+  PE-Core. At the 27 Nov 2026 gate, 7 of 10 made-up event groups got their event meaning, against
+  10 of 10 on PE. The three misses were concert, graduation and picnic:
+  - Stage-lit concert photos and graduation-ceremony photos score as screenshots, slides or
+    documents, so they are kept out of memories.
+  - Picnic photos rarely clear the phrase floor.
+
+  Single-photo meanings pass on both encoders. Tuning these events for MobileCLIP is open work.
 
 ## Resource links
 
