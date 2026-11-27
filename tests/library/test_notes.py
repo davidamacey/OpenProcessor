@@ -13,19 +13,14 @@ from typing import Any
 import pytest
 from _exclusion_worlds import _sql
 from _memories_world import bound, build, meanings_off, small_profile
+from _notes_world import event_of, events_of, patch_event
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import entity_words as words
 from src.db.repos.gallery_state import create_machine_entity
 from src.db.session import async_session_factory, project_tx
-from src.schemas.curation.library_create import (
-    EventsQuery,
-    LibrarySettingsPatch,
-    MemoriesQuery,
-    MemoryPatch,
-)
-from src.schemas.curation.library_today import EventPatch
-from src.services.library import event_lists, events, notes, operations, settings
+from src.schemas.curation.library_create import LibrarySettingsPatch, MemoriesQuery, MemoryPatch
+from src.services.library import notes, operations, settings
 from src.services.library.memories import detail, edits
 from src.services.record.human import RevisionConflictError
 
@@ -167,47 +162,20 @@ async def test_a_rebuild_of_the_memory_keeps_the_note(world: dict[str, Any]) -> 
     assert (await _state(world, wire)).note == SECRET
 
 
-async def _events(world: dict[str, Any]) -> list[str]:
-    """The wire ids of the events the job makes of the eight photos of June 2019."""
-    project = world['project']
-    async with async_session_factory()() as session, project_tx(session, project):
-        analyser = await events.events_analyser(session)
-    async with bound(world):
-        await events.build_window(
-            project, analyser, events._full_window(), policy='store', home=None
-        )
-        async with async_session_factory()() as session:
-            page = await event_lists.list_events(session, project, EventsQuery(limit=10))
-    assert page.events
-    return [c.event_id for c in page.events]
-
-
-async def _event(world: dict[str, Any], event_id: str) -> Any:
-    async with bound(world), async_session_factory()() as session:
-        return await event_lists.get_event(session, world['project'], event_id)
-
-
-async def _patch_event(world: dict[str, Any], event_id: str, **fields: Any) -> Any:
-    async with bound(world), async_session_factory()() as session:
-        return await event_lists.patch_event(
-            session, world['project'], event_id, EventPatch(**fields)
-        )
-
-
 async def test_the_event_answer_carries_its_note_and_revision_and_the_patch_changes_them(
     world: dict[str, Any],
 ) -> None:
-    event_id = (await _events(world))[0]
-    before = await _event(world, event_id)
+    event_id = (await events_of(world))[0]
+    before = await event_of(world, event_id)
     assert (before.note, before.note_suggestion) == (None, None)
-    after = await _patch_event(world, event_id, note=SECRET, expected_revision=before.revision)
+    after = await patch_event(world, event_id, note=SECRET, expected_revision=before.revision)
     assert after.note == SECRET
     assert after.revision > before.revision
     with pytest.raises(RevisionConflictError):
-        await _patch_event(world, event_id, note='stale', expected_revision=before.revision)
-    cleared = await _patch_event(world, event_id, note=None, expected_revision=after.revision)
+        await patch_event(world, event_id, note='stale', expected_revision=before.revision)
+    cleared = await patch_event(world, event_id, note=None, expected_revision=after.revision)
     assert cleared.note is None
-    assert (await _event(world, event_id)).note is None
+    assert (await event_of(world, event_id)).note is None
 
 
 def _entry(world: dict[str, Any], event_id: str, visibility: str) -> None:
@@ -255,22 +223,22 @@ async def _store_descriptions(world: dict[str, Any], *, on: bool) -> None:
 async def test_the_entry_description_is_offered_only_for_a_public_entry_an_unset_note_and_the_setting(
     world: dict[str, Any],
 ) -> None:
-    event_id = (await _events(world))[0]
+    event_id = (await events_of(world))[0]
     _entry(world, event_id, 'default')
-    assert (await _event(world, event_id)).note_suggestion is None  # the setting is off
+    assert (await event_of(world, event_id)).note_suggestion is None  # the setting is off
     await _store_descriptions(world, on=True)
-    shown = await _event(world, event_id)
+    shown = await event_of(world, event_id)
     assert shown.note_suggestion == 'Bring a cake'
-    written = await _patch_event(world, event_id, note='Ours', expected_revision=shown.revision)
+    written = await patch_event(world, event_id, note='Ours', expected_revision=shown.revision)
     assert written.note_suggestion is None  # a note is there
-    await _patch_event(world, event_id, note=None, expected_revision=written.revision)
-    assert (await _event(world, event_id)).note_suggestion == 'Bring a cake'
+    await patch_event(world, event_id, note=None, expected_revision=written.revision)
+    assert (await event_of(world, event_id)).note_suggestion == 'Bring a cake'
     _sql(
         world['pg'],
         "UPDATE calendar_events SET visibility = 'private' WHERE project_id = %s",
         world['project'],
     )
-    assert (await _event(world, event_id)).note_suggestion is None
+    assert (await event_of(world, event_id)).note_suggestion is None
 
 
 async def _only_memory(world: dict[str, Any]) -> Any:

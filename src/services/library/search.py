@@ -17,6 +17,10 @@ held across the encoder (LANE_RULES 3.10). The ranked lists are read to a bound 
 and paged from it by a cursor holding the rank reached: a page never uses ``OFFSET`` and a search
 never reads more than the bound. A ``person`` filter narrows both lists to the photos holding a face of
 that person (a merged person counts as the person it was merged into).
+
+On the first page of a typed query of at least :data:`COLLECTION_MIN_CHARS` characters the answer also names
+the events, trips, albums and memories whose title, description or note match the words
+(:func:`collections_found`): at most ten, each served only while it holds a photo the person may see.
 """
 
 from __future__ import annotations
@@ -25,8 +29,17 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
-from src.db.repos import library_search_reads as reads, meaning_reads, vector_search
+from src.db.repos import (
+    entity_words,
+    library_event_reads,
+    library_memory_reads as eligible_reads,
+    library_memory_views as memory_views,
+    library_search_reads as reads,
+    meaning_reads,
+    vector_search,
+)
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
@@ -45,12 +58,15 @@ from src.schemas.curation.library_search import (
     SearchTile,
     SuggestItem,
 )
+from src.schemas.curation.library_today import CollectionHit
+from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
-from src.services.library import query, settings, timeline
+from src.services.library import event_lists, query, settings, timeline
 from src.services.library.exclusion_filters import view_filter
 from src.services.library.meanings import document
+from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -73,6 +89,12 @@ if TYPE_CHECKING:
 # r adds 1 / (RRF_RANK_CONSTANT + r) (Cormack, Clarke and Buettcher, SIGIR 2009).
 RRF_RANK_CONSTANT = 60
 SEARCH_DEPTH = 500
+COLLECTION_MIN_CHARS = 2
+"""A typed query shorter than this names no collections: one letter would match half the titles."""
+KIND_LABELS = {
+    'en': {'event': 'Event', 'trip': 'Trip', 'album': 'Album', 'memory': 'Memory'},
+}
+"""The kind of a collection hit in the library's language (the languages of ``settings.TITLE_LANGUAGES``)."""
 """How many ranked photos each list reads; the fused list holds at most twice this."""
 _SORT_ID = 'library_search'
 
@@ -279,7 +301,12 @@ async def search_library(
             return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, '')
         ranked, echo = found
         tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
-    return _answer(ranked, tiles, start, q.limit, echo)
+    named = (
+        await collections_found(session, project_id, prepared.words)
+        if start == 0 and prepared.words is not None and len(prepared.words) >= COLLECTION_MIN_CHARS
+        else []
+    )
+    return _answer(ranked, tiles, start, q.limit, echo, named)
 
 
 async def _listed(
@@ -418,7 +445,12 @@ def _total(ranked: Ranked) -> Total:
 
 
 def _answer(
-    ranked: Ranked, tiles: list[tuple[int, PhotoTile]], start: int, limit: int, echo: str
+    ranked: Ranked,
+    tiles: list[tuple[int, PhotoTile]],
+    start: int,
+    limit: int,
+    echo: str,
+    collections: list[CollectionHit] | None = None,
 ) -> LibrarySearch:
     """The page: each tile with the cosine of the meaning list (0.0 for a photo only the words found)."""
     end = start + limit
@@ -428,7 +460,109 @@ def _answer(
         SearchTile(**tile.model_dump(), score=round(ranked.cosines.get(key, 0.0), 4))
         for key, tile in tiles
     ]
-    return LibrarySearch(photos=photos, next_cursor=next_cursor, query_echo=echo, **total.as_wire())
+    return LibrarySearch(
+        photos=photos,
+        next_cursor=next_cursor,
+        query_echo=echo,
+        collections=collections or [],
+        **total.as_wire(),
+    )
+
+
+@dataclass(frozen=True)
+class _Shown:
+    """What a person may see of a collection: its title, how many photos and the cover."""
+
+    title: str
+    photo_count: int
+    cover_url: str | None
+
+
+async def _album_shown(
+    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[entity_words.CollectionRow]
+) -> dict[int, _Shown]:
+    """The albums among ``rows`` that hold a photo the library's view keeps, with that count and the
+    first photo by time as the cover (one statement by keys: the grid's own filter)."""
+    if not rows:
+        return {}
+    f = LibraryFilterSpec()
+    built = query.build(await timeline.scope_for(session, project_id, f), query.ListSpec(f))
+    summaries = await library_event_reads.member_summaries(
+        session, [r.entity_key for r in rows], built.where, built.params
+    )
+    covers = await pin_image_ids(session, [s.cover_photo_key for s in summaries.values()])
+    base = project_api_base()
+    return {
+        r.entity_key: _Shown(
+            r.name or '',
+            summaries[r.entity_key].n,
+            thumbnail_url(base, covers[summaries[r.entity_key].cover_photo_key]),
+        )
+        for r in rows
+        if r.entity_key in summaries
+    }
+
+
+async def _memory_shown(
+    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[entity_words.CollectionRow]
+) -> dict[int, _Shown]:
+    """The memories among ``rows`` that hold a photo a memory may show now (the eligibility of created
+    outputs, as the memories list applies it). Opens its own transactions."""
+    if not rows:
+        return {}
+    e = await eligibility(session, project_id)
+    keys = [r.entity_key for r in rows]
+    async with project_tx(session, project_id):
+        counts = await eligible_reads.eligible_counts(session, project_id, keys, e.where, e.params)
+        covers = await memory_views.eligible_covers(session, project_id, keys, e.where, e.params)
+        ids = await pin_image_ids(session, list(covers.values()))
+    base = project_api_base()
+    return {
+        r.entity_key: _Shown(
+            r.name or '', counts[r.entity_key], thumbnail_url(base, ids[covers[r.entity_key]])
+        )
+        for r in rows
+        if counts.get(r.entity_key) and covers.get(r.entity_key) in ids
+    }
+
+
+async def collections_found(
+    session: AsyncSession, project_id: uuid.UUID, words: str
+) -> list[CollectionHit]:
+    """The events, trips, albums and memories whose title, description or note match ``words``, newest
+    change first, at most ten (statement N1), each only while it holds a photo the person may see: an
+    event or trip as the events list counts it, an album as the grid does, a memory as the memories list
+    does. A dismissed memory and a hidden album are never found. No query per collection: one read for
+    the words, then one by keys for each kind. Call it outside ``project_tx``."""
+    async with project_tx(session, project_id):
+        rows = await entity_words.find_collections(session, project_id, words)
+        if not rows:
+            return []
+        language = (await settings.read_values(session, project_id)).language
+        of = {k: [r for r in rows if r.kind == k] for k in KIND_LABELS['en']}
+        event_keys = [r.entity_key for k in ('event', 'trip') for r in of[k]]
+        cards = await event_lists.cards_of(session, project_id, event_keys) if event_keys else {}
+        albums = await _album_shown(session, project_id, of['album'])
+    memories = await _memory_shown(session, project_id, of['memory'])
+    shown = {
+        **{k: _Shown(c.title, c.photo_count, c.cover_url) for k, c in cards.items()},
+        **albums,
+        **memories,
+    }
+    labels = KIND_LABELS[language]
+    return [
+        CollectionHit(
+            kind=r.kind,
+            kind_label=labels[r.kind],
+            collection_id=str(r.entity_id),
+            title=shown[r.entity_key].title,
+            snippet=(r.snippet or '').strip() or None,
+            photo_count=shown[r.entity_key].photo_count,
+            cover_url=shown[r.entity_key].cover_url,
+        )
+        for r in rows
+        if r.entity_key in shown
+    ]
 
 
 def _suggest_names(prefix: str) -> list[tuple[str, str]]:
@@ -486,6 +620,7 @@ __all__ = [
     'Ranked',
     'TextEncoder',
     'above_floor',
+    'collections_found',
     'encode_query_text',
     'frame_space',
     'fuse_ranked',

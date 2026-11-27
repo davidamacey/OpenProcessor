@@ -1155,6 +1155,13 @@ erasure of the collection erases it.
 - The event and memory answers carry `note`. The event answer also carries `note_suggestion`: the description of
   the event's accepted calendar entry, only while the library setting `calendar_store_descriptions` is on, the
   entry is not private and the event has no note yet. It is only offered; nothing is stored until the person saves it.
+- Typing words in the search box finds collections by them: `GET .../library/search` answers `collections` beside the
+  photos, for a typed query of at least 2 characters and on the first page only. A collection is an event, trip,
+  album or memory whose title, album description or note matches the words (the same parser and unaccented, unstemmed
+  text search configuration as the photo words: "sao paulo" finds "São Paulo"). At most ten are named, newest change
+  first, each with the matching line of its note or description (`snippet`; none for a title match). One is served
+  only while it holds a photo the person may see: a dismissed memory, a hidden album and a collection whose photos a
+  rule hides are left out. A note is never copied into the search text of a photo.
 - The note is kept in the record only. An operation row holds the collection's id and whether the note was set or
   cleared, never the text; the text is in no model request, log line, job row, event payload, sidecar or export.
 
