@@ -79,7 +79,8 @@ class PhotoSearch(Base):
     doc: Mapped[Any] = mapped_column(TSVECTOR)
 
 
-Index('ix_photo_search_doc', PhotoSearch.doc, postgresql_using='gin')
+# the word searches name the project and match ``doc``: one GIN scan answers both (btree_gin: uuid)
+Index('ix_photo_search_doc', PhotoSearch.project_id, PhotoSearch.doc, postgresql_using='gin')
 
 
 class SmartAlbum(Base):

@@ -223,6 +223,33 @@ def test_each_library_query_uses_its_index_and_never_scans_its_table(
     assert f'Parallel Seq Scan on {table}' not in plan, plan
 
 
+def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_scan(
+    planner,
+) -> None:
+    """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter."""
+    conn, params = planner
+    plan = explain(
+        conn,
+        'SELECT photo_key FROM photo_search WHERE project_id = %(p)s '
+        "AND doc @@ websearch_to_tsquery('op_simple', 'word42')",
+        params,
+    )
+    assert 'ix_photo_search_doc' in plan, plan
+    assert 'Seq Scan on photo_search' not in plan, plan
+    conditions = [line for line in plan.splitlines() if 'Index Cond' in line]
+    assert any('project_id' in line and 'doc @@' in line for line in conditions), plan
+    assert 'Filter: (project_id' not in plan, plan
+
+
+def test_the_search_index_is_a_two_column_gin_over_the_project_and_the_words(pg) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_photo_search_doc'"
+        ).fetchone()
+    assert row is not None
+    assert 'USING gin (project_id, doc)' in row[0], row[0]
+
+
 def test_every_index_the_migration_made_for_a_library_query_has_a_case() -> None:
     from _library_plan import CONCURRENT_INDEXES, PARTIAL_INDEXES, PLAIN_INDEXES
 
