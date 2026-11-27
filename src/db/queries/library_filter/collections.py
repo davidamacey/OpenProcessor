@@ -124,6 +124,16 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     return out
 
 
+def album_override(album_key: int, decision: str, b: Binder) -> str:
+    """The photo carries ``decision`` (``added`` or ``removed``) in the overrides of the calendar album
+    ``album_key``: a probe of the primary key of ``smart_album_overrides`` (K3)."""
+    return (
+        'EXISTS (SELECT 1 FROM smart_album_overrides o '  # nosec B608  constant fragments; values are bound
+        f'WHERE o.smart_album_key = {b.bind(album_key, cast="bigint")} AND o.photo_key = s.photo_key '
+        f'AND o.decision = {b.bind(decision)})'
+    )
+
+
 # --- smart albums and saved searches: rows of ``smart_albums``, read and written by their key
 # ``uq_smart_albums_smart_album_id (project_id, smart_album_id)``; a page walks that index (the ids
 # are UUIDv7, so the page is oldest first) -------------------------------------------------------

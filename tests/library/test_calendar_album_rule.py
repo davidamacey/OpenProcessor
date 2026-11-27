@@ -13,10 +13,11 @@ import pytest
 from _calendar_fakes import NO_SESSION, PROJECT
 
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter import calendar, compile_rule
+from src.db.queries.library_filter import calendar, compile_rule, smart_album_clause
 from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
 from src.db.repos.calendar_albums import EntryTimes
 from src.domain.library_rules import RuleError
+from src.domain.library_visibility import ActiveRule
 from src.schemas.curation.library_rules import LibraryRule
 from src.services.library import query, smart_albums
 
@@ -174,3 +175,81 @@ def test_no_calendar_album_named_reads_nothing(monkeypatch) -> None:
     assert asyncio.run(query._calendar_albums(NO_SESSION, PROJECT, {})) == {}
     assert fixture.asked == []
     assert fixture.meanings == 0
+
+
+# --- the album is a created output (step 3) ------------------------------------------------------------
+BLOCK = ActiveRule(1, 'person', 'block', {'entity_key': 4}, person_key=4)
+HIDE = ActiveRule(2, 'person', 'hide', {'entity_key': 5}, person_key=5)
+
+
+def _album(
+    rules: tuple[ActiveRule, ...] = (), *, key: int | None = 7, meanings: bool = False
+) -> tuple[str, dict[str, Any]]:
+    rule = _rule('during').model_dump(mode='json')
+    scope = LibraryScope(
+        project_id=PROJECT,
+        location_policy='store',
+        smart_album_rules={'album': rule},
+        calendar_albums={'album': CalendarAlbumScope(key, {ENTRY: (LO, HI)}, meanings_on=meanings)},
+        exclusion_rules=rules,
+    )
+    b = Binder()
+    return smart_album_clause('album', scope, b), dict(b.params)
+
+
+def test_an_album_applies_the_created_output_rules_to_every_photo() -> None:
+    plain, _ = _album()
+    assert 'photo_person' not in plain
+    for rule in (BLOCK, HIDE):
+        sql, params = _album((rule,))
+        assert len(sql) > len(plain)
+        assert [rule.person_key] in params.values()
+
+
+def test_the_utility_test_covers_only_the_photos_the_rule_matched_so_an_added_photo_passes_it() -> (
+    None
+):
+    sql, _ = _album()
+    window, utility, added = (
+        sql.index('s.taken_local >='),
+        sql.index('NOT s.utility_by_metadata'),
+        sql.index('o.decision ='),
+    )
+    assert window < utility < added
+    assert ') OR EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
+    assert "meaning_kind = 'utility'" not in sql
+    assert "meaning_kind = 'utility'" in _album(meanings=True)[0]
+
+
+def test_the_overrides_are_two_probes_of_the_primary_key_of_the_album() -> None:
+    sql, params = _album()
+    assert sql.count('o.smart_album_key =') == 2
+    assert sql.count('o.photo_key = s.photo_key') == 2
+    assert 'added' in params.values()
+    assert 'removed' in params.values()
+    assert ' AND NOT EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
+
+
+def test_an_entry_with_no_album_yet_has_no_overrides_to_read() -> None:
+    sql, _ = _album(key=None)
+    assert 'smart_album_overrides' not in sql
+    assert 'OR FALSE' in sql
+
+
+def test_an_album_has_no_quality_or_stack_test() -> None:
+    sql, _ = _album((BLOCK,), meanings=True)
+    assert 'blur' not in sql
+    assert 'stack' not in sql.lower()
+
+
+def test_a_smart_album_compiles_exactly_as_before() -> None:
+    rule = {'match': 'all', 'rules': [{'field': 'year', 'op': 'in', 'value': ['2020']}]}
+    scope = LibraryScope(
+        project_id=PROJECT,
+        location_policy='store',
+        smart_album_rules={'plain': rule},
+        exclusion_rules=(BLOCK,),
+    )
+    b, again = Binder(), Binder()
+    assert smart_album_clause('plain', scope, b) == compile_rule(rule, scope, again)
+    assert 'smart_album_overrides' not in smart_album_clause('plain', scope, Binder())
