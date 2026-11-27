@@ -13,7 +13,7 @@ from src.db.repos import embedding_spaces as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target, space_key
 from src.domain.job_states import TERMINAL
-from src.services.embedding_spaces import reindex_runs, spaces
+from src.services.embedding_spaces import engine_state, reindex_runs, spaces
 from src.services.embedding_spaces.capacity import SpaceCapacity, require_room
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from src.services.jobs.service import cancel_job, start_job
@@ -113,6 +113,7 @@ async def register_and_build(
             target=target,
             dim=dim,
             created_by=requested_by,
+            ensure_loaded=engine_state.require_loaded,
         )
     except EmbeddingSpaceError as refusal:
         if refusal.code != 'embedding_space_exists' or idempotency_key is None:

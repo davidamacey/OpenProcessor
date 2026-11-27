@@ -8,7 +8,7 @@ partial unique index, not this module's.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 #: ``prepare(space)``: the caller makes the space's vector table (idempotent) before it is filled.
 Prepare = Callable[[repo.SpaceRow], Awaitable[None]]
+#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every Triton model is READY now.
+EnsureLoaded = Callable[[Sequence[str]], Awaitable[None]]
 
 _TEXT_TARGETS = frozenset({Target.ITEM_TEXT})
 DEFAULT_TARGETS = (Target.ITEM, Target.BOX, Target.FRAME)
@@ -101,8 +103,13 @@ async def register_space(
     created_by: str,
     vector_index: VectorIndexSpec | None = None,
     ready_engines: Mapping[str, Mapping[str, Any]] | None = None,
+    ensure_loaded: EnsureLoaded | None = None,
 ) -> repo.SpaceRow:
-    """Create a ``pending`` space. A new space is never primary: the flip makes it so."""
+    """Create a ``pending`` space. A new space is never primary: the flip makes it so.
+
+    ``ensure_loaded(names)`` runs outside any transaction, before the registry's answer is read:
+    it refuses a model the server is not serving (loading, failed, missing) with its own code.
+    """
     if role is Role.PRIMARY:
         raise EmbeddingSpaceError('embedding_space_role_invalid', 'a new space is not primary')
     if target is Target.FACE:
@@ -124,6 +131,8 @@ async def register_space(
             if ready_engines is not None
             else await session.run_sync(repo.ready_engine_contracts)
         )
+    if ensure_loaded is not None:
+        await ensure_loaded([n for n in (model.triton_image_model, model.triton_text_model) if n])
     async with project_tx(session, project_id):
         state = availability(model, engines)
         if not state.available:
