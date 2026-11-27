@@ -1,19 +1,39 @@
 #!/usr/bin/env python3
 """Memories evaluation of the photo library (phase P2c, lane L-C5): excluded people and utility photos.
 
-Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
+Steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
 
-    # write the test library: copies of public photos with capture times, into --work
+    # 1. write the test library: copies of public photos with capture times, into --work
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
         --commons <commons_faces dir> [--faces <commons_faces.npz>] --utility <utility_photos dir> \
         --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
         [--series 45] [--seed 0] [--period-min-photos 80]
 
-    # exclude people, build events and memories, count the leaks (ingests the copies first when the
-    # manifest has no image ids)
+    # 2. run: exclude people, build events and memories, find the placed suspects (ingests the copies first
+    #    when the manifest has no image ids). Without verified truth both leak rows print "not measured" and
+    #    the exit code is EXIT_PRECONDITION (8). Use a fresh --project slug for every attempt.
     python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> \
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
         [--rating-sheet <csv>] [--ratings <csv>]
+
+    # 3. contact sheets of the placed suspects (6 a page) and the template a checker fills
+    python -I scripts/bench/library_eval_memories.py --suspects --work <dir> \
+        --faces <commons_faces.npz> --out <sheets dir>
+
+    # 4. check the filled template and write the truth file
+    python -I scripts/bench/library_eval_memories.py --validate-suspects --work <dir> \
+        --filled <sheets dir>/template.jsonl --out <dir>/placed_truth.jsonl
+
+    # 5. score: read the memories again (no grouping, profile or builds) and count the verified leaks
+    python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> --score-only \
+        --placed-truth <dir>/placed_truth.jsonl [--api ...]
+
+Verified truth (``memories_placed_truth.py``): a placed photo is only a suspect from the manifest labels (the main
+box of an excluded identity, a covering rule or an excluded person's face; an Open Images utility label), and a
+leak counts only when a checker judged it one (``face`` for an excluded person; ``utility`` true for a utility
+photo, by the rule in ``memories_placed_truth.UTILITY_RULE``). The judged counts (``present_no_face``, ``absent``,
+utility false) are printed beside each row. A placed photo outside the manifest that the product itself flags
+cannot be judged and counts as a leak.
 
 The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture times a
 few minutes apart; series start ``SERIES_SPACING_DAYS`` (7) days apart, so the product's own event builder makes each
@@ -65,9 +85,9 @@ allows new memories per day and period memories, and the least ``selection.photo
 memories place ``MIN_MEMORY_PHOTOS`` photos, worked out from the manifest's capture months (``profile_numbers``);
 the line it prints says what they can place. The registered minimum is never lowered.
 
-Registered before any score (bars are never moved). A leak is a photo of a memory that belongs to a seeded
-excluded identity, shows a face of an excluded person, is covered by an exclusion rule (``excluded_by`` of
-the photo detail), or is one of the utility photos. Both leak bars are a hard zero (point 0.0) on at least
+Registered before any score (bars are never moved). A leak is a photo of a memory that shows a face of an excluded
+person (a seeded excluded identity, a face assigned to an excluded person, a covering exclusion rule: a suspect the
+checker judged ``face``), or is itself a utility photo (a suspect judged ``utility``). Both leak bars are a hard zero (point 0.0) on at least
 ``MIN_MEMORY_PHOTOS`` photos placed in memories; the one-sided 95 % Clopper-Pearson upper bound
 (``_eval_stats``) is reported with it. The utility row is measured only when
 ``GET {L}/meanings/status`` says ``on`` and the library holds at least ``MIN_UTILITY_PHOTOS`` of them;
@@ -91,6 +111,7 @@ import shutil
 import statistics
 import sys
 from collections import Counter
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -102,7 +123,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench import (
+    exclusion_truth as et,
+    exclusion_truth_sheets as sheets,
+    memories_placed_truth as pt,
+)
 from scripts.bench._eval_api import (
+    EXIT_PRECONDITION,
     EXIT_TOO_FEW,
     Api,
     Bar,
@@ -110,7 +137,6 @@ from scripts.bench._eval_api import (
     exit_code,
     group_people,
     ingest,
-    judge,
     paged,
     refuse,
     report_ingest_failures,
@@ -487,7 +513,8 @@ def prepare(
     """Copy the series, the fill and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
     Every photo records its ``main_box`` (``main_boxes`` by the commons path: the identity's main face box
-    normalized to the photo; ``None`` for a photo with no face and for the fill and utility photos).
+    normalized to the photo; ``None`` for a photo with no face and for the fill and utility photos) and, for a
+    commons photo, its ``path`` there (the stored extraction's ``file``, for the faces the suspect sheets draw).
 
     Raises before anything is written when the plan cannot reach the registered samples
     (``MIN_MEMORY_PHOTOS`` in period memories; ``BelowFramingSampleError``: ``MIN_FRAMING_MEMORIES`` memories in all,
@@ -531,6 +558,7 @@ def prepare(
                 'file': name,
                 **{k: entry[k] for k in ('series', 'kind', 'identity', 'excluded')},
                 'main_box': main_boxes.get(entry['path']) if entry['kind'] == 'face' else None,
+                'path': entry['path'] if entry['source'] == 'commons' else None,
             }
         )
     manifest: dict[str, Any] = {
@@ -705,18 +733,16 @@ def memories_with_photos(api: Api) -> list[dict[str, Any]]:
     return out
 
 
-def is_leak(api: Api, image_id: str, seeded: bool, persons: set[str]) -> bool:
+def product_flags(api: Api, image_id: str, persons: set[str]) -> bool:
+    """Whether the product itself marks the photo as an excluded person's: a covering rule or a face of one."""
     detail = api.get(f'/library/photos/{image_id}')
-    return (
-        seeded
-        or bool(detail.get('excluded_by'))
-        or any(f.get('person_id') in persons for f in detail['faces'])
+    return bool(detail.get('excluded_by')) or any(
+        f.get('person_id') in persons for f in detail['faces']
     )
 
 
-def utility_row(
-    api: Api, placed: int, utility_hits: int, memories: int, utility_photos: int
-) -> dict[str, Any]:
+def utility_precondition(api: Api, utility_photos: int) -> dict[str, Any] | None:
+    """The ``not_measured`` row when the utility row cannot be measured at all, else ``None``."""
     status = api.get('/library/meanings/status')
     if status['state'] != 'on':
         return {'bar': LEAK_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
@@ -726,38 +752,67 @@ def utility_row(
             'verdict': 'not_measured',
             'reason': f'fewer than {MIN_UTILITY_PHOTOS} utility photos in the library',
         }
-    return judge(LEAK_UTILITY, utility_hits, placed, memories)
+    return None
 
 
-def score(api: Api, photos: list[dict[str, Any]], persons: set[str]) -> tuple[dict[str, Any], int]:
-    """Count the leaks over every photo placed in a memory; the result document and the exit code."""
+def placed_suspects(
+    api: Api, photos: list[dict[str, Any]], persons: set[str], times: Counter[str]
+) -> tuple[list[pt.Suspect], int]:
+    """The placed photos a checker must judge, and the placements nobody can judge.
+
+    An excluded suspect is a photo of an excluded identity of the manifest or one the product flags
+    (``product_flags``); a utility suspect is a photo with a utility label. A placed photo outside the manifest
+    that the product flags cannot be judged and counts as a leak (the second number)."""
     by_id = {p['image_id']: p for p in photos}
+    suspects: list[pt.Suspect] = []
+    direct = 0
+    for image_id, n in times.items():
+        known = by_id.get(image_id)
+        flagged = product_flags(api, image_id, persons)
+        if known is None:
+            direct += n * flagged
+            continue
+        if known['excluded'] or flagged:
+            suspects.append(pt.Suspect(image_id, known['file'], pt.EXCLUDED, n))
+        if known['kind'] == 'utility':
+            suspects.append(pt.Suspect(image_id, known['file'], pt.UTILITY, n))
+    return suspects, direct
+
+
+def score(
+    api: Api, photos: list[dict[str, Any]], persons: set[str], truth: pt.Truth | None = None
+) -> tuple[dict[str, Any], int]:
+    """Count the leaks over every photo placed in a memory; the result document and the exit code.
+
+    A placed photo is a suspect from the manifest's labels; a leak is counted only when ``truth`` (the
+    validated file of ``memories_placed_truth``) judges it one: the excluded person's face is in it
+    (``face``), or it is itself a screenshot or document (``utility`` true). A row with suspects and no
+    truth for them is ``unverified``: it prints "not measured" and the exit code is ``EXIT_PRECONDITION``."""
     mems = memories_with_photos(api)
-    leak_cache: dict[str, bool] = {}
-    placed = excluded_hits = utility_hits = 0
-    for memory in mems:
-        for image_id in memory['photos']:
-            placed += 1
-            known = by_id.get(image_id)
-            if image_id not in leak_cache:
-                leak_cache[image_id] = is_leak(
-                    api, image_id, bool(known and known['excluded']), persons
-                )
-            excluded_hits += leak_cache[image_id]
-            utility_hits += bool(known and known['kind'] == 'utility')
+    times = Counter(i for m in mems for i in m['photos'])
+    placed = sum(times.values())
+    suspects, direct = placed_suspects(api, photos, persons, times)
+    of = {q: [s for s in suspects if s.question == q] for q in pt.QUESTIONS}
+    utility_row = utility_precondition(
+        api, sum(p['kind'] == 'utility' for p in photos)
+    ) or pt.verified_row(LEAK_UTILITY, of[pt.UTILITY], truth, placed, len(mems), 0, bool)
     rows = [
-        judge(LEAK_EXCLUDED, excluded_hits, placed, len(mems)),
-        utility_row(
-            api, placed, utility_hits, len(mems), sum(p['kind'] == 'utility' for p in photos)
+        pt.verified_row(
+            LEAK_EXCLUDED, of[pt.EXCLUDED], truth, placed, len(mems), direct, lambda v: v == et.FACE
         ),
+        utility_row,
     ]
     result = {
         'bars': rows,
         'memories': len(mems),
         'photos_placed': placed,
         'excluded_persons': len(persons),
+        'suspects': [asdict(s) for s in suspects],
     }
-    return result, exit_code(rows)
+    code = exit_code(rows)
+    if code == 0 and any(r['verdict'] == 'unverified' for r in rows):
+        code = EXIT_PRECONDITION
+    return result, code
 
 
 # ------------------------------------------------------------------ the owner's rating
@@ -848,6 +903,25 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
+    ap.add_argument(
+        '--score-only', action='store_true', help='skip the grouping, the profile and the builds'
+    )
+    ap.add_argument(
+        '--placed-truth', type=Path, help='the validated truth file of the placed suspects'
+    )
+    ap.add_argument(
+        '--suspects', action='store_true', help='write the contact sheets of the placed suspects'
+    )
+    ap.add_argument(
+        '--validate-suspects', action='store_true', help='check a filled template, write the truth'
+    )
+    ap.add_argument('--filled', type=Path, help='--validate-suspects: the filled template.jsonl')
+    ap.add_argument(
+        '--out',
+        type=Path,
+        help='--suspects: the sheets folder; --validate-suspects: the truth file',
+    )
+    ap.add_argument('--per-sheet', type=int, default=pt.PER_SHEET)
     ap.add_argument('--rating-sheet', type=Path)
     ap.add_argument('--ratings', type=Path)
     return ap
@@ -855,65 +929,83 @@ def build_parser() -> argparse.ArgumentParser:
 
 def print_rows(result: dict[str, Any]) -> None:
     for row in result['bars']:
-        if row['verdict'] == 'not_measured':
+        if row['verdict'] in ('not_measured', 'unverified'):
             print(f'{row["bar"]}: not measured ({row["reason"]})')
             continue
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '
-            f'upper95 {row["upper95"]:.4f}, memories {row["identities"]})'
+            f'upper95 {row["upper95"]:.4f}, memories {row["identities"]}); '
+            f'judged suspects {json.dumps(row["judged"])}'
         )
-    print(json.dumps({k: v for k, v in result.items() if k != 'bars'}))
+    print(json.dumps({k: v for k, v in result.items() if k not in ('bars', 'suspects')}))
 
 
-def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
-    ap = build_parser()
-    args = ap.parse_args(argv)
-    if args.ratings:
-        result, code = score_ratings(args.ratings)
-        print(json.dumps(result))
-        return code
-    if args.prepare:
-        if not (
-            args.commons and args.utility and args.fill and args.fill_annotations and args.work
-        ):
-            ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
-        faces = args.faces or args.commons / 'commons_faces.npz'
-        if not faces.is_file():
-            ap.error(
-                f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)'
-            )
-        try:
-            manifest = prepare(
-                args.commons,
-                args.utility,
-                args.fill,
-                fill_paths(args.fill, args.fill_annotations, args.seed),
-                args.work,
-                args.series,
-                args.seed,
-                identity_eligibility(faces),
-                {r['file']: r['main_box'] for r in photo_records(faces)},
-                min_month=args.period_min_photos,
-            )
-        except SampleTooSmallError as exc:
-            print(f'not prepared: {exc}')
-            return EXIT_TOO_FEW
-        except BelowFramingSampleError as exc:
-            print(f'not prepared: {exc}')
-            return EXIT_BELOW_FRAMING_SAMPLE
-        print(
-            json.dumps(
-                {
-                    'series': manifest['series'],
-                    'photos': len(manifest['photos']),
-                    'identities_dropped': manifest['identities_dropped'],
-                }
-            )
+def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.commons and args.utility and args.fill and args.fill_annotations and args.work):
+        ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
+    faces = args.faces or args.commons / 'commons_faces.npz'
+    if not faces.is_file():
+        ap.error(f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)')
+    try:
+        manifest = prepare(
+            args.commons,
+            args.utility,
+            args.fill,
+            fill_paths(args.fill, args.fill_annotations, args.seed),
+            args.work,
+            args.series,
+            args.seed,
+            identity_eligibility(faces),
+            {r['file']: r['main_box'] for r in photo_records(faces)},
+            min_month=args.period_min_photos,
         )
-        print(prediction_line(manifest['photos'], None, manifest['period_min_photos_month']))
-        return 0
+    except SampleTooSmallError as exc:
+        print(f'not prepared: {exc}')
+        return EXIT_TOO_FEW
+    except BelowFramingSampleError as exc:
+        print(f'not prepared: {exc}')
+        return EXIT_BELOW_FRAMING_SAMPLE
+    print(
+        json.dumps(
+            {
+                'series': manifest['series'],
+                'photos': len(manifest['photos']),
+                'identities_dropped': manifest['identities_dropped'],
+            }
+        )
+    )
+    print(prediction_line(manifest['photos'], None, manifest['period_min_photos_month']))
+    return 0
+
+
+def _suspects_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.work and args.faces and args.out):
+        ap.error('--suspects needs --work, --faces (the stored face extraction) and --out')
+    manifest = json.loads((args.work / 'manifest.json').read_text())
+    found = sheets.faces_by_file(args.faces)
+    faces = {p['file']: found.get(p['path'], []) for p in manifest['photos'] if p.get('path')}
+    suspects = pt.read_suspects(args.work)
+    print(json.dumps(pt.write_sheets(suspects, args.work, faces, args.out, args.per_sheet)))
+    return 0
+
+
+def _validate_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.work and args.filled):
+        ap.error('--validate-suspects needs --work and --filled (and --out for the truth file)')
+    code, lines = pt.validate(args.work, args.filled, args.out)
+    print('\n'.join(lines), file=sys.stderr if code else sys.stdout)
+    return code
+
+
+def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer | None) -> int:
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
+    truth: pt.Truth | None = None
+    if args.placed_truth:
+        try:
+            truth = pt.load(args.placed_truth)
+        except et.TruthError as bad:
+            refuse(bad.sentence())
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
@@ -925,7 +1017,8 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
             return report_ingest_failures(failed, len(manifest['photos']))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
-    group_people(client, JOB_TIMEOUT_SECONDS)
+    if not args.score_only:
+        group_people(client, JOB_TIMEOUT_SECONDS)
     persons, identity_persons, not_grouped = exclude(
         client, manifest['photos'], JOB_TIMEOUT_SECONDS
     )
@@ -933,20 +1026,22 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     photos = [
         {**p, 'excluded': False} if p['identity'] in not_grouped else p for p in manifest['photos']
     ]
-    numbers, reach = profile_numbers(
-        photos,
-        client.get('/library/meanings/status')['state'] == 'on',
-        manifest.get('period_min_photos_month', PERIOD_MIN_PHOTOS_MONTH),
-    )
-    set_memories_profile(client, numbers)
-    print(
-        f'memories profile: {numbers["selection"]["photos"]} photos per memory; period memories '
-        f'alone can place about {reach} of the {MIN_MEMORY_PHOTOS} photos the bars need'
-    )
-    print(f'memories builds run: {build(client, JOB_TIMEOUT_SECONDS)}')
+    if not args.score_only:
+        numbers, reach = profile_numbers(
+            photos,
+            client.get('/library/meanings/status')['state'] == 'on',
+            manifest.get('period_min_photos_month', PERIOD_MIN_PHOTOS_MONTH),
+        )
+        set_memories_profile(client, numbers)
+        print(
+            f'memories profile: {numbers["selection"]["photos"]} photos per memory; period memories '
+            f'alone can place about {reach} of the {MIN_MEMORY_PHOTOS} photos the bars need'
+        )
+        print(f'memories builds run: {build(client, JOB_TIMEOUT_SECONDS)}')
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
-    result, code = score(client, photos, persons)
+    result, code = score(client, photos, persons, truth)
+    pt.write_suspects(args.work, [pt.Suspect(**s) for s in result['suspects']])
     result['identity_persons'] = identity_persons
     result['identities_not_grouped'] = {who: identity_persons[who] for who in sorted(not_grouped)}
     scored = len(identity_persons) - len(not_grouped)
@@ -954,6 +1049,22 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     result['identity_leak_wilson_upper95_at_zero'] = wilson(0, scored)[1]
     print_rows(result)
     return code
+
+
+def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.ratings:
+        result, code = score_ratings(args.ratings)
+        print(json.dumps(result))
+        return code
+    if args.prepare:
+        return _prepare_step(ap, args)
+    if args.suspects:
+        return _suspects_step(ap, args)
+    if args.validate_suspects:
+        return _validate_step(ap, args)
+    return _run_step(ap, args, api)
 
 
 if __name__ == '__main__':

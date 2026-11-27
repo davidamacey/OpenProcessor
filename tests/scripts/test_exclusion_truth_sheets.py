@@ -223,6 +223,14 @@ def test_the_reference_is_the_modal_person_not_the_face_at_the_centre(tmp_path: 
     assert all(int(c[0]) != left_out for c in colours)
 
 
+def test_faces_by_file_lists_every_detected_face_of_each_image(tmp_path: Path) -> None:
+    npz, _, _ = _world(tmp_path)
+    found = sheets.faces_by_file(npz)
+    assert len(found) == 12 * PER_IDENTITY
+    assert [round(score, 2) for _, score in found['p3_2.jpg']] == [0.95, 0.5]
+    assert found['p3_2.jpg'][0][0] == pytest.approx(tuple(CENTRE))
+
+
 def test_write_pages_cuts_the_items_into_numbered_sheets_and_says_where_each_landed(
     tmp_path: Path,
 ) -> None:

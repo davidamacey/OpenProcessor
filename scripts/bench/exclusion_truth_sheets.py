@@ -111,6 +111,18 @@ def candidate_faces(
     }
 
 
+def faces_by_file(path: Path) -> dict[str, list[tuple[et.Box, float]]]:
+    """Every detected face (box, detector score) of each image of a stored extraction, by its ``file``."""
+    z = np.load(path)
+    box, score = z['box'], z['score']
+    found: dict[str, list[tuple[et.Box, float]]] = {str(f): [] for f in z['files']}
+    for row, image in enumerate(z['face_img']):
+        found[str(z['files'][int(image)])].append(
+            (tuple(float(v) for v in box[row]), float(score[row]))  # type: ignore[arg-type]
+        )
+    return found
+
+
 def main_vectors(
     path: Path, photos: list[dict[str, Any]], rows: dict[str, list[int]] | None = None
 ) -> dict[str, np.ndarray]:
