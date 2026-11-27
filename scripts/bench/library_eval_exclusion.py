@@ -3,9 +3,10 @@
 
 Three modes (spec: ``20_p2b_curate.md`` section 11):
 
-    # CPU only, no project: fit t_exclude and the context-link margin on training identities
+    # CPU only, no project: fit t_exclude, t_strict and the context-link margin on training identities,
+    # with detections of a set that holds none of them (WIDER Face) as junk negatives
     python -I scripts/bench/library_eval_exclusion.py --fit --face-model <name> \
-        --set lfw=<lfw.npz> --set commons=<commons_faces.npz> [--seed 0]
+        --set lfw=<lfw.npz> --junk <widerface.npz> [--seed 0]
 
     # write the test library: copies of held-out identities with capture times, into --work
     python -I scripts/bench/library_eval_exclusion.py --prepare --work <dir> --images <commons dir> \
@@ -53,6 +54,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+import scripts.bench._exclusion_fit as fit
 import scripts.bench.library_eval_people as people
 import scripts.research.face_grouping.heldout as ho
 from scripts.bench._eval_api import (
@@ -73,6 +75,7 @@ from scripts.bench._eval_api import (
 )
 from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
+from src.domain.exclusion_person_score import person_centre
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
 
 
@@ -86,10 +89,13 @@ BODY_FALSE_CANDIDATES = Bar('body_link_false_candidates', 0.10, 0.10, 'upper', 1
 # Excluded-identity photos in created outputs: 0 of every seeded photo; measured by the memories
 # evaluation (lane L-C5), not here.
 
-# The fit: t_exclude is the highest grid cosine at or below the review threshold that still meets
-# RECALL_ANY_FACE on the fit half; the context margin is the widest step below it that keeps the rate of
-# faces linked to a wrong person within FALSE_EXCLUSION.
-MARGIN_GRID = (0.02, 0.04, 0.06, 0.08, 0.10)
+# The fit (``fit_thresholds``): cosines tried for t_exclude, the cosines t_strict is picked from, the
+# context margin (kept: its cost needs real shared events to measure) and the number of person rules a
+# photo is hidden by in the false-exclusion count (the 26 Nov gate row had 34 rules).
+EXCLUDE_GRID = tuple(round(0.20 + 0.01 * i, 2) for i in range(41))
+STRICT_GRID = tuple(round(0.30 + 0.01 * i, 2) for i in range(61))
+CONTEXT_MARGIN = 0.04
+FIT_RULES = 34
 EVENT_SIZE = 8  # photos of one identity written into one made-up event
 EVENT_GAP_MINUTES = 3  # minutes between the photos of an event
 EVENT_SPACING_DAYS = 2  # days between events
@@ -116,64 +122,96 @@ def fit_half(f: people.Faces, seed: int) -> people.Faces:
     return people.take(f, ho.fit_mask(f.identity, seed))
 
 
-def new_face_links(
-    f: people.Faces, seed: int, auto: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Best-person cosine, whether that person is the face's identity and whether its identity has a
-    library person, for every new face (the split of ``people.assign``)."""
-    codes = np.unique(f.identity, return_inverse=True)[1].astype(np.int64)
-    perm = np.random.default_rng(seed).permutation(len(codes))
-    cut = int(len(codes) * people.LIBRARY_SHARE)
-    lib, new = np.sort(perm[:cut]), np.sort(perm[cut:])
-    persons = ho.library_persons(f.emb[lib], codes[lib], auto)
-    if not persons.members:
-        return np.empty(0, np.float32), np.empty(0, bool), np.empty(0, bool)
-    who, score = ho.best_person(f.emb[new], f.emb[lib], persons, people.REFERENCE_LIMIT)
-    return score, codes[new] == persons.identity[who], np.isin(codes[new], persons.identity)
+def _false_row(
+    lib: fit.Library, junk: fit.Junk, scores: tuple[np.ndarray, np.ndarray], t: float
+) -> dict[str, Any]:
+    """False exclusion per photo at cosine ``t``: the photos of the junk set and the one-face photos of
+    other identities hidden by a union of ``FIT_RULES`` persons, as the gate counts it."""
+    persons = len(lib.centres)
+    hits = np.concatenate([fit.junk_hits(junk, scores[0], t), fit.library_hits(lib, scores[1], t)])
+    expected = fit.expected_false_photos(hits, persons, FIT_RULES)
+    return judge(FALSE_EXCLUSION, round(expected), len(hits), 0)
 
 
-def fit_thresholds(f: people.Faces, seed: int, face_model: str) -> tuple[dict[str, Any], int]:
-    """``t_exclude`` and the context margin, from the fit half of the pooled sets only."""
-    fit = fit_half(f, seed)
+def _strict_cosine(
+    junk: fit.Junk, junk_scores: np.ndarray, t_exclude: float
+) -> tuple[float | None, float | None]:
+    """``t_strict`` and the ceiling it clears: the first grid cosine above the score of every
+    unrecognisable junk face to any person (none of them is evidence at it), and not below
+    ``t_exclude``; ``None`` when no grid cosine clears the ceiling."""
+    bad = ~junk.recognisable
+    if not bad.any():
+        return t_exclude, None
+    ceiling = float(junk_scores[bad].max())
+    above = next((g for g in STRICT_GRID if g > ceiling), None)
+    return (None if above is None else max(t_exclude, above)), ceiling
+
+
+def fit_thresholds(
+    f: people.Faces, seed: int, face_model: str, junk: fit.Junk
+) -> tuple[dict[str, Any], int]:
+    """``t_exclude``, ``t_strict`` and the context margin, from the fit half of the pooled sets and the
+    junk detections.
+
+    A face counts with its cosine to the centroid of a person's faces (the product's score). The floor
+    of the band (``t_exclude`` less the margin) is the lowest cosine at which the false exclusion per
+    photo still meets its bar, so ``t_exclude`` is that cosine plus the margin; the margin is kept at
+    ``CONTEXT_MARGIN`` because the cost of the band cannot be measured without real shared events. The
+    recall bar must hold at ``t_exclude`` on the fit half. ``t_strict`` is the first grid cosine above
+    every unrecognisable junk face's score to any person."""
+    fit_f = fit_half(f, seed)
     result: dict[str, Any] = {
         'face_model': face_model,
         'seed': seed,
-        'faces_fit': len(fit.emb),
-        'identities_fit': len(np.unique(fit.identity)),
+        'faces_fit': len(fit_f.emb),
+        'identities_fit': len(np.unique(fit_f.identity)),
+        'junk_faces': len(junk.emb),
+        'junk_photos': junk.n_photos,
     }
-    auto = people.fit_auto(fit, seed)['fitted_auto_cosine']
+    auto = people.fit_auto(fit_f, seed)['fitted_auto_cosine']
     if auto is None:
         result['verdict'] = 'no accept cosine meets the precision bar on the fit half'
         return result, EXIT_NO_FIT
-    score, correct, eligible = new_face_links(fit, seed, auto)
-    ceiling = min(people.REVIEW, auto)
+    lib = fit.library_of(fit_f, seed, auto)
+    if lib is None:
+        result['verdict'] = 'the fit half holds no person'
+        return result, EXIT_NO_FIT
+    scores = (fit.scores_of(lib.centres, junk.emb), fit.scores_of(lib.centres, lib.new_emb))
+    result.update({'persons': len(lib.centres), 'accept_cosine': auto, 'fit_rules': FIT_RULES})
     t_exclude = None
-    for t in sorted((c for c in people.AUTO_GRID if c <= ceiling), reverse=True):
-        row = judge(
-            RECALL_ANY_FACE, int((eligible & correct & (score >= t)).sum()), int(eligible.sum()), 0
-        )
-        if (
-            row['rate'] is not None
-            and row['rate'] >= RECALL_ANY_FACE.point
-            and row['lower95'] >= RECALL_ANY_FACE.bound
-        ):
-            t_exclude = float(t)
+    for t in EXCLUDE_GRID:
+        row = _false_row(lib, junk, scores, round(t - CONTEXT_MARGIN, 2))
+        if row['verdict'] == 'pass':
+            t_exclude = t
+            result['false_exclusion_at_floor'] = row
             break
     if t_exclude is None:
-        result['verdict'] = 'no cosine at or below the review threshold meets the recall bar'
+        result['verdict'] = 'no cosine on the grid meets the false-exclusion bar'
         return result, EXIT_NO_FIT
-    margin = 0.0
-    for step in MARGIN_GRID:
-        wrong = int(((score >= t_exclude - step) & ~correct).sum())
-        row = rate(wrong, len(score))
-        if row['rate'] > FALSE_EXCLUSION.point or row['upper95'] > FALSE_EXCLUSION.bound:
-            break
-        margin = step
+    own = lib.new_identity[:, None] == lib.person_identity[None, :]
+    eligible = own.any(axis=1)
+    found = (scores[1] >= t_exclude) & own
+    recall = judge(RECALL_ANY_FACE, int(found.any(axis=1)[eligible].sum()), int(eligible.sum()), 0)
+    result['recall_at_t_exclude'] = recall
+    if recall['rate'] < RECALL_ANY_FACE.point or recall['lower95'] < RECALL_ANY_FACE.bound:
+        result['verdict'] = 'the recall bar is missed at the cosine the false-exclusion bar needs'
+        return result, EXIT_NO_FIT
+    t_strict, ceiling = _strict_cosine(junk, scores[0], t_exclude)
+    result['unrecognisable_junk_ceiling'] = ceiling
+    if t_strict is None:
+        result['verdict'] = 'an unrecognisable junk face scores above every grid cosine'
+        return result, EXIT_NO_FIT
+    if not junk.low_det.any():
+        result['verdict'] = 'the junk set holds no low-detection face to centre the warning on'
+        return result, EXIT_NO_FIT
+    centre = person_centre(junk.emb[junk.low_det])
+    result['identity_limit'] = fit.identity_limit(lib, centre)
+    result['identity_centre'] = [round(float(x), 5) for x in centre]
     result.update(
         {
             't_exclude': t_exclude,
-            'context_margin': margin,
-            'accept_cosine': auto,
+            'context_margin': CONTEXT_MARGIN,
+            't_strict': t_strict,
             'verdict': 'fitted',
         }
     )
@@ -542,6 +580,11 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument('--prepare', action='store_true')
     ap.add_argument('--set', dest='sets', type=parse_set, action='append', default=[])
     ap.add_argument('--face-model')
+    ap.add_argument(
+        '--junk',
+        type=Path,
+        help='stored extraction of the junk detections the fit counts as negatives',
+    )
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument(
         '--images', type=Path, help='folder the stored extraction names its files under'
@@ -563,10 +606,10 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
     if args.fit:
-        if not args.sets or not args.face_model:
-            ap.error('--fit needs --set and --face-model')
+        if not args.sets or not args.face_model or not args.junk:
+            ap.error('--fit needs --set, --junk and --face-model')
         faces = people.pool({name: people.load_set(path) for name, path in args.sets})
-        result, code = fit_thresholds(faces, args.seed, args.face_model)
+        result, code = fit_thresholds(faces, args.seed, args.face_model, fit.load_junk(args.junk))
         print(json.dumps(result, indent=1, default=float))
         return code
     if args.prepare:

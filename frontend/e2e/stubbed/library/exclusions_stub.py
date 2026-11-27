@@ -326,7 +326,7 @@ def serve_exclusions(
         )
         data.rules.append(made)
         job = f'job-sweep-{rule_id}' if body['subject_kind'] == 'person' else None
-        return {'rule': made, 'sweep_job_id': job}
+        return {'rule': made, 'sweep_job_id': job, 'identity_note': None}
 
     stub.on('POST', r'/library/exclusions$', create)
 
@@ -372,6 +372,7 @@ def serve_exclusions(
             'n_reviewed': 2,
             'n_waiting_faces': waiting,
             'waiting_note': None,
+            'identity_note': None,
             'last_sweep_at': LAST_SWEEP_AT if r['subject_kind'] == 'person' else None,
             'last_sweep_state': 'done' if r['subject_kind'] == 'person' else None,
             'thresholds': {'t_exclude': 0.42, 't_review': 0.5}

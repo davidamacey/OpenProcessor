@@ -83,26 +83,99 @@ def test_exit_codes() -> None:
     assert ea.exit_code([{'verdict': 'fail'}, {'verdict': 'too_few'}]) == ea.EXIT_BARS_MISSED
 
 
-def test_the_fit_reads_the_fit_half_only_and_prints_the_model(tmp_path: Path, capsys: Any) -> None:
-    path = tmp_path / 'set.npz'
-    _answer(path, n_identities=80, per_identity=30)
-    faces = people.pool({'a': people.load_set(path)})
-    result, code = ev.fit_thresholds(faces, 0, 'arcface-test')
+def _junk(path: Path, *, planted: np.ndarray | None = None) -> None:
+    """2,200 photos of 3 faces: random directions, the middle face of each photo a blurred 12 px crop
+    (fails the gate). ``planted`` replaces the first blurred face with that direction."""
+    rng = np.random.default_rng(11)
+    photos, per = 2_200, 3
+    emb = rng.normal(size=(photos * per, 64))
+    box = np.tile([0.4, 0.4, 0.6, 0.6], (photos * per, 1))
+    score = np.full(photos * per, 0.95)
+    blurred = np.arange(1, photos * per, per)
+    box[blurred] = [0.4, 0.4, 0.412, 0.412]
+    score[blurred] = 0.4
+    if planted is not None:
+        emb[blurred[0]] = planted
+    np.savez(
+        path,
+        files=np.array([f'{k}.jpg' for k in range(photos)]),
+        width=np.full(photos, 1000, dtype=np.int32),
+        height=np.full(photos, 1000, dtype=np.int32),
+        face_img=np.repeat(np.arange(photos), per).astype(np.int64),
+        box=box.astype(np.float32),
+        score=score.astype(np.float32),
+        emb=emb.astype(np.float32),
+    )
+
+
+def _fit(tmp_path: Path, *, scale: float = 0.05, planted: np.ndarray | None = None) -> Any:
+    _answer(tmp_path / 'set.npz', n_identities=80, per_identity=30, scale=scale)
+    _junk(tmp_path / 'junk.npz', planted=planted)
+    faces = people.pool({'a': people.load_set(tmp_path / 'set.npz')})
+    return ev.fit_thresholds(faces, 0, 'arcface-test', ev.fit.load_junk(tmp_path / 'junk.npz'))
+
+
+def test_the_fit_reads_the_fit_half_only_and_prints_the_model(tmp_path: Path) -> None:
+    result, code = _fit(tmp_path)
     assert code == 0, result
     assert result['face_model'] == 'arcface-test'
     assert result['identities_fit'] == 40
-    assert 0 < result['t_exclude'] <= people.REVIEW
-    assert result['context_margin'] in (0.0, *ev.MARGIN_GRID)
+    assert result['context_margin'] == ev.CONTEXT_MARGIN
     # a fit on the held-out half would see other identities: the halves share none
+    faces = people.pool({'a': people.load_set(tmp_path / 'set.npz')})
     held = people.take(faces, ~ev.ho.fit_mask(faces.identity, 0))
     assert not set(held.identity) & set(ev.fit_half(faces, 0).identity)
 
 
+def test_the_fit_reproduces_its_numbers_from_fixed_inputs(tmp_path: Path) -> None:
+    result, code = _fit(tmp_path)
+    assert code == 0, result
+    assert result['persons'] == 40
+    assert result['t_exclude'] == 0.44
+    assert result['t_strict'] == 0.53
+    assert result['unrecognisable_junk_ceiling'] == pytest.approx(0.5300, abs=1e-3)
+    floor = result['false_exclusion_at_floor']
+    assert (floor['k'], floor['n']) == (130, 2800)
+    recall = result['recall_at_t_exclude']
+    assert (recall['k'], recall['n']) == (600, 600)
+    assert result['identity_limit'] == pytest.approx(0.33)
+    assert len(result['identity_centre']) == 64
+
+
+def test_t_exclude_is_the_lowest_cosine_whose_floor_keeps_false_exclusion_in_bar(
+    tmp_path: Path,
+) -> None:
+    result, _ = _fit(tmp_path)
+    fit_faces = ev.fit_half(people.pool({'a': people.load_set(tmp_path / 'set.npz')}), 0)
+    lib = ev.fit.library_of(fit_faces, 0, result['accept_cosine'])
+    junk = ev.fit.load_junk(tmp_path / 'junk.npz')
+    assert lib is not None
+    scores = (ev.fit.scores_of(lib.centres, junk.emb), ev.fit.scores_of(lib.centres, lib.new_emb))
+    floor = round(result['t_exclude'] - ev.CONTEXT_MARGIN, 2)
+    assert ev._false_row(lib, junk, scores, floor)['verdict'] == 'pass'
+    assert ev._false_row(lib, junk, scores, round(floor - 0.01, 2))['verdict'] == 'fail'
+
+
+def test_an_unrecognisable_junk_face_that_looks_like_a_person_raises_t_strict(
+    tmp_path: Path,
+) -> None:
+    clean, _ = _fit(tmp_path)
+    fit_faces = ev.fit_half(people.pool({'a': people.load_set(tmp_path / 'set.npz')}), 0)
+    lib = ev.fit.library_of(fit_faces, 0, people.fit_auto(fit_faces, 0)['fitted_auto_cosine'])
+    assert lib is not None
+    centre = lib.centres[0]
+    side = np.random.default_rng(5).normal(size=centre.shape).astype(np.float32)
+    side -= (side @ centre) * centre
+    side /= np.linalg.norm(side)
+    dirty, code = _fit(tmp_path, planted=0.6 * centre + 0.8 * side)  # cosine 0.6 to the person
+    assert code == 0, dirty
+    assert dirty['unrecognisable_junk_ceiling'] == pytest.approx(0.6, abs=1e-3)
+    assert dirty['t_strict'] == 0.61
+    assert dirty['t_exclude'] == clean['t_exclude']
+
+
 def test_the_fit_stops_when_no_cosine_meets_the_bar(tmp_path: Path) -> None:
-    path = tmp_path / 'set.npz'
-    _answer(path, n_identities=80, per_identity=30, scale=5.0)  # clusters drown in noise
-    faces = people.pool({'a': people.load_set(path)})
-    result, code = ev.fit_thresholds(faces, 0, 'm')
+    result, code = _fit(tmp_path, scale=5.0)  # clusters drown in noise
     assert code == ev.EXIT_NO_FIT
     assert 't_exclude' not in result
 

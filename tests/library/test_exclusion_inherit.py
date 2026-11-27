@@ -21,6 +21,7 @@ import pytest
 
 from src.db.repos import exclusion_review as review_repo, exclusion_sweep as sweep_repo
 from src.db.repos.person_faces import FaceRow
+from src.domain.exclusion_person_score import person_centre
 from src.domain.exclusion_thresholds import FITTED, Thresholds
 from src.services.face_identity.grouping import Decisions
 from src.services.library import exclusion_sweep as sweep
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 
 PROJECT = uuid.UUID(int=9)
 RULE = review_repo.PersonRule(rule_key=1, rule_id=uuid.UUID(int=10), person_key=50)
-FITTED_MODEL = Thresholds(t_exclude=0.30, context_margin=0.04)
+FITTED_MODEL = Thresholds(t_exclude=0.30, context_margin=0.04, t_strict=0.40)
 NO_SESSION: Any = None
 """The calls are replaced below, so the session is never touched."""
 NO_DECISIONS = Decisions(merged={}, anchored_persons=set(), closed=set())
@@ -97,16 +98,91 @@ def test_a_face_the_assignment_left_out_is_scored_against_the_persons_reference_
     monkeypatch.setitem(FITTED, 'a_fitted_model', FITTED_MODEL)
     spy = _Spy(monkeypatch, [RULE], 'a_fitted_model')
     vectors = {
-        1: _unit(0.28, 0.96, 0),  # about 0.28 and 0.37 to the references: in or above the band
+        1: _unit(
+            0.28, 0.96, 0
+        ),  # about 0.33 to the centre of the references: above the band's floor
         2: _unit(0.05, 1, 0),  # far below the band
         3: _unit(1, 0, 0),  # placed in the person by the assignment: covered already
     }
     assert _call(_faces(1, 2, 3), vectors, {3: 50}) == 1
     assert len(spy.scored) == 1
     assert set(spy.scored[0]) == {1}
-    best = max(float(vectors[1] @ ref) for ref in (_unit(1, 0, 0), _unit(1, 0.1, 0)))
-    assert spy.scored[0][1] == pytest.approx(best)
+    centre = person_centre(np.stack([_unit(1, 0, 0), _unit(1, 0.1, 0)]))
+    assert spy.scored[0][1] == pytest.approx(float(vectors[1] @ centre))
     assert [(rule, person) for rule, person, _ in spy.written] == [(1, 50)]
+
+
+def test_a_face_that_matches_only_an_outlier_reference_is_no_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(FITTED, 'a_fitted_model', FITTED_MODEL)
+    spy = _Spy(monkeypatch, [RULE], 'a_fitted_model')
+    refs = {i: _unit(1, 0, 0) for i in range(29)} | {29: _unit(0, 1, 0)}
+    face = _unit(0, 0.35, np.sqrt(1 - 0.35**2))  # 0.35 to the outlier: a best match above t_exclude
+    assert FITTED_MODEL.t_exclude <= 0.35
+    written = asyncio.run(
+        sweep.inherit_candidates(
+            NO_SESSION, PROJECT, _faces(1), {1: face}, ([50] * 30, refs), NO_DECISIONS, {}
+        )
+    )
+    assert written == 0
+    assert spy.written == []
+
+
+def test_a_new_face_follows_the_sweeps_rule_for_faces_that_fail_the_quality_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both callers end in ``candidates_of``: a blurred face at 0.33 is no candidate, a clear one is."""
+    monkeypatch.setitem(FITTED, 'a_fitted_model', FITTED_MODEL)
+    written: list[Any] = []
+
+    async def rules(*_a: Any) -> list[Any]:
+        return [RULE]
+
+    async def space(_target: Any) -> Any:
+        return SimpleNamespace(model_key='a_fitted_model')
+
+    async def stored(_s: Any, _p: Any, keys: Any) -> list[FaceRow]:
+        blurred = {
+            1: FaceRow(1, f'{1:032x}', 101, 0.5, 20),
+            2: FaceRow(2, f'{2:032x}', 102, 0.9, 80),
+        }
+        return [blurred[k] for k in sorted(keys)]
+
+    async def no_refusals(*_a: Any) -> dict[int, set[int]]:
+        return {}
+
+    async def nobody_near(*_a: Any, **_k: Any) -> set[int]:
+        return set()
+
+    async def lock_rule(*_a: Any) -> bool:
+        return True
+
+    async def write(_s: Any, _p: Any, rule_key: int, person: int, rows: Any) -> int:
+        written.extend(rows)
+        return len(rows)
+
+    monkeypatch.setattr(review_repo, 'person_rules', rules)
+    monkeypatch.setattr(sweep, 'embedding_space', space)
+    monkeypatch.setattr(sweep, 'faces_by_key', stored)
+    monkeypatch.setattr(sweep, 'refusals', no_refusals)
+    monkeypatch.setattr(sweep_repo, 'photos_near_person', nobody_near)
+    monkeypatch.setattr(sweep_repo, 'lock_rule', lock_rule)
+    monkeypatch.setattr(sweep_repo, 'write_candidates', write)
+    near = _unit(0.33, np.sqrt(1 - 0.33**2), 0)  # 0.33 to the person's single reference direction
+    got = asyncio.run(
+        sweep.inherit_candidates(
+            NO_SESSION,
+            PROJECT,
+            _faces(1, 2),
+            {1: near, 2: near},
+            ([50], {0: _unit(1, 0, 0)}),
+            NO_DECISIONS,
+            {},
+        )
+    )
+    assert got == 1
+    assert [(photo, face, evidence) for photo, face, evidence, _ in written] == [(102, 2, 'face')]
 
 
 def test_a_library_with_no_person_rule_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

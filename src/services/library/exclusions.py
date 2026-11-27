@@ -81,6 +81,7 @@ from src.schemas.curation.library_curate import (
 from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
 from src.services.library import query
 from src.services.library.exclusion_holiday import holiday_subject
+from src.services.library.exclusion_identity import identity_note
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
 from src.services.library.timeline import bucket_label
 from src.services.record.human import LIBRARY_WRITER, open_operation
@@ -431,7 +432,7 @@ async def create_rule(
         rule_id = found.scalar_one()
     async with project_tx(session, project):
         (rule,) = await _answer(session, project, [await _one(session, project, str(rule_id))])
-    return ExclusionCreated(rule=rule, sweep_job_id=None)
+    return ExclusionCreated(rule=rule, sweep_job_id=None, identity_note=None)
 
 
 async def _check_place_policy(session: AsyncSession, project: uuid.UUID) -> None:
@@ -654,12 +655,19 @@ async def coverage(session: AsyncSession, project: uuid.UUID, rule_id: str) -> E
     ]
     last = rows[0] if rows else None
     faces_off = row['subject_kind'] == PERSON_RULE and not faces_enabled()
+    async with project_tx(session, project):
+        note = (
+            await identity_note(session, project, uuid.UUID(rule_id))
+            if row['subject_kind'] == PERSON_RULE
+            else None
+        )
     return ExclusionCoverage(
         n_excluded=rule.n_excluded,
         n_candidates=rule.n_candidates,
         n_reviewed=int(tallies.n_reviewed),
         n_waiting_faces=rule.n_waiting,
         waiting_note=_FACES_OFF_NOTE if faces_off else None,
+        identity_note=note,
         last_sweep_at=None if last is None else last.run_at,
         last_sweep_state=None if last is None else last.sweep_state,
         thresholds={} if last is None else last.thresholds,

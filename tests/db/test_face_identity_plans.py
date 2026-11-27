@@ -35,6 +35,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('face count', 'uq_faces_face_id', ('faces',), _psycopg(repo._COUNT_FACES)),
     ('grouping faces', 'uq_faces_face_id', ('faces',), _psycopg(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), _psycopg(repo._FACES_OF_PHOTOS)),
+    ('faces by key', 'pk_faces', ('faces',), _psycopg(repo._FACES_BY_KEY)),
     ('faces with a person', 'ix_face_state', ('face_state',), _psycopg(repo._FACE_PEOPLE)),
     ('state of faces', 'pk_face_state', ('face_state',), _psycopg(repo._PEOPLE_OF_FACES)),
     ('reference faces', 'ix_entity_edges_subject', ('entity_edges', 'face_state'), _psycopg(repo._PROTOTYPES)),

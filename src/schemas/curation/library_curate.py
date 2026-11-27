@@ -360,10 +360,14 @@ class ExclusionRules(LibraryResponse):
 class ExclusionCreated(LibraryResponse):
     """``POST {L}/exclusions``: the rule, and the sweep job a person rule starts."""
 
-    model_config = example(rule=sample(ExclusionRule), sweep_job_id='job-31')
+    model_config = example(rule=sample(ExclusionRule), sweep_job_id='job-31', identity_note=None)
 
     rule: ExclusionRule
     sweep_job_id: str | None = Field(description='Null for a rule that needs no sweep.')
+    identity_note: str | None = Field(
+        description="A sentence when the person's faces are hard to recognise (masked, blurred), so the "
+        'rule may bring up more photos to review than usual; else null.'
+    )
 
 
 class ExclusionPreview(LibraryResponse):
@@ -410,6 +414,7 @@ class ExclusionCoverage(LibraryResponse):
         n_reviewed=3,
         n_waiting_faces=0,
         waiting_note=None,
+        identity_note=None,
         last_sweep_at=UPDATED_AT,
         last_sweep_state='done',
         thresholds={'t_exclude': 0.42},
@@ -422,6 +427,10 @@ class ExclusionCoverage(LibraryResponse):
     n_waiting_faces: int | None = Field(description='Null when the count ran over its time budget.')
     waiting_note: str | None = Field(
         description='Why photos wait without end (face detection is off), for a person rule; else null.'
+    )
+    identity_note: str | None = Field(
+        description="A sentence when the rule's person has faces that are hard to recognise (masked, "
+        'blurred), so the rule may bring up more photos to review than usual; else null.'
     )
     last_sweep_at: str | None
     last_sweep_state: SweepState | None
