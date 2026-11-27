@@ -215,12 +215,9 @@ def test_the_reference_is_the_modal_person_not_the_face_at_the_centre(tmp_path: 
         vectors[name] /= np.linalg.norm(vectors[name])
     crops = sheets.clearest_faces(work, photos, candidates, 8, vectors)
     assert len(crops) == 8
-    middle = (sheets.REF_TILE // 2, sheets.REF_TILE // 2)
     colours = {
-        tuple(c.convert('RGB').getdata())[middle[1] * sheets.REF_TILE + middle[0]] for c in crops
+        tuple(np.asarray(c.convert('RGB'))[sheets.REF_TILE // 2, sheets.REF_TILE // 2])
+        for c in crops
     }
-    assert (
-        80,
-        0,
-        0,
-    ) not in colours  # the bystander's photo (j = 4 is the red 80) is the one left out
+    left_out = 4 * 20  # the red of the bystander's photo (j = 4)
+    assert all(int(c[0]) != left_out for c in colours)
