@@ -31,6 +31,9 @@ from src.schemas.curation.library_organise import (
 
 CalendarProvider = Literal['google', 'ics_file', 'ics_url', 'caldav']
 CalendarStatus = Literal['active', 'needs_reauth', 'disabled']
+CalendarAlbumState = Literal['suggested', 'saved', 'dismissed']
+CalendarAlbumMode = Literal['sync', 'add_only']
+TrustOffer = Literal['disable', 'auto_accept']
 
 ACCOUNT_ID = '9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54'
 SOURCE_ID = 'a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65'
@@ -156,6 +159,24 @@ class CalendarDisconnect(LibraryResponse):
     revoked: bool
     n_events_deleted: int
     n_matches_deleted: int
+
+
+class SourceTrust(LibraryResponse):
+    """How the person judged the matches of one calendar, and the offer that follows."""
+
+    model_config = example(
+        n_accepted=1,
+        n_rejected=9,
+        rate=0.1,
+        offer='disable',
+        sentence='You rejected 9 of 10 matches from this calendar. Turn it off?',
+    )
+
+    n_accepted: int = Field(ge=0, description="Matches the person accepted (not the machine's).")
+    n_rejected: int = Field(ge=0, description='Matches the person rejected.')
+    rate: float | None = Field(ge=0, le=1, description='Accepted over decided; null with none.')
+    offer: TrustOffer | None = Field(description='Null when nothing is offered.')
+    sentence: str | None = Field(description='The served offer sentence; null without an offer.')
 
 
 class CalendarSource(LibraryResponse):

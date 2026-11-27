@@ -82,6 +82,12 @@ export interface AuditRow {
   sweep_state: string;
 }
 
+export interface BirthDate {
+  month: number;
+  day: number;
+  year: number | null;
+}
+
 export interface BirthdayLink {
   calendar_event_id: string;
   person_id: string | null;
@@ -117,6 +123,30 @@ export interface CalendarAccounts {
   accounts: CalendarAccount[];
   google_client_configured: boolean;
   labels: CalendarLabels;
+}
+
+export interface CalendarAlbumCard {
+  smart_album_id: string;
+  title: string;
+  state: string;
+  mode: string;
+  calendar_event: CalendarEventRow | null;
+  photo_count: number;
+  photo_count_capped: boolean;
+  cover_url: string | null;
+}
+
+export interface CalendarAlbumCreate {
+  calendar_event_id: string;
+  mode: string;
+}
+
+export interface CalendarAlbums {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  albums: CalendarAlbumCard[];
 }
 
 export interface CalendarDisconnect {
@@ -279,6 +309,16 @@ export interface ClassSubject {
   class_name: string;
 }
 
+export interface CollectionHit {
+  kind: string;
+  kind_label: string;
+  collection_id: string;
+  title: string;
+  snippet: string | null;
+  photo_count: number;
+  cover_url: string | null;
+}
+
 export interface CoverageCount {
   done: number;
   pending: number;
@@ -417,6 +457,11 @@ export interface EventMeaning {
   kind: string;
   score: number;
   share: number | null;
+}
+
+export interface EventPatch {
+  note: string | null;
+  expected_revision: number;
 }
 
 export interface Events {
@@ -649,6 +694,15 @@ export interface FacetsQuery {
   trip: string[] | null;
   fields: string[];
   limit: number;
+}
+
+export interface FactItem {
+  key: string;
+  label: string;
+  value: string | number;
+  count: number | null;
+  ref_kind: string | null;
+  ref_id: string | null;
 }
 
 export interface Featured {
@@ -1151,6 +1205,25 @@ export interface Memory {
   revision: number;
 }
 
+export interface MemoryCandidate {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  mark: string | null;
+}
+
+export interface MemoryCandidates {
+  memory_id: string;
+  photos: MemoryCandidate[];
+}
+
 export interface MemoryCard {
   memory_id: string;
   kind: string;
@@ -1177,6 +1250,12 @@ export interface MemoryFromPromptRequest {
   length: string;
 }
 
+export interface MemoryKindCount {
+  kind: string;
+  label: string;
+  count: number;
+}
+
 export interface MemoryPatch {
   title: string | null;
   subtitle: string | null;
@@ -1198,6 +1277,10 @@ export interface MemoryPhoto {
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
+}
+
+export interface MemoryPhotosAddRequest {
+  image_ids: string[];
 }
 
 export interface MemoryPhotosRemoveRequest {
@@ -1549,6 +1632,10 @@ export interface PhotoTile {
   stack_size: number | null;
 }
 
+export interface PhotosViewedRequest {
+  image_ids: string[];
+}
+
 export interface PlaceEntry {
   key: string;
   name: string;
@@ -1656,6 +1743,26 @@ export interface ProbeVideo {
   bitrate: number;
   framerate: number;
   transfer_function: string | null;
+}
+
+export interface RankingPatch {
+  state: string;
+  reset: boolean;
+}
+
+export interface RankingStatus {
+  state: string;
+  reason: string | null;
+  n_decisions: number;
+  n_saved: number;
+  n_dismissed: number;
+  fitted_at: string | null;
+  auc_fitted: number | null;
+  auc_default: number | null;
+  weights: Record<string, number>;
+  default_weights: Record<string, number>;
+  fitted_weights: Record<string, number> | null;
+  kind_sentences: string[];
 }
 
 export interface ReasonItem {
@@ -1863,6 +1970,14 @@ export interface SmartAlbum {
   revision: number;
 }
 
+export interface SmartAlbumModePatch {
+  mode: string;
+}
+
+export interface SmartAlbumPhotosRequest {
+  image_ids: string[];
+}
+
 export interface SmartAlbumWrite {
   title: string;
   kind: string;
@@ -1876,6 +1991,14 @@ export interface SmartAlbums {
   total_capped: boolean;
   total_unknown: boolean;
   smart_albums: SmartAlbum[];
+}
+
+export interface SourceTrust {
+  n_accepted: number;
+  n_rejected: number;
+  rate: number | null;
+  offer: string | null;
+  sentence: string | null;
 }
 
 export interface SplitRequest {
@@ -2154,6 +2277,30 @@ export interface TimelineTitleCard {
   title: string;
   subtitle: string | null;
   duration_s: number;
+}
+
+export interface Today {
+  day: string;
+  memories: TodayMemory[];
+  featured: FeaturedPhoto[];
+  birthdays: TodayBirthday[];
+  album_suggestions: CalendarAlbumCard[];
+  collecting: MemoryCard | null;
+}
+
+export interface TodayBirthday {
+  person_id: string;
+  name: string;
+  turns: number | null;
+  label: string;
+  cover_url: string | null;
+}
+
+export interface TodayMemory {
+  memory: MemoryCard;
+  reason_kind: string;
+  reason: string;
+  years: number | null;
 }
 
 export interface Track {

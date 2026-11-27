@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
@@ -65,6 +65,8 @@ MeaningKind = Literal['theme', 'event_kind', 'utility', 'setting']
 MeaningsState = Literal['on', 'off']
 RebuildScope = Literal['incremental', 'full']
 
+NOTE_MAX = 2_000
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
 MAX_DETAIL_MEANINGS = 10
 MAX_BUILD_PHOTOS = 1_000
 MAX_TIMELINE_SHOTS = 500
@@ -288,6 +290,37 @@ class MemoryCard(LibraryResponse):
     state: MemoryState
     is_new: bool = Field(description='Not seen yet: the list route sets it as seen.')
     mood: Mood | None = Field(description='Picks the default music; null when none applies.')
+
+
+class FactItem(LibraryResponse):
+    """One fact of a period memory: a served label and a value (a number or ISO date is formatted
+    by the screen); a person or place carries its wire id so the screen can link."""
+
+    model_config = example(
+        key='facts.people',
+        label='Most photographed',
+        value='Ana',
+        count=41,
+        ref_kind='person',
+        ref_id='5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11',
+    )
+
+    key: str = Field(description='The label key in the title file, `facts.<name>`.')
+    label: str
+    value: str | int
+    count: int | None = Field(ge=0, description='The photos behind a person or place fact.')
+    ref_kind: Literal['person', 'place'] | None
+    ref_id: str | None
+
+
+class MemoryKindCount(LibraryResponse):
+    """One kind of the memories list with its served label and how many the person has."""
+
+    model_config = example(kind='trip', label='Trips', count=12)
+
+    kind: MemoryKind
+    label: str
+    count: int = Field(ge=0)
 
 
 class MemoryPhoto(PhotoTile):
