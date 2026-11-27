@@ -157,9 +157,10 @@ class FakeApi:
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
         p = self.by_id[path.rsplit('/', 1)[1]]
-        people_ = [] if p['identity'] in self.unknown else [{'person_id': f'P-{p["identity"]}'}]
+        owner = None if p['identity'] in self.unknown else f'P-{p["identity"]}'
+        faces = [{'box': p['main_box'], 'person_id': owner}] if p['main_box'] else []
         hit = f'P-{p["identity"]}' in self.rules and p['image_id'] not in self.miss
-        return {'people': people_, 'excluded_by': [{'rule_id': 'r'}] if hit else []}
+        return {'faces': faces, 'excluded_by': [{'rule_id': 'r'}] if hit else []}
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         assert path == '/library/exclusions'
@@ -169,6 +170,9 @@ class FakeApi:
         return {'rule_id': 'r', 'sweep_job_id': 'job'}
 
 
+MAIN_BOX = [0.3, 0.3, 0.6, 0.6]
+
+
 def _photos(n_ids: int = 4, per: int = 200) -> list[dict[str, Any]]:
     return [
         {
@@ -176,6 +180,7 @@ def _photos(n_ids: int = 4, per: int = 200) -> list[dict[str, Any]]:
             'identity': f'id{i}',
             'excluded': i < n_ids // 2,
             'face_side_px': None if j < 5 else (20.0 if j < 8 else 90.0),
+            'main_box': None if j < 5 else MAIN_BOX,
         }
         for i in range(n_ids)
         for j in range(per)
@@ -292,6 +297,101 @@ def test_a_winner_under_half_of_the_face_photos_is_no_person() -> None:
         {'a': 5, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1, 'h': 1, 'i': 1, 'j': 1, 'k': 1}
     )
     assert ev.person_of(api, ids) is None
+
+
+class FaceApi:
+    """``/library/photos/{id}`` answers the served faces a scripted photo holds."""
+
+    def __init__(self, faces: dict[str, list[dict[str, Any]]]) -> None:
+        self.faces = faces
+
+    def get(self, path: str, **params: Any) -> Any:
+        return {'faces': self.faces[path.rsplit('/', 1)[1]]}
+
+
+def _identity_photos(
+    split: dict[str | None, int], bystanders: dict[str, int] | None = None, nobody: int = 0
+) -> tuple[FaceApi, list[dict[str, Any]]]:
+    """Photos of one identity: each holds its main face linked to a person (None: unassigned) and the
+    ``bystanders`` persons whose faces sit elsewhere in the photo; ``nobody`` photos serve no face there."""
+    faces: dict[str, list[dict[str, Any]]] = {}
+    photos: list[dict[str, Any]] = []
+    k = 0
+    for person, n in split.items():
+        for _ in range(n):
+            image_id = f'img-{k}'
+            k += 1
+            own = {'box': MAIN_BOX, 'person_id': person}
+            side = [{'box': [0.0, 0.0, 0.1, 0.1], 'person_id': who} for who in (bystanders or {})]
+            faces[image_id] = [*side, own]
+            photos.append({'image_id': image_id, 'main_box': MAIN_BOX})
+    for _ in range(nobody):
+        image_id = f'img-{k}'
+        k += 1
+        faces[image_id] = [{'box': [0.7, 0.7, 0.9, 0.9], 'person_id': 'elsewhere'}]
+        photos.append({'image_id': image_id, 'main_box': MAIN_BOX})
+    photos.append({'image_id': 'faceless', 'main_box': None})
+    faces['faceless'] = []
+    return FaceApi(faces), photos
+
+
+def test_a_bystander_with_more_photos_than_the_split_cluster_does_not_win() -> None:
+    api, photos = _identity_photos({'own': 14, 'other': 6, None: 11}, bystanders={'spouse': 1})
+    person, report = ev.main_face_person(api, photos)
+    assert person == 'own'
+    assert report['person_votes'] == 14
+
+
+def test_a_split_identity_is_scored_and_the_split_is_reported() -> None:
+    api, photos = _identity_photos({'own': 14, 'other': 6, None: 11}, nobody=2)
+    assert ev.main_face_person(api, photos) == (
+        'own',
+        {
+            'person_votes': 14,
+            'runner_up_votes': 6,
+            'unassigned_main_faces': 11,
+            'photos_without_matching_face': 2,
+        },
+    )
+
+
+def test_an_identity_whose_main_faces_are_mostly_unassigned_still_has_its_person() -> None:
+    api, photos = _identity_photos({None: 22, 'a': 6, 'b': 3, 'c': 3})
+    assert ev.main_face_person(api, photos)[0] == 'a'
+
+
+def test_an_identity_with_no_person_of_its_own_face_has_none() -> None:
+    api, photos = _identity_photos({None: 20, 'a': 2}, bystanders={'spouse': 1})
+    assert ev.main_face_person(api, photos)[0] is None
+
+
+def test_a_near_tie_of_main_faces_is_no_person() -> None:
+    api, photos = _identity_photos({'a': 29, 'b': 27})
+    assert ev.main_face_person(api, photos)[0] is None
+
+
+def test_the_result_reports_each_identity_split(small_bars: None) -> None:
+    photos = _photos()
+    result, _ = ev.score(FakeApi(photos), photos, 5.0)
+    assert set(result['identity_persons']) == {'id0', 'id1'}
+    assert result['identity_persons']['id0']['person_votes'] == 195
+
+
+def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
+    work = tmp_path / 'work'
+    work.mkdir()
+    old = [{k: v for k, v in p.items() if k != 'main_box'} for p in _photos(2, 10)]
+    (work / 'manifest.json').write_text(json.dumps({'photos': old}))
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(['--project', 'x', '--work', str(work)], api=FakeApi([]))
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+
+
+def test_records_hold_the_main_face_box_normalized(tmp_path: Path) -> None:
+    path = tmp_path / 'set.npz'
+    _answer(path, n_identities=2, per_identity=3)
+    records = ev.photo_records(path)
+    assert records[1]['main_box'] == pytest.approx([0.4, 0.4, 0.6, 0.6])
 
 
 def _identity_set(path: Path, gated: dict[str, int], scale: float = 0.01) -> None:

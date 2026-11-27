@@ -31,7 +31,8 @@ class BodyApi:
             who = self.rules[path.split('/')[3]]
             return {'photos': self.candidates.get(who, []), 'next_cursor': None}
         p = self.by_id[path.rsplit('/', 1)[1]]
-        return {'people': [{'person_id': f'P-{p["identity"]}'}], 'excluded_by': []}
+        faces = [{'box': p['main_box'], 'person_id': f'P-{p["identity"]}'}] if p['main_box'] else []
+        return {'people': [{'person_id': f'P-{p["identity"]}'}], 'faces': faces, 'excluded_by': []}
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         who = body['subject']['person_id'].removeprefix('P-')
@@ -49,11 +50,17 @@ class BodyApi:
 
 
 def _photos(faceless: int = 3) -> list[dict[str, Any]]:
-    """Per identity: ``faceless`` photos with no visible face, then two with a clear face."""
+    """Per identity: ``faceless`` photos with no visible face, then enough with a clear face to make a person."""
     return [
-        {'image_id': f'{who}-{j}', 'identity': who, 'excluded': who == 'a', 'face_side_px': side}
+        {
+            'image_id': f'{who}-{j}',
+            'identity': who,
+            'excluded': who == 'a',
+            'face_side_px': side,
+            'main_box': None if side is None else [0.3, 0.3, 0.6, 0.6],
+        }
         for who in ('a', 'b')
-        for j, side in enumerate([None] * faceless + [90.0, 90.0])
+        for j, side in enumerate([None] * faceless + [90.0] * ev.MIN_PERSON_FACES)
     ]
 
 
