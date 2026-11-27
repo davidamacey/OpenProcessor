@@ -195,6 +195,15 @@ the filtered rows (small), an iterative index scan with a raised scan limit (mid
 scan (large). The two thresholds are measured in gate B, and gate B tests the schema's real join,
 not a filter column inside the vector row.
 
+VectorChord (2026-11-26 review, [vector_index_vectorchord.md](../../research/vector_index_vectorchord.md)):
+the original TensorChord project is no longer maintained and development continues in the AGPL-3.0
+fork `pgsty/vchord` (1.5.0, PostgreSQL 15 to 19), which Immich is moving to. Its `vchordrq` index
+built 9× faster than HNSW at 957,000 vectors with similar unfiltered recall, but showed no
+advantage on the selective filter, and its filter keys only cover columns inside the index, not our
+join filters. Gate B adds a `vchordrq` arm on our own image (the pinned pgvector image plus the
+fork's package) at 1M, 10M and 100M with the bars in that note's section 10.5; the default changes
+only if they are met, as one change with no period of both index types.
+
 ## 8. Files
 
 - One storage layer (the existing `RootedStore` contract) for every read and write of an original,
