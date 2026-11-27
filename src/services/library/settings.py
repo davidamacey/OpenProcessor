@@ -25,7 +25,7 @@ from src.db.repos import (
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
 from src.domain.country_names import country_name
-from src.domain.library_day import local_day, zone_names
+from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch, VlmTitles
 from src.schemas.curation.library_organise import PlaceRef
@@ -117,18 +117,40 @@ async def read_values(session: AsyncSession, project_id: uuid.UUID) -> LibraryVa
     return LibraryValues() if row is None else values_of(row.library, row.revision)
 
 
+@dataclass(frozen=True)
+class LocalMoment:
+    """The library's settings and the library's day and hour at one instant."""
+
+    values: LibraryValues
+    day: dt.date
+    hour: int
+
+
+def moment_of(values: LibraryValues, now: dt.datetime | None = None) -> LocalMoment:
+    """The library's day and hour at ``now`` (the clock when left out), in the zone of ``values``."""
+    at = dt.datetime.now(dt.UTC) if now is None else now
+    return LocalMoment(values, local_day(at, values.time_zone), local_hour(at, values.time_zone))
+
+
 def day_of(values: LibraryValues, now: dt.datetime | None = None) -> dt.date:
     """The library's day at ``now`` (the clock when left out), in the zone of ``values``."""
-    return local_day(dt.datetime.now(dt.UTC) if now is None else now, values.time_zone)
+    return moment_of(values, now).day
+
+
+async def local_moment(
+    session: AsyncSession, project_id: uuid.UUID, now: dt.datetime | None = None
+) -> LocalMoment:
+    """The library's settings, day and hour (``session`` is not inside ``project_tx``): what every
+    "today" of the library reads, never the clock's own date."""
+    async with project_tx(session, project_id):
+        return moment_of(await read_values(session, project_id), now)
 
 
 async def local_today(
     session: AsyncSession, project_id: uuid.UUID, now: dt.datetime | None = None
 ) -> dt.date:
-    """The library's day (``session`` is not inside ``project_tx``): what every "today" of the library
-    reads, never the clock's own date."""
-    async with project_tx(session, project_id):
-        return day_of(await read_values(session, project_id), now)
+    """The library's day; see :func:`local_moment`."""
+    return (await local_moment(session, project_id, now)).day
 
 
 async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:

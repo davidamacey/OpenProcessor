@@ -1,4 +1,5 @@
-"""The library's day: ``local_day`` (the case table of the chapter's gate)."""
+"""The library's day and hour: ``local_day``, ``local_hour``, ``local_midnight`` (the case table of the
+chapter's gate)."""
 
 from __future__ import annotations
 
@@ -6,7 +7,13 @@ import datetime as dt
 
 import pytest
 
-from src.domain.library_day import UnknownZoneError, local_day, zone_names
+from src.domain.library_day import (
+    UnknownZoneError,
+    local_day,
+    local_hour,
+    local_midnight,
+    zone_names,
+)
 
 
 def utc(y: int, mo: int, d: int, h: int = 0, mi: int = 0) -> dt.datetime:
@@ -70,3 +77,37 @@ def test_the_names_are_sorted_and_hold_utc() -> None:
     assert list(names) == sorted(names)
     assert 'UTC' in names
     assert 'Pacific/Auckland' in names
+
+
+def test_auckland_morning_is_hour_7() -> None:
+    assert local_hour(utc(2026, 11, 26, 18, 0), 'Pacific/Auckland') == 7
+
+
+def test_one_instant_is_hour_0_at_utc_plus_13_and_hour_1_at_utc_minus_10() -> None:
+    now = utc(2026, 1, 1, 11, 0)
+    assert local_hour(now, 'Pacific/Tongatapu') == 0
+    assert local_hour(now, 'Pacific/Honolulu') == 1
+
+
+def test_the_hour_the_clock_goes_forward_has_no_local_two_oclock() -> None:
+    # America/New_York, 8 March 2026: 02:00 becomes 03:00 at 07:00 UTC
+    assert local_hour(utc(2026, 3, 8, 6, 59), 'America/New_York') == 1
+    assert local_hour(utc(2026, 3, 8, 7, 0), 'America/New_York') == 3
+
+
+def test_the_hour_the_clock_goes_back_happens_twice() -> None:
+    # America/New_York, 1 November 2026: 02:00 becomes 01:00 at 06:00 UTC
+    assert local_hour(utc(2026, 11, 1, 5, 30), 'America/New_York') == 1
+    assert local_hour(utc(2026, 11, 1, 6, 30), 'America/New_York') == 1
+    assert local_hour(utc(2026, 11, 1, 7, 30), 'America/New_York') == 2
+
+
+def test_a_null_zone_is_hour_utc() -> None:
+    assert local_hour(utc(2026, 6, 1, 23, 59), None) == 23
+
+
+def test_the_local_midnight_is_the_instant_the_day_starts_in_the_zone() -> None:
+    start = local_midnight(dt.date(2026, 6, 15), 'Pacific/Tongatapu')
+    assert start == utc(2026, 6, 14, 11, 0)
+    assert local_day(start, 'Pacific/Tongatapu') == dt.date(2026, 6, 15)
+    assert local_midnight(dt.date(2026, 6, 15), None) == utc(2026, 6, 15, 0, 0)

@@ -11,7 +11,7 @@ from celery.schedules import crontab
 
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
-from src.tasks.beat_schedule import DAILY_EXPIRES_S, build_schedule
+from src.tasks.beat_schedule import HOURLY_EXPIRES_S, build_schedule
 
 
 EXPECTED = {
@@ -46,7 +46,7 @@ EXPECTED = {
     'project_size_reconcile',
     'region_text_vote',
 }
-AT_A_TIME_OF_DAY = {'library_memories', 'library_meanings', 'library_exclusion'}
+EVERY_HOUR = {'library_memories', 'library_meanings', 'library_exclusion'}
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +73,7 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
         assert ROUTES[entry['task']] == expected_queue, name
         limits = (3300, 3600) if name in ('db_backup', 'sum_drift_check') else (120, 150)
         assert (task.soft_time_limit, task.time_limit) == limits, name
-        expires = DAILY_EXPIRES_S if name in AT_A_TIME_OF_DAY else entry['schedule']
+        expires = HOURLY_EXPIRES_S if name in EVERY_HOUR else entry['schedule']
         assert entry['options'] == {'expires': expires}, name
 
 
@@ -115,19 +115,10 @@ def test_the_database_backup_is_scheduled_only_when_its_interval_is_set(
     assert 'db_backup' not in build_schedule()
 
 
-def test_the_meanings_build_runs_every_night_at_half_past_one_before_the_memories() -> None:
-    entry = build_schedule()['library_meanings']
-    assert entry['schedule'] == crontab(hour=1, minute=30)
-    assert entry['task'] == 'op.periodic.library_meanings'
-
-
-def test_the_exclusion_check_runs_every_night_at_two_utc_before_the_memories_build() -> None:
-    entry = build_schedule()['library_exclusion']
-    assert entry['schedule'] == crontab(hour=2, minute=0)
-    assert entry['task'] == 'op.periodic.library_exclusion'
-
-
-def test_the_memories_build_runs_every_night_at_three_utc() -> None:
-    entry = build_schedule()['library_memories']
-    assert entry['schedule'] == crontab(hour=3, minute=0)
-    assert entry['task'] == 'op.periodic.library_memories'
+def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour() -> None:
+    schedule = build_schedule()
+    assert schedule['library_meanings']['schedule'] == crontab(minute=30)
+    assert schedule['library_exclusion']['schedule'] == crontab(minute=0)
+    assert schedule['library_memories']['schedule'] == crontab(minute=0)
+    for name in ('library_meanings', 'library_exclusion', 'library_memories'):
+        assert schedule[name]['task'] == f'op.periodic.{name}'

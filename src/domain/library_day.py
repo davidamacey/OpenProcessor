@@ -63,3 +63,8 @@ def local_midnight(day: dt.date, zone_name: str | None) -> dt.datetime:
     """The instant ``day`` starts in the library's zone (an aware datetime): where "since the start of
     today" begins."""
     return dt.datetime.combine(day, dt.time.min, tzinfo=zone(zone_name))
+
+
+def local_hour(now_utc: dt.datetime, zone_name: str | None) -> int:
+    """The hour of the day (0 to 23) at ``now_utc`` in the library's zone."""
+    return _local(now_utc, zone_name).hour

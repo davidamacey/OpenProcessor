@@ -1,6 +1,6 @@
 """The library's day in the memories package and the settings that decide it: the setting, the date the
 two "today" rule fields count from, and (db tier, pending the wave run) the rule fields and the build
-with a zone set. The tick part of the day is in ``test_memory_ticks.py``."""
+with a zone set, and the three hourly ticks that start a library's night jobs at its local hours."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -25,6 +26,8 @@ from src.domain.library_day import local_day
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library import query, settings
+from src.services.periodic import library_exclusion, library_meanings, library_memories
+from src.services.periodic.runner import TickProject, TickReport
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -167,3 +170,142 @@ async def test_taken_within_days_counts_from_the_libraries_day(world: dict[str, 
 def test_the_day_of_an_instant_is_the_one_the_scope_gets() -> None:
     values = settings.values_of({'time_zone': 'Pacific/Tongatapu'})
     assert settings.day_of(values, EARLY) == local_day(EARLY, 'Pacific/Tongatapu')
+
+
+# --- the hourly ticks ------------------------------------------------------------------------------
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+class Ticks:
+    """The three nightly ticks run hour by hour for libraries in different zones; what each started."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, zones: dict[str, str | None]) -> None:
+        self.zones = zones
+        self.projects = {slug: uuid.uuid5(uuid.UUID(int=5), slug) for slug in zones}
+        self.started: list[tuple[str, str, str]] = []
+        """``(job kind, key, slug)`` in the order started."""
+        self.audits = 0
+
+        async def each(_lock: int, body: Any, *, task: str) -> TickReport:
+            del task
+            for slug, project in self.projects.items():
+                record = SimpleNamespace(kind='library')
+                await body(TickProject(project, slug, 1, record))  # type: ignore[arg-type]
+            return TickReport()
+
+        async def read(_session: Any, project: uuid.UUID) -> Any:
+            slug = next(s for s, p in self.projects.items() if p == project)
+            return settings.values_of({'time_zone': self.zones[slug]})
+
+        @asynccontextmanager
+        async def tx(_session: Any, _project: Any) -> Any:
+            yield None
+
+        async def start(project: uuid.UUID, kind: str, key: str, **_k: Any) -> bool:
+            slug = next(s for s, p in self.projects.items() if p == project)
+            self.started.append((kind, key, slug))
+            return True
+
+        async def wants(*_a: Any) -> bool:
+            return True
+
+        async def check(_project: uuid.UUID) -> list[uuid.UUID]:
+            self.audits += 1
+            return [uuid.UUID(int=77)]
+
+        monkeypatch.setattr(settings, 'read_values', read)
+        monkeypatch.setattr(settings, 'project_tx', tx)
+        for module in (library_memories, library_meanings, library_exclusion):
+            monkeypatch.setattr(module, 'for_each_project', each)
+            monkeypatch.setattr(module, 'start_job_or_busy', start)
+            monkeypatch.setattr(module, 'async_session_factory', lambda: _Session)
+        monkeypatch.setattr(library_meanings, 'wants_run', wants)
+        monkeypatch.setattr(library_exclusion, 'nightly_check', check)
+
+    def run(self, module: Any, now: dt.datetime) -> list[tuple[str, str, str]]:
+        before = len(self.started)
+        asyncio.run(module.tick(now))
+        return self.started[before:]
+
+    def hourly(self, start: dt.datetime, hours: int) -> dict[str, dict[str, dt.datetime]]:
+        """The first instant each ``(job kind)`` key was started, over the beat of ``hours`` hours:
+        meanings at minute 30, the other two at minute 0 (``beat_schedule``)."""
+        first: dict[str, dict[str, dt.datetime]] = {}
+        for h in range(hours):
+            at = start + dt.timedelta(hours=h)
+            for module, minute in (
+                (library_meanings, 30),
+                (library_exclusion, 0),
+                (library_memories, 0),
+            ):
+                when = at.replace(minute=minute)
+                for kind, key, slug in self.run(module, when):
+                    first.setdefault(slug, {}).setdefault(f'{kind}|{key}', when)
+        return first
+
+
+def _ticks(monkeypatch: pytest.MonkeyPatch, **zones: str | None) -> Ticks:
+    return Ticks(monkeypatch, zones)
+
+
+def _at(day: int, hour: int, minute: int = 0) -> dt.datetime:
+    return dt.datetime(2026, 6, day, hour, minute, tzinfo=dt.UTC)
+
+
+def test_a_library_with_no_zone_builds_at_03_utc_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = _ticks(monkeypatch, plain=None)
+    assert ticks.run(library_memories, _at(14, 2)) == []
+    assert ticks.run(library_memories, _at(14, 3)) == [
+        ('library_memories_build', 'library_memories:plain:2026-06-14', 'plain')
+    ]
+
+
+def test_a_later_hour_of_the_same_local_day_names_the_same_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ticks = _ticks(monkeypatch, plain=None)
+    first = ticks.run(library_memories, _at(14, 3))
+    later = ticks.run(library_memories, _at(14, 4))
+    assert [k for _, k, _ in later] == [k for _, k, _ in first]  # one idempotency key: one job
+    assert ticks.run(library_memories, _at(15, 3))[0][1] == 'library_memories:plain:2026-06-15'
+
+
+def test_each_library_builds_at_its_own_local_03_and_names_its_own_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ticks = _ticks(monkeypatch, ny='America/New_York', nz='Pacific/Auckland', plain=None)
+    first = ticks.hourly(_at(13, 0), 48)
+    build = 'library_memories_build|library_memories'
+    assert first['ny'][f'{build}:ny:2026-06-14'] == _at(14, 7)  # 03:00 at UTC-4
+    assert first['nz'][f'{build}:nz:2026-06-14'] == _at(13, 15)  # 03:00 at UTC+12
+    assert first['plain'][f'{build}:plain:2026-06-14'] == _at(14, 3)
+
+
+@pytest.mark.parametrize(
+    'zone', [None, 'Pacific/Tongatapu', 'Pacific/Honolulu', 'Asia/Kathmandu', 'Europe/Lisbon']
+)
+def test_the_meanings_then_the_exclusion_check_then_the_build_in_every_zone(
+    monkeypatch: pytest.MonkeyPatch, zone: str | None
+) -> None:
+    ticks = _ticks(monkeypatch, lib=zone)
+    first = ticks.hourly(_at(13, 0), 72)['lib']
+    day = local_day(_at(14, 12), zone).isoformat()
+    meanings = first[f'library_meanings_build|library_meanings:lib:{day}']
+    exclusion = first[f'library_exclusion_sweep|library_exclusion_sweep:{uuid.UUID(int=77)}:{day}']
+    build = first[f'library_memories_build|library_memories:lib:{day}']
+    assert meanings < exclusion < build
+
+
+def test_the_exclusion_check_runs_in_its_one_local_hour_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ticks = _ticks(monkeypatch, lib='Pacific/Tongatapu')
+    ticks.hourly(_at(13, 0), 24)
+    assert ticks.audits == 1  # it writes an audit row each run: one a local day, not one an hour
