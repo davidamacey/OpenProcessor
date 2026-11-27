@@ -15,6 +15,7 @@ from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import (
     EntityNoteSet,
     ExclusionDecision,
+    MemoryReadySet,
     MemoryStateSet,
     MemoryTimelineSet,
     Payload,
@@ -84,6 +85,11 @@ def stack_pick_cleared(photo_key: int, *, op_id: str | None) -> ClaimDraft:
 def memory_state_set(entity_key: int, *, state: MemoryState, op_id: str | None) -> ClaimDraft:
     """A person saved or dismissed a memory, or put it back to suggested."""
     return _entity_draft(ClaimKind.MEMORY_STATE_SET, entity_key, MemoryStateSet(state=state), op_id)
+
+
+def memory_ready_set(entity_key: int, *, op_id: str | None) -> ClaimDraft:
+    """A person's "Finish now": the memory is ready at once, by the person's decision."""
+    return _entity_draft(ClaimKind.MEMORY_READY_SET, entity_key, MemoryReadySet(), op_id)
 
 
 def entity_note_set(

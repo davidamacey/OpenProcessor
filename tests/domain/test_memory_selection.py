@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import numpy as np
 
@@ -12,18 +13,25 @@ from src.domain.memory_scoring import (
     Person,
     QualityWeights,
     Weights,
+    anniversary,
+    importance,
     photo_quality,
     pick_offers,
     prominence,
+    quality_top_k,
     recently_shown,
     score,
     sharpness_quality,
+    terms_of,
+    weighed,
 )
 from src.domain.memory_selection import Shot, chapters_of, cover_of, mmr_pick, quotas, select
+from src.schemas.curation.memories_profile import MemoriesProfileBody
 
 
 START = dt.datetime(2024, 6, 1, 9, 0, tzinfo=dt.UTC)
 W = Weights(1, 1, 0.5, 1, 1, 1, 1)
+YEARS = (1, 2, 5, 10)
 
 
 def shot(key: int, minutes: float, q: float = 0.5, **kw: object) -> Shot:
@@ -107,14 +115,67 @@ def test_the_weight_of_a_show_less_photo_lowers_its_chance() -> None:
     assert [s.photo_key for s in mmr_pick(pool, 1, 0.5)] == [2]
 
 
+def score_of(c: Candidate) -> float:
+    return score(c, W, shown_days=30, anniversary_years=YEARS)
+
+
 def test_the_score_grows_with_size_people_and_anniversaries_and_falls_with_repeats() -> None:
     base = Candidate(n_eligible=20)
-    assert score(Candidate(n_eligible=200), W) > score(base, W)
+    assert score_of(Candidate(n_eligible=200)) > score_of(base)
     named = Candidate(n_eligible=20, people=[Person(300, named=True)])
-    assert score(named, W) > score(Candidate(n_eligible=20, people=[Person(300, named=False)]), W)
-    assert score(Candidate(n_eligible=20, years_ago=5), W) > score(base, W)
-    assert score(Candidate(n_eligible=20, days_since_seen=1), W) < score(base, W)
-    assert score(Candidate(n_eligible=20, show_less_penalty=2), W) < score(base, W)
+    assert score_of(named) > score_of(Candidate(n_eligible=20, people=[Person(300, named=False)]))
+    assert score_of(Candidate(n_eligible=20, years_ago=5)) > score_of(base)
+    assert score_of(Candidate(n_eligible=20, days_since_seen=1)) < score_of(base)
+    assert score_of(Candidate(n_eligible=20, show_less_penalty=2)) < score_of(base)
+
+
+CASES = [
+    Candidate(n_eligible=20),
+    Candidate(n_eligible=200),
+    Candidate(
+        n_eligible=20, people=[Person(300, named=True), Person(12, named=False, with_me=True)]
+    ),
+    Candidate(n_eligible=20, years_ago=5),
+    Candidate(n_eligible=37, novelty=1.0, occasion=1.0, top_quality=[0.9, 0.4, 0.7]),
+    Candidate(n_eligible=20, days_since_seen=1, n_dismissed_of_kind=1),
+    Candidate(n_eligible=20, show_less_penalty=2),
+]
+
+
+def _by_hand(c: Candidate, years: tuple[int, ...]) -> float:
+    """``S`` as the formula of the module docstring writes it, term by term."""
+    return (
+        W.size * math.log(c.n_eligible)
+        + W.people * importance(c.people)
+        + W.novelty * c.novelty
+        + W.occasion * c.occasion
+        + W.quality * quality_top_k(c.top_quality)
+        + W.anniversary * (1.0 if c.years_ago in years else 0.0)
+        - W.recently_shown * recently_shown(c.days_since_seen, c.n_dismissed_of_kind, 30)
+        - c.show_less_penalty
+    )
+
+
+def test_the_score_is_the_weighted_sum_of_its_named_terms_with_the_same_numbers() -> None:
+    for c in CASES:
+        terms = terms_of(c, shown_days=30, anniversary_years=YEARS)
+        assert tuple(terms) == (
+            'size', 'people', 'novelty', 'occasion', 'quality', 'anniversary', 'recently_shown',
+            'show_less',
+        )  # fmt: skip
+        assert score_of(c) == _by_hand(c, YEARS) == weighed(terms, W)
+
+
+def test_the_anniversary_years_are_the_profiles() -> None:
+    two = Candidate(n_eligible=20, years_ago=2)
+    assert anniversary(2, YEARS) == 1.0
+    assert anniversary(2, (1, 5, 10)) == 0.0
+    assert anniversary(None, YEARS) == 0.0
+    assert score_of(two) > score_of(Candidate(n_eligible=20))
+    assert score(two, W, shown_days=30, anniversary_years=(1, 5, 10)) == score_of(
+        Candidate(n_eligible=20)
+    )
+    assert tuple(MemoriesProfileBody().lifecycle.anniversary_years) == YEARS
 
 
 def test_recently_shown_fades() -> None:

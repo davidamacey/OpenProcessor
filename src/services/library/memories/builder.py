@@ -4,18 +4,21 @@ A build slice is one memory kind (:data:`~src.services.library.memories.candidat
 the candidates under the eligibility rules as they stand now, rebuilds each suggested memory it stored
 before (matched by its subject, so a person's edits stay folded over the new base and a killed run
 resumes), only counts the new photos that could join a saved one (``n_new_photos``; the person's
-"Refresh" rebuilds it), leaves a dismissed one alone, and makes new ones: the periods newest first up to the cap of suggested ones, every other kind by score, the
-best offer first, none that overlaps a saved or recently seen memory, within the day's budget of new
-memories. Each memory is read, planned and written on its own, so a run killed between two leaves only
+"Refresh" rebuilds it), leaves a dismissed one alone, and makes the new ones: the periods newest first up
+to the cap of suggested ones, every other candidate best first by its own facts, at most
+:data:`MAX_NEW_PER_BUILD` a build. A candidate of a kind of
+:data:`~src.domain.memory_catalogue.CATALOGUE_ORDER` whose photos a stored memory of an earlier kind already
+holds is a twin: it is not made, and a stored suggested twin is not rebuilt (the clean-up takes it). Making
+is not offering: which memories are shown on a day is the daily
+pick's. Each memory is read, planned and written on its own, so a run killed between two leaves only
 whole memories.
 """
 
 from __future__ import annotations
 
-import datetime as dt
 import logging
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.db.repos import (
     config as config_repo,
@@ -27,7 +30,7 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
-from src.domain.library_day import local_midnight
+from src.domain.memory_catalogue import earlier_kinds, is_twin
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
@@ -41,7 +44,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
-from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.store import MemoryPlan, write_memory
@@ -50,6 +53,7 @@ from src.services.library.memories.titles import HOSTED, fact_sheet, scene_words
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Callable, Mapping, Sequence
 
@@ -62,8 +66,13 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 GENERATOR_VERSION = 'memories/1'
-SHORTLIST_FACTOR = 4
-"""Candidates of one kind that get a full score (pools read) per memory the day's budget allows."""
+WRITTEN: Final = 'written'
+EMPTY: Final = 'empty'
+"""No eligible photo is left for the candidate."""
+TWIN: Final = 'twin'
+"""A stored memory of an earlier kind of the catalogue order already holds the candidate's photos."""
+MAX_NEW_PER_BUILD = 1_000
+"""The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 PROFILE_KIND = 'memories_profile'
 PROFILE_DOCUMENT = 'default'
 ENTITY_KINDS = ('trip', 'event')
@@ -72,10 +81,21 @@ MEANING_KINDS = ('event_kind', 'theme')
 
 @dataclass(frozen=True)
 class KindResult:
+    """What a slice did. ``bounded``: it stopped at :data:`MAX_NEW_PER_BUILD` new memories and left the
+    rest for the next night."""
+
     kind: str
     candidates: int
     created: int
     rebuilt: int
+    bounded: bool = False
+    twins: int = 0
+    """Candidates not made (or not rebuilt) tonight: a stored memory of an earlier kind of the catalogue order
+    already holds their photos."""
+    finished: bool = True
+    """Every candidate of the slice was seen (no cancel): only then does the clean-up know tonight's."""
+    present: frozenset[str] = frozenset()
+    """The subjects of tonight's candidates, twins left out: the clean-up keeps their memories."""
 
 
 class ProfileError(RuntimeError):
@@ -113,9 +133,16 @@ def _cheap_score(
     history: writes.KindHistory,
     now: dt.datetime,
 ) -> float:
-    """The score from the candidate's own facts alone: it ranks the candidates that get a full score."""
-    return scoring.score(
-        _scoring_facts(c, history, now), _weights(profile), shown_days=profile.surfacing.shown_days
+    """The score from the candidate's own facts alone (no pool read): the order new memories are made in."""
+    return scoring.weighed(_terms(_scoring_facts(c, history, now), profile), _weights(profile))
+
+
+def _terms(facts: scoring.Candidate, profile: MemoriesProfileBody) -> dict[str, float]:
+    """The named terms of the score, with the profile's fade and anniversary years."""
+    return scoring.terms_of(
+        facts,
+        shown_days=profile.surfacing.shown_days,
+        anniversary_years=profile.lifecycle.anniversary_years,
     )
 
 
@@ -251,6 +278,8 @@ class Draft:
     view: MeaningView
     score: float
     meanings: Mapping[int, Sequence[PhotoMeaningRow]]
+    terms: Mapping[str, float]
+    """The terms of ``score`` (``memory_details.score_terms``)."""
 
 
 async def _plan(
@@ -265,13 +294,17 @@ async def _plan(
     language: str,
     vlm_titles: str,
     now: dt.datetime,
-) -> Draft | None:
-    """Read the memory of a candidate and choose its photos (the session is inside ``project_tx``); ``None``
-    when no eligible photo is left for it. :func:`finish` titles it with no session open."""
+    earlier: Sequence[writes.EarlierSet] = (),
+) -> Draft | str:
+    """Read the memory of a candidate and choose its photos (the session is inside ``project_tx``);
+    :data:`EMPTY` when no eligible photo is left for it, :data:`TWIN` when one of ``earlier`` (the stored
+    memories of the earlier kinds) already holds its photos. :func:`finish` titles it with no session open."""
     profile = ctx.profile
     pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
     if not pool.shots:
-        return None
+        return EMPTY
+    if _twin(c, pool, earlier, profile.surfacing.max_overlap):
+        return TWIN
     floor = profile.minimums.person_photos
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
@@ -293,12 +326,23 @@ async def _plan(
             scene_words=scene_words_of(meanings, _labels(loaded, meanings, language)),
         )
         facts = replace(facts, vlm_titles=vlm_titles, sheet=sheet)
-    score = scoring.score(
-        _scoring_facts(c, history, now, pool),
-        _weights(profile),
-        shown_days=profile.surfacing.shown_days,
+    terms = _terms(_scoring_facts(c, history, now, pool), profile)
+    return Draft(c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms)
+
+
+def _twin(
+    c: Candidate, pool: shots.Pool, earlier: Sequence[writes.EarlierSet], max_overlap: float
+) -> bool:
+    """Whether a stored memory of an earlier kind whose period overlaps the candidate's holds more than
+    ``max_overlap`` of its photos (of the smaller set)."""
+    touching = [
+        e.photos
+        for e in earlier
+        if e.period_start <= c.period_end and e.period_end >= c.period_start
+    ]
+    return bool(touching) and is_twin(
+        frozenset(s.photo_key for s in pool.shots), touching, max_overlap
     )
-    return Draft(c, chosen, facts, view, score, meanings)
 
 
 def _labels(
@@ -328,6 +372,7 @@ async def finish(
             holiday=str(c.facts.get('holiday') or '') or None,
         ),
         score=d.score,
+        score_terms=d.terms,
         selection=d.chosen,
         chapter_titles=chapters,
         chapter_captions=chapter_captions(
@@ -341,44 +386,6 @@ async def finish(
         ),
         reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(d.chosen.picks)))),
     )
-
-
-async def _offered_by_score(
-    session: AsyncSession,
-    ctx: BuildContext,
-    fresh: Sequence[Candidate],
-    *,
-    budget: int,
-    history: writes.KindHistory,
-    now: dt.datetime,
-) -> list[Candidate]:
-    """The new candidates to make: the best-scoring ones (a full score for a shortlist ranked by the
-    candidate's own facts), none that overlaps a saved or recently seen memory."""
-    if budget <= 0 or not fresh:
-        return []
-    profile = ctx.profile
-    ranked = sorted(fresh, key=lambda c: (-_cheap_score(c, profile, history, now), c.subject))
-    offers: list[scoring.Offer] = []
-    by_subject = {c.subject: c for c in ranked}
-    for c in ranked[: max(budget, 1) * SHORTLIST_FACTOR]:
-        pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, None)
-        if not pool.shots:
-            continue
-        full = scoring.score(
-            _scoring_facts(c, history, now, pool),
-            _weights(profile),
-            shown_days=profile.surfacing.shown_days,
-        )
-        offers.append(
-            scoring.Offer(c.subject, c.kind, full, frozenset(s.photo_key for s in pool.shots))
-        )
-    kept = await writes.kept_photo_sets(
-        session, ctx.project, now - dt.timedelta(days=profile.surfacing.shown_days)
-    )
-    picked = scoring.pick_offers(
-        offers, kept, limit=budget, max_overlap=profile.surfacing.max_overlap
-    )
-    return [by_subject[o.key] for o in picked]
 
 
 async def _stored(
@@ -421,6 +428,10 @@ class _Targets:
     counting: Sequence[Candidate]
     n_candidates: int
     quiet_days: int
+    earlier: Sequence[writes.EarlierSet] = ()
+    """The stored, not dismissed memories of the kinds that win over this slice's twins."""
+    subjects: frozenset[str] = frozenset()
+    """The subjects of every candidate the producer answered."""
 
 
 def _split(
@@ -453,31 +464,22 @@ async def _context(
     return BuildContext(project, profile, library_settings.day_of(values, now), e), values
 
 
-async def _new_candidates(
-    session: AsyncSession,
+def _new_candidates(
     ctx: BuildContext,
     kind: str,
     fresh: Sequence[Candidate],
     stored: Mapping[str, writes.StoredMemory],
     *,
     history: writes.KindHistory,
-    zone: str | None,
     now: dt.datetime,
 ) -> list[Candidate]:
-    """The candidates with no stored memory that this build makes: the periods the cap allows, every other
-    kind by score within the day's budget."""
+    """The candidates with no stored memory that this build makes: the periods the cap allows, and every
+    other fresh candidate, best first by the candidate's own facts (the build stops after
+    :data:`MAX_NEW_PER_BUILD` of them and makes the rest the next night)."""
     profile = ctx.profile
     if kind == 'period':
         return _periods_to_make(fresh, stored, profile.period_max_suggested)
-    spent = await writes.created_since(session, ctx.project, local_midnight(ctx.today, zone))
-    return await _offered_by_score(
-        session,
-        ctx,
-        fresh,
-        budget=profile.surfacing.max_new_per_day - spent,
-        history=history,
-        now=now,
-    )
+    return sorted(fresh, key=lambda c: (-_cheap_score(c, profile, history, now), c.subject))
 
 
 async def _targets(
@@ -489,8 +491,10 @@ async def _targets(
     only: str | None = None,
 ) -> _Targets:
     """Read what a slice needs and decide which candidates it makes: each suggested stored one (a rebuild),
-    the saved ones it counts, and the new ones the offer rules allow. With ``only`` (a refresh) the one
-    stored memory of that subject, whatever its state, and nothing else."""
+    the saved ones it counts, and every new one, best first; for a kind of the catalogue order also the
+    stored memories of the earlier kinds a twin is tested against (read once, bounded by the candidates'
+    periods). With ``only`` (a refresh) the one stored memory of that subject, whatever its state, and
+    nothing else."""
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):
@@ -502,15 +506,23 @@ async def _targets(
         candidates = await producer(session, ctx)
         stored = await _stored(session, project, kind)
         history = await writes.kind_history(session, project, kind)
+        earlier: list[writes.EarlierSet] = []
         if only is not None:
             rebuild = [c for c in candidates if c.subject == only and c.subject in stored]
             counting: list[Candidate] = []
             new: list[Candidate] = []
         else:
             rebuild, counting, fresh = _split(candidates, stored)
-            new = await _new_candidates(
-                session, ctx, kind, fresh, stored, history=history, zone=values.time_zone, now=now
-            )
+            new = _new_candidates(ctx, kind, fresh, stored, history=history, now=now)
+            made = [*rebuild, *new]
+            if made and earlier_kinds(kind):
+                earlier = await writes.earlier_sets(
+                    session,
+                    project,
+                    earlier_kinds(kind),
+                    min(c.period_start for c in made),
+                    max(c.period_end for c in made),
+                )
         return _Targets(
             ctx,
             history,
@@ -523,6 +535,8 @@ async def _targets(
             counting,
             len(candidates),
             profile.lifecycle.quiet_days,
+            earlier,
+            frozenset(c.subject for c in candidates),
         )
 
 
@@ -553,9 +567,10 @@ async def _write_one(
     *,
     loaded: LoadedSet | None,
     now: dt.datetime,
-) -> bool:
-    """Plan, finish and write the memory of one candidate (new, or the rebuild of ``existing``); ``False``
-    when no eligible photo is left for it."""
+) -> str:
+    """Plan, finish and write the memory of one candidate (new, or the rebuild of ``existing``):
+    :data:`WRITTEN`, or why not (:data:`EMPTY`, :data:`TWIN`; a twin is neither made nor rebuilt, and a
+    stored suggested twin is left to the clean-up)."""
     async with async_session_factory()() as session, project_tx(session, project):
         draft = await _plan(
             session,
@@ -568,9 +583,10 @@ async def _write_one(
             language=t.language,
             vlm_titles=t.vlm_titles,
             now=now,
+            earlier=t.earlier,
         )
-    if draft is None:
-        return False
+    if isinstance(draft, str):
+        return draft
     plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
     plan = _lifecycle(plan, existing, today=t.ctx.today, quiet_days=t.quiet_days, now=now)
     await write_memory(
@@ -580,7 +596,7 @@ async def _write_one(
         t.analyser_id,
         GENERATOR_VERSION,
     )
-    return True
+    return WRITTEN
 
 
 async def _count_new(
@@ -622,14 +638,30 @@ async def build_kind(
     now: dt.datetime,
     cancelled: Callable[[], bool],
 ) -> KindResult:
-    """Build the memories of one kind: rebuild the stored ones, make the new ones the rules offer."""
+    """Build the memories of one kind: rebuild the stored ones, then make the new ones best first, at most
+    :data:`MAX_NEW_PER_BUILD` of them. A kind whose inputs cannot be read now (:data:`INPUTS_READABLE`) is
+    not built and not ``finished``: the clean-up must not take its memories for absent candidates."""
+    readable = INPUTS_READABLE.get(kind)
+    if readable is not None and not await readable():
+        _LOG.warning('memories %s: its inputs cannot be read now; not built, not cleaned', kind)
+        return KindResult(kind, 0, 0, 0, finished=False)
     t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
+    twins: set[str] = set()
+    bounded = False
+    finished = True
     for c in t.todo:
         if cancelled():
+            finished = False
             break
         existing = t.stored.get(c.subject)
-        if not await _write_one(project, t, c, existing, loaded=loaded, now=now):
+        if existing is None and created >= MAX_NEW_PER_BUILD:
+            bounded = True  # the new ones come last in ``todo``
+            break
+        outcome = await _write_one(project, t, c, existing, loaded=loaded, now=now)
+        if outcome == TWIN:
+            twins.add(c.subject)
+        if outcome != WRITTEN:
             continue
         if existing is None:
             created += 1
@@ -637,17 +669,29 @@ async def build_kind(
             rebuilt += 1
     for c in t.counting:
         if cancelled():
+            finished = False
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
-        'memories %s: %d candidates, %d new, %d rebuilt, %d saved counted',
+        'memories %s: %d candidates, %d new%s, %d rebuilt, %d twins, %d saved counted',
+        kind,
+        t.n_candidates,
+        created,
+        ' (the bound: the rest next night)' if bounded else '',
+        rebuilt,
+        len(twins),
+        len(t.counting),
+    )
+    return KindResult(
         kind,
         t.n_candidates,
         created,
         rebuilt,
-        len(t.counting),
+        bounded,
+        len(twins),
+        finished,
+        frozenset(t.subjects - twins),
     )
-    return KindResult(kind, t.n_candidates, created, rebuilt)
 
 
 async def refresh_one(
@@ -665,7 +709,8 @@ async def refresh_one(
     eligible photo is left for it."""
     t = await _targets(project, kind, producer, now, only=subject)
     for c in t.todo:
-        return await _write_one(project, t, c, t.stored[c.subject], loaded=loaded, now=now)
+        outcome = await _write_one(project, t, c, t.stored[c.subject], loaded=loaded, now=now)
+        return outcome == WRITTEN
     return False
 
 

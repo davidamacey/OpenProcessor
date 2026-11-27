@@ -32,12 +32,13 @@ from src.schemas.curation.library_create import (
     Memory,
     MemoryCard,
     MemoryChapter,
+    MemoryKindCount,
     MemoryPhoto,
     ReasonItem,
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query
+from src.services.library import query, settings as library_settings
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
@@ -89,6 +90,36 @@ def _card(row: views.MemoryRow, n: int, cover_image_id: str) -> MemoryCard:
     )
 
 
+KIND_LABELS: dict[str, dict[str, str]] = {
+    'en': {
+        'calendar': 'Calendar',
+        'birthday': 'Birthdays',
+        'holiday': 'Holidays',
+        'trip': 'Trips',
+        'event': 'Events',
+        'on_this_day': 'On this day',
+        'person': 'People',
+        'theme': 'Themes',
+        'period': 'Months and years',
+        'prompt': 'Your own',
+        'rediscover': 'Rediscovered',
+        'tradition': 'Traditions',
+    },
+}
+"""The served label of each memory kind in the library's language (the languages of
+``settings.TITLE_LANGUAGES``)."""
+
+
+def kinds_of(counts: dict[str, int], language: str) -> list[MemoryKindCount]:
+    """The kinds the person has, in the order of :data:`KIND_LABELS`, each with its label and count."""
+    labels = KIND_LABELS[language]
+    return [
+        MemoryKindCount.model_validate({'kind': kind, 'label': label, 'count': counts[kind]})
+        for kind, label in labels.items()
+        if counts.get(kind)
+    ]
+
+
 async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQuery) -> Memories:
     """One page of memories, newest period first, each with the count and cover of its eligible photos.
 
@@ -122,6 +153,10 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             where=e.where,
             params=e.params,
         )
+        by_kind = await views.kind_counts(
+            session, project, state=q.state, stage=stage, where=e.where, params=e.params
+        )
+        language = (await library_settings.read_values(session, project)).language
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
         cards = [_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
         await writes.mark_seen(
@@ -137,6 +172,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         ),
         total=total,
         total_capped=capped,
+        kinds=kinds_of(by_kind, language),
     )
 
 

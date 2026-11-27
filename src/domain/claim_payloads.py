@@ -451,6 +451,11 @@ class MemoryStateSet(Payload):
     state: MemoryState
 
 
+class MemoryReadySet(Payload):
+    """A person's "Finish now" on a memory: it is ready at once. It folds into nothing
+    (``memory_details.ready_at`` is written beside it); it is the record that the person decided."""
+
+
 class MemoryTimelineSet(Payload):
     """A person's edited timeline of a memory; the body model is the timeline lane's."""
 
@@ -514,6 +519,7 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.MEMORY_TIMELINE_SET: MemoryTimelineSet,
     ClaimKind.ENTITY_NOTE_SET: EntityNoteSet,
     ClaimKind.PERSON_BIRTH_DATE_SET: PersonBirthDateSet,
+    ClaimKind.MEMORY_READY_SET: MemoryReadySet,
 }
 
 

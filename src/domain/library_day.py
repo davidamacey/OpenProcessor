@@ -12,9 +12,13 @@ Pure: no database, no network.
 
 from __future__ import annotations
 
-import datetime as dt
 from functools import lru_cache
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, available_timezones
+
+
+if TYPE_CHECKING:
+    import datetime as dt
 
 
 UTC_NAME = 'UTC'
@@ -57,12 +61,6 @@ def _local(now_utc: dt.datetime, zone_name: str | None) -> dt.datetime:
 def local_day(now_utc: dt.datetime, zone_name: str | None) -> dt.date:
     """The calendar date at ``now_utc`` in the library's zone: the only way the library gets "today"."""
     return _local(now_utc, zone_name).date()
-
-
-def local_midnight(day: dt.date, zone_name: str | None) -> dt.datetime:
-    """The instant ``day`` starts in the library's zone (an aware datetime): where "since the start of
-    today" begins."""
-    return dt.datetime.combine(day, dt.time.min, tzinfo=zone(zone_name))
 
 
 def local_hour(now_utc: dt.datetime, zone_name: str | None) -> int:

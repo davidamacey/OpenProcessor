@@ -9,17 +9,20 @@ import asyncio
 import contextlib
 import datetime as dt
 import uuid
+from collections import Counter
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any, get_args
+
+import pytest
+from _exclusion_worlds import create_person_rule
+from _memories_world import bound, build, days, meanings_off, small_profile
 
 from src.db.repos import library_memory_views as views
-from src.schemas.curation.library_create import MemoriesQuery
+from src.db.session import async_session_factory
+from src.schemas.curation.library_create import MemoriesQuery, MemoryKind, MemoryKindCount
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
 
-
-if TYPE_CHECKING:
-    import pytest
 
 PROJECT = uuid.UUID(int=9)
 RULES = Eligibility(('s.first_rule', 's.second_rule'), {'xe_1': 11})
@@ -114,6 +117,15 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     async def mark_seen(*_a: Any, **_k: Any) -> None:
         return None
 
+    async def kind_counts(
+        _s: Any, _p: Any, *, state: Any, stage: Any, where: Any, params: Any
+    ) -> dict[str, int]:
+        seen['kinds'] = (state, stage, tuple(where), dict(params))
+        return {'period': 1, 'trip': 0}
+
+    async def values(*_a: Any) -> Any:
+        return SimpleNamespace(language='en')
+
     monkeypatch.setattr(detail, 'eligibility', eligibility)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')
@@ -123,7 +135,94 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
     monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pin)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
+    monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
+    monkeypatch.setattr(detail.library_settings, 'read_values', values)
     answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
     assert [m.title for m in answer.memories] == ['Memory 1']
     assert answer.total == 1
     assert seen['total'] == seen['counts'] == (RULES.where, RULES.params)
+    assert seen['kinds'] == (None, 'ready', RULES.where, RULES.params)
+    assert [(k.kind, k.label, k.count) for k in answer.kinds] == [('period', 'Months and years', 1)]
+
+
+class RowsSession:
+    def __init__(self, rows: list[tuple[str, int]]) -> None:
+        self.rows = rows
+        self.statements: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.statements.append((str(statement), params))
+        return [SimpleNamespace(kind=k, n=n) for k, n in self.rows]
+
+
+def test_the_kinds_are_the_counted_statement_grouped_by_kind() -> None:
+    session = RowsSession([('trip', 4), ('event', 2)])
+    counted = asyncio.run(
+        views.kind_counts(
+            session,  # type: ignore[arg-type]
+            PROJECT,
+            state='saved',
+            stage='ready',
+            where=RULES.where,
+            params=RULES.params,
+        )
+    )
+    assert counted == {'trip': 4, 'event': 2}
+    ((sql, params),) = session.statements
+    counting = FakeSession(0)
+    asyncio.run(
+        views.total(
+            counting,  # type: ignore[arg-type]
+            PROJECT,
+            state='saved',
+            kind=None,
+            stage='ready',
+            where=RULES.where,
+            params=RULES.params,
+        )
+    )
+    ((total_sql, total_params),) = counting.statements
+    inner = total_sql.removeprefix('SELECT count(*) FROM (').removesuffix(') c')
+    assert sql == f'SELECT c.kind, count(*) AS n FROM ({inner}) c GROUP BY c.kind'
+    assert params == total_params
+    assert params['kind'] is None  # every kind, whatever the list is narrowed to
+
+
+def test_every_kind_has_a_served_label() -> None:
+    assert set(detail.KIND_LABELS['en']) == set(get_args(MemoryKind))
+    assert detail.kinds_of({'trip': 3, 'event': 0, 'period': 1}, 'en') == [
+        MemoryKindCount(kind='trip', label='Trips', count=3),
+        MemoryKindCount(kind='period', label='Months and years', count=1),
+    ]
+
+
+# --- database tier (pending the wave run) ----------------------------------------------------------
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_kinds_equal_the_lists_own_count_per_kind_with_a_hide_rule_on(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meanings_off(monkeypatch)
+    small_profile(monkeypatch)
+    async with bound(world):
+        # June 1 holds only Ana's photo: with Ana hidden that memory has nothing to show
+        await build(world, 'period', days((1, 1), (3, 8)))
+        await build(world, 'on_this_day')
+        await create_person_rule(world, 'hide')
+        cards: list[Any] = []
+        cursor = None
+        while True:
+            async with async_session_factory()() as session:
+                page = await detail.list_memories(
+                    session, world['project'], MemoriesQuery(limit=1, cursor=cursor)
+                )
+            cards.extend(page.memories)
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+    served = Counter(c.kind for c in cards)
+    assert served == {'period': 1, 'on_this_day': 1}
+    assert {k.kind: k.count for k in page.kinds} == served
+    assert page.total == sum(served.values())

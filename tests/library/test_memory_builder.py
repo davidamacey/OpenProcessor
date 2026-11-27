@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_reads as reads, library_memory_writes as writes
 from src.domain.memory_selection import Pick, Reason, Selection, Shot
 from src.domain.memory_titles import load_templates
+from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import builder, shots, store, title_sources
 from src.services.library.memories.candidates import Candidate
 
@@ -147,3 +149,20 @@ def test_a_memory_is_stored_with_its_subject_as_the_key_a_rebuild_finds_it_by() 
     assert (row['entity_key'], row['analyser_id'], row['title_source']) == (9, 3, 'template')
     member = store._member_row(9, chosen.picks[0])
     assert (member['role'], member['photo_key'], member['chapter_idx']) == ('cover', 1, 0)
+
+
+def test_a_memory_stores_the_terms_of_its_score_with_the_profiles_anniversary_years() -> None:
+    profile = MemoriesProfileBody()
+    facts = builder._scoring_facts(
+        candidate('trip'), writes.KindHistory(0, None), NOW, shots.Pool((shot(1, 1),), {})
+    )
+    terms = builder._terms(replace(facts, years_ago=2), profile)
+    assert terms['anniversary'] == 1.0  # 2 years is in the profile's lifecycle.anniversary_years
+    chosen = Selection((pick(shot(1, 1), 0, 0, 'cover'),), 1)
+    plan = store.MemoryPlan(
+        candidate('trip'), 'Trip', 'template', None, 'upbeat', 1.5, chosen, ('Trip',), (),
+        score_terms=terms,
+    )  # fmt: skip
+    assert store._details(plan, 9, 3, 'memories/1')['score_terms'] == terms
+    words = replace(plan, score_terms=None)  # a memory of words has no score of the build
+    assert 'score_terms' not in store._details(words, 9, 3, 'memories/1')

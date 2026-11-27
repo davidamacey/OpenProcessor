@@ -21,6 +21,11 @@ from _plan_seed import analyse
 from _research_seed import make_project
 
 from src.db.repos.library_events import PINNED_SQL
+from src.db.repos.library_memory_writes import (
+    DELETE_CLEANABLE_SQL,
+    EARLIER_SETS_SQL,
+    LOCK_CLEANABLE_SQL,
+)
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
 
@@ -198,3 +203,141 @@ def test_e1_the_pinned_events_of_a_window_read_the_claim_entity_and_match_indexe
     ):
         assert index in found, f'{index} is not used:\n{found}'
         assert f'Seq Scan on {table}' not in found, found
+
+
+MEMORIES = 20_000
+MEMORY_KEYS = 300_000
+"""The memories' entity keys start above the events' (EVENT_KEYS + EVENTS)."""
+MEMBERS = 12
+PHOTO_CLAIMS = 200_000
+CATALOGUE_KINDS = (
+    "(ARRAY['calendar','birthday','holiday','trip','event','on_this_day'])[1 + mod(g, 6)]"
+)
+
+
+@seeded('entities')
+def _memory_entities(conn: Any, project: uuid.UUID, base: int) -> None:
+    """20,000 memories (L-M1b's twin read and clean-up)."""
+    conn.execute(
+        'INSERT INTO entities (entity_key, project_id, kind) '
+        "OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, 'memory' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('entity_state')
+def _memory_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Most memories suggested, one in five saved, one in ten dismissed."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, 'memory', CASE WHEN mod(g, 5) = 0 THEN 'saved' "
+        "WHEN mod(g, 10) = 1 THEN 'dismissed' ELSE 'suggested' END, 0, now() "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('memory_details')
+def _memory_details(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Memories of the six kinds over twenty years, one every ~9 hours, built a day to a year ago."""
+    conn.execute(
+        'INSERT INTO memory_details (entity_key, project_id, kind, period_start, period_end, score, '
+        'title_source, reasons, generator_version, analyser_id, built_at) '
+        f"SELECT %(base)s + g, %(p)s, {CATALOGUE_KINDS}, DATE '2006-01-01' + g / 3, "
+        "DATE '2006-01-01' + g / 3 + mod(g, 5), 1.0, 'template', "
+        "jsonb_build_object('subject', 'kind:' || g, 'items', '[]'::jsonb), 'memories/1', 1, "
+        'now() - make_interval(days => 1 + mod(g, 365)) FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('memory_member_details')
+def _memory_members(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Twelve photos each."""
+    conn.execute(
+        'INSERT INTO memory_member_details (entity_key, project_id, photo_key, chapter_idx, position, '
+        "role, reasons) SELECT %(base)s + g, %(p)s, %(base)s + g * 20 + i, 0, i, 'member', '[]'::jsonb "
+        'FROM generate_series(1, %(n)s) g CROSS JOIN generate_series(1, %(m)s) i',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES, 'm': MEMBERS},
+    )
+
+
+@seeded('claims')
+def _claims(conn: Any, project: uuid.UUID, base: int) -> None:
+    """200,000 claims on photos, and a claim on one memory in seven."""
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key) '
+        "SELECT %(p)s, 'human', 'p', 'photo_favourite_set', 'photo', %(base)s + g "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': PHOTO_CLAIMS},
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, subject_entity_key) '
+        "SELECT %(p)s, 'human', 'p', 'entity_named', 'entity', %(base)s + g "
+        'FROM generate_series(1, %(n)s, 7) g',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('renders')
+def _renders(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A render of one memory in fifty."""
+    conn.execute(
+        'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status) '
+        "SELECT %(p)s, %(base)s + g, '{}'::jsonb, 'landscape_1080p', 12, 'done' "
+        'FROM generate_series(1, %(n)s, 50) g',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('memory_surfaced')
+def _surfaced(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Three memories surfaced a day for a year."""
+    conn.execute(
+        'INSERT INTO memory_surfaced (project_id, surfaced_on, entity_key, slot, reason) '
+        "SELECT %(p)s, CURRENT_DATE - g / 3, %(base)s + g * 13, mod(g, 3), 'new' "
+        'FROM generate_series(1, 1095) g',
+        {'p': project, 'base': base + MEMORY_KEYS},
+    )
+
+
+def _bound(statement: str) -> str:
+    for name in ('project', 'kinds', 'present', 'built_before', 'surfaced_after', 'after', 'limit',
+                 'keys', 'lo', 'hi'):  # fmt: skip
+        statement = statement.replace(f':{name}', f'%({name})s')
+    return statement
+
+
+def test_c1_c3_the_twin_read_and_the_clean_up_probe_by_key(planner) -> None:
+    """L-M1b: the twin read (C1) bounds the period by ``ix_memory_details_period``; the clean-up's lock (C2)
+    and delete (C3) probe claims, renders and the surfaced days by the memory's key. None reads
+    ``membership_state``, ``photo_state`` or ``claims`` whole."""
+    conn, base = planner
+    terms = {
+        'project': base['p'],
+        'kinds': ['trip', 'event', 'on_this_day'],
+        'present': [f'kind:{g}' for g in range(1, 2_000)],
+        'built_before': '2026-11-13T00:00:00+00:00',
+        'surfaced_after': '2026-11-13',
+    }
+    twins = explain(
+        conn,
+        _bound(EARLIER_SETS_SQL.text),
+        {
+            'project': base['p'],
+            'kinds': ['calendar', 'birthday'],
+            'lo': '2016-06-01',
+            'hi': '2016-06-30',
+        },
+    )
+    assert 'ix_memory_details_period' in twins, twins
+    lock = explain(conn, _bound(LOCK_CLEANABLE_SQL.text), {**terms, 'after': 0, 'limit': 200})
+    keys = list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 201))
+    delete = explain(conn, _bound(DELETE_CLEANABLE_SQL.text), {**terms, 'keys': keys})
+    for found in (lock, delete):
+        assert 'ix_claims_entity' in found, found
+        assert 'ix_renders_memory' in found, found
+        assert 'ix_memory_surfaced_entity' in found or 'pk_memory_surfaced' in found, found
+    for found in (twins, lock, delete):
+        for table in ('membership_state', 'photo_state', 'claims', 'memory_member_details'):
+            assert f'Seq Scan on {table}' not in found, found

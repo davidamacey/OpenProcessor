@@ -345,7 +345,6 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             now = dt.datetime.now(dt.UTC)
-            await step('created since', None, writes.created_since(session, project, now))
             await step('kind history', None, writes.kind_history(session, project, 'period'))
             await step('kept photo sets', None, writes.kept_photo_sets(session, project, now))
             await step(
@@ -394,6 +393,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     stage='ready',
                     where=where,
                     params=params,
+                ),
+            )
+            await step(
+                'list kinds',
+                MEMBERS_OF_ENTITY,
+                views.kind_counts(
+                    session, project, state=None, stage='ready', where=where, params=params
                 ),
             )
             await step(

@@ -1,5 +1,5 @@
-"""Writes and bookkeeping reads of the memories build: the stored memories of a kind, what was made
-today, what the person already keeps, and the generator's rows (details, chapters, member details).
+"""Writes and bookkeeping reads of the memories build: the stored memories of a kind, what the person
+already keeps, and the generator's rows (details, chapters, member details).
 
 Every function takes a session inside ``project_tx``. The generator writes one memory per transaction:
 the caller holds the memory's entity (rank 4) and then its photos (rank 5) first. A person's edits are
@@ -9,12 +9,21 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 
 * ``stored_page``: ``ix_memory_details_period (project_id, period_start DESC, entity_key DESC)``, keyset;
   the primary keys of ``entity_state`` and ``entities`` for the state and the creation time.
-* ``created_since``, ``kind_history``, ``kept_photo_sets``: each reads the project's memories (all of
+* ``kind_history``, ``kept_photo_sets``: each reads the project's memories (all of
   them, or all of a kind: the build's bookkeeping), so the plan test names no index for them, only that
   no large table is scanned. ``memory_details`` is read by its project (``ix_memory_details_period``
   leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
   ``project_id`` and ``kind = 'memory'`` in the join (``ix_entity_state_list``), never read whole; ``entities`` and ``memory_member_details`` by their
   primary keys.
+* ``earlier_sets`` (statement C1, the twin test): ``ix_memory_details_period`` bounds the period range by
+  ``period_start``; the primary keys of ``entity_state`` and ``memory_member_details`` (it leads with
+  ``entity_key``). The plan test is in ``tests/db/test_memories8_plans.py``.
+* ``lock_cleanable`` (C2) and ``delete_cleanable`` (C3), the clean-up: ``memory_details`` by its primary
+  key (keyset by entity key), ``entity_state`` and ``entities`` by theirs; the reasons to keep are probes
+  by the memory's key: ``ix_claims_entity``, ``ix_renders_memory``, ``ix_memory_surfaced_entity``. The plan
+  test is in ``tests/db/test_memories8_plans.py``. C3 is the only delete of a memory the machine makes; the
+  cascade of ``entities`` takes its details, chapters, member details, timeline, state, memberships,
+  edges and surfaced days.
 * ``mark_seen``, ``mark_ready``, ``set_new_photo_count``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
@@ -92,22 +101,6 @@ async def stored_page(
     return [StoredMemory(**dict(r._mapping)) for r in rows]
 
 
-async def created_since(session: AsyncSession, project: uuid.UUID, since: dt.datetime) -> int:
-    """The memories the nightly build made since ``since``: every kind but ``period`` (its own cap) and
-    ``prompt`` (a person's own memory, which must not use a slot). The daily budget of new memories counts
-    them, so a resumed build does not offer more than one run would."""
-    value = (
-        await session.execute(
-            text(
-                'SELECT count(*) FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
-                "WHERE d.project_id = :project AND d.kind NOT IN ('period', 'prompt') AND e.created_at >= :since"
-            ),
-            {'project': project, 'since': since},
-        )
-    ).scalar_one()
-    return int(value)
-
-
 async def kind_history(session: AsyncSession, project: uuid.UUID, kind: str) -> KindHistory:
     """The dismissed count and the latest ``seen_at`` of the memories of ``kind``."""
     row = (
@@ -144,6 +137,119 @@ async def kept_photo_sets(
     for r in rows:
         sets.setdefault(r.entity_key, set()).add(r.photo_key)
     return [frozenset(photos) for photos in sets.values()]
+
+
+@dataclass(frozen=True)
+class EarlierSet:
+    """The photos of a stored, not dismissed memory of an earlier kind of the catalogue order."""
+
+    entity_key: int
+    period_start: dt.date
+    period_end: dt.date
+    photos: frozenset[int]
+
+
+# Statement C1 (lane L-M1b): the photos of the stored, not dismissed memories of the earlier kinds whose period
+# touches a range. ``ix_memory_details_period`` bounds the range by ``period_start``; ``entity_state`` and
+# ``memory_member_details`` by their primary keys. Never ``membership_state``.
+EARLIER_SETS_SQL = text(
+    'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key FROM memory_details d '
+    'JOIN entity_state s ON s.entity_key = d.entity_key '
+    'JOIN memory_member_details m ON m.entity_key = d.entity_key '
+    'WHERE d.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '
+    "AND d.period_start <= :hi AND d.period_end >= :lo AND s.state <> 'dismissed'"
+)
+
+
+async def earlier_sets(
+    session: AsyncSession, project: uuid.UUID, kinds: Sequence[str], lo: dt.date, hi: dt.date
+) -> list[EarlierSet]:
+    """The photo sets the twin test of a slice compares with (statement C1), read once per slice."""
+    if not kinds:
+        return []
+    rows = await session.execute(
+        EARLIER_SETS_SQL, {'project': project, 'kinds': list(kinds), 'lo': lo, 'hi': hi}
+    )
+    found: dict[int, tuple[dt.date, dt.date, set[int]]] = {}
+    for r in rows:
+        found.setdefault(r.entity_key, (r.period_start, r.period_end, set()))[2].add(r.photo_key)
+    return [EarlierSet(k, a, b, frozenset(p)) for k, (a, b, p) in found.items()]
+
+
+@dataclass(frozen=True)
+class CleanTerms:
+    """The bound values of the clean-up: the kinds whose slices ran, tonight's subjects of those kinds,
+    and the two cut-offs of ``lifecycle.stale_days``."""
+
+    kinds: tuple[str, ...]
+    present: tuple[str, ...]
+    built_before: dt.datetime
+    surfaced_after: dt.date
+
+    def params(self, project: uuid.UUID) -> dict[str, Any]:
+        return {
+            'project': project,
+            'kinds': list(self.kinds),
+            'present': list(self.present),
+            'built_before': self.built_before,
+            'surfaced_after': self.surfaced_after,
+        }
+
+
+# The rule of ``src.domain.memory_catalogue.may_clean``, written once for both clean-up statements:
+# suggested, no claim at all (live or withdrawn: ``ix_claims_entity``), no render (``ix_renders_memory``), not
+# surfaced after the cut (``ix_memory_surfaced_entity``), not a subject of tonight, built before the cut.
+_MAY_CLEAN = (
+    'd.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '
+    "AND s.state = 'suggested' AND d.built_at < :built_before "
+    "AND d.reasons->>'subject' IS NOT NULL "
+    'AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:present AS text[])) AS t(subject) '
+    "WHERE t.subject = d.reasons->>'subject') "
+    'AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.subject_entity_key = d.entity_key) '
+    'AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.memory_entity_key = d.entity_key) '
+    'AND NOT EXISTS (SELECT 1 FROM memory_surfaced m WHERE m.entity_key = d.entity_key '
+    'AND m.surfaced_on > :surfaced_after)'
+)
+# Statement C2: lock a batch of the memories the rule lets go, keyset by entity key, skipping any a
+# writer holds (a person's edit holds ``FOR NO KEY UPDATE``, a new claim or render ``FOR KEY SHARE``:
+# both conflict with ``FOR UPDATE``).
+LOCK_CLEANABLE_SQL = text(
+    'SELECT e.entity_key FROM entities e '
+    'JOIN memory_details d ON d.entity_key = e.entity_key '
+    'JOIN entity_state s ON s.entity_key = e.entity_key '
+    f'WHERE e.entity_key > :after AND {_MAY_CLEAN} '  # nosec B608  constant fragment; values are bound
+    'ORDER BY e.entity_key LIMIT :limit FOR UPDATE OF e SKIP LOCKED'
+)
+# Statement C3: decide again and delete, in one statement with its own snapshot taken after C2's locks;
+# the cascade of ``entities`` takes every row that hangs on the memory.
+DELETE_CLEANABLE_SQL = text(
+    'DELETE FROM entities e USING memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
+    'WHERE e.entity_key = d.entity_key AND e.project_id = :project '
+    f'AND e.entity_key = ANY(CAST(:keys AS bigint[])) AND {_MAY_CLEAN} '  # nosec B608  constant fragment; values are bound
+    'RETURNING e.entity_key, d.kind'
+)
+
+
+async def lock_cleanable(
+    session: AsyncSession, project: uuid.UUID, terms: CleanTerms, after: int, limit: int
+) -> list[int]:
+    """Lock up to ``limit`` memories the clean-up may delete, after the key ``after`` (statement C2)."""
+    rows = await session.execute(
+        LOCK_CLEANABLE_SQL, {**terms.params(project), 'after': after, 'limit': limit}
+    )
+    return [int(r.entity_key) for r in rows]
+
+
+async def delete_cleanable(
+    session: AsyncSession, project: uuid.UUID, terms: CleanTerms, keys: Sequence[int]
+) -> list[tuple[int, str]]:
+    """Delete those of the locked ``keys`` the rule still lets go (statement C3); ``(key, kind)`` of each."""
+    if not keys:
+        return []
+    rows = await session.execute(
+        DELETE_CLEANABLE_SQL, {**terms.params(project), 'keys': list(keys)}
+    )
+    return [(int(r.entity_key), str(r.kind)) for r in rows]
 
 
 async def mark_seen(

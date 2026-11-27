@@ -21,12 +21,14 @@ from src.config.project_context import project_api_base
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_views as memory_views, music_tracks, renders
+from src.db.repos.entities import lock_entities
 from src.db.session import async_session_factory, project_tx
 from src.domain.memory_timeline import Timeline, music_credit
 from src.domain.music_pick import LENGTH_S, with_credit, with_default_music
 from src.schemas.curation.library_create import Render, RenderRequest, RenderStarted
 from src.services.jobs.service import start_job
 from src.services.library import music_tracks as music_service, timelines
+from src.services.library.memories.detail import not_found
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.render import stale
 from src.services.rejections import rejection
@@ -104,6 +106,9 @@ async def start(
     frozen = json.dumps(timeline.as_document(), separators=(',', ':'))
 
     async def insert(rows: AsyncSession, job: JobRow) -> None:
+        # the memory may have been cleaned since its timeline was read: hold it, or answer 404
+        if not await lock_entities(rows, [entity_key]):
+            raise not_found(memory_id)
         await renders.insert_queued(
             rows,
             project,

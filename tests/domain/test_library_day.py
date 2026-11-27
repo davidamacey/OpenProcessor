@@ -1,4 +1,4 @@
-"""The library's day and hour: ``local_day``, ``local_hour``, ``local_midnight`` (the case table of the
+"""The library's day and hour: ``local_day``, ``local_hour`` (the case table of the
 chapter's gate)."""
 
 from __future__ import annotations
@@ -7,13 +7,7 @@ import datetime as dt
 
 import pytest
 
-from src.domain.library_day import (
-    UnknownZoneError,
-    local_day,
-    local_hour,
-    local_midnight,
-    zone_names,
-)
+from src.domain.library_day import UnknownZoneError, local_day, local_hour, zone_names
 
 
 def utc(y: int, mo: int, d: int, h: int = 0, mi: int = 0) -> dt.datetime:
@@ -104,10 +98,3 @@ def test_the_hour_the_clock_goes_back_happens_twice() -> None:
 
 def test_a_null_zone_is_hour_utc() -> None:
     assert local_hour(utc(2026, 6, 1, 23, 59), None) == 23
-
-
-def test_the_local_midnight_is_the_instant_the_day_starts_in_the_zone() -> None:
-    start = local_midnight(dt.date(2026, 6, 15), 'Pacific/Tongatapu')
-    assert start == utc(2026, 6, 14, 11, 0)
-    assert local_day(start, 'Pacific/Tongatapu') == dt.date(2026, 6, 15)
-    assert local_midnight(dt.date(2026, 6, 15), None) == utc(2026, 6, 15, 0, 0)

@@ -30,6 +30,7 @@ from src.db.session import async_session_factory, project_tx
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+    from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,9 @@ class MemoryPlan:
     """When the memory first became ready; ``None`` leaves a stored value alone (the generator never clears it)."""
     built_at: dt.datetime | None = None
     """The instant of this write; ``None`` leaves a stored value alone."""
+    score_terms: Mapping[str, float] | None = None
+    """The named terms of ``score`` as they were at build time (the ones that depend on the day too); ``None``
+    leaves a stored value alone (a memory made from a person's words has no score of the build)."""
 
 
 def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
@@ -71,6 +75,8 @@ def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict
         lifecycle['ready_at'] = plan.ready_at
     if plan.built_at is not None:
         lifecycle['built_at'] = plan.built_at
+    if plan.score_terms is not None:
+        lifecycle['score_terms'] = dict(plan.score_terms)
     return {
         **lifecycle,
         'entity_key': key,

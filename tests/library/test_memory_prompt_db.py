@@ -17,9 +17,7 @@ from _memories_world import bound, meanings_off
 from sqlalchemy import text
 from test_memory_eligibility_db import _a_receipt, _meanings_have_seen_every_photo
 
-from src.db.repos import library_memory_writes as writes
 from src.db.repos.vector_search import Hit
-from src.db.session import async_session_factory, project_tx
 from src.services.library.memories import from_prompt as fp
 
 
@@ -116,15 +114,6 @@ async def test_two_requests_make_two_memories(world: dict[str, Any]) -> None:
     first = await _make(world, 'prompt:one')
     second = await _make(world, 'prompt:two')
     assert first['memory_id'] != second['memory_id']
-
-
-async def test_a_memory_of_words_does_not_use_a_slot_of_the_nights_new_memories(
-    world: dict[str, Any],
-) -> None:
-    assert (await _make(world))['created'] == 1
-    since = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
-    async with async_session_factory()() as session, project_tx(session, world['project']):
-        assert await writes.created_since(session, world['project'], since) == 0
 
 
 async def test_a_blocked_person_is_never_in_a_memory_of_words(world: dict[str, Any]) -> None:

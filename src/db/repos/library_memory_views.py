@@ -12,7 +12,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   prefix), counted up to a cap by a ``LIMIT``, with one probe per memory for an eligible photo (``membership_state``
   by ``entity_key``: its primary key or the partial ``ix_membership_state_weight``, then the primary key of
   ``photo_state``); ``entity_state`` is joined, bounded by project and kind, only when the list is narrowed
-  by state.
+  by state. ``kind_counts``: the statement of ``total`` with no kind, grouped by kind.
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
   and ``entity_state``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
@@ -123,6 +123,42 @@ async def list_page(
     return [MemoryRow(**dict(r._mapping)) for r in rows]
 
 
+def _served(state: str | None, where: Sequence[str]) -> str:
+    """The memories the list would serve, up to the cap: ``total`` counts them, ``kind_counts`` groups them.
+    One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership."""
+    by_state = (
+        'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
+        "AND es.kind = 'memory' AND es.state = CAST(:state AS text) "
+        if state is not None
+        else ''
+    )
+    return (
+        f'SELECT d.kind FROM memory_details d {by_state}'  # nosec B608  constant fragments; values are bound
+        'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
+        f'{and_conjuncts(where)} LIMIT 1) shown ON true '
+        'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
+        'AND d.stage = :stage LIMIT :cap'
+    )
+
+
+def _served_params(
+    project: uuid.UUID,
+    state: str | None,
+    kind: str | None,
+    stage: str,
+    params: Mapping[str, Any],
+) -> dict[str, Any]:
+    return {
+        **params,
+        'project': project,
+        'kind': kind,
+        'stage': stage,
+        'cap': TOTAL_CAP + 1,
+        **({} if state is None else {'state': state}),
+    }
+
+
 async def total(
     session: AsyncSession,
     project: uuid.UUID,
@@ -139,35 +175,27 @@ async def total(
     number never includes a memory whose photos are all hidden by a rule, a trash or a stack (a count
     never reveals what the list does not show). The state of a memory is read (``entity_state``, bounded
     by project and kind) only when the list is narrowed by it."""
-    by_state = (
-        'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
-        "AND es.kind = 'memory' AND es.state = CAST(:state AS text) "
-        if state is not None
-        else ''
-    )
-    sql = (
-        f'SELECT count(*) FROM (SELECT 1 FROM memory_details d {by_state}'  # nosec B608  constant fragments; values are bound
-        # One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership.
-        'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
-        "WHERE m.entity_key = d.entity_key AND m.project_id = :project AND m.subject_kind = 'photo'"
-        f'{and_conjuncts(where)} LIMIT 1) shown ON true '
-        'WHERE d.project_id = :project AND (CAST(:kind AS text) IS NULL OR d.kind = CAST(:kind AS text)) '
-        'AND d.stage = :stage LIMIT :cap) c'
-    )
+    sql = f'SELECT count(*) FROM ({_served(state, where)}) c'  # nosec B608  constant fragments; values are bound
     value = (
-        await session.execute(
-            text(sql),
-            {
-                **params,
-                'project': project,
-                'kind': kind,
-                'stage': stage,
-                'cap': TOTAL_CAP + 1,
-                **({} if state is None else {'state': state}),
-            },
-        )
+        await session.execute(text(sql), _served_params(project, state, kind, stage, params))
     ).scalar_one()
     return min(int(value), TOTAL_CAP), int(value) > TOTAL_CAP
+
+
+async def kind_counts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    state: str | None,
+    stage: str,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[str, int]:
+    """The memories the list would serve for ``state`` and ``stage``, counted per kind: the statement of
+    :func:`total` (every kind, the same cap over all of them), grouped."""
+    sql = f'SELECT c.kind, count(*) AS n FROM ({_served(state, where)}) c GROUP BY c.kind'  # nosec B608  constant fragments; values are bound
+    rows = await session.execute(text(sql), _served_params(project, state, None, stage, params))
+    return {str(r.kind): int(r.n) for r in rows}
 
 
 async def memory_row(

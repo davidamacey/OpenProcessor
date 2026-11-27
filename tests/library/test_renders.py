@@ -94,6 +94,9 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
     async def insert_queued(_s: Any, _p: Any, **fields: Any) -> None:
         state.inserted = fields
 
+    async def held(_s: Any, keys: list[int]) -> list[int]:
+        return list(keys)  # the memory is still there (the race is tests/db/test_memory_cleanup.py)
+
     async def start_job(
         _s: Any,
         kind: str,
@@ -126,6 +129,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
     monkeypatch.setattr(service.music_service, 'pick_for', pick_for)
     monkeypatch.setattr(service.music_tracks, 'get', get)
     monkeypatch.setattr(service.renders, 'insert_queued', insert_queued)
+    monkeypatch.setattr(service, 'lock_entities', held)
     monkeypatch.setattr(service.renders, 'view', view)
     monkeypatch.setattr(service, 'start_job', start_job)
     monkeypatch.setattr(service, 'eligibility', eligibility)
