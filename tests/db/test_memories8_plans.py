@@ -211,9 +211,28 @@ def test_e1_the_pinned_events_of_a_window_read_the_claim_entity_and_match_indexe
         ('claims', 'ix_claims_entity'),
         ('entity_state', 'pk_entity_state'),
         ('calendar_matches', 'ix_calendar_matches_event_entity_key'),
+        ('memory_details', 'ix_memory_details_event'),
     ):
         assert index in found, f'{index} is not used:\n{found}'
         assert f'Seq Scan on {table}' not in found, found
+
+
+def test_e2_the_events_a_memory_names_are_found_and_nulled_by_the_event_index(planner) -> None:
+    """FX4: the pin reads the memories of the events by ``ix_memory_details_event``; so does the ``SET NULL`` the
+    delete of an event runs (the statement PostgreSQL's foreign key trigger issues)."""
+    conn, base = planner
+    keys = list(range(EVENT_KEYS + 2_000, EVENT_KEYS + 2_300))
+    pin = explain(conn, PINNED_SQL.text.replace(':keys', '%(keys)s'), {**base, 'keys': keys})
+    assert 'Index Scan using ix_memory_details_event' in pin or 'ix_memory_details_event' in pin, (
+        pin
+    )
+    probe = explain(
+        conn,
+        'UPDATE memory_details SET event_entity_key = NULL WHERE event_entity_key = %(key)s',
+        {'key': EVENT_KEYS + 2_001},
+    )
+    assert 'ix_memory_details_event' in probe, probe
+    assert 'Seq Scan on memory_details' not in probe, probe
 
 
 MEMORIES = 20_000
@@ -259,6 +278,16 @@ def _memory_details(conn: Any, project: uuid.UUID, base: int) -> None:
         "jsonb_build_object('subject', 'kind:' || g, 'items', '[]'::jsonb), 'memories/1', 1, "
         'now() - make_interval(days => 1 + mod(g, 365)) FROM generate_series(1, %(n)s) g',
         {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+@seeded('memory_details')
+def _memory_events(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Every trip and event memory names an event (revision 0027's ``event_entity_key``); the others stay null."""
+    conn.execute(
+        'UPDATE memory_details SET event_entity_key = %(base)s + %(events)s + (entity_key - %(first)s) '
+        "WHERE project_id = %(p)s AND kind IN ('trip', 'event')",
+        {'p': project, 'base': base, 'events': EVENT_KEYS, 'first': base + MEMORY_KEYS},
     )
 
 
