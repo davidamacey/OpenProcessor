@@ -18,6 +18,7 @@ import type {
   RulePreviewRequest,
   RuleSchema,
   SmartAlbum,
+  SmartAlbumCandidates,
   SmartAlbumModePatch,
   SmartAlbumPhotosRequest,
   SmartAlbumTakeOut,
@@ -127,6 +128,35 @@ export function deleteSmartAlbum(smartAlbumId: string): Promise<void> {
   return apiFetch<void>(`${scoped()}/library/smart_albums/${id(smartAlbumId)}`, {
     method: 'DELETE',
   });
+}
+
+/** `GET {L}/smart_albums/{smart_album_id}/candidates`: the photos of the entry's window the album
+ *  does not hold, paged by the served cursor. */
+export function getSmartAlbumCandidates(
+  smartAlbumId: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<SmartAlbumCandidates> {
+  return apiFetch<SmartAlbumCandidates>(
+    `${scoped()}/library/smart_albums/${id(smartAlbumId)}/candidates${qs({ cursor })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/smart_albums/{smart_album_id}/photos`: the person adds these photos. */
+export function addToSmartAlbum(
+  smartAlbumId: string,
+  imageIds: string[],
+): Promise<SmartAlbum> {
+  const body: SmartAlbumPhotosRequest = { image_ids: imageIds };
+  return apiFetch<SmartAlbum>(
+    `${scoped()}/library/smart_albums/${id(smartAlbumId)}/photos`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 /** `POST {L}/smart_albums/{smart_album_id}/photos/remove`: the person takes these photos out.

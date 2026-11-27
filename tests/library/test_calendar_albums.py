@@ -32,6 +32,7 @@ from _exclusion_worlds import _sql, add_june_photo, create_person_rule
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_albums as repo
+from src.domain import calendar_words
 from src.domain.calendar_albums import MAX_SUGGESTED
 from src.domain.library_rules import RuleError
 from src.schemas.curation.library_organise import PageQuery
@@ -179,6 +180,75 @@ def test_an_undo_leaves_a_photo_the_person_put_back_by_hand_since(world: dict[st
         world, lambda s: smart_albums.get_smart_album(s, world['project'], album.smart_album_id)
     )
     assert (answer.n_added, answer.n_removed) == (1, 0)
+
+
+def _candidates(world: dict[str, Any], album_id: str, **page: Any) -> Any:
+    return _go(world, lambda s: albums.candidates(s, world['project'], album_id, PageQuery(**page)))
+
+
+def test_the_candidates_are_the_window_photos_the_album_does_not_hold_each_with_its_mark(
+    world: dict[str, Any],
+) -> None:
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = %s',
+        world['keys'][1],
+    )
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id))
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0)
+    _remove(world, album.smart_album_id, 0)
+    got = _candidates(world, album.smart_album_id)
+    first, second = image_ids(world, 0, 1)
+    assert {p.image_id: p.mark for p in got.photos} == {
+        first: calendar_words.TAKEN_OUT_MARK,
+        second: calendar_words.UTILITY_MARK,
+    }
+    assert got.next_cursor is None
+    _add(world, album.smart_album_id, 1)
+    assert [p.image_id for p in _candidates(world, album.smart_album_id).photos] == [first]
+
+
+def test_the_candidates_are_paged_by_cursor_and_hold_no_photo_outside_the_window(
+    world: dict[str, Any],
+) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id))
+    _remove(world, album.smart_album_id, 0, 1)
+    one = _candidates(world, album.smart_album_id, limit=1)
+    assert len(one.photos) == 1
+    assert one.next_cursor is not None
+    two = _candidates(world, album.smart_album_id, limit=1, cursor=one.next_cursor)
+    assert len(two.photos) == 1
+    assert two.next_cursor is None
+    seen = {p.image_id for p in (*one.photos, *two.photos)}
+    assert seen == set(image_ids(world, 0, 1))
+    assert image_ids(world, 5)[0] not in seen
+
+
+@pytest.mark.parametrize('level', ['block', 'hide'])
+def test_a_person_under_a_rule_is_never_offered_as_a_candidate(
+    world: dict[str, Any], level: str
+) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id))
+    asyncio.run(create_person_rule(world, level))
+    _remove(world, album.smart_album_id, 0, 1)
+    offered = {p.image_id for p in _candidates(world, album.smart_album_id).photos}
+    assert image_ids(world, 0)[0] not in offered
+
+
+def test_candidates_of_an_album_that_is_not_a_calendar_album_are_refused(
+    world: dict[str, Any],
+) -> None:
+    rule = LibraryRule.model_validate(
+        {'match': 'all', 'rules': [{'field': 'year', 'op': 'in', 'value': ['2019']}]}
+    )
+    body = SmartAlbumWrite(title='Mine', kind='smart_album', rule=rule)
+    plain = _go(world, lambda s: smart_albums.create_smart_album(s, world['project'], body))
+    with pytest.raises(RequestRejectedError) as refused:
+        _candidates(world, plain.smart_album_id)
+    assert refused.value.status_code == 409
 
 
 def test_a_photo_the_person_never_saw_is_ignored_by_add_and_remove(world: dict[str, Any]) -> None:

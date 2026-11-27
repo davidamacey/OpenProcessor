@@ -155,3 +155,39 @@ def test_the_suggestions_and_their_cap_read_the_state_index(planner) -> None:
         plan = explain(conn, sql, params)
         assert 'ix_smart_albums_state' in plan, plan
         assert 'Seq Scan on smart_albums' not in plan, plan
+
+
+def test_the_candidates_list_walks_the_capture_time_index_and_probes_overrides_by_key(
+    planner,
+) -> None:
+    conn, project, album = planner
+    window = {ENTRY: (LO, HI)}
+    scope = LibraryScope(
+        project_id=project,
+        location_policy='store',
+        smart_album_rules={ID: during_rule(ENTRY), 'candidates:' + ID: during_rule(ENTRY)},
+        calendar_albums={
+            ID: CalendarAlbumScope(album, window, meanings_on=False),
+            'candidates:' + ID: CalendarAlbumScope(
+                album, window, meanings_on=False, candidates=True
+            ),
+        },
+    )
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(smart_album='candidates:' + ID)))
+    sql, params = built.statement('v', None, 201)
+    plan = explain(conn, sql, params)
+    assert 'ix_photo_state_taken' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+
+
+def test_the_marks_of_a_page_and_the_take_out_statements_use_the_primary_keys(planner) -> None:
+    conn, project, album = planner
+    keys = {'album': album, 'keys': [1, 2, 3]}
+    plan = explain(conn, repo.candidate_marks_sql(meanings_on=True), {**keys, 'project': project})
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+    for statement in (repo._OVERRIDES_OF, repo._RESTORE_ADDED, repo._CLEAR_REMOVED):
+        plan = explain(conn, statement.text, keys)
+        assert 'Seq Scan on smart_album_overrides' not in plan, plan
+        assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan

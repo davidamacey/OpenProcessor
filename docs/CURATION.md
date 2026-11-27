@@ -1019,8 +1019,9 @@ without you unless you set `auto_album_min_photos` on a calendar.
 `POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out. A take-out
 is one recorded operation (`smart_album_take_out`): the answer holds the album, the photos taken out and its `op_id`,
 and `POST {L}/operations/{op_id}/undo` puts every override back as it was (a photo you put back by hand since stays).
-`PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
-when the mode is set, and every photo that arrives after, stays in it). The three routes answer `409` for an
+`GET {L}/smart_albums/{smart_album_id}/candidates` lists, paged by cursor, the photos of the entry's window the album does
+not hold: a utility photo or one you took out, each with a served `mark` that says which. `PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
+when the mode is set, and every photo that arrives after, stays in it). The four routes answer `409` for an
 album that is not of a calendar entry. The list of smart albums leaves out suggested and dismissed ones.
 
 An album outlives its entry. When an entry is deleted (its calendar's owner removed it, or you disconnected the

@@ -29,6 +29,7 @@ from src.schemas.curation.library_create import EVENT_ID, MEMORY_ID, FeaturedPho
 from src.schemas.curation.library_metadata import OP_ID
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
+    MAX_PAGE,
     PERSON_ID,
     CountedPage,
     LibraryResponse,
@@ -302,6 +303,19 @@ class MemoryCandidates(LibraryResponse):
 
     memory_id: str
     photos: list[MemoryCandidate] = Field(max_length=MAX_MEMORY_CANDIDATES)
+
+
+class SmartAlbumCandidates(LibraryResponse):
+    """``GET {L}/smart_albums/{smart_album_id}/candidates``: the photos of the entry's window the album does not
+    hold (a utility photo, or one taken out), as the same tile a memory's candidates are, paged by cursor."""
+
+    model_config = example(
+        smart_album_id=SMART_ALBUM_ID, photos=[sample(MemoryCandidate)], next_cursor=None
+    )
+
+    smart_album_id: str
+    photos: list[MemoryCandidate] = Field(max_length=MAX_PAGE)
+    next_cursor: str | None
 
 
 # --- the view beacon -------------------------------------------------------------------------

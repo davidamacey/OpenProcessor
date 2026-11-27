@@ -19,6 +19,7 @@ from src.config.advisory_locks import LIBRARY_CALENDAR_ALBUMS
 from src.db.models.library import SmartAlbum
 from src.db.models.library_advanced import CalendarEvent, CalendarSource
 from src.db.models.library_memories import SmartAlbumOverride
+from src.db.queries.library_filter.meanings import utility_clause
 from src.domain.calendar_matching import SKIPPED_TYPES
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
 
@@ -425,6 +426,39 @@ async def restore_overrides(
             found = await session.execute(statement, {'album': album_key, 'keys': list(keys)})
             changed += len(found.all())
     return changed
+
+
+def candidate_marks_sql(*, meanings_on: bool) -> str:
+    """The utility test and the person's take-out of each photo of ``:keys`` for the album ``:album``, in one
+    statement: the photo state by its primary key and the override by its primary key."""
+    kept = ' AND '.join(utility_clause(meanings_on))
+    return (
+        f'SELECT s.photo_key, NOT ({kept}) AS utility, '  # nosec B608  constant fragments; values are bound
+        "COALESCE(o.decision = 'removed', false) AS taken_out "
+        'FROM photo_state s LEFT JOIN smart_album_overrides o '
+        'ON o.smart_album_key = :album AND o.photo_key = s.photo_key '
+        'WHERE s.project_id = :project AND s.photo_key = ANY(:keys)'
+    )
+
+
+async def candidate_marks(
+    session: AsyncSession,
+    project: uuid.UUID,
+    album_key: int,
+    photo_keys: Sequence[int],
+    *,
+    meanings_on: bool,
+) -> dict[int, tuple[bool, bool]]:
+    """For each photo ``(is a utility photo, was taken out by the person)``."""
+    if not photo_keys:
+        return {}
+    statement = text(candidate_marks_sql(meanings_on=meanings_on)).bindparams(
+        bindparam('keys', type_=_KEYS)
+    )
+    found = await session.execute(
+        statement, {'album': album_key, 'project': project, 'keys': list(photo_keys)}
+    )
+    return {int(k): (bool(u), bool(t)) for k, u, t in found}
 
 
 async def override_counts(

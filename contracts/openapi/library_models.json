@@ -18196,6 +18196,66 @@
         "title": "SmartAlbum",
         "type": "object"
       },
+      "SmartAlbumCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/smart_albums/{smart_album_id}/candidates``: the photos of the entry's window the album does not\nhold (a utility photo, or one taken out), as the same tile a memory's candidates are, paged by cursor.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "mark": null,
+                "pick": "none",
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21"
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCandidate"
+            },
+            "maxItems": 500,
+            "title": "Photos",
+            "type": "array"
+          },
+          "smart_album_id": {
+            "title": "Smart Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "smart_album_id",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "SmartAlbumCandidates",
+        "type": "object"
+      },
       "SmartAlbumModePatch": {
         "additionalProperties": false,
         "description": "``PATCH {L}/smart_albums/{smart_album_id}/mode``.",

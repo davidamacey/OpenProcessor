@@ -2013,6 +2013,12 @@ export interface SmartAlbum {
   n_removed: number;
 }
 
+export interface SmartAlbumCandidates {
+  smart_album_id: string;
+  photos: MemoryCandidate[];
+  next_cursor: string | null;
+}
+
 export interface SmartAlbumModePatch {
   mode: string;
 }

@@ -39,6 +39,10 @@ TRUST_OFFER_SENTENCES: Final = {
     ),
 }
 """The offer a calendar's record earns, by offer name; the counts and the limit taking it sets fill the braces."""
+UTILITY_MARK: Final = 'Looks like a screenshot or a document'
+"""The mark of a candidate for a calendar album that the library counts as a utility photo."""
+TAKEN_OUT_MARK: Final = 'You took it out'
+"""The mark of a candidate for a calendar album that the person took out of it."""
 PRIVATE_SUMMARY: Final = 'Private'
 """What the list of calendar entries shows for the title of a private or confidential entry."""
 PRIVATE_VISIBILITIES: Final = frozenset({'private', 'confidential'})

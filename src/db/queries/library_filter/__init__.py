@@ -331,8 +331,10 @@ def _calendar_album_clause(
     anything the library makes (``block`` and ``hide``, and the face test that fails closed) apply to
     every photo; the utility test applies only to the photos the rule matched, so a photo the person
     added is in even if it is a screenshot; a photo the person took out is out. No quality or stack test:
-    an album keeps every shot."""
-    kept = ' AND '.join([compile_rule(rule, scope, b), *utility_clause(album.meanings_on)])
+    an album keeps every shot. With ``album.candidates`` the test is the complement inside the rule: what the album
+    could take (a utility photo, or one the person took out)."""
+    matched = compile_rule(rule, scope, b)
+    kept = ' AND '.join([matched, *utility_clause(album.meanings_on)])
     added, removed = (
         ('FALSE', 'FALSE')
         if album.album_key is None
@@ -342,6 +344,12 @@ def _calendar_album_clause(
         )
     )
     created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    if album.candidates:
+        return (
+            '('
+            + ' AND '.join([*created, matched, f'(NOT (({kept}) OR {added}) OR {removed})'])
+            + ')'
+        )
     return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
 
 

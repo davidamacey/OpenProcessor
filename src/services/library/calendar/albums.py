@@ -35,12 +35,24 @@ from src.domain.calendar_albums import (
     state_for,
     title_of,
 )
-from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
+from src.domain.calendar_words import (
+    PRIVATE_SUMMARY,
+    PRIVATE_VISIBILITIES,
+    TAKEN_OUT_MARK,
+    UTILITY_MARK,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import SMART_ALBUM_TAKE_OUT
-from src.schemas.curation.library_today import CalendarAlbumCard, CalendarAlbums, SmartAlbumTakeOut
+from src.schemas.curation.library_today import (
+    CalendarAlbumCard,
+    CalendarAlbums,
+    MemoryCandidate,
+    SmartAlbumCandidates,
+    SmartAlbumTakeOut,
+)
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, smart_albums
+from src.services.library.tiles import keyed_tiles_for
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
 
@@ -62,6 +74,7 @@ if TYPE_CHECKING:
 CHUNK = 50
 """Entries whose photos are counted in one statement."""
 SORT_ID = 'calendar_albums'
+CANDIDATES_PREFIX = 'candidates:'
 _PIN_PREFIX = 'pin'
 
 
@@ -422,6 +435,70 @@ async def remove_photos(
             n_photos=len(changed),
             op_id=None if op_id is None else str(op_id),
         )
+
+
+def _as_candidates(scope: LibraryScope, album_id: str) -> tuple[LibraryScope, str]:
+    """``scope`` with the album ``album_id`` read as the photos it could take, under a name of its own."""
+    name = f'{CANDIDATES_PREFIX}{album_id}'
+    return (
+        dataclasses.replace(
+            scope,
+            smart_album_rules={**scope.smart_album_rules, name: scope.smart_album_rules[album_id]},
+            calendar_albums={
+                **scope.calendar_albums,
+                name: dataclasses.replace(scope.calendar_albums[album_id], candidates=True),
+            },
+        ),
+        name,
+    )
+
+
+def _mark(utility: bool, taken_out: bool) -> str | None:
+    if taken_out:
+        return TAKEN_OUT_MARK
+    return UTILITY_MARK if utility else None
+
+
+async def candidates(
+    session: AsyncSession, project: uuid.UUID, album_id: str, q: PageQuery
+) -> SmartAlbumCandidates:
+    """One page of the photos the album of a calendar entry could take: those of its window that the
+    created-output rules allow and the album does not hold, a utility photo (served mark) or one the person
+    took out (served mark), in the timeline's order.
+
+    Raises:
+        RequestRejectedError: ``404 not_found``; ``409 invalid_transition`` for an album that is not a
+            calendar album.
+        CursorError: a cursor this list did not serve (400).
+    """
+    async with project_tx(session, project):
+        wanted, ref = await _calendar_album(session, project, album_id)
+        scope = await query.library_scope(session, project, smart_albums=[str(wanted)])
+        meanings_on = scope.calendar_albums[str(wanted)].meanings_on
+        scope, name = _as_candidates(scope, str(wanted))
+        page = await query.page_keys(
+            session,
+            scope,
+            query.ListSpec(LibraryFilterSpec(smart_album=name)),
+            cursor=q.cursor,
+            limit=q.limit,
+        )
+        tiles = await keyed_tiles_for(session, scope, page.photo_keys)
+        marks = await repo.candidate_marks(
+            session,
+            project,
+            ref.smart_album_key,
+            [k for k, _ in tiles],
+            meanings_on=meanings_on,
+        )
+    return SmartAlbumCandidates(
+        smart_album_id=str(wanted),
+        photos=[
+            MemoryCandidate(**tile.model_dump(), mark=_mark(*marks.get(key, (False, False))))
+            for key, tile in tiles
+        ],
+        next_cursor=page.next_cursor,
+    )
 
 
 async def undo_take_out(

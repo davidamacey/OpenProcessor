@@ -224,6 +224,7 @@ class CalendarData:
     created: list[dict[str, Any]] = field(default_factory=list)
     album_writes: list[tuple[str, Any]] = field(default_factory=list)
     offer: str | None = None
+    candidates: list[dict[str, Any]] = field(default_factory=list)
     dismissed: list[str | None] = field(default_factory=list)
     google_client_configured: bool = True
     browser_hint: str = 'loopback'
@@ -286,6 +287,15 @@ def serve_calendar(
     )
     data.albums = [album_card(i) for i in range(n_albums)]
     data.album = calendar_album()
+    data.candidates = [
+        library_model(
+            'MemoryCandidate',
+            image_id=f'cand-{i}',
+            alt=f'Photo cand-{i}',
+            mark='You took it out' if i == 1 else None,
+        )
+        for i in range(3)
+    ]
     if with_album_page:
         collections.smart_albums.append(data.album)
     _serve_accounts(stub, data)
@@ -505,6 +515,23 @@ def _serve_albums(stub: Any, data: CalendarData) -> None:
             'SmartAlbumTakeOut', album=data.album, n_photos=len(ids), op_id='op-takeout-1'
         )
 
+    def candidates(request: Any, _match: Any) -> Any:
+        query = parse_qs(urlparse(request.url).query)
+        start = int(query.get('cursor', ['0'])[0])
+        end = min(len(data.candidates), start + 2)
+        return library_model(
+            'SmartAlbumCandidates',
+            smart_album_id=ALBUM_ID,
+            photos=data.candidates[start:end],
+            next_cursor=str(end) if end < len(data.candidates) else None,
+        )
+
+    def add(request: Any, _match: Any) -> Any:
+        ids = request.post_data_json['image_ids']
+        data.album_writes.append(('add', ids))
+        data.album['n_added'] += len(ids)
+        return data.album
+
     base = r'/library/calendar/albums'
     stub.on('GET', rf'{base}$', listing)
     stub.on('POST', rf'{base}$', create)
@@ -512,6 +539,8 @@ def _serve_albums(stub: Any, data: CalendarData) -> None:
     stub.on('POST', rf'{base}/(?P<id>[^/]+)/dismiss$', answer('dismiss', 'dismissed'))
     stub.on('PATCH', r'/library/smart_albums/(?P<id>[^/]+)/mode$', mode)
     stub.on('POST', r'/library/smart_albums/(?P<id>[^/]+)/photos/remove$', take_out)
+    stub.on('POST', r'/library/smart_albums/(?P<id>[^/]+)/photos$', add)
+    stub.on('GET', r'/library/smart_albums/(?P<id>[^/]+)/candidates$', candidates)
 
 
 def _serve_events(stub: Any, data: CalendarData) -> None:

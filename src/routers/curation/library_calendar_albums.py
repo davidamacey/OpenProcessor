@@ -21,6 +21,7 @@ from src.schemas.curation.library_rules import SmartAlbum
 from src.schemas.curation.library_today import (
     CalendarAlbumCreate,
     CalendarAlbums,
+    SmartAlbumCandidates,
     SmartAlbumModePatch,
     SmartAlbumPhotosRequest,
     SmartAlbumTakeOut,
@@ -98,6 +99,23 @@ async def post_album_photos(
     try:
         return await albums.add_photos(session, current_project_id(), smart_album_id, body)
     except ValueError as exc:
+        raise _bad_request(exc) from exc
+
+
+@router.get(
+    '/library/smart_albums/{smart_album_id}/candidates',
+    response_model=SmartAlbumCandidates,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_album_candidates(
+    session: DbSessionDep, smart_album_id: str, page: Annotated[PageQuery, Query()]
+) -> SmartAlbumCandidates:
+    """The photos of the entry's window the album does not hold (a utility photo, or one taken out), paged;
+    each carries the served mark that says why it is not in."""
+    try:
+        return await albums.candidates(session, current_project_id(), smart_album_id, page)
+    except CursorError as exc:
         raise _bad_request(exc) from exc
 
 
