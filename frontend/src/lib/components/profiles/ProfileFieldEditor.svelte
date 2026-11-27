@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   /**
    * One region-profile field, rendered from its served schema row (§7.3):
@@ -234,12 +235,12 @@
             {/each}
           </datalist>
         {/if}
-        <button
-          type="button"
-          class="btn btn-sm"
+        <Button
+          size="sm"
           data-testid="list-add"
           disabled={adding.trim() === ''}
-          onclick={addItem}>Add</button
+          disabledReason="Type the value to add first."
+          onclick={addItem}>Add</Button
         >
       </div>
     {/if}

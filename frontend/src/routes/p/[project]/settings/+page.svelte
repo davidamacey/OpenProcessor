@@ -15,6 +15,7 @@
    * (`settableAxes`), never a hardcoded axis id.
    */
 
+  import Button from '$components/ui/Button.svelte';
   import { createDefaultsEditor } from '$lib/curationSettingsEditor.svelte';
   import { formatInstant } from '$lib/format/date';
   import {
@@ -192,28 +193,32 @@
                   0 coverage — pinning this sorts by tie-break only
                 </span>
               {/if}
-              <button
-                type="button"
-                class="btn"
+              <Button
                 disabled={selected == null ||
                   selected === effective ||
                   curationSettingsStore.saving === spec.axis}
+                disabledReason={curationSettingsStore.saving === spec.axis
+                  ? 'Saving is in progress.'
+                  : selected == null
+                    ? 'Choose a value first.'
+                    : 'This is already the value in use.'}
                 onclick={() => openConfirm(spec)}
               >
                 {curationSettingsStore.saving === spec.axis && confirmMode === 'set'
                   ? 'Saving…'
                   : 'Save'}
-              </button>
-              <button
-                type="button"
-                class="btn"
+              </Button>
+              <Button
                 disabled={!pinned || curationSettingsStore.saving === spec.axis}
+                disabledReason={curationSettingsStore.saving === spec.axis
+                  ? 'Saving is in progress.'
+                  : 'Nothing is pinned, so there is nothing to clear.'}
                 onclick={() => openConfirmClear(spec)}
               >
                 {curationSettingsStore.saving === spec.axis && confirmMode === 'clear'
                   ? 'Clearing…'
                   : 'Clear'}
-              </button>
+              </Button>
             {/if}
           </div>
           <p class="text-meta text-fg-2">{copy.blurb}</p>

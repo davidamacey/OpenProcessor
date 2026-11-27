@@ -5,6 +5,7 @@
    * results with a CSV download
    * (Ingest UI plan §A.2/§A.4).
    */
+  import Button from '$components/ui/Button.svelte';
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
@@ -154,14 +155,15 @@
       <button class="btn btn-sm" type="button" onclick={() => run.resume()}>Resume</button
       >
     {:else}
-      <button
-        class="btn btn-primary btn-sm"
-        type="button"
+      <Button
+        variant="primary"
+        size="sm"
         disabled={files.length === 0}
+        disabledReason="Choose the photos to upload first."
         onclick={() => void start()}
       >
         Start
-      </button>
+      </Button>
     {/if}
     {#if isRunning || isPaused}
       <button class="btn btn-danger btn-sm" type="button" onclick={() => run.cancel()}>

@@ -3,6 +3,7 @@
    * The Run button, the refusal the server served and the result frame every test-on-crop
    * panel (prompt packs, region profiles) shows; the panel renders the result itself.
    */
+  import Button from '$components/ui/Button.svelte';
   import type { Snippet } from 'svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import type { ValidationReport } from '$lib/types_config';
@@ -23,12 +24,15 @@
 </script>
 
 <div>
-  <button
-    type="button"
-    class="btn btn-primary btn-sm"
+  <Button
+    variant="primary"
+    size="sm"
     disabled={!t.canRun}
+    disabledReason={t.running
+      ? 'A test is already running.'
+      : 'Enter what to test on first.'}
     onclick={onrun}
-    data-testid="test-run">{t.running ? 'Testing…' : 'Run test'}</button
+    data-testid="test-run">{t.running ? 'Testing…' : 'Run test'}</Button
   >
 </div>
 

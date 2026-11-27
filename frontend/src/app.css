@@ -285,11 +285,13 @@ button {
   }
   .btn:disabled,
   .btn-sm:disabled,
+  .btn[aria-disabled='true'],
   .btn-sm[aria-disabled='true'] {
     opacity: 0.6;
     cursor: not-allowed;
   }
-  .btn:disabled:hover {
+  .btn:disabled:hover,
+  .btn[aria-disabled='true']:hover {
     background-color: var(--color-surface-2);
   }
   .btn-primary {

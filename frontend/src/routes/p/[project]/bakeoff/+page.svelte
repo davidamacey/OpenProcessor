@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   /**
@@ -152,10 +153,12 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         disabled={!canRun || s.submitting}
+        disabledReason={s.submitting
+          ? 'A comparison is being started.'
+          : 'Select at least one dataset and one model.'}
         onclick={() => {
           s.runError = null;
           confirming = true;
@@ -163,7 +166,7 @@
         data-testid="run-open"
       >
         Run comparison
-      </button>
+      </Button>
       {#if !canRun}
         <span class="text-meta text-fg-3">Select at least one dataset and one model.</span
         >

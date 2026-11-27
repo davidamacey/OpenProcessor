@@ -1,6 +1,7 @@
 <script lang="ts">
   /** /export's "Export to staging" section: options, registry downloads,
    *  and the served status of the latest export. */
+  import Button from '$components/ui/Button.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
   import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
@@ -71,21 +72,22 @@
       />
       Collapse near-duplicates
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
+    <Button
+      variant="primary"
       onclick={() => void run.runExport()}
       disabled={run.exportRunning || run.exportBlocked}
-      title={run.exportBlocked && run.blockingReasons.length > 0
-        ? run.blockingReasons.join('. ')
-        : undefined}
+      disabledReason={run.exportRunning
+        ? 'An export is running.'
+        : run.blockingReasons.length > 0
+          ? run.blockingReasons.join('. ')
+          : 'The export is blocked until the problems above are fixed.'}
     >
       {run.exportRunning
         ? 'Exporting…'
         : run.exportState?.status === 'success'
           ? 'Re-export'
           : 'Export'}
-    </button>
+    </Button>
 
     <span class="grow"></span>
 

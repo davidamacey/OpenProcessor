@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import { jobPhase } from '$lib/jobs/jobPhase';
   import { apiErrorText } from '$lib/api_errors';
   /**
@@ -271,22 +272,25 @@
   {/if}
 
   <div class="flex flex-wrap items-center gap-2">
-    <button
-      type="button"
-      class="btn btn-primary"
+    <Button
+      variant="primary"
       disabled={starting || job !== null || scorerIds.length === 0}
+      disabledReason={scorerIds.length === 0
+        ? 'There are no scores to compute.'
+        : 'A computation is already running.'}
       onclick={openConfirmAll}
     >
       Compute all
-    </button>
-    <button
-      type="button"
-      class="btn"
+    </Button>
+    <Button
       disabled={starting || job !== null || selectedIds.length === 0}
+      disabledReason={starting || job !== null
+        ? 'A computation is already running.'
+        : 'Tick at least one score first.'}
       onclick={openConfirmSelected}
     >
       Compute selected{selectedIds.length ? ` (${selectedIds.length})` : ''}
-    </button>
+    </Button>
     {#if job}
       <span class="text-meta text-fg-2">
         Computing {job.scorers.join(', ') || 'scores'}

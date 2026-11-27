@@ -118,9 +118,10 @@ describe('OpenVocabTargetsTable', () => {
     expect(f.onremove).toHaveBeenCalledWith(0);
     expect(f.onadd).toHaveBeenCalledTimes(1);
     expect(
-      (rows()[0]!.querySelector('[data-testid="target-up"]') as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      rows()[0]!
+        .querySelector('[data-testid="target-up"]')!
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 
   it('offers no editing controls when read-only', () => {

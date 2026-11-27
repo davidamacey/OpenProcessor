@@ -5,6 +5,11 @@
    * the same styling, not two copies. One `primary` per view. `loading` disables the button,
    * sets aria-busy and swaps the leading icon for a spinner. An icon-only button needs an
    * `aria-label`, and shows it as its tooltip unless a `title` is given.
+   *
+   * `disabledReason` says why a disabled button is disabled. A natively disabled button shows
+   * no tooltip in every browser and cannot be focused, so with a reason the button is
+   * `aria-disabled` instead (still focusable and hoverable), the press does nothing, and the
+   * reason is its tooltip and its accessible description.
    */
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -17,6 +22,8 @@
     loading?: boolean;
     /** A leading icon, or the only content when there are no children. */
     icon?: IconName;
+    /** Why the button is disabled, in words a person understands; used only while it is. */
+    disabledReason?: string;
     class?: string;
     children?: Snippet;
   }
@@ -25,13 +32,16 @@
     size = 'md',
     loading = false,
     icon,
+    disabledReason,
     class: className = '',
     type = 'button',
     disabled,
     title,
+    onclick,
     children,
     ...rest
   }: Props = $props();
+  const reasonId = $props.id();
 
   const VARIANT = {
     primary: 'btn-primary',
@@ -40,15 +50,29 @@
     danger: 'btn-danger',
   } as const;
   const iconOnly = $derived(!!icon && !children);
-  const tooltip = $derived(title ?? (iconOnly ? rest['aria-label'] : undefined));
+  // A busy button is natively disabled: its reason is "working", which its spinner shows.
+  const explained = $derived(!!disabled && !loading && !!disabledReason);
+  const tooltip = $derived(
+    explained ? disabledReason : (title ?? (iconOnly ? rest['aria-label'] : undefined)),
+  );
+  function press(e: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
+    if (explained) {
+      e.preventDefault();
+      return;
+    }
+    onclick?.(e);
+  }
 </script>
 
 <button
   {...rest}
   {type}
   title={tooltip}
-  disabled={disabled || loading}
+  disabled={(disabled && !explained) || loading}
+  aria-disabled={explained || undefined}
+  aria-describedby={explained ? reasonId : undefined}
   aria-busy={loading || undefined}
+  onclick={press}
   class="{size === 'sm' ? 'btn-sm' : 'btn'} {VARIANT[variant]} {iconOnly
     ? 'btn-icon'
     : ''} {className}"
@@ -60,3 +84,6 @@
   {/if}
   {@render children?.()}
 </button>
+{#if explained}
+  <span id={reasonId} class="sr-only">{disabledReason}</span>
+{/if}

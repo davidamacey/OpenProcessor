@@ -27,7 +27,11 @@
   {#if dirty}
     <Button onclick={ondiscard} disabled={saving}>Discard</Button>
   {/if}
-  <Button variant="primary" disabled={!dirty || saving} loading={saving} onclick={onsave}
-    >Save</Button
+  <Button
+    variant="primary"
+    disabled={!dirty || saving}
+    disabledReason="There are no changes to save."
+    loading={saving}
+    onclick={onsave}>Save</Button
   >
 </div>

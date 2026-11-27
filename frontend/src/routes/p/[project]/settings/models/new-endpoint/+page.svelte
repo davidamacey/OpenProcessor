@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/models/new-endpoint` — register a VLM endpoint
@@ -135,13 +136,16 @@
               </p>
             {/if}
             <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={!creator.canCreate}
+                disabledReason={creator.creating
+                  ? 'The endpoint is being created.'
+                  : 'Fill in the required fields and fix the problems above first.'}
                 data-testid="vlm-create"
                 onclick={() => void doCreate()}
-                >{creator.creating ? 'Creating…' : 'Create'}</button
+                >{creator.creating ? 'Creating…' : 'Create'}</Button
               >
               <button
                 type="button"

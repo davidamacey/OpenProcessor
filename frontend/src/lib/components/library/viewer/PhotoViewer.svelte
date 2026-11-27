@@ -248,6 +248,7 @@
         aria-label="Zoom out"
         title={noPhoto ?? 'Zoom out'}
         disabled={!detail || zoom <= MIN}
+        disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
         onclick={() => zoomBy(-STEP)}
       />
       <span
@@ -261,6 +262,7 @@
         aria-label="Zoom in"
         title={noPhoto ?? 'Zoom in'}
         disabled={!detail || zoom >= MAX}
+        disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
         onclick={() => zoomBy(STEP)}
       />
     </div>
@@ -408,6 +410,7 @@
         )})"
         class="absolute top-1/2 left-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
         disabled={!viewer.previousId}
+        disabledReason="This is the first photo."
         data-testid="viewer-previous"
         onclick={() => viewer.previousId && onstep(viewer.previousId)}
       />
@@ -420,6 +423,7 @@
         )})"
         class="absolute top-1/2 right-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
         disabled={!viewer.nextId}
+        disabledReason="This is the last photo."
         data-testid="viewer-next"
         onclick={() => viewer.nextId && onstep(viewer.nextId)}
       />

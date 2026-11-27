@@ -41,7 +41,10 @@
               </td>
               <td class="px-3 py-1.5">
                 {#if !action.modifiable}
-                  <span class="rounded border border-line-strong px-1.5 py-0.5 text-fg-3">
+                  <span
+                    class="rounded border border-line-strong px-1.5 py-0.5 text-fg-3"
+                    title="This shortcut is fixed and cannot be changed."
+                  >
                     <Icon name="lock" size={12} class="mr-1 -mt-0.5 inline-block" />{ctl
                       .keysOf(action.id)
                       .map(formatShortcutKey)

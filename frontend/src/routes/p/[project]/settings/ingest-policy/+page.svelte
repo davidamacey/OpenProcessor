@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/ingest-policy` — what an ingest keeps and embeds
@@ -126,12 +127,14 @@
     {/if}
 
     <div class="flex items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         data-testid="policy-save"
         disabled={!editor.dirty || editor.saving}
-        onclick={() => (confirming = true)}>Save policy</button
+        disabledReason={editor.saving
+          ? 'Saving is in progress.'
+          : 'There are no changes to save.'}
+        onclick={() => (confirming = true)}>Save policy</Button
       >
       <span class="text-meta text-fg-3">Revision {editor.revision}</span>
     </div>
