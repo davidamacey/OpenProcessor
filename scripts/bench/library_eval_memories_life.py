@@ -778,6 +778,8 @@ def main(argv: list[str] | None = None, api: Any | None = None) -> int:
     if args.bars:
         print(json.dumps(registered()))
         return 0
+    if args.ratings:
+        return lm.main(strip_own_flags(argv))
     if args.prepare:
         code = lm.main(strip_own_flags(argv))
         if code:

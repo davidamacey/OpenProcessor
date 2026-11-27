@@ -988,3 +988,12 @@ def test_main_runs_one_row_prints_every_verdict_and_exits_with_the_worst(
 def test_chapter_5s_parser_never_sees_this_scripts_own_options() -> None:
     argv = ['--prepare', '--row', 'late', '--work', 'w', '--window', 'plain', '--bars']
     assert life.strip_own_flags(argv) == ['--prepare', '--work', 'w']
+
+
+def test_the_ratings_of_the_owner_are_counted_by_chapter_5s_code_through_this_script(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sheet = tmp_path / 'sheet.csv'
+    sheet.write_text('memory_id,kind,title_source,title,photos,selection,story,titles,polish\n')
+    assert life.main(['--ratings', str(sheet)]) == 3
+    assert json.loads(capsys.readouterr().out)['verdict'] == 'too_few'
