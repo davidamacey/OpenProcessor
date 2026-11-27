@@ -216,20 +216,9 @@ _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos 
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
 _.Today  # src/schemas/curation/library_today.py: the answer of GET {L}/today: first caller lane L-M2 (chapter 8); entry removed by that lane
-_.CalendarAlbums  # src/schemas/curation/library_today.py: the answer of GET {L}/calendar/albums: first caller lane L-K1 (chapter 8); entry removed by that lane
-_.CalendarAlbumCreate  # src/schemas/curation/library_today.py: the body of POST {L}/calendar/albums: first caller lane L-K1 (chapter 8); entry removed by that lane
-_.SmartAlbumPhotosRequest  # src/schemas/curation/library_today.py: the body of the album add and remove routes: first caller lane L-K1 (chapter 8); entry removed by that lane
-_.SmartAlbumModePatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/smart_albums/{id}/mode: first caller lane L-K1 (chapter 8); entry removed by that lane
-_.EventPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/events/{id}: first caller lane L-N (chapter 8); entry removed by that lane
 _.MemoryPhotosAddRequest  # src/schemas/curation/library_today.py: the body of POST {L}/memories/{id}/photos: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {L}/memories/{id}/candidates: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
-_.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
-_.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of persons, by keys: first caller lane L-P (chapter 8); entry removed by that lane
 _.unseen_candidates  # src/db/repos/photo_exposure.py: the rediscover pool read, statement X2: first caller lane L-M3 (chapter 8); entry removed by that lane
-_.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
 _.todays_birthdays  # src/services/library/people/birthdays.py: the named, visible people whose birthday is a day, with the age they reach: first caller lane L-M2 (chapter 8); entry removed by that lane
-_.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
-_.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
-_.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
