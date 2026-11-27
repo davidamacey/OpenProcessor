@@ -39,7 +39,10 @@ meanings-on number is below ``MIN_MEMORY_PHOTOS``: such a library could never re
 
 Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
 photo at a time ingests only later); an excluded identity that still has no person refuses the run with
-exit 8 (``EXIT_PRECONDITION``) and a sentence, never a score.
+exit 8 (``EXIT_PRECONDITION``) and a sentence, never a score. The person of an identity is the one its own
+face is linked to (``main_face_person``: the served face at the photo's recorded ``main_box`` votes, bystanders
+never do); the result reports per identity how its main faces split (``identity_persons``). A manifest without
+the main face boxes is refused: re-run ``--prepare``.
 
 Then it saves the library's memories profile (``PUT {L}/memories_profiles/default``) with the most the model
 allows new memories per day and period memories, and the least ``selection.photos`` that lets the period
@@ -98,7 +101,12 @@ from scripts.bench._eval_api import (
     wait_job,
     write_exif_time,
 )
-from scripts.bench.library_eval_exclusion import identity_eligibility, person_of
+from scripts.bench.library_eval_exclusion import (
+    identity_eligibility,
+    main_face_person,
+    photo_records,
+    require_main_boxes,
+)
 from scripts.bench.library_eval_framing import MIN_MEMORIES as MIN_EVENT_MEMORIES
 from src.schemas.curation.memories_profile import CandidateMinimums
 
@@ -380,9 +388,13 @@ def prepare(
     count: int,
     seed: int,
     eligibility: dict[str, str | None],
+    main_boxes: dict[str, list[float] | None],
     writer: Any = write_exif_time,
 ) -> dict[str, Any]:
     """Copy the series, the fill and the utility photos into ``work`` with capture times; write ``manifest.json``.
+
+    Every photo records its ``main_box`` (``main_boxes`` by the commons path: the identity's main face box
+    normalized to the photo; ``None`` for a photo with no face and for the fill and utility photos).
 
     Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered samples
     (``MIN_MEMORY_PHOTOS`` in period memories, ``MIN_EVENT_MEMORIES`` event memories, meanings on and off).
@@ -419,7 +431,11 @@ def prepare(
         writer(work / name, taken(entry['series'], slots[entry['series']]))
         slots[entry['series']] += 1
         photos.append(
-            {'file': name, **{k: entry[k] for k in ('series', 'kind', 'identity', 'excluded')}}
+            {
+                'file': name,
+                **{k: entry[k] for k in ('series', 'kind', 'identity', 'excluded')},
+                'main_box': main_boxes.get(entry['path']) if entry['kind'] == 'face' else None,
+            }
         )
     manifest: dict[str, Any] = {
         'seed': seed,
@@ -436,16 +452,20 @@ def prepare(
 # ------------------------------------------------------------------ the run against the API
 
 
-def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> set[str]:
-    """One ``person`` rule per excluded identity; the person ids excluded.
+def exclude(
+    api: Api, photos: list[dict[str, Any]], timeout: float
+) -> tuple[set[str], dict[str, dict[str, Any]]]:
+    """One ``person`` rule per excluded identity; the person ids excluded and, per identity, how its main
+    faces split over persons (``main_face_person``).
 
     An identity with no person (the library was not grouped) refuses the run before any rule is written:
     its exclusion would be void and every leak count after it meaningless.
     """
-    persons = {
-        who: person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
+    found = {
+        who: main_face_person(api, [p for p in photos if p['identity'] == who])
         for who in sorted({p['identity'] for p in photos if p['excluded']})
     }
+    persons = {who: person for who, (person, _) in found.items()}
     require_persons(sum(person is None for person in persons.values()))
     for person in persons.values():
         rule = api.post(
@@ -454,7 +474,10 @@ def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> set[str]:
         )
         if rule.get('sweep_job_id'):
             wait_job(api, rule['sweep_job_id'], timeout)
-    return {p for p in persons.values() if p is not None}
+    return (
+        {p for p in persons.values() if p is not None},
+        {who: report for who, (_, report) in found.items()},
+    )
 
 
 class Writer(Api, Protocol):
@@ -736,6 +759,7 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
                 args.series,
                 args.seed,
                 identity_eligibility(faces),
+                {r['file']: r['main_box'] for r in photo_records(faces)},
             )
         except SampleTooSmallError as exc:
             print(f'not prepared: {exc}')
@@ -755,6 +779,7 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
         ap.error('scoring needs --project and --work')
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
+    require_main_boxes(manifest['photos'])
     if args.ingest_root:
         failed = ingest(client, manifest['photos'], args.ingest_root, SOURCE)
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
@@ -764,7 +789,7 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     group_people(client, JOB_TIMEOUT_SECONDS)
-    persons = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
+    persons, identity_persons = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
     numbers, reach = profile_numbers(
         manifest['photos'], client.get('/library/meanings/status')['state'] == 'on'
     )
@@ -777,6 +802,7 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
     result, code = score(client, manifest['photos'], persons)
+    result['identity_persons'] = identity_persons
     print_rows(result)
     return code
 

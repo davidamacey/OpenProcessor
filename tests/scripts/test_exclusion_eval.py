@@ -257,48 +257,6 @@ def test_a_sweep_that_never_finishes_stops_the_run() -> None:
         ea.wait_job(Stuck([]), 'job', 0.01)
 
 
-class VoteApi:
-    """``/library/photos/{id}`` answers the people a scripted photo holds."""
-
-    def __init__(self, held: dict[str, list[str]]) -> None:
-        self.held = held
-
-    def get(self, path: str, **params: Any) -> Any:
-        return {'people': [{'person_id': p} for p in self.held[path.rsplit('/', 1)[1]]]}
-
-
-def _votes(counts: dict[str, int], faceless: int = 0) -> tuple[VoteApi, list[str]]:
-    held: dict[str, list[str]] = {}
-    for person, n in counts.items():
-        for k in range(n):
-            held[f'{person}-{k}'] = [person]
-    for k in range(faceless):
-        held[f'none-{k}'] = []
-    return VoteApi(held), list(held)
-
-
-def test_a_single_vote_for_a_bystander_is_no_person() -> None:
-    api, ids = _votes({'bystander': 1}, faceless=39)
-    assert ev.person_of(api, ids) is None
-
-
-def test_a_near_tie_is_no_person() -> None:
-    api, ids = _votes({'a': 29, 'b': 27})
-    assert ev.person_of(api, ids) is None
-
-
-def test_a_clear_majority_is_the_person() -> None:
-    api, ids = _votes({'a': 20, 'b': 4, 'c': 2}, faceless=14)
-    assert ev.person_of(api, ids) == 'a'
-
-
-def test_a_winner_under_half_of_the_face_photos_is_no_person() -> None:
-    api, ids = _votes(
-        {'a': 5, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1, 'h': 1, 'i': 1, 'j': 1, 'k': 1}
-    )
-    assert ev.person_of(api, ids) is None
-
-
 class FaceApi:
     """``/library/photos/{id}`` answers the served faces a scripted photo holds."""
 
