@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -14,11 +15,12 @@ from scripts.bench import (
     library_eval_exclusion as ev,
     library_eval_people as people,
 )
+from scripts.bench.exclusion_truth import Truth
 from src.schemas.curation.library_curate import ExclusionRuleCreate
 
 
 if TYPE_CHECKING:
-    from collections.abc import Set as AbstractSet
+    from collections.abc import Mapping, Set as AbstractSet
     from pathlib import Path
 
 
@@ -206,54 +208,78 @@ def test_prepare_copies_only_held_out_identities_with_capture_times(tmp_path: Pa
         json.loads((work / 'manifest.json').read_text())['photos'][0]['file']
         == manifest['photos'][0]['file']
     )
-    times = ev.capture_times(20, 0)
+    times = ev.event_seconds(20, 0)
     assert (
         times[0] < times[1] < times[7] < times[8]
     )  # minutes apart, then the next event days later
-    assert times[8][:10] != times[7][:10]
+    assert times[8] - times[7] > 86400
 
 
 class FakeApi:
-    """The routes the scoring calls; a photo of an excluded person answers ``excluded_by``."""
+    """The routes the scoring calls; a photo of an excluded person answers ``excluded_by``.
+
+    ``faces`` replaces the served faces of a photo (by image id) and ``cover`` adds rules that hide a photo
+    (image id to the identities whose rule hides it)."""
 
     def __init__(
         self,
         photos: list[dict[str, Any]],
         miss: AbstractSet[str] = frozenset(),
         unknown: AbstractSet[str] = frozenset(),
+        faces: dict[str, list[dict[str, Any]]] | None = None,
+        cover: Mapping[str, AbstractSet[str]] | None = None,
     ) -> None:
         self.by_id = {p['image_id']: p for p in photos}
         self.rules: list[str] = []
         self.miss, self.unknown = miss, unknown
+        self.faces, self.cover = faces or {}, cover or {}
 
     def get(self, path: str, **params: Any) -> Any:
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
-        p = self.by_id[path.rsplit('/', 1)[1]]
+        image_id = path.rsplit('/', 1)[1]
+        p = self.by_id[image_id]
         owner = None if p['identity'] in self.unknown else f'P-{p["identity"]}'
-        faces = [{'box': p['main_box'], 'person_id': owner}] if p['main_box'] else []
-        hit = f'P-{p["identity"]}' in self.rules and p['image_id'] not in self.miss
-        return {'faces': faces, 'excluded_by': [{'rule_id': 'r'}] if hit else []}
+        faces = self.faces.get(image_id)
+        if faces is None:
+            box = p['truth'].box
+            faces = [{'box': list(box), 'person_id': owner}] if box else []
+        box = p['truth'].box
+        mine = next((f['person_id'] for f in faces if box and f['box'] == list(box)), owner)
+        own = mine is not None and mine in self.rules and image_id not in self.miss
+        hiding = {f'R-{mine.removeprefix("P-")}'} if own and mine else set()
+        hiding |= {f'R-{who}' for who in self.cover.get(image_id, ())}
+        return {'faces': faces, 'excluded_by': [{'rule_id': r} for r in sorted(hiding)]}
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         assert path == '/library/exclusions'
         rule = ExclusionRuleCreate.model_validate(body)  # the served request model, not a guess
         assert rule.level == 'block'
-        self.rules.append(body['subject']['person_id'])
-        return {'rule_id': 'r', 'sweep_job_id': 'job'}
+        person = body['subject']['person_id']
+        self.rules.append(person)
+        return {'rule': {'rule_id': f'R-{person.removeprefix("P-")}'}, 'sweep_job_id': 'job'}
 
 
 MAIN_BOX = [0.3, 0.3, 0.6, 0.6]
+
+
+def _truth(excluded: bool, j: int) -> Truth:
+    """Per identity: 5 photos present with no face, 3 with a 20 px own face, the rest with a 90 px face."""
+    if not excluded:
+        return Truth('kept', excluded_present=frozenset())
+    if j < 5:
+        return Truth('present_no_face')
+    return Truth('face', (0.3, 0.3, 0.6, 0.6), 20.0 if j < 8 else 90.0, 0.9)
 
 
 def _photos(n_ids: int = 4, per: int = 200) -> list[dict[str, Any]]:
     return [
         {
             'image_id': f'i{i}-{j}',
+            'file': f'i{i}-{j}.jpg',
             'identity': f'id{i}',
             'excluded': i < n_ids // 2,
-            'face_side_px': None if j < 5 else (20.0 if j < 8 else 90.0),
-            'main_box': None if j < 5 else MAIN_BOX,
+            'truth': _truth(i < n_ids // 2, j),
         }
         for i in range(n_ids)
         for j in range(per)
@@ -273,6 +299,12 @@ def small_bars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         ev, 'FALSE_EXCLUSION', dataclasses.replace(ev.FALSE_EXCLUSION, min_photos=20)
     )
+    monkeypatch.setattr(
+        ev,
+        'FALSE_EXCLUSION_PER_RULE',
+        dataclasses.replace(ev.FALSE_EXCLUSION_PER_RULE, min_photos=20),
+    )
+    monkeypatch.setattr(ev, 'MIN_EXCLUDED_SCORED', 1)
     monkeypatch.setattr(ea, 'JOB_POLL_SECONDS', 0.0)
 
 
@@ -298,15 +330,65 @@ def test_a_missed_photo_fails_the_recall_bar(small_bars: None) -> None:
     assert {r['bar']: r['verdict'] for r in result['bars']}['recall_face_side_40px'] == 'fail'
 
 
-def test_an_identity_with_no_person_refuses_before_any_rule_is_written(
+def test_an_identity_with_no_person_is_not_excluded_and_is_scored_as_a_kept_one(
     small_bars: None,
 ) -> None:
+    photos = _photos()
+    api = FakeApi(photos, unknown={'id0'})
+    result, _ = ev.score(api, photos, 5.0)
+    assert api.rules == ['P-id1']  # nobody could exclude id0: it has no rule
+    assert set(result['identities_not_grouped']) == {'id0'}
+    assert result['identities_not_grouped']['id0']['votes_per_person'] == []
+    assert result['identities_scored'] == 1
+    by = {r['bar']: r for r in result['bars']}
+    assert by['recall_any_visible_face']['n'] == 195  # id1 only
+    assert by['false_exclusion_other_photos']['n'] == 600  # id0's photos count with the kept ones
+    assert result['rules_per_identity'] == {'id1': 1}
+
+
+def test_too_few_identities_with_a_person_refuses_before_any_rule_names_both_counts(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    monkeypatch.setattr(ev, 'MIN_EXCLUDED_SCORED', 2)
     photos = _photos()
     api = FakeApi(photos, unknown={'id0'})
     with pytest.raises(SystemExit) as stopped:
         ev.score(api, photos, 5.0)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.rules == []
+    err = capsys.readouterr().err
+    assert 'only 1 of 2' in err
+    assert 'at least 2' in err
+
+
+def test_an_identity_that_is_two_clusters_gets_a_rule_for_each_and_recall_counts_both(
+    small_bars: None,
+) -> None:
+    photos = _photos()
+    faces = {
+        p['image_id']: [{'box': list(p['truth'].box), 'person_id': f'P-id0{"ab"[j % 2]}'}]
+        for j, p in enumerate(q for q in photos if q['identity'] == 'id0' and q['truth'].box)
+    }
+    api = FakeApi(photos, faces=faces)
+    result, code = ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-id0a', 'P-id0b', 'P-id1']
+    assert result['rules_per_identity'] == {'id0': 2, 'id1': 1}
+    assert result['identity_persons']['id0']['votes_per_person'] == [98, 97]
+    by = {r['bar']: r for r in result['bars']}
+    assert (by['recall_any_visible_face']['k'], by['recall_any_visible_face']['n']) == (390, 390)
+    assert result['false_exclusion_per_rule']['rules'] == 3
+    assert code == 0
+
+
+def test_a_cluster_with_fewer_than_three_own_faces_gets_no_rule(small_bars: None) -> None:
+    photos = _photos()
+    faces = {
+        p['image_id']: [{'box': list(p['truth'].box), 'person_id': 'P-stray' if j < 2 else 'P-id0'}]
+        for j, p in enumerate(q for q in photos if q['identity'] == 'id0' and q['truth'].box)
+    }
+    api = FakeApi(photos, faces=faces)
+    ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-id0', 'P-id1']
 
 
 def test_a_photo_of_a_kept_identity_that_is_excluded_is_a_false_exclusion(small_bars: None) -> None:
@@ -405,13 +487,13 @@ def test_the_result_reports_each_identity_split(small_bars: None) -> None:
     photos = _photos()
     result, _ = ev.score(FakeApi(photos), photos, 5.0)
     assert set(result['identity_persons']) == {'id0', 'id1'}
-    assert result['identity_persons']['id0']['person_votes'] == 195
+    assert result['identity_persons']['id0']['votes_per_person'] == [195]
 
 
 def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
     work = tmp_path / 'work'
     work.mkdir()
-    old = [{k: v for k, v in p.items() if k != 'main_box'} for p in _photos(2, 10)]
+    old = [{'file': f'{i}.jpg', 'identity': 'x', 'excluded': True} for i in range(3)]
     (work / 'manifest.json').write_text(json.dumps({'photos': old}))
     with pytest.raises(SystemExit) as stopped:
         ev.main(['--project', 'x', '--work', str(work)], api=FakeApi([]))
@@ -486,3 +568,236 @@ def test_prepare_drops_an_identity_that_cannot_be_a_person(tmp_path: Path) -> No
     assert weak not in {p['identity'] for p in manifest['photos']}
     assert {p['identity'] for p in manifest['photos']} == set(held) - {weak}
     assert manifest['identities_dropped'] == {'too_few_gated_faces': 1}
+
+
+# ------------------------------------------------------------------ the truth file
+
+
+def _write_truth(path: Path, photos: list[dict[str, Any]]) -> Path:
+    rows = []
+    for p in photos:
+        t = p['truth']
+        row: dict[str, Any] = {'file': p['file'], 'status': t.status}
+        if t.status == 'face':
+            row.update(box=list(t.box), det_score=t.det_score)
+        if t.status == 'kept':
+            row['excluded_present'] = sorted(t.excluded_present or ())
+        rows.append(row)
+    path.write_text('\n'.join(json.dumps(r) for r in rows))
+    return path
+
+
+def _manifest_dir(tmp_path: Path, photos: list[dict[str, Any]]) -> Path:
+    from PIL import Image
+
+    work = tmp_path / 'work'
+    work.mkdir()
+    for p in photos:
+        Image.new('RGB', (400, 300)).save(work / p['file'])
+    plain = [{k: v for k, v in p.items() if k not in {'truth', 'image_id'}} for p in photos]
+    for p in plain:
+        p['main_box'] = None
+    (work / 'manifest.json').write_text(json.dumps({'photos': plain}))
+    return work
+
+
+def test_scoring_without_a_truth_file_is_refused_in_one_sentence(
+    tmp_path: Path, capsys: Any
+) -> None:
+    photos = _photos(2, 10)
+    work = _manifest_dir(tmp_path, photos)
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(['--project', 'x', '--work', str(work)], api=FakeApi(photos))
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    err = capsys.readouterr().err
+    assert '--truth' in err
+    assert err.count('\n') == 1
+
+
+def test_scoring_photos_with_no_truth_is_refused() -> None:
+    photos = [{k: v for k, v in p.items() if k != 'truth'} for p in _photos(2, 10)]
+    with pytest.raises(SystemExit) as stopped:
+        ev.score(FakeApi([]), photos, 5.0)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+
+
+def test_a_truth_file_that_does_not_hold_is_refused_before_the_api_is_used(
+    tmp_path: Path, capsys: Any
+) -> None:
+    photos = _photos(2, 10)
+    work = _manifest_dir(tmp_path, photos)
+    truth = _write_truth(tmp_path / 't.jsonl', photos[:-1])
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(['--project', 'x', '--work', str(work), '--truth', str(truth)], api=FakeApi([]))
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert 'the truth file is not valid' in capsys.readouterr().err
+
+
+def _centre_bystander_photos(sizes: list[float]) -> tuple[list[dict[str, Any]], FakeApi]:
+    """One excluded identity whose photos show a bystander at the centre and its own face off to the side;
+    the old tool's centre face (``main_box``) is the bystander's."""
+    centre = [0.4, 0.4, 0.6, 0.6]
+    own = (0.7, 0.1, 0.8, 0.3)
+    photos: list[dict[str, Any]] = [
+        {
+            'image_id': f'a-{j}',
+            'file': f'a-{j}.jpg',
+            'identity': 'a',
+            'excluded': True,
+            'main_box': centre,
+            'face_side_px': 90.0,
+            'truth': Truth('face', own, side, 0.9),
+        }
+        for j, side in enumerate(sizes)
+    ]
+    faces: dict[str, list[dict[str, Any]]] = {
+        p['image_id']: [
+            {'box': centre, 'person_id': 'P-bystander'},
+            {'box': list(own), 'person_id': 'P-a'},
+        ]
+        for p in photos
+    }
+    return photos, FakeApi(photos, faces=faces)
+
+
+def test_the_person_and_the_clear_class_follow_the_identity_face_not_the_centre(
+    small_bars: None,
+) -> None:
+    photos, api = _centre_bystander_photos([90.0] * 8 + [20.0] * 4)
+    result, _ = ev.score(api, photos, 5.0)
+    assert api.rules == ['P-a']
+    by = {r['bar']: r for r in result['bars']}
+    assert (
+        by['recall_face_side_40px']['n'] == 8
+    )  # the 20 px own faces are not clear, whatever the centre
+    assert by['recall_any_visible_face']['n'] == 12
+
+
+def test_the_clear_class_needs_the_person_gate_not_only_the_size(small_bars: None) -> None:
+    photos, api = _centre_bystander_photos([90.0] * 6)
+    photos[0]['truth'] = Truth(
+        'face', photos[0]['truth'].box, 90.0, 0.4
+    )  # sharp enough? no: det 0.4
+    result, _ = ev.score(api, photos, 5.0)
+    by = {r['bar']: r for r in result['bars']}
+    assert (by['recall_face_side_40px']['n'], by['recall_any_visible_face']['n']) == (5, 6)
+
+
+def test_a_near_tie_of_the_identity_faces_excludes_both_persons(small_bars: None) -> None:
+    photos, api = _centre_bystander_photos([90.0] * 13)
+    for p in photos[:6]:  # 7 faces linked to the person, 6 to another one
+        api.faces[p['image_id']][1]['person_id'] = 'P-other'
+    result, _ = ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-a', 'P-other']
+    assert result['rules_per_identity'] == {'a': 2}
+    by = {r['bar']: r for r in result['bars']}
+    assert (by['recall_any_visible_face']['k'], by['recall_any_visible_face']['n']) == (13, 13)
+
+
+def test_photos_where_the_identity_is_absent_are_left_out_and_counted(small_bars: None) -> None:
+    photos = _photos()
+    for p in photos[5:25]:
+        p['truth'] = Truth('absent')
+    result, _ = ev.score(FakeApi(photos), photos, 5.0)
+    by = {r['bar']: r for r in result['bars']}
+    assert by['recall_any_visible_face']['n'] == 390 - 20
+    assert result['photos_identity_absent'] == 20
+
+
+def _hidden_kept(photos: list[dict[str, Any]], n: int, rule: str) -> dict[str, set[str]]:
+    """The first ``n`` kept photos of the last identity are also hidden by the rule of identity ``rule``."""
+    kept = [p for p in photos if not p['excluded'] and p['identity'] == 'id3']
+    return {p['image_id']: {rule} for p in kept[:n]}
+
+
+def test_an_excluded_identity_truly_in_a_kept_photo_is_no_false_exclusion(small_bars: None) -> None:
+    photos = _photos()
+    cover = _hidden_kept(photos, 30, 'id0')
+    for p in [q for q in photos if q['image_id'] in cover][:10]:
+        p['truth'] = Truth('kept', excluded_present=frozenset({'id0'}))
+    hidden_kept: list[str] = []
+    result, _ = ev.score(FakeApi(photos, cover=cover), photos, 5.0, hidden_kept=hidden_kept)
+    by = {r['bar']: r for r in result['bars']}
+    assert by['false_exclusion_other_photos']['k'] == 20  # 30 hidden, 10 of them show id0
+    assert len(hidden_kept) == 30  # the list for the labelling sheets holds every hidden kept photo
+
+
+def test_a_rule_whose_identity_is_not_in_the_photo_is_false_even_when_another_excluded_one_is(
+    small_bars: None,
+) -> None:
+    photos = _photos()
+    cover = _hidden_kept(photos, 5, 'id0')
+    for p in [q for q in photos if q['image_id'] in cover]:
+        p['truth'] = Truth('kept', excluded_present=frozenset({'id1'}))
+    result, _ = ev.score(FakeApi(photos, cover=cover), photos, 5.0)
+    assert {r['bar']: r for r in result['bars']}['false_exclusion_other_photos']['k'] == 5
+
+
+def test_false_exclusion_is_reported_per_rule_with_mean_and_maximum(small_bars: None) -> None:
+    photos = _photos()
+    cover = {
+        **_hidden_kept(photos, 8, 'id0'),
+        **{p['image_id']: {'id1'} for p in [q for q in photos if q['identity'] == 'id2'][:4]},
+    }
+    result, code = ev.score(FakeApi(photos, cover=cover), photos, 5.0)
+    per = result['false_exclusion_per_rule']
+    assert per['rules'] == 2
+    assert per['max'] == pytest.approx(8 / 400)
+    assert per['mean'] == pytest.approx((8 / 400 + 4 / 400) / 2)
+    assert per['worst_identity'] == 'id0'
+    by = {r['bar']: r for r in result['bars']}
+    assert by['false_exclusion_per_rule_max']['k'] == 8
+    assert by['false_exclusion_other_photos']['k'] == 12  # the combined bar is unchanged: 12 of 400
+    assert by['false_exclusion_other_photos']['verdict'] == 'pass'
+    assert by['false_exclusion_per_rule_max']['verdict'] == 'fail'  # 8 of 400 is above 1 in 100
+    assert code == ea.EXIT_BARS_MISSED
+
+
+def test_kept_photos_not_judged_are_counted_and_read_as_no_excluded_identity(
+    small_bars: None,
+) -> None:
+    photos = _photos()
+    for p in photos:
+        if not p['excluded']:
+            p['truth'] = Truth('kept')
+    result, _ = ev.score(FakeApi(photos, cover=_hidden_kept(photos, 3, 'id0')), photos, 5.0)
+    assert result['kept_photos_not_judged'] == 400
+    assert {r['bar']: r for r in result['bars']}['false_exclusion_other_photos']['k'] == 3
+
+
+def _epoch(taken: str) -> float:
+    return time.mktime(time.strptime(taken, '%Y:%m:%d %H:%M:%S'))
+
+
+def test_kept_photos_share_ten_minute_windows_with_excluded_photos(tmp_path: Path) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    records: list[dict[str, Any]] = []
+    for i in range(10):
+        for j in range(20):
+            name = f'p{i}_{j}.jpg'
+            (images / name).write_bytes(b'x')
+            records.append({'file': name, 'identity': f'id{i}', 'face_side_px': 80.0})
+    written: dict[str, str] = {}
+    manifest = ev.prepare(
+        records, images, tmp_path / 'work', 0, lambda p, t: written.__setitem__(p.name, t)
+    )
+    excluded = [_epoch(written[p['file']]) for p in manifest['photos'] if p['excluded']]
+    kept = [p for p in manifest['photos'] if not p['excluded']]
+    assert excluded
+    assert kept
+    window = 600  # the context link looks this far (seconds) around the person's own photos
+    for p in kept:
+        t = _epoch(written[p['file']])
+        assert any(abs(t - e) <= window for e in excluded), p['file']
+    assert manifest['kept_photos_in_excluded_events'] == len(kept)
+    assert len({written[p['file']] for p in manifest['photos']}) == len(manifest['photos'])
+
+
+def test_a_kept_event_the_partner_has_no_photo_for_keeps_its_own_time() -> None:
+    own = ev.event_seconds(20, 100)
+    partner = ev.event_seconds(8, 0)  # one event
+    moved, count = ev.shared_event_seconds(own, partner)
+    assert count == 8
+    assert moved[:8] == [t + ev.SHARED_EVENT_OFFSET_SECONDS for t in partner]
+    assert moved[8:] == own[8:]
