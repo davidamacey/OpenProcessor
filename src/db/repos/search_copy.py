@@ -4,8 +4,10 @@
 ``photo_state`` writer (:func:`src.db.repos.photo_state.store_photo_states`) runs :func:`refresh` in
 its own transaction for every photo it inserts or whose title or caption changes, so acts, undo, the
 metadata re-read and ingest all keep it current; a keyword rename runs it for the keyword's photos,
-and ingest after a photo's text lines are stored. Text search configuration ``simple`` (no stemming, so a
-name or a plate matches as written): PostgreSQL 18, "Controlling Text Search".
+and ingest after a photo's text lines are stored. Text search configuration ``op_simple``
+(:mod:`src.db.search_config`: no stemming, so a name or a plate matches as written, and accent-blind):
+PostgreSQL 18, "Controlling Text Search". :func:`rebuild_sql` is the same statement over every photo, for
+the revision that changes the configuration.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from itertools import batched
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
+
+from src.db.search_config import SEARCH_CONFIG
 
 
 if TYPE_CHECKING:
@@ -26,11 +30,10 @@ CHUNK = 1000
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
 # whole-photo text: the text_lines with no item (ix_text_lines_photo_key). A photo with no photo_state row
 # gets the text only. The row policy of the transaction scopes every table to the bound project.
-_REFRESH = text(
-    """
+_REFRESH_SQL = """
     INSERT INTO photo_search (photo_key, project_id, doc)
     SELECT p.photo_key, p.project_id,
-           to_tsvector('simple', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -45,11 +48,23 @@ _REFRESH = text(
         FROM text_lines tl
         WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL
     ) tx ON true
-    WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))
+    {scope}
     ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc
     WHERE photo_search.doc IS DISTINCT FROM EXCLUDED.doc
     """
+_REFRESH = text(  # nosec B608  constant fragments; the keys are bound
+    _REFRESH_SQL.format(
+        config=SEARCH_CONFIG, scope='WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
+    )
 )
+
+
+def rebuild_sql(config: str) -> str:
+    """The statement that makes the document of every photo again with text search configuration
+    ``config``, in one pass; a row that would not change is not written. For a revision that changes
+    the configuration, run by the owner role, which bypasses row security. ``WHERE true`` keeps the parser
+    from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
+    return _REFRESH_SQL.format(config=config, scope='WHERE true')  # nosec B608  the caller's constant name
 
 
 async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:

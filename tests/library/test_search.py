@@ -183,7 +183,7 @@ async def test_a_person_filter_narrows_the_words_and_the_meaning_lists_to_the_li
 
 def test_the_words_statement_is_websearch_over_the_gin_copy_and_keeps_a_quoted_phrase() -> None:
     sql = search.reads.ranked_words_sql(['s.project_id = :p'])
-    assert "websearch_to_tsquery('simple', CAST(:search_words AS text))" in sql
+    assert "websearch_to_tsquery('op_simple', CAST(:search_words AS text))" in sql
     assert 'ps.doc @@' in sql
     assert 'JOIN photo_search ps ON ps.photo_key = s.photo_key' in sql
     assert 'LIMIT :search_limit' in sql

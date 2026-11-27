@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.repos.person_faces import OWNING
+from src.db.search_config import SEARCH_CONFIG
 
 
 if TYPE_CHECKING:
@@ -34,8 +35,8 @@ def ranked_words_sql(where: Sequence[str]) -> str:
         'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
         'JOIN photo_search ps ON ps.photo_key = s.photo_key '
         f'WHERE {" AND ".join(where)} '
-        "AND ps.doc @@ websearch_to_tsquery('simple', CAST(:search_words AS text)) "
-        "ORDER BY ts_rank_cd(ps.doc, websearch_to_tsquery('simple', CAST(:search_words AS text))) "
+        f"AND ps.doc @@ websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text)) "
+        f"ORDER BY ts_rank_cd(ps.doc, websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text))) "
         'DESC, s.photo_key DESC LIMIT :search_limit'
     )
 

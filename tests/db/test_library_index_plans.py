@@ -154,7 +154,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_search_doc',
         'photo_search',
-        "SELECT photo_key FROM photo_search WHERE project_id = %(p)s AND doc @@ plainto_tsquery('simple', 'word42')",
+        "SELECT photo_key FROM photo_search WHERE project_id = %(p)s AND doc @@ plainto_tsquery('op_simple', 'word42')",
     ),
 )  # fmt: skip
 

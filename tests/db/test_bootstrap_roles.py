@@ -56,6 +56,10 @@ def test_the_statement_statistics_extension_is_installed(catalog) -> None:
     ).fetchone()
 
 
+def test_the_unaccent_extension_is_installed(catalog) -> None:
+    assert catalog.execute("SELECT 1 FROM pg_extension WHERE extname = 'unaccent'").fetchone()
+
+
 def test_the_vector_role_cannot_bypass_row_security_and_is_granted_to_nobody(catalog) -> None:
     role = vector_ddl.OWNER_ROLE
     assert catalog.execute(

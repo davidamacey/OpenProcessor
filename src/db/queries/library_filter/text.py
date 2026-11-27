@@ -1,17 +1,18 @@
 """The text family: words in a photo's title, caption, keywords and the text read in the picture.
 
 Asked of the photo's search copy (``photo_search``, primary key ``photo_key``; its GIN index
-``ix_photo_search_doc`` serves ``@@``). The words go through ``websearch_to_tsquery('simple', ...)``
+``ix_photo_search_doc`` serves ``@@``). The words go through ``websearch_to_tsquery('op_simple', ...)``
 (https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-PARSING-QUERIES): every word
 must match, a quoted phrase must match exactly in sequence, ``or`` and ``-`` work as typed, and no
-syntax a person types can make the statement fail. The configuration is ``simple`` (no stemming), the
-one the copy is built with (:mod:`src.db.repos.search_copy`).
+syntax a person types can make the statement fail. The configuration is ``op_simple`` (no stemming, accents ignored:
+:mod:`src.db.search_config`), the one the copy is built with (:mod:`src.db.repos.search_copy`).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.db.search_config import SEARCH_CONFIG
 from src.domain.library_rules_schema import RuleFieldSpecRow
 
 
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 FIELDS = frozenset({'text'})
 RULE_FIELDS = (RuleFieldSpecRow('text', 'Words in the photo', 'text', ('matches',)),)
 
-CONFIG = 'simple'
+CONFIG = SEARCH_CONFIG
 
 
 def matches(words: str, b: Binder) -> str:

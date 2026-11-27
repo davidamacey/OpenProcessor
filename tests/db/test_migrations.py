@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0021_playable_store_failure'
+HEAD = '0022_search_unaccent'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -36,6 +36,24 @@ def test_no_project_owns_a_search_index_after_the_upgrade(pg) -> None:
         columns = {c['name'] for c in inspect(conn).get_columns('projects')}
     assert not {'project_indexes', 'search_projection_tasks'} & tables
     assert 'index_prefix' not in columns
+
+
+def test_0022_op_simple_ignores_accents_in_a_document_and_in_a_query(pg) -> None:
+    """``op_simple`` finds an accented word by its plain spelling and the other way round; ``simple`` does not."""
+    from fixtures.job_rows import sql
+
+    probe = "SELECT to_tsvector('{doc}', '{text}') @@ websearch_to_tsquery('{doc}', '{query}')"
+    for text_, query in (
+        ('São Paulo', 'sao paulo'),
+        ('Sao Paulo', 'SÃO'),
+        ('Zürich-Mitte', 'zurich'),
+    ):
+        assert sql(pg, probe.format(doc='op_simple', text=text_, query=query)) == [(True,)], (
+            text_,
+            query,
+        )
+    assert sql(pg, probe.format(doc='simple', text='São Paulo', query='sao')) == [(False,)]
+    assert sql(pg, probe.format(doc='op_simple', text='São Paulo', query='sau')) == [(False,)]
 
 
 def test_alembic_check_finds_no_difference_between_models_and_database(pg) -> None:
