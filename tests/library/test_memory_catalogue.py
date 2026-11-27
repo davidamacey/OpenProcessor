@@ -26,6 +26,8 @@ from src.domain.memory_catalogue import CATALOGUE_ORDER
 from src.domain.memory_selection import Shot
 from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody
+from src.services.config_store import research_kinds
+from src.services.library.meanings import document as meaning_document
 from src.services.library.memories import builder, detail, edits, job, shots
 from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
@@ -446,3 +448,66 @@ def test_a_slice_hands_the_clean_up_its_subjects_without_the_twins(
         builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: True)  # type: ignore[arg-type]
     )
     assert stopped.finished is False
+
+
+def _meanings(monkeypatch: pytest.MonkeyPatch, *, loaded: object, stored: object) -> None:
+    async def load_set() -> object:
+        return loaded
+
+    async def get_document(*_a: Any) -> object:
+        return stored
+
+    monkeypatch.setattr(meaning_document, 'load_set', load_set)
+    monkeypatch.setattr(research_kinds, 'get_document', get_document)
+
+
+def test_a_theme_slice_whose_meanings_cannot_be_read_is_not_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored meanings document that no longer fits its model reads as "no meanings": the theme slice
+    would see no candidate and the clean-up would take every untouched theme memory."""
+    built: list[str] = []
+
+    async def fake_targets(_p: Any, kind: str, *_a: Any, **_k: Any) -> Any:
+        built.append(kind)
+        return SimpleNamespace(
+            todo=[], stored={}, counting=[], n_candidates=0, subjects=frozenset()
+        )
+
+    monkeypatch.setattr(builder, '_targets', fake_targets)
+
+    def run() -> builder.KindResult:
+        return asyncio.run(
+            builder.build_kind(
+                PROJECT,
+                'theme',
+                None,  # type: ignore[arg-type]
+                loaded=None,
+                now=NOW,
+                cancelled=lambda: False,
+            )
+        )
+
+    _meanings(monkeypatch, loaded=None, stored=SimpleNamespace(body={'meanings': 'not a list'}))
+    invalid = run()
+    assert (invalid.finished, built) == (False, [])
+    _meanings(monkeypatch, loaded=None, stored=None)  # no document: no themes, legitimately
+    assert run().finished is True
+    _meanings(monkeypatch, loaded=SimpleNamespace(), stored=SimpleNamespace())
+    assert run().finished is True
+    assert built == ['theme', 'theme']
+
+
+def test_a_job_with_an_unreadable_theme_slice_cleans_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaned = _job_world(
+        monkeypatch,
+        {
+            'trip': _result('trip', 'trip:1'),
+            'theme': builder.KindResult('theme', 0, 0, 0, finished=False),
+        },
+    )
+    totals = asyncio.run(job.run_memories_job(_job_ctx(['trip', 'theme'], lambda: False)))
+    assert 'cleaned' not in totals
+    assert cleaned == []

@@ -13,6 +13,8 @@ import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
+from src.services.config_store import research_kinds
+from src.services.library.meanings import document
 from src.services.library.memories import kinds_more, periods, themes
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
@@ -27,6 +29,8 @@ from src.services.library.memories.candidate_types import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 ON_THIS_DAY_DAYS = 3
@@ -193,6 +197,20 @@ async def period_candidates(session: AsyncSession, ctx: BuildContext) -> list[Ca
         )
         for x in found
     ]
+
+
+async def meanings_readable() -> bool:
+    """Whether the theme slice can know tonight's themes: ``False`` while the library holds a meanings
+    document that no longer fits its model (``document.load_set`` then answers ``None`` as if there were
+    none, and the slice would see no candidate)."""
+    if await document.load_set() is not None:
+        return True
+    return await research_kinds.get_document(document.KIND, document.DOCUMENT) is None
+
+
+INPUTS_READABLE: dict[str, Callable[[], Awaitable[bool]]] = {'theme': meanings_readable}
+"""Per kind, whether the inputs its producer reads can be read now. A slice whose inputs cannot is not
+built and does not count as finished, so the clean-up does not take its memories for absent candidates."""
 
 
 PRODUCERS: tuple[tuple[str, Producer], ...] = (

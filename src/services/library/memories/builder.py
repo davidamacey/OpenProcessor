@@ -44,7 +44,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
-from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.store import MemoryPlan, write_memory
@@ -639,7 +639,12 @@ async def build_kind(
     cancelled: Callable[[], bool],
 ) -> KindResult:
     """Build the memories of one kind: rebuild the stored ones, then make the new ones best first, at most
-    :data:`MAX_NEW_PER_BUILD` of them."""
+    :data:`MAX_NEW_PER_BUILD` of them. A kind whose inputs cannot be read now (:data:`INPUTS_READABLE`) is
+    not built and not ``finished``: the clean-up must not take its memories for absent candidates."""
+    readable = INPUTS_READABLE.get(kind)
+    if readable is not None and not await readable():
+        _LOG.warning('memories %s: its inputs cannot be read now; not built, not cleaned', kind)
+        return KindResult(kind, 0, 0, 0, finished=False)
     t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
     twins: set[str] = set()
