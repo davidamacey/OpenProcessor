@@ -193,8 +193,10 @@
         >
       </span>
     {/if}
-    <span class="truncate" data-testid="project-switcher-current"
-      >{current?.display_name ?? '—'}</span
+    <span
+      class="truncate"
+      title={current?.display_name}
+      data-testid="project-switcher-current">{current?.display_name ?? '—'}</span
     >
     {#if current && current.status !== 'active'}
       <span
