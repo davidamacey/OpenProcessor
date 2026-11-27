@@ -207,6 +207,7 @@ photo already and are not stacked. There is no burst stack. A library gets its f
 photo run ends: that run starts the first near-duplicate build by itself, and the stacks show as soon as
 the build finishes, not at the weekly build. New photos join stacks
 through the rescore that follows ingest.
+The near-duplicate cut is seeded per image encoder: 0.98 on PE-Core and 0.96 on MobileCLIP2-S2, whose cosines sit lower for the same re-save (measured on three samples: at 0.96 MobileCLIP stacks 0.97-0.99 of JPEG q60 re-saves, against 0.61 at 0.98, with no mixed stack in 447 groups; see `docs/research/near_duplicate_detection.md` sections 10 and 11).
 
 The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which
 are compared in a fixed order and the first difference decides: a screenshot or document ranks last, sharper
@@ -917,6 +918,11 @@ that is not ready or that you excluded is ever in a memory: a photo that is not 
 archived or hidden, is a receipt or another utility photo, is below the culling profile's blur limit, is not the
 top of its stack, or is covered by a `block` or `hide` exclusion rule is left out, and the rules are applied
 again at every read, so a rule you add today removes the photo from memories you were already offered.
+
+The keep-outs are measured, not absolute: on the evaluation the bar is a point rate of at most 0.5 % and a
+one-sided 95 % upper bound of at most 1.0 % of the placed photos for an excluded person's photo or a utility photo
+(a face turned away below the detection gate, or a screenshot just under its keep-out limit, can still slip into a
+memory; remove it from the memory and it stays out). Receipts and documents are kept out of memories on MobileCLIP as well as on PE.
 
 A build is the job `library_memories_build`. It runs every night at 03:00 UTC for each library whose setting
 `memories_enabled` is on, and `POST {L}/memories/build` (optional `kinds`) starts it by hand (`409
