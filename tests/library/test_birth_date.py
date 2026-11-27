@@ -7,6 +7,7 @@ import asyncio
 import datetime as dt
 import uuid
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
@@ -15,10 +16,12 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_occasion_reads as occasions
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_operations import OPERATION_SENTENCES
-from src.schemas.curation.library_people import PersonPatch
+from src.schemas.curation.library_people import PeopleMergeRequest, PersonPatch
 from src.schemas.curation.library_today import BirthDate
+from src.services.erasure import files, runner
 from src.services.library.calendar.birthdays import BIRTHDAY
 from src.services.library.people import edits, listing
+from src.services.library.people.birthdays import todays_birthdays
 from src.services.library.photo_detail import read_photo_detail
 from src.services.record.human import undo_gallery_operation
 
@@ -265,3 +268,126 @@ def test_a_birth_date_alone_gives_the_birthday_and_it_wins_over_a_calendar_entry
         cy: ('Cy', 9, 10, None),
     }
     assert len(_days(w)) == 3  # one row per person
+
+
+# --- today's birthdays ----------------------------------------------------------------------
+
+
+def _rule(w: PeopleWorld, person: int, level: str) -> None:
+    w.sql(
+        'INSERT INTO exclusion_rules (project_id, subject_kind, subject, level, revision) '
+        "VALUES (%s, 'person', jsonb_build_object('entity_key', %s::bigint), %s, 1)",
+        w.project,
+        person,
+        level,
+    )
+
+
+def _today(w: PeopleWorld, day: dt.date) -> list[Any]:
+    async def read() -> Any:
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            return await todays_birthdays(session, w.project, day)
+
+    return _call(w, read())
+
+
+@pytest.mark.db
+def test_todays_birthdays_leave_out_the_people_a_created_output_leaves_out(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    born = BirthDate(month=3, day=14, year=2019)
+    shown, blocked, hidden_rule, less, merged_in, hidden, unnamed, forgetting = (
+        _named(w, n) for n in ('Ana', 'Bo', 'Cy', 'Di', 'Ed', 'Fay', 'Gus', 'Hal')
+    )
+    survivor = _named(w, 'Ivy')
+    unnamed = w.person()
+    for person in (shown, blocked, hidden_rule, less, merged_in, hidden, forgetting, survivor):
+        _edit(w, person, birth_date=born)
+    _edit(w, hidden, hidden=True)
+    w.sql(
+        'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day) '
+        'VALUES (%s, %s, 3, 14)',
+        unnamed,
+        w.project,
+    )
+    _rule(w, blocked, 'block')
+    _rule(w, hidden_rule, 'hide')
+    _rule(w, less, 'show_less')
+    _rule(w, survivor, 'block')
+    page = _call(w, _page(w, merged_in))
+    _call(
+        w,
+        edits.merge_people(
+            w.project,
+            PeopleMergeRequest(
+                person_ids=[_wire(w, merged_in)],
+                into_person_id=_wire(w, survivor),
+                expected_revisions={
+                    _wire(w, merged_in): page.revision,
+                    _wire(w, survivor): _call(w, _page(w, survivor)).revision,
+                },
+            ),
+        ),
+    )
+    w.forget(forgetting)
+    found = _today(w, dt.date(2022, 3, 14))
+    assert sorted((b.name, b.turns) for b in found) == [('Ana', 3), ('Di', 3)]
+
+
+@pytest.mark.db
+def test_a_leap_day_birthday_is_on_28_february_in_a_common_year(world: PeopleWorld) -> None:
+    w = world
+    ana, bo = _named(w, 'Ana'), _named(w, 'Bo')
+    _edit(w, ana, birth_date=BirthDate(month=2, day=29, year=2020))
+    _edit(w, bo, birth_date=BirthDate(month=2, day=28, year=None))
+    assert [(b.name, b.turns) for b in _today(w, dt.date(2023, 2, 28))] == [
+        ('Ana', 3),
+        ('Bo', None),
+    ]
+    assert [(b.name, b.turns) for b in _today(w, dt.date(2024, 2, 28))] == [('Bo', None)]
+    assert [(b.name, b.turns) for b in _today(w, dt.date(2024, 2, 29))] == [('Ana', 4)]
+
+
+@pytest.mark.db
+def test_forgetting_a_person_leaves_no_birth_date_and_a_merge_keeps_the_survivors(
+    world: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    front = MagicMock()
+    front.forget_derived = AsyncMock(return_value=0)
+    front.forget_originals = AsyncMock(return_value=0)
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: front)
+    w = world
+    gone, kept, absorbed = _named(w, 'Ana'), _named(w, 'Bo'), _named(w, 'Cy')
+    _edit(w, gone, birth_date=MARKER)
+    _edit(w, kept, birth_date=BirthDate(month=3, day=14, year=2019))
+    _edit(w, absorbed, birth_date=BirthDate(month=4, day=15, year=2018))
+    page = _call(w, _page(w, absorbed))
+    _call(
+        w,
+        edits.merge_people(
+            w.project,
+            PeopleMergeRequest(
+                person_ids=[_wire(w, absorbed)],
+                into_person_id=_wire(w, kept),
+                expected_revisions={
+                    _wire(w, absorbed): page.revision,
+                    _wire(w, kept): _call(w, _page(w, kept)).revision,
+                },
+            ),
+        ),
+    )
+    assert _stored(w, kept) == (3, 14, 2019)
+    assert _stored(w, absorbed) is None
+    holding = "SELECT count(*) FROM claims WHERE project_id = %s AND payload::text LIKE '%%1901%%'"
+    assert w.sql(holding, w.project)[0][0] == 1
+    job = w.sql(
+        'INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) '
+        "VALUES (gen_random_uuid(), %s, 'library_erasure', 'library', 'queued', interval '1 hour', "
+        "'test') RETURNING id",
+        w.project,
+    )[0][0]
+    _call(w, runner.erase_person(job, w.project, gone, keep_faces=False))
+    assert _stored(w, gone) is None
+    assert w.sql(holding, w.project)[0][0] == 0
+    assert _stored(w, kept) == (3, 14, 2019)

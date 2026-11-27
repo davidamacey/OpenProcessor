@@ -9,9 +9,10 @@ write or delete, so the writer costs nothing for it. PostgreSQL 18 INSERT, "ON C
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
+from sqlalchemy import ARRAY, BigInteger, Integer, bindparam, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.library_memories import PersonDetail
@@ -101,6 +102,56 @@ async def birth_dates_by_person_id(
         return {}
     rows = await session.execute(BY_PERSON_ID_SQL, {'p': project, 'ids': wanted})
     return {r.entity_id: BirthDateRow(r.birth_month, r.birth_day, r.birth_year) for r in rows}
+
+
+BIRTHDAYS_ON_SQL = text(
+    """SELECT d.entity_key AS person_key, e.entity_id AS person_id, es.name, d.birth_year AS year
+FROM person_details d
+JOIN entity_state es ON es.entity_key = d.entity_key
+JOIN entities e ON e.entity_key = d.entity_key
+WHERE d.project_id = :project AND d.birth_month = :month AND d.birth_day = ANY(:days)
+  AND es.kind = 'person' AND es.merged_into IS NULL AND es.name IS NOT NULL AND NOT es.hidden
+  AND NOT (d.entity_key = ANY(:excluded))
+ORDER BY d.entity_key"""
+).bindparams(
+    bindparam('project', type_=UUID(as_uuid=True)),
+    bindparam('days', type_=ARRAY(Integer())),
+    bindparam('excluded', type_=_KEYS),
+)
+"""Statement P1, the birthdays of a day: ``ix_person_details_birthday`` (``project_id``, ``birth_month``,
+``birth_day``), then the primary keys of ``entity_state`` and ``entities`` for the few people it finds."""
+
+
+@dataclass(frozen=True)
+class BirthdayRow:
+    """A named, shown person whose birth date falls on the day asked; ``year`` is ``None`` without a year."""
+
+    person_key: int
+    person_id: uuid.UUID
+    name: str
+    year: int | None
+
+
+async def birthdays_on(
+    session: AsyncSession,
+    project: uuid.UUID,
+    month: int,
+    days: Sequence[int],
+    excluded: Collection[int],
+) -> list[BirthdayRow]:
+    """The named, shown people born on ``month`` and one of ``days`` (two days for a common year's
+    28 February, which holds the 29 February birthdays), except the people in ``excluded``. The caller
+    resolves the rules; this reads no rule."""
+    rows = await session.execute(
+        BIRTHDAYS_ON_SQL,
+        {
+            'project': project,
+            'month': month,
+            'days': sorted(set(days)),
+            'excluded': sorted(excluded),
+        },
+    )
+    return [BirthdayRow(r.person_key, r.person_id, r.name, r.year) for r in rows]
 
 
 async def read_birth_dates(

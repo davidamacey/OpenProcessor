@@ -227,3 +227,4 @@ _.PhotosViewedRequest  # src/schemas/curation/library_today.py: the body of the 
 _.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
+_.todays_birthdays  # src/services/library/people/birthdays.py: the named, visible people whose birthday is a day, with the age they reach: first caller lane L-M2 (chapter 8); entry removed by that lane

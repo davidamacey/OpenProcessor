@@ -21,7 +21,7 @@ from _plan_seed import analyse
 from _research_seed import make_project
 
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
-from src.db.repos.person_details import BY_PERSON_ID_SQL
+from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
 
 
 pytestmark = pytest.mark.db
@@ -82,14 +82,19 @@ def planner(pg):
 
 def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:
     conn, params = planner
-    assert_plan(
-        conn,
-        params,
-        'SELECT entity_key, birth_year FROM person_details WHERE project_id = %(p)s '
-        'AND birth_month = %(month)s AND birth_day = %(day)s',
-        'person_details',
-        'ix_person_details_birthday',
+    statement = (
+        BIRTHDAYS_ON_SQL.text.replace(':project', '%(p)s')
+        .replace(':month', '%(month)s')
+        .replace(':days', '%(days)s')
+        .replace(':excluded', '%(excluded)s')
     )
+    found = explain(
+        conn,
+        statement,
+        {'p': params['p'], 'month': 2, 'days': [28, 29], 'excluded': [3, 4, 5]},
+    )
+    assert 'ix_person_details_birthday' in found, found
+    assert 'Seq Scan on person_details' not in found, found
 
 
 @seeded('entities')
