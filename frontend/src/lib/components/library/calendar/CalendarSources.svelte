@@ -1,14 +1,21 @@
 <script lang="ts">
   /**
-   * The calendars of one account, each with a switch. A switch applies at once and the message
-   * offers Undo; the server's answer is the list afterwards. `onchanged` tells the page to read
+   * The calendars of one account, each with a switch and, when it is on, the two things it can do
+   * without asking and the trust offer. A change applies at once and the message offers Undo; the server's answer is the list afterwards. `onchanged` tells the page to read
    * the account again (its count of calendars that are on).
    */
   import Button from '$components/ui/Button.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { CalendarAccount, CalendarSource } from '$contracts/ts/libraryWire';
+  import SourceSwitches from './SourceSwitches.svelte';
+  import TrustOffer from './TrustOffer.svelte';
+  import type {
+    CalendarAccount,
+    CalendarSource,
+    CalendarSourceToggle,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getSources, patchSources } from '$lib/api_libraryCalendar';
+  import { plural } from '$lib/format/plural';
   import { formatMoment } from './calendarLabels';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -22,6 +29,12 @@
   let error = $state('');
   let sources = $state.raw<CalendarSource[]>([]);
   let busy = $state(false);
+  let accepting = $state<string | null>(null);
+
+  type Limits = Pick<
+    CalendarSourceToggle,
+    'auto_album_min_photos' | 'auto_accept_min_score'
+  >;
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -41,34 +54,68 @@
     return () => ctrl.abort();
   });
 
-  async function set(
+  const toggleOf = (s: CalendarSource, over: Partial<CalendarSourceToggle>) => ({
+    source_id: s.source_id,
+    enabled: s.enabled,
+    auto_album_min_photos: s.auto_album_min_photos,
+    auto_accept_min_score: s.auto_accept_min_score,
+    ...over,
+  });
+
+  /** Writes one change to one calendar; the message says what happened and Undo writes back
+   *  what it replaced. False when the server refused (its sentence is shown). */
+  async function write(
     source: CalendarSource,
-    enabled: boolean,
+    change: Partial<CalendarSourceToggle>,
+    said: string,
     undo = true,
-  ): Promise<void> {
-    if (busy) return;
+  ): Promise<boolean> {
+    if (busy) return false;
     busy = true;
+    const before = toggleOf(source, {});
     try {
       sources = (
-        await patchSources(account.account_id, {
-          sources: [{ source_id: source.source_id, enabled }],
-        })
+        await patchSources(account.account_id, { sources: [toggleOf(source, change)] })
       ).sources;
       toastStore.push({
         kind: 'success',
-        text: `${source.title} is ${enabled ? 'on' : 'off'}`,
+        text: said,
         ttl_ms: 8000,
-        ...(undo
-          ? { action: { label: 'Undo', run: () => void set(source, !enabled, false) } }
-          : {}),
+        action: undo
+          ? {
+              label: 'Undo',
+              run: () => {
+                const now = sources.find((s) => s.source_id === source.source_id);
+                if (now) void write(now, before, `Undone: ${source.title}`, false);
+              },
+            }
+          : undefined,
       });
       onchanged();
+      return true;
     } catch (e) {
       toastStore.error(apiErrorText(e));
       await load();
+      return false;
     } finally {
       busy = false;
     }
+  }
+
+  const setEnabled = (source: CalendarSource, enabled: boolean): Promise<boolean> =>
+    write(source, { enabled }, `${source.title} is ${enabled ? 'on' : 'off'}`);
+
+  function setLimit(source: CalendarSource, change: Partial<Limits>): Promise<boolean> {
+    const [field, value] = Object.entries(change)[0] as [keyof Limits, number | null];
+    const what =
+      field === 'auto_album_min_photos'
+        ? value === null
+          ? 'Albums are no longer saved automatically'
+          : `Albums are saved automatically from ${plural(value, 'photo')}`
+        : value === null
+          ? 'Matches are no longer accepted automatically'
+          : `Matches scoring ${value} or more are accepted automatically`;
+    return write(source, change, `${source.title}: ${what}`);
   }
 </script>
 
@@ -96,7 +143,7 @@
               type="checkbox"
               checked={s.enabled}
               disabled={busy}
-              onchange={(e) => void set(s, e.currentTarget.checked)}
+              onchange={(e) => void setEnabled(s, e.currentTarget.checked)}
             />
             <span class="min-w-0 truncate" title={s.title}>{s.title}</span>
             <span class="text-meta text-fg-3">{s.time_zone}</span>
@@ -106,6 +153,24 @@
               </span>
             {/if}
           </label>
+          {#if s.enabled}
+            <div class="ml-6 mt-1 flex flex-col gap-2">
+              {#if s.trust}
+                <TrustOffer
+                  trust={s.trust}
+                  {busy}
+                  onturnoff={() => void setEnabled(s, false)}
+                  onaccept={() => (accepting = s.source_id)}
+                />
+              {/if}
+              <SourceSwitches
+                source={s}
+                {busy}
+                wantScore={accepting === s.source_id}
+                onsave={(change) => setLimit(s, change)}
+              />
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
