@@ -17,7 +17,11 @@ slug that starts with ``bench-`` and hold no photos; the script refuses otherwis
 (https://www.postgresql.org/docs/18/sql-copy.html), as the superuser (a bulk load: it bypasses row
 security). Afterwards it runs ``ANALYZE`` (https://www.postgresql.org/docs/18/sql-analyze.html), then
 the product's own ``rebuild_tallies`` for the timeline and photo summaries and compacts the deltas, so
-every summary is true. It takes no lock itself: run it under the host lock. A failed run leaves a
+every summary is true. The product image ships no ``scripts/bench``: run it in a throwaway container of the
+install's ``api-py`` service with this file and ``scripts/validation/ch2_seed_rows.py`` mounted read-only
+(``docker compose -p <name> run --rm --no-deps -T -v <file>:/app/<file>:ro api-py python -I
+scripts/bench/library_build_scale_replica.py ...``; the chapter 6 gate's ``replica_run``), so the database role
+and network are the service's. It takes no lock itself: run it under the host lock. A failed run leaves a
 partial target: delete the project and run again.
 """
 
