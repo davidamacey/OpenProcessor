@@ -15,6 +15,9 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
   ``project_id`` and ``kind = 'memory'`` in the join (``ix_entity_state_list``), never read whole; ``entities`` and ``memory_member_details`` by their
   primary keys.
+* ``earlier_sets`` (statement C1, the twin test): ``ix_memory_details_period`` bounds the period range by
+  ``period_start``; the primary keys of ``entity_state`` and ``memory_member_details`` (it leads with
+  ``entity_key``). The plan test is in ``tests/db/test_memories8_plans.py``.
 * ``mark_seen``, ``mark_ready``, ``set_new_photo_count``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
@@ -128,6 +131,43 @@ async def kept_photo_sets(
     for r in rows:
         sets.setdefault(r.entity_key, set()).add(r.photo_key)
     return [frozenset(photos) for photos in sets.values()]
+
+
+@dataclass(frozen=True)
+class EarlierSet:
+    """The photos of a stored, not dismissed memory of an earlier kind of the catalogue order."""
+
+    entity_key: int
+    period_start: dt.date
+    period_end: dt.date
+    photos: frozenset[int]
+
+
+# Statement C1 (lane L-M1b): the photos of the stored, not dismissed memories of the earlier kinds whose period
+# touches a range. ``ix_memory_details_period`` bounds the range by ``period_start``; ``entity_state`` and
+# ``memory_member_details`` by their primary keys. Never ``membership_state``.
+EARLIER_SETS_SQL = text(
+    'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key FROM memory_details d '
+    'JOIN entity_state s ON s.entity_key = d.entity_key '
+    'JOIN memory_member_details m ON m.entity_key = d.entity_key '
+    'WHERE d.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '
+    "AND d.period_start <= :hi AND d.period_end >= :lo AND s.state <> 'dismissed'"
+)
+
+
+async def earlier_sets(
+    session: AsyncSession, project: uuid.UUID, kinds: Sequence[str], lo: dt.date, hi: dt.date
+) -> list[EarlierSet]:
+    """The photo sets the twin test of a slice compares with (statement C1), read once per slice."""
+    if not kinds:
+        return []
+    rows = await session.execute(
+        EARLIER_SETS_SQL, {'project': project, 'kinds': list(kinds), 'lo': lo, 'hi': hi}
+    )
+    found: dict[int, tuple[dt.date, dt.date, set[int]]] = {}
+    for r in rows:
+        found.setdefault(r.entity_key, (r.period_start, r.period_end, set()))[2].add(r.photo_key)
+    return [EarlierSet(k, a, b, frozenset(p)) for k, (a, b, p) in found.items()]
 
 
 async def mark_seen(

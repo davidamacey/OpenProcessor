@@ -1,8 +1,9 @@
-"""The catalogue of memories, the pure and faked parts: every fresh candidate is made (best first, at most
-:data:`~src.services.library.memories.builder.MAX_NEW_PER_BUILD` a build), not three a day.
+"""The catalogue of memories: every fresh candidate is made (best first, at most
+:data:`~src.services.library.memories.builder.MAX_NEW_PER_BUILD` a build), not three a day, and no twin of a
+memory of an earlier kind of the catalogue order is made.
 
-The build against a database (12 trips and 40 events, the twins, a second build) is in
-``tests/library/test_memory_catalogue_db.py``.
+The tests against a database (12 trips and 40 events, a second build, the twins) are marked ``db``
+(pending the wave run); their producers stand in for the real ones over the world's June 2019 photos.
 """
 
 from __future__ import annotations
@@ -11,24 +12,38 @@ import asyncio
 import contextlib
 import datetime as dt
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import pytest
+from _exclusion_worlds import _sql
+from _memories_world import bound, meanings_off, small_profile
+
 from src.db.repos import library_memory_writes as writes
+from src.db.session import async_session_factory
+from src.domain.memory_catalogue import CATALOGUE_ORDER
 from src.domain.memory_selection import Shot
+from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody
-from src.services.library.memories import builder, shots
-from src.services.library.memories.candidates import BuildContext, Candidate
+from src.services.library.memories import builder, detail, edits, shots
+from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
 
 
 if TYPE_CHECKING:
-    import pytest
-
+    from src.services.library.memories.candidates import Producer
 
 PROJECT = uuid.UUID(int=5)
 NOW = dt.datetime(2026, 11, 27, 3, 0, tzinfo=dt.UTC)
 TODAY = NOW.date()
+DB_NOW = dt.datetime(2020, 6, 4, 3, 0, tzinfo=dt.UTC)
+
+
+@pytest.fixture
+def _db_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    meanings_off(monkeypatch)
+    small_profile(monkeypatch)
 
 
 def trip(i: int, n: int = 20) -> Candidate:
@@ -86,6 +101,7 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     # the daily budget's reads, which the catalogue no longer has
     monkeypatch.setattr(builder.writes, 'created_since', nothing, raising=False)
     monkeypatch.setattr(builder.writes, 'kept_photo_sets', kept)
+    monkeypatch.setattr(builder.writes, 'earlier_sets', kept, raising=False)
 
 
 def test_every_fresh_candidate_is_made_best_first_not_one_a_kind(
@@ -109,9 +125,9 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
     async def fake_targets(*_a: Any, **_k: Any) -> Any:
         return targets
 
-    async def write(_p: Any, _t: Any, c: Candidate, *_a: Any, **_k: Any) -> bool:
+    async def write(_p: Any, _t: Any, c: Candidate, *_a: Any, **_k: Any) -> str:
         written.append(c.subject)
-        return True
+        return builder.WRITTEN
 
     monkeypatch.setattr(builder, '_targets', fake_targets)
     monkeypatch.setattr(builder, '_write_one', write)
@@ -126,3 +142,194 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
         builder.build_kind(PROJECT, 'trip', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
     )
     assert (again.created, again.bounded) == (5, False)
+
+
+def test_the_slices_run_the_catalogue_order_first() -> None:
+    kinds = [kind for kind, _producer in PRODUCERS]
+    assert kinds[: len(CATALOGUE_ORDER)] == list(CATALOGUE_ORDER)
+    assert sorted(kinds[len(CATALOGUE_ORDER) :]) == ['on_this_day', 'period', 'person', 'theme']
+
+
+def _earlier(first: dt.date, last: dt.date, photos: range) -> writes.EarlierSet:
+    return writes.EarlierSet(1, first, last, frozenset(photos))
+
+
+def test_an_event_inside_a_stored_trip_is_a_twin_and_one_beside_it_is_not() -> None:
+    trip_june = _earlier(dt.date(2019, 6, 1), dt.date(2019, 6, 8), range(1, 41))
+    event = Candidate('event', 'event:9', dt.date(2019, 6, 3), dt.date(2019, 6, 4), 10)
+    pool = shots.Pool(tuple(Shot(k, NOW, 0.5) for k in range(10, 20)), {})
+    assert builder._twin(event, pool, [trip_june], 0.5)
+    later = replace(event, period_start=dt.date(2019, 7, 1), period_end=dt.date(2019, 7, 2))
+    assert not builder._twin(later, pool, [trip_june], 0.5)  # the periods do not overlap
+    other = shots.Pool(tuple(Shot(k, NOW, 0.5) for k in range(100, 110)), {})
+    assert not builder._twin(event, other, [trip_june], 0.5)  # no photo in common
+    assert not builder._twin(event, pool, [], 0.5)
+
+
+def test_a_twin_is_neither_written_nor_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    trip_june = _earlier(dt.date(2019, 6, 1), dt.date(2019, 6, 8), range(1, 41))
+    event = Candidate('event', 'event:9', dt.date(2019, 6, 3), dt.date(2019, 6, 4), 10)
+    ctx = BuildContext(PROJECT, MemoriesProfileBody(), TODAY, Eligibility((), {}))
+    t = SimpleNamespace(
+        ctx=ctx,
+        history=writes.KindHistory(0, None),
+        templates={},
+        language='en',
+        vlm_titles='off',
+        earlier=[trip_june],
+        todo=[event],
+        stored={},
+        counting=[],
+        n_candidates=1,
+    )
+
+    async def pool(*_a: Any) -> shots.Pool:
+        return shots.Pool(tuple(Shot(k, NOW, 0.5) for k in range(10, 20)), {})
+
+    async def no_write(*_a: Any, **_k: Any) -> int:
+        raise AssertionError('a twin is never written')
+
+    async def fake_targets(*_a: Any, **_k: Any) -> Any:
+        return t
+
+    monkeypatch.setattr(builder, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(builder, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(builder, '_pool', pool)
+    monkeypatch.setattr(builder, 'write_memory', no_write)
+    monkeypatch.setattr(builder, '_targets', fake_targets)
+    result = asyncio.run(
+        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+    )
+    assert (result.created, result.rebuilt, result.twins) == (0, 0, 1)
+
+
+def test_the_earlier_kinds_are_read_once_bounded_by_the_candidates_periods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made = [trip(i) for i in range(3)]
+    asked: list[tuple[Any, ...]] = []
+
+    async def producer(*_a: Any) -> list[Candidate]:
+        return made
+
+    async def earlier(_s: Any, _p: Any, kinds: Any, lo: dt.date, hi: dt.date) -> list[Any]:
+        asked.append((tuple(kinds), lo, hi))
+        return []
+
+    _fake_reads(monkeypatch, made)
+    monkeypatch.setattr(builder.writes, 'earlier_sets', earlier)
+    asyncio.run(builder._targets(PROJECT, 'trip', producer, NOW))
+    assert asked == [
+        (('calendar', 'birthday', 'holiday'), made[0].period_start, made[-1].period_end)
+    ]
+    asked.clear()
+    asyncio.run(builder._targets(PROJECT, 'calendar', producer, NOW))
+    asyncio.run(builder._targets(PROJECT, 'trip', producer, NOW, only='trip:1'))
+    assert asked == []  # the first kind has no winner; a refresh tests no twin
+
+
+# --- database tier (pending the wave run) ----------------------------------------------------------
+
+
+def stand_in(kind: str, spans: list[tuple[dt.date, dt.date, int, int]]) -> Producer:
+    """A producer of ``kind`` candidates: ``(first, last, photo day from, photo day to)`` each, the photos
+    of June 2019 between the two photo days (the world's), the period as given."""
+
+    async def produce(_session: Any, _ctx: BuildContext) -> list[Candidate]:
+        out = []
+        for i, (first, last, lo, hi) in enumerate(spans):
+            start = dt.datetime.combine(dt.date(2019, 6, lo), dt.time.min)
+            end = dt.datetime.combine(dt.date(2019, 6, hi + 1), dt.time.min)
+            facts = {'month': first.month, 'year': first.year, 'days': (last - first).days + 1}
+            out.append(
+                Candidate(
+                    kind, f'{kind}:{i}', first, last, hi - lo + 1, facts, ranges=((start, end),)
+                )
+            )
+        return out
+
+    return produce
+
+
+def _yearly(n: int, year: int) -> list[tuple[dt.date, dt.date, int, int]]:
+    """``n`` candidates of two days each, all in ``year``, each holding two photos of the world."""
+    return [
+        (dt.date(year, 1, 1) + dt.timedelta(days=9 * i), dt.date(year, 1, 2) + dt.timedelta(days=9 * i),
+         1 + i % 7, 2 + i % 7)
+        for i in range(n)
+    ]  # fmt: skip
+
+
+async def _make(world: dict[str, Any], kind: str, producer: Producer) -> Any:
+    return await builder.build_kind(
+        world['project'], kind, producer, loaded=None, now=DB_NOW, cancelled=lambda: False
+    )
+
+
+def _kinds(world: dict[str, Any]) -> list[str]:
+    return sorted(
+        r[0]
+        for r in _sql(
+            world['pg'], 'SELECT kind FROM memory_details WHERE project_id = %s', world['project']
+        )
+    )
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_db_rules')
+async def test_one_build_stores_every_trip_and_event_and_a_second_makes_none_new(
+    world: dict[str, Any],
+) -> None:
+    trips_ = stand_in('trip', _yearly(12, 2016))
+    events_ = stand_in('event', _yearly(40, 2017))  # other years: no event is inside a trip
+    async with bound(world):
+        assert (await _make(world, 'trip', trips_)).created == 12
+        assert (await _make(world, 'event', events_)).created == 40
+        again = [await _make(world, 'trip', trips_), await _make(world, 'event', events_)]
+    assert [(r.created, r.rebuilt) for r in again] == [(0, 12), (0, 40)]
+    assert _kinds(world).count('trip') == 12
+    assert _kinds(world).count('event') == 40
+
+
+JUNE_WEEK = (dt.date(2019, 6, 1), dt.date(2019, 6, 8), 1, 8)
+JUNE_TWO_DAYS = (dt.date(2019, 6, 3), dt.date(2019, 6, 4), 3, 4)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_db_rules')
+async def test_an_event_inside_a_stored_trip_is_not_made(world: dict[str, Any]) -> None:
+    async with bound(world):
+        await _make(world, 'trip', stand_in('trip', [JUNE_WEEK]))
+        made = await _make(world, 'event', stand_in('event', [JUNE_TWO_DAYS]))
+    assert (made.created, made.twins) == (0, 1)
+    assert _kinds(world) == ['trip']
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_db_rules')
+async def test_a_calendar_memory_has_no_event_twin_unless_it_was_dismissed(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        assert (await _make(world, 'calendar', stand_in('calendar', [JUNE_WEEK]))).created == 1
+        twin = await _make(world, 'event', stand_in('event', [JUNE_WEEK]))
+        assert (twin.created, twin.twins) == (0, 1)
+        ((memory_id,),) = _sql(
+            world['pg'],
+            "SELECT encode(uuid_send(e.entity_id), 'hex') FROM entities e "
+            "WHERE e.project_id = %s AND e.kind = 'memory'",
+            world['project'],
+        )
+        async with async_session_factory()() as session:
+            revision = (await detail.get_memory(session, world['project'], memory_id)).revision
+        await edits.patch_memory(
+            world['project'],
+            memory_id,
+            MemoryPatch(state='dismissed', expected_revision=revision),
+        )
+        made = await _make(world, 'event', stand_in('event', [JUNE_WEEK]))
+    assert (made.created, made.twins) == (1, 0)
+    assert _kinds(world) == ['calendar', 'event']
