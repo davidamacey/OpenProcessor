@@ -40,6 +40,7 @@ LIBRARY_OPERATION_KINDS = (
     'stack_edit',
     'memory_edit',
     'memory_photos_remove',
+    'entity_note',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -149,6 +150,11 @@ def _memory_edit(params: Mapping[str, Any]) -> str:
     return _MEMORY_STATE_WORDS.get(str(params.get('state')), 'Edited a memory')
 
 
+def _entity_note(params: Mapping[str, Any]) -> str:
+    """A note is named by what happened to it; ``params`` never hold its text."""
+    return 'Cleared a note' if params.get('note') == 'cleared' else 'Saved a note'
+
+
 def _exclusion_decide(params: Mapping[str, Any]) -> str:
     """Kept under the rule, or released from it, by the decision the person made."""
     if params.get('decision') == 'released':
@@ -191,6 +197,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'stack_edit': _stack_edit,
     'memory_edit': _memory_edit,
     'memory_photos_remove': _fixed('Removed {photos} from a memory'),
+    'entity_note': _entity_note,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

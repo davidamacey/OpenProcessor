@@ -20,6 +20,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_entity import entity_described, entity_named, member_removed
 from src.domain.claim_builders_library_advanced import memory_state_set
 from src.domain.wire_ids import WireIdError
+from src.services.library import notes
 from src.services.library.memories.detail import get_memory
 from src.services.library.metadata.edits import paged_builder_for
 from src.services.record import human
@@ -65,7 +66,8 @@ async def patch_memory(project: uuid.UUID, memory_id: str, body: MemoryPatch) ->
     async with async_session_factory()() as session, project_tx(session, project):
         row = await _memory(session, project, memory_id)
     key = row.entity_key
-    asked = body.model_dump(exclude={'expected_revision'}, exclude_none=True)
+    asked = body.model_dump(exclude={'expected_revision', 'note'}, exclude_none=True)
+    note_asked = 'note' in body.model_fields_set
 
     async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
         def build(_seen: human.GallerySeen) -> list[ClaimDraft]:
@@ -76,6 +78,8 @@ async def patch_memory(project: uuid.UUID, memory_id: str, body: MemoryPatch) ->
                 drafts.append(entity_described(key, description=body.subtitle, op_id=op_id))
             if body.state is not None:
                 drafts.append(memory_state_set(key, state=body.state, op_id=op_id))
+            if note_asked:
+                drafts.append(notes.note_claim(key, 'memory', body.note, op_id))
             return drafts
 
         return build
@@ -83,7 +87,7 @@ async def patch_memory(project: uuid.UUID, memory_id: str, body: MemoryPatch) ->
     done = await human.run_gallery_one(
         project,
         kind=EDIT,
-        params={'memory': memory_id, **asked},
+        params={'memory': memory_id, **asked, **(notes.marker(body.note) if note_asked else {})},
         subjects=human.GallerySubjects(entity_keys=(key,)),
         build_for=make,
         expected_revision=body.expected_revision,

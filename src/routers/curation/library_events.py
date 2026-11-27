@@ -13,14 +13,16 @@ from fastapi import Depends, HTTPException, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import Event, Events, EventsQuery, EventsRebuildRequest
+from src.schemas.curation.library_today import EventPatch
 from src.services.curation.list_cursor import CursorError
 from src.services.jobs.service import start_job
 from src.services.library import event_lists
 from src.services.library.scope import require_library
+from src.services.record.human import RevisionConflictError
 
 
 TAG = 'Library events'
@@ -64,3 +66,14 @@ async def get_library_event(session: DbSessionDep, event_id: str) -> Event:
     """One event or trip with a chapter for each day of its visible photos (404 for an unknown one
     or one with no visible photo)."""
     return await event_lists.get_event(session, current_project_id(), event_id)
+
+
+@router.patch('/library/events/{event_id}', response_model=Event, tags=[TAG], dependencies=LIBRARY)
+async def patch_library_event(session: DbSessionDep, event_id: str, body: EventPatch) -> Event:
+    """Set, change or clear the note of an event or trip (`note: null` clears), as one operation
+    `entity_note` that undo takes back. 409 `revision_conflict` when `expected_revision` is behind; 422
+    for a note over 2,000 characters; 404 for an unknown event."""
+    try:
+        return await event_lists.patch_event(session, current_project_id(), event_id, body)
+    except RevisionConflictError as exc:
+        raise revision_conflict_error(event_id, exc.actual) from exc

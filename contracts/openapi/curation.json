@@ -16265,6 +16265,43 @@
         "title": "EventMeaning",
         "type": "object"
       },
+      "EventPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/events/{event_id}``: a stale `expected_revision` answers 409; `note: null` clears.",
+        "examples": [
+          {
+            "expected_revision": 2,
+            "note": "We stayed an extra night."
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` of the event edited.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 2,000 characters, or null to clear.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "EventPatch",
+        "type": "object"
+      },
       "EventPublishAck": {
         "properties": {
           "ok": {
@@ -82203,6 +82240,67 @@
           }
         },
         "summary": "Get Library Event",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      },
+      "patch": {
+        "description": "Set, change or clear the note of an event or trip (`note: null` clears), as one operation\n`entity_note` that undo takes back. 409 `revision_conflict` when `expected_revision` is behind; 422\nfor a note over 2,000 characters; 404 for an unknown event.",
+        "operationId": "patch_library_event_curation_projects__project__library_events__event_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Library Event",
         "tags": [
           "Curation",
           "Library events"
