@@ -82,7 +82,8 @@ class Segment:
 
 @dataclass(frozen=True)
 class TripSpan:
-    """A trip: the events at ``first`` to ``last`` (indexes into :attr:`Segmentation.events`)."""
+    """A trip: the events at ``first`` to ``last`` (indexes into :attr:`Segmentation.events`); ``first``
+    above ``last`` is a trip that holds no event of its own (see :func:`carve_segmentation`)."""
 
     first: int
     last: int
@@ -216,6 +217,33 @@ def _trips(events: list[Segment]) -> list[tuple[int, int]]:
     return found
 
 
+def _segment_of(run: list[Shot], policy: str, home: tuple[float, float] | None) -> Segment:
+    """The event of ``run`` (photos in time order)."""
+    centre = _centre(run, policy)
+    away = home is not None and centre is not None and haversine_km(home, centre) > TRIP_KM
+    return Segment(
+        tuple(s.photo_key for s in run),
+        min(s.local for s in run),
+        max(s.local for s in run),
+        run[0].at,
+        run[-1].at,
+        centre,
+        away,
+    )
+
+
+def _trip_span(first: int, last: int, run: list[Shot], policy: str) -> TripSpan:
+    """The trip of ``run`` (the photos of its events in time order) over the events ``first`` to ``last``."""
+    return TripSpan(
+        first,
+        last,
+        tuple(s.photo_key for s in run),
+        min(s.local for s in run),
+        max(s.local for s in run),
+        _centre(run, policy),
+    )
+
+
 def segment(
     shots: list[Shot], *, policy: str = 'store', home: tuple[float, float] | None = None
 ) -> Segmentation:
@@ -233,36 +261,13 @@ def segment(
     place_cuts = _place_boundaries(ordered) if located else set()
     cuts = sorted(time_cuts | place_cuts)
     runs = _join_small(_chunks(ordered, cuts), place_cuts, [*cuts, len(ordered) - 1])
-    events: list[Segment] = []
-    for run in runs:
-        centre = _centre(run, policy)
-        away = home is not None and centre is not None and haversine_km(home, centre) > TRIP_KM
-        events.append(
-            Segment(
-                tuple(s.photo_key for s in run),
-                min(s.local for s in run),
-                max(s.local for s in run),
-                run[0].at,
-                run[-1].at,
-                centre,
-                away,
-            )
-        )
+    events = [_segment_of(run, policy, home) for run in runs]
     by_key = {s.photo_key: s for s in ordered}
     trips = []
     for first, last in _trips(events):
         members = events[first : last + 1]
         keys = tuple(k for e in members for k in e.photo_keys)
-        trips.append(
-            TripSpan(
-                first,
-                last,
-                keys,
-                min(e.start_local for e in members),
-                max(e.end_local for e in members),
-                _centre([by_key[k] for k in keys], policy),
-            )
-        )
+        trips.append(_trip_span(first, last, [by_key[k] for k in keys], policy))
     return Segmentation(tuple(events), tuple(trips))
 
 
@@ -272,28 +277,127 @@ def jaccard(a: set[int], b: set[int]) -> float:
     return len(a & b) / union if union else 0.0
 
 
-def match_kept(
-    old: dict[int, set[int]], new: list[set[int]], *, minimum: float = 0.5
-) -> dict[int, int]:
-    """Which new group keeps which old entity: ``{old_key: index in new}``. The pairs are taken best
-    overlap first and each old key and each new group at most once; an overlap below ``minimum`` keeps
-    nothing."""
-    pairs = sorted(
-        (
-            (-score, old_key, i)
-            for old_key, members in old.items()
-            for i, group in enumerate(new)
-            if (score := jaccard(members, group)) >= minimum
-        )
-    )
-    kept: dict[int, int] = {}
-    taken: set[int] = set()
-    for _neg, old_key, i in pairs:
+def _share(held: set[int], group: set[int]) -> float:
+    """The part of ``held`` that lies in ``group``: late photos only add, so this is not :func:`jaccard`."""
+    return len(held & group) / len(held) if held else 0.0
+
+
+def _assign(pairs: list[tuple[float, int, int]], kept: dict[int, int], taken: set[int]) -> None:
+    """Take ``(-score, old key, group index)`` pairs best first, each old key and each group once."""
+    for _neg, old_key, i in sorted(pairs):
         if old_key in kept or i in taken:
             continue
         kept[old_key] = i
         taken.add(i)
+
+
+def match_kept(
+    old: dict[int, set[int]],
+    new: list[set[int]],
+    *,
+    minimum: float = 0.5,
+    pinned: frozenset[int] = frozenset(),
+) -> dict[int, int]:
+    """Which new group keeps which old entity: ``{old_key: index in new}``. The pairs are taken best
+    first and each old key and each new group at most once.
+
+    The ``pinned`` entities (a person's note or accepted match hangs on them) go first, over every
+    group that holds any of their photos, by the share of their own photos in the group: late photos
+    only add, so no minimum applies and an entity whose best group went to another pinned one takes
+    its next best. The others follow over the groups still free: overlap (:func:`jaccard`) of at
+    least ``minimum``."""
+    kept: dict[int, int] = {}
+    taken: set[int] = set()
+    _assign(
+        [
+            (-share, k, i)
+            for k in pinned
+            if k in old
+            for i, group in enumerate(new)
+            if (share := _share(old[k], group)) > 0
+        ],
+        kept,
+        taken,
+    )
+    _assign(
+        [
+            (-score, old_key, i)
+            for old_key, members in old.items()
+            if old_key not in kept
+            for i, group in enumerate(new)
+            if i not in taken and (score := jaccard(members, group)) >= minimum
+        ],
+        kept,
+        taken,
+    )
     return kept
+
+
+def carve_pinned(
+    old: dict[int, set[int]],
+    groups: list[set[int]],
+    kept: dict[int, int],
+    pinned: frozenset[int],
+) -> tuple[list[set[int]], dict[int, set[int]]]:
+    """No photo in two entities of one kind. A pinned entity left without a group (``kept`` lacks it)
+    whose photos still lie in groups another pinned entity took gets its own photos back: the groups
+    without them, and ``{old key: its photos that lie in any group}``. A pinned entity none of whose
+    photos is in a group is absent from the second result: it holds no group, so nothing is doubled."""
+    in_groups = set().union(*groups) if groups else set()
+    carved = {
+        k: own for k in sorted(pinned) if k in old and k not in kept and (own := old[k] & in_groups)
+    }
+    taken = set().union(*carved.values()) if carved else set()
+    return [g - taken for g in groups], carved
+
+
+def _run_of(by_key: dict[int, Shot], keys: set[int]) -> list[Shot]:
+    return sorted((by_key[k] for k in keys), key=lambda s: (s.at, s.photo_key))
+
+
+def carve_segmentation(
+    seg: Segmentation,
+    shots: Sequence[Shot],
+    old_events: dict[int, set[int]],
+    old_trips: dict[int, set[int]],
+    pinned: frozenset[int],
+    *,
+    policy: str,
+    home: tuple[float, float] | None,
+) -> tuple[Segmentation, frozenset[int]]:
+    """``seg`` with every pinned stored event and trip that late photos merged into another's group
+    given its own photos back (:func:`carve_pinned`), and the keys of those entities. A group that lost
+    photos is rebuilt from its remaining shots; each carved entity is a new event or trip appended after
+    the others, in key order. A carved trip holds no event of the run (``first`` is above ``last``), so
+    the events stay parented to the trip that kept the group."""
+    carved_keys: set[int] = set()
+    if not pinned:
+        return seg, frozenset()
+    by_key = {s.photo_key: s for s in shots}
+    groups = [set(e.photo_keys) for e in seg.events]
+    pin = frozenset(pinned & old_events.keys())
+    kept = match_kept(old_events, groups, pinned=pin)
+    reduced, carved = carve_pinned(old_events, groups, kept, pin)
+    events = [
+        e if r == g else _segment_of(_run_of(by_key, r), policy, home)
+        for e, g, r in zip(seg.events, groups, reduced, strict=True)
+    ]
+    events += [_segment_of(_run_of(by_key, own), policy, home) for own in carved.values()]
+    carved_keys |= carved.keys()
+    trip_groups = [set(t.photo_keys) for t in seg.trips]
+    pin = frozenset(pinned & old_trips.keys())
+    kept = match_kept(old_trips, trip_groups, pinned=pin)
+    reduced, carved = carve_pinned(old_trips, trip_groups, kept, pin)
+    trips = [
+        t if r == g else _trip_span(t.first, t.last, _run_of(by_key, r), policy)
+        for t, g, r in zip(seg.trips, trip_groups, reduced, strict=True)
+    ]
+    trips += [
+        _trip_span(len(events), len(events) - 1, _run_of(by_key, own), policy)
+        for own in carved.values()
+    ]
+    carved_keys |= carved.keys()
+    return Segmentation(tuple(events), tuple(trips)), frozenset(carved_keys)
 
 
 SEGMENTER_PARAMS = {
