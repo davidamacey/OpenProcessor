@@ -183,6 +183,14 @@ def store_s3_settings() -> S3StoreSettings:
         )
     key_id = _credential(S3_ACCESS_KEY_ID_FILE_VAR, S3_ACCESS_KEY_VALUE_FILE_VAR)
     secret = _credential(S3_ACCESS_KEY_VALUE_FILE_VAR, S3_ACCESS_KEY_ID_FILE_VAR)
+    if (key_id is None) != (secret is None):
+        empty = S3_ACCESS_KEY_ID_FILE_VAR if key_id is None else S3_ACCESS_KEY_VALUE_FILE_VAR
+        other = S3_ACCESS_KEY_VALUE_FILE_VAR if key_id is None else S3_ACCESS_KEY_ID_FILE_VAR
+        raise EnvError(
+            empty,
+            env_optional_str(empty) or '',
+            f'the file is empty while {other} holds a value: both or neither',
+        )
     return S3StoreSettings(
         bucket=bucket,
         endpoint_url=endpoint,
@@ -194,7 +202,9 @@ def store_s3_settings() -> S3StoreSettings:
 
 
 def _credential(file_var: str, other_file_var: str) -> str | None:
-    """The content of the file ``file_var`` names; ``None`` when both variables are unset or empty."""
+    """The content of the file ``file_var`` names; ``None`` when both variables are unset or empty, or
+    when the file is empty (two empty files mean the standard AWS chain, as the Rust store reads them;
+    the caller refuses an empty file beside a filled one)."""
     path = env_optional_str(file_var)
     if path is None:
         if env_optional_str(other_file_var) is not None:
@@ -204,9 +214,7 @@ def _credential(file_var: str, other_file_var: str) -> str | None:
         text = Path(path).read_text(encoding='utf-8').strip()
     except OSError as exc:
         raise EnvError(file_var, path, f'the file cannot be read ({type(exc).__name__})') from exc
-    if not text:
-        raise EnvError(file_var, path, 'the file is empty')
-    return text
+    return text or None
 
 
 def require_storage_url() -> None:

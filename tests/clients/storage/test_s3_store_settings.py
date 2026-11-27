@@ -112,6 +112,19 @@ def test_empty_credential_variables_mean_the_default_chain(
     assert store_s3_settings().access_key_id is None
 
 
+def test_two_empty_credential_files_mean_the_default_chain(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # an install with no keys writes both files empty (cards BK1/BK5a: then the standard chain, an
+    # instance role); the Rust store already reads them so, and the API must start beside it
+    (tmp_path / 'id').write_text('')
+    (tmp_path / 'secret').write_text('\n')
+    monkeypatch.setenv('OP_STORAGE_S3_ACCESS_KEY_ID_FILE', str(tmp_path / 'id'))
+    monkeypatch.setenv('OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE', str(tmp_path / 'secret'))
+    settings = store_s3_settings()
+    assert (settings.access_key_id, settings.secret_access_key) == (None, None)
+
+
 def test_an_empty_or_missing_credential_file_is_a_named_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
