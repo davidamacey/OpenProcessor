@@ -143,6 +143,24 @@ def test_a_birthday_is_made_for_each_year_with_enough_photos(world: World) -> No
     assert found[1].period_start == dt.date(2024, 2, 28)
 
 
+def test_a_birth_year_adds_the_age_and_drops_the_years_before_the_birth(world: World) -> None:
+    world.birthdays = [occasions.BirthdayDay(7, 'Ana', 3, 3, 2023)]
+    world.counts = {window_start(dt.date(y, 3, 3)): 9 for y in (2022, 2023, 2024, 2025)}
+    found = run(kinds_more.birthdays)
+    assert [(c.subject, c.facts['age']) for c in found] == [
+        ('birthday:7:2023', 0),
+        ('birthday:7:2024', 1),
+        ('birthday:7:2025', 2),
+    ]
+
+
+def test_a_birthday_without_a_year_has_no_age_fact(world: World) -> None:
+    world.birthdays = [occasions.BirthdayDay(7, 'Ana', 3, 3)]
+    world.counts = {window_start(dt.date(2024, 3, 3)): 9}
+    (found,) = run(kinds_more.birthdays)
+    assert 'age' not in found.facts
+
+
 def test_a_birthday_of_a_year_with_too_few_photos_is_not_a_candidate(world: World) -> None:
     world.birthdays = [occasions.BirthdayDay(7, 'Ana', 3, 3)]
     world.counts = {window_start(dt.date(2022, 3, 3)): 7}

@@ -12,10 +12,12 @@ import pytest
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import library_occasion_reads as occasions
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_operations import OPERATION_SENTENCES
 from src.schemas.curation.library_people import PersonPatch
 from src.schemas.curation.library_today import BirthDate
+from src.services.library.calendar.birthdays import BIRTHDAY
 from src.services.library.people import edits, listing
 from src.services.library.photo_detail import read_photo_detail
 from src.services.record.human import undo_gallery_operation
@@ -202,3 +204,64 @@ def test_a_person_without_a_birth_date_or_a_year_has_no_age_on_a_photo(world: Pe
     two = _photo_of(w, no_year, 2, '2022-03-14 10:00:00')
     assert _detail(w, one).people[0].age_years is None
     assert _detail(w, two).people[0].age_years is None
+
+
+# --- the birthday memory without a calendar -------------------------------------------------
+
+
+def _birthday_entry(w: PeopleWorld, person: int, day: str) -> None:
+    """A linked birthday entry of the calendar on ``day`` (its own account and source)."""
+    w.sql(
+        'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+        "SELECT %s, 'ics_file', 'plan', 'active' WHERE NOT EXISTS "
+        '(SELECT 1 FROM calendar_accounts WHERE project_id = %s)',
+        w.project,
+        w.project,
+    )
+    w.sql(
+        'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone, enabled) '
+        "SELECT %s, account_key, 'c1', 't', 'UTC', true FROM calendar_accounts WHERE project_id = %s "
+        'AND NOT EXISTS (SELECT 1 FROM calendar_sources WHERE project_id = %s) LIMIT 1',
+        w.project,
+        w.project,
+        w.project,
+    )
+    w.sql(
+        'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_date, '
+        'time_zone, event_type, status, visibility, updated_at, person_entity_key) SELECT %s, '
+        "min(source_key), 'b' || %s::text, 'x', %s::date, 'UTC', %s, 'confirmed', 'default', now(), %s "
+        'FROM calendar_sources WHERE project_id = %s',
+        w.project,
+        person,
+        day,
+        BIRTHDAY,
+        person,
+        w.project,
+    )
+
+
+def _days(w: PeopleWorld) -> list[Any]:
+    async def read() -> Any:
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            return await occasions.birthday_days(session, w.project, BIRTHDAY)
+
+    return _call(w, read())
+
+
+@pytest.mark.db
+def test_a_birth_date_alone_gives_the_birthday_and_it_wins_over_a_calendar_entry(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ana, bo, cy = _named(w, 'Ana'), _named(w, 'Bo'), _named(w, 'Cy')
+    _edit(w, ana, birth_date=BirthDate(month=3, day=14, year=2019))
+    _edit(w, bo, birth_date=BirthDate(month=5, day=6, year=None))
+    _birthday_entry(w, bo, '2020-07-08')
+    _birthday_entry(w, cy, '2020-09-10')
+    got = {d.person_key: (d.name, d.month, d.day, d.year) for d in _days(w)}
+    assert got == {
+        ana: ('Ana', 3, 14, 2019),
+        bo: ('Bo', 5, 6, None),
+        cy: ('Cy', 9, 10, None),
+    }
+    assert len(_days(w)) == 3  # one row per person

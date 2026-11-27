@@ -20,6 +20,7 @@ import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
 
+from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.person_details import BY_PERSON_ID_SQL
 
 
@@ -101,6 +102,16 @@ def _entities(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('entity_state')
+def _entity_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The persons of ``person_details`` as named, shown people."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PERSONS},
+    )
+
+
 def test_the_birth_dates_of_the_people_of_a_photo_use_the_entity_id_and_the_primary_key(
     planner,
 ) -> None:
@@ -118,3 +129,14 @@ def test_the_birth_dates_of_the_people_of_a_photo_use_the_entity_id_and_the_prim
     assert 'pk_person_details' in found, found
     assert 'Seq Scan on person_details' not in found, found
     assert 'Seq Scan on entities' not in found, found
+
+
+def test_the_people_with_a_birth_date_are_read_without_a_sequential_scan(planner) -> None:
+    conn, params = planner
+    statement = BIRTH_DATES_SQL.text.replace(':project', '%(p)s')
+    found = explain(conn, statement, {'p': params['p']})
+    # the whole project's dates are wanted (a person each, bounded by the people named), so the planner
+    # merge-joins the two primary keys; the rule is that no table is read by a sequential scan
+    assert 'pk_person_details' in found, found
+    assert 'Seq Scan on person_details' not in found, found
+    assert 'Seq Scan on entity_state' not in found, found

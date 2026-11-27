@@ -40,12 +40,14 @@ NO_MATCH = UUID(int=0)
 
 @dataclass(frozen=True)
 class BirthdayDay:
-    """A named person's birthday: the month and day of a linked calendar entry."""
+    """A named person's birthday: the month and day of their birth date, or of a linked calendar entry;
+    ``year`` is the birth year (only a birth date has one)."""
 
     person_key: int
     name: str
     month: int
     day: int
+    year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -97,12 +99,26 @@ async def range_counts(
     return [counts[i + 1] for i in range(len(ranges))]
 
 
+BIRTH_DATES_SQL = text(
+    'SELECT pd.entity_key AS person_key, es.name, pd.birth_month AS month, pd.birth_day AS day, '
+    'pd.birth_year AS year FROM person_details pd JOIN entity_state es ON es.entity_key = pd.entity_key '
+    'WHERE pd.project_id = :project AND pd.birth_month IS NOT NULL '
+    "AND es.kind = 'person' AND es.merged_into IS NULL AND es.name IS NOT NULL AND NOT es.hidden "
+    'ORDER BY 1'
+)
+
+
 async def birthday_days(
     session: AsyncSession, project: uuid.UUID, birthday_type: str
 ) -> list[BirthdayDay]:
-    """The distinct ``(person, month, day)`` of the entries of ``birthday_type`` that a person linked to a
-    named person who is still shown; a person merged into another is followed one step, so a link to a
+    """The distinct ``(person, month, day)`` of the named, shown people with a birth date and of the entries
+    of ``birthday_type`` that a person linked to one; one row per person, the birth date winning where a
+    person has both. A person merged into another is followed one step for a linked entry, so a link to a
     person merged twice reads as none (it fails closed)."""
+    dated = [
+        BirthdayDay(**dict(r._mapping))
+        for r in await session.execute(BIRTH_DATES_SQL, {'project': project})
+    ]
     rows = await session.execute(
         text(
             'SELECT DISTINCT live.entity_key AS person_key, live.name, '
@@ -118,7 +134,9 @@ async def birthday_days(
         ),
         {'project': project, 'type': birthday_type},
     )
-    return [BirthdayDay(**dict(r._mapping)) for r in rows]
+    have = {d.person_key for d in dated}
+    linked = [BirthdayDay(**dict(r._mapping)) for r in rows if r.person_key not in have]
+    return sorted([*dated, *linked], key=lambda d: (d.person_key, d.month, d.day))
 
 
 async def accepted_matches(

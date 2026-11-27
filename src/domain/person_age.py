@@ -29,3 +29,10 @@ def age_on(birth: BirthDateRow, day: date) -> int | None:
         return None
     years = day.year - birth.year - (day < birthday_in(day.year, birth.month, birth.day))
     return years if years >= 0 else None
+
+
+def turns_on(birth: BirthDateRow, day: date) -> int | None:
+    """The age reached on ``day`` when it is the birthday; ``None`` on any other day or without a year."""
+    if birthday_in(day.year, birth.month, birth.day) != day:
+        return None
+    return age_on(birth, day)
