@@ -215,4 +215,3 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
-_.may_clean  # src/domain/memory_catalogue.py: the pure form of the clean-up's deciding statement (card L-M1b, chapter 8); tests/domain/test_memory_catalogue_rules.py pins each reason to keep and tests/db/test_memory_cleanup.py compares the statement with it case by case

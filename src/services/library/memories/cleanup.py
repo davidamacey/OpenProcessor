@@ -1,6 +1,6 @@
 """The clean-up of the memories catalogue: the last step of a build that ran every slice it was asked for.
 
-A memory goes only when every reason to keep it is absent (:func:`src.domain.memory_catalogue.may_clean`):
+A memory goes only when every reason to keep it is absent (``library_memory_writes._MAY_CLEAN``):
 the machine suggested it, nobody ever made a claim on it, it has no render, it was not surfaced in the last
 ``lifecycle.stale_days``, no candidate of tonight's build has its subject, and it was last built more than
 ``stale_days`` ago. A saved, edited, rendered or recently shown memory is never deleted.
@@ -56,7 +56,7 @@ async def _terms(
 async def clean_memories(
     project: uuid.UUID, kinds: Sequence[str], present: Iterable[str], *, now: dt.datetime
 ) -> dict[str, int]:
-    """Delete the memories of ``kinds`` that :func:`~src.domain.memory_catalogue.may_clean` lets go;
+    """Delete the memories of ``kinds`` that :data:`~src.db.repos.library_memory_writes.DELETE_CLEANABLE_SQL` lets go;
     ``present`` is the subjects of tonight's candidates of those kinds. The count deleted per kind."""
     if not kinds:
         return {}

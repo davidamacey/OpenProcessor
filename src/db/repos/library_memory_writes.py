@@ -196,7 +196,7 @@ class CleanTerms:
         }
 
 
-# The rule of ``src.domain.memory_catalogue.may_clean``, written once for both clean-up statements:
+# The clean-up rule of ``src.domain.memory_catalogue``, written once for both clean-up statements:
 # suggested, no claim at all (live or withdrawn: ``ix_claims_entity``), no render (``ix_renders_memory``), not
 # surfaced after the cut (``ix_memory_surfaced_entity``), not a subject of tonight, built before the cut.
 _MAY_CLEAN = (
