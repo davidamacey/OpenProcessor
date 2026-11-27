@@ -66,6 +66,23 @@ def test_the_library_has_list_routes() -> None:
     } <= paths
 
 
+def _a_calendar_album(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The candidates of a calendar album read the album and its scope before the list is built."""
+    from src.db.queries.library_filter.objects import CalendarAlbumScope
+    from src.db.repos import calendar_albums as album_repo
+    from src.services.library.calendar import albums
+
+    wanted = uuid.uuid4()
+    ref = album_repo.AlbumRef(1, 'calendar_album', 'saved', 'sync')
+    monkeypatch.setattr(albums, '_calendar_album', AsyncMock(return_value=(wanted, ref)))
+    scope = LibraryScope(
+        project_id=PROJECT,
+        smart_album_rules={str(wanted): None},
+        calendar_albums={str(wanted): CalendarAlbumScope(1, {}, meanings_on=False)},
+    )
+    monkeypatch.setattr(query, 'library_scope', AsyncMock(return_value=scope))
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     'route', list_routes(), ids=lambda r: f'{sorted(r.original_route.methods)[0]} {r.path}'
@@ -83,6 +100,8 @@ async def test_every_library_list_route_builds_through_query_build(
     module = sys.modules[route.endpoint.__module__]
     if hasattr(module, 'current_project_id'):
         monkeypatch.setattr(module, 'current_project_id', lambda: PROJECT)
+    if module.__name__ == 'src.routers.curation.library_calendar_albums':
+        _a_calendar_album(monkeypatch)
     session = MagicMock(spec=AsyncSession)
     session.in_transaction.return_value = False
     hints = typing.get_type_hints(route.endpoint, include_extras=True)
