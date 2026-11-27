@@ -596,7 +596,7 @@ async def count_matching_photos(
         where, params = _unlocated_where(flt)
         head = (
             'SELECT count(*) FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
-            'WHERE p.project_id = :project AND c.lat IS NULL'
+            'AND c.project_id = :project WHERE p.project_id = :project AND c.lat IS NULL'
         )
     conds = ''.join(f' AND {w}' for w in where)
     result = await session.execute(text(head + conds), {**params, 'project': project_id})  # nosec B608

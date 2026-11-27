@@ -58,7 +58,7 @@ MANIFEST_CHUNK: Final = 1000
 _NEGATIVE_FRAMES = text(
     'SELECT p.photo_key, p.image_id, p.storage_key, q.negative_for, q.dataset_split, '
     'q.source_stem, q.stratum, q.hard_negative '
-    'FROM photo_provenance q JOIN photos p ON p.photo_key = q.photo_key '
+    'FROM photo_provenance q JOIN photos p ON p.photo_key = q.photo_key AND p.project_id = :project '
     "WHERE q.project_id = :project AND q.kind = 'import' AND q.label_state = 'negative' "
     'ORDER BY p.image_id'
 )

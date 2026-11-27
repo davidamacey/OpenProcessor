@@ -32,13 +32,13 @@ _ELIGIBLE = (
 )
 _LABELS = text(
     'SELECT o.raw_label, o.confidence_cat, count(*) AS n FROM class_opinions o '  # nosec B608
-    'JOIN item_state s ON s.item_key = o.item_key '
+    'JOIN item_state s ON s.item_key = o.item_key AND s.project_id = :p '
     f'WHERE o.project_id = :p AND {_ELIGIBLE} '
     'GROUP BY o.raw_label, o.confidence_cat ORDER BY o.raw_label, o.confidence_cat LIMIT :cap'
 )
 _CHUNK = text(
     'SELECT o.item_key, o.analyser_id FROM class_opinions o '  # nosec B608
-    'JOIN item_state s ON s.item_key = o.item_key '
+    'JOIN item_state s ON s.item_key = o.item_key AND s.project_id = :p '
     f'WHERE o.project_id = :p AND o.raw_label = :label AND {_ELIGIBLE} '
     'AND o.confidence_cat IS NOT DISTINCT FROM :conf '
     'AND o.item_key <> ALL(:skip) AND (:only IS NULL OR o.item_key = ANY(:only)) '

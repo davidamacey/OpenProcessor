@@ -66,6 +66,7 @@ _FILTERED_ITEMS = (
     "coalesce(s.class_source, '') AS class_source, s.class_validated, s.holdout, "
     'count(*)::bigint AS n '
     'FROM item_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'AND p.project_id = :flt_project '
     'WHERE s.project_id = :flt_project{where} '
     'GROUP BY 1, 2, 3, 4, 5'
 )
@@ -77,6 +78,7 @@ _FILTERED_REGION = (
 _FILTERED_BOX = (
     "SELECT coalesce(b.detector, '') AS detector, b.state, count(*)::bigint AS n "
     'FROM item_state s JOIN box_state b ON b.item_key = s.item_key '
+    'AND b.project_id = :flt_project '
     'WHERE s.project_id = :flt_project{where} GROUP BY 1, 2'
 )
 
