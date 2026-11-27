@@ -244,6 +244,7 @@ def test_an_override_names_added_or_removed_and_goes_with_its_album_and_its_phot
 ) -> None:
     album = _album(conn, world['a'])
     first, second = photo(conn, world['a'], 'm8-o1'), photo(conn, world['a'], 'm8-o2')
+    third = photo(conn, world['a'], 'm8-o3')
     insert = (
         'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
         'VALUES (%s, %s, %s, %s)'
@@ -252,12 +253,14 @@ def test_an_override_names_added_or_removed_and_goes_with_its_album_and_its_phot
         conn.execute(insert, (album, first, world['a'], 'x'))
     conn.execute(insert, (album, first, world['a'], 'added'))
     conn.execute(insert, (album, second, world['a'], 'removed'))
+    conn.execute(insert, (album, third, world['a'], 'pinned'))
     with pytest.raises(errors.UniqueViolation):
         conn.execute(insert, (album, first, world['a'], 'removed'))
     conn.execute('DELETE FROM photos WHERE photo_key = %s', (first,))
     assert conn.execute(
-        'SELECT photo_key FROM smart_album_overrides WHERE smart_album_key = %s', (album,)
-    ).fetchall() == [(second,)]
+        'SELECT photo_key FROM smart_album_overrides WHERE smart_album_key = %s ORDER BY photo_key',
+        (album,),
+    ).fetchall() == [(second,), (third,)]
     conn.execute('DELETE FROM smart_albums WHERE smart_album_key = %s', (album,))
     assert conn.execute('SELECT count(*) FROM smart_album_overrides').fetchone() == (0,)
 

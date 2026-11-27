@@ -81,6 +81,26 @@ def _keys(world: dict[str, Any], *indexes: int) -> set[int]:
     return {world['keys'][i] for i in indexes}
 
 
+def _decisions(world: dict[str, Any], album_id: str) -> list[str]:
+    return [
+        r[0]
+        for r in _sql(
+            world['pg'],
+            'SELECT o.decision FROM smart_album_overrides o JOIN smart_albums a USING (smart_album_key) '
+            'WHERE a.smart_album_id = %s ORDER BY o.photo_key',
+            album_id,
+        )
+    ]
+
+
+def _utility(world: dict[str, Any], index: int) -> None:
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = %s',
+        world['keys'][index],
+    )
+
+
 # --- what is in the album -------------------------------------------------------------------------------
 
 
@@ -128,6 +148,31 @@ def test_a_utility_photo_is_in_the_album_only_when_the_person_adds_it(
     assert world['keys'][3] in asyncio.run(photos_of(world, album.smart_album_id))
 
 
+def test_a_pinned_photo_that_turns_out_to_be_utility_leaves_but_one_the_person_added_stays(
+    world: dict[str, Any],
+) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id, 'add_only'))
+    _add(world, album.smart_album_id, 1)
+    assert _decisions(world, album.smart_album_id) == ['pinned', 'added']
+    _utility(world, 0)
+    _utility(world, 1)
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 1)
+
+
+def test_a_pinned_utility_photo_the_person_removes_and_adds_back_is_theirs(
+    world: dict[str, Any],
+) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id, 'add_only'))
+    _utility(world, 0)
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 1)
+    _remove(world, album.smart_album_id, 0)
+    _add(world, album.smart_album_id, 0)
+    assert _decisions(world, album.smart_album_id) == ['added', 'pinned']
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0, 1)
+
+
 def test_add_and_remove_flip_the_same_row_and_each_is_the_others_undo(
     world: dict[str, Any],
 ) -> None:
@@ -163,7 +208,8 @@ def test_add_only_keeps_a_photo_after_the_entry_moves_and_sync_drops_it(
     synced_key, synced_id = _two_days(world, src, 'Synced')
     pinned = asyncio.run(make(world, pinned_id, 'add_only'))
     synced = asyncio.run(make(world, synced_id, 'sync'))
-    assert pinned.n_added == 2
+    assert pinned.n_added == 0
+    assert _decisions(world, pinned.smart_album_id) == ['pinned', 'pinned']
     assert synced.n_added == 0
     for key in (pinned_key, synced_key):
         move(world, key, FAR, FAR + DAY)
@@ -189,7 +235,7 @@ def test_a_photo_taken_out_is_not_pinned_back_and_a_switch_to_add_only_pins_what
     _remove(world, album.smart_album_id, 0)
     patch = SmartAlbumModePatch(mode='add_only')
     answer = _go(world, lambda s: albums.set_mode(s, world['project'], album.smart_album_id, patch))
-    assert (answer.mode, answer.n_added, answer.n_removed) == ('add_only', 1, 1)
+    assert (answer.mode, answer.n_added, answer.n_removed) == ('add_only', 0, 1)
     assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 1)
 
 

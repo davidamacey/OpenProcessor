@@ -209,24 +209,24 @@ def test_an_album_applies_the_created_output_rules_to_every_photo() -> None:
 def test_the_utility_test_covers_only_the_photos_the_rule_matched_so_an_added_photo_passes_it() -> (
     None
 ):
-    sql, _ = _album()
-    window, utility, added = (
+    sql, params = _album()
+    window, pinned, utility, added = (
         sql.index('s.taken_local >='),
+        sql.index(') OR EXISTS (SELECT 1 FROM smart_album_overrides o'),
         sql.index('NOT s.utility_by_metadata'),
-        sql.index('o.decision ='),
+        sql.rindex(') OR EXISTS (SELECT 1 FROM smart_album_overrides o'),
     )
-    assert window < utility < added
-    assert ') OR EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
+    assert window < pinned < utility < added
+    assert 'pinned' in params.values()
     assert "meaning_kind = 'utility'" not in sql
     assert "meaning_kind = 'utility'" in _album(meanings=True)[0]
 
 
 def test_the_overrides_are_two_probes_of_the_primary_key_of_the_album() -> None:
     sql, params = _album()
-    assert sql.count('o.smart_album_key =') == 2
-    assert sql.count('o.photo_key = s.photo_key') == 2
-    assert 'added' in params.values()
-    assert 'removed' in params.values()
+    assert sql.count('o.smart_album_key =') == 3
+    assert sql.count('o.photo_key = s.photo_key') == 3
+    assert {'added', 'pinned', 'removed'} <= set(params.values())
     assert ' AND NOT EXISTS (SELECT 1 FROM smart_album_overrides o' in sql
 
 

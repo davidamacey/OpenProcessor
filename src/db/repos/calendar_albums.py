@@ -349,11 +349,13 @@ async def pin_photos(
     where: Sequence[str],
     params: Mapping[str, Any],
 ) -> int:
-    """An ``added`` override of ``album_key`` for every photo ``where`` keeps now (the album's own test),
-    one statement; a photo that already has an override keeps it. Returns the overrides written."""
+    """A ``pinned`` override of ``album_key`` for every photo ``where`` keeps now (the album's own test),
+    one statement; a photo that already has an override keeps it (a photo taken out stays out, a photo the
+    person added stays theirs). A pin is a machine decision: it is not an add and stays under the utility test.
+    Returns the overrides written."""
     sql = (
         'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '  # nosec B608  constant fragments; values are bound
-        f"SELECT :pin_album, s.photo_key, :pin_project, 'added' FROM photo_state s WHERE {' AND '.join(where)} "
+        f"SELECT :pin_album, s.photo_key, :pin_project, 'pinned' FROM photo_state s WHERE {' AND '.join(where)} "
         'ON CONFLICT (smart_album_key, photo_key) DO NOTHING RETURNING 1'
     )
     found = await session.execute(
@@ -391,8 +393,8 @@ async def set_overrides(
 async def override_counts(
     session: AsyncSession, album_keys: Sequence[int]
 ) -> dict[int, tuple[int, int]]:
-    """For each album the photos added and the photos taken out by hand, in one grouped read of the primary
-    key's leading column."""
+    """For each album the photos the person added and the photos taken out by hand (a pin is neither), in one
+    grouped read of the primary key's leading column."""
     if not album_keys:
         return {}
     rows = await session.execute(
@@ -403,7 +405,11 @@ async def override_counts(
     out: dict[int, tuple[int, int]] = {}
     for key, decision, n in rows:
         added, removed = out.get(int(key), (0, 0))
-        out[int(key)] = (added + n, removed) if decision == 'added' else (added, removed + n)
+        if decision == 'added':
+            added += n
+        elif decision == 'removed':
+            removed += n
+        out[int(key)] = (added, removed)
     return out
 
 

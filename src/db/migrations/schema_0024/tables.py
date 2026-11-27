@@ -2,19 +2,17 @@
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``. A table is listed
 after the tables it references. Closed lists are read from the model constants, so a check and its model
-cannot differ.
+cannot differ, except the override decisions, which 0025 widened (frozen here as 0024 made them).
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import PROJECT, Table, ck, closed_set, pk
-from src.db.models.library_memories import (
-    BIRTH_YEAR_MAX,
-    BIRTH_YEAR_MIN,
-    OVERRIDE_DECISIONS,
-    SURFACE_REASONS,
-)
+from src.db.models.library_memories import BIRTH_YEAR_MAX, BIRTH_YEAR_MIN, SURFACE_REASONS
 
+
+OVERRIDE_DECISIONS_0024 = ('added', 'removed')
+"""The closed list of an override's decision as 0024 made it; 0025 adds ``pinned``."""
 
 _ENTITY = 'bigint NOT NULL -> entities(entity_key) CASCADE'
 _PHOTO = 'bigint NOT NULL -> photos(photo_key) CASCADE'
@@ -81,7 +79,7 @@ SMART_ALBUM_OVERRIDES = Table(
     ),
     (
         pk('smart_album_key', 'photo_key'),
-        ck('decision', closed_set('decision', OVERRIDE_DECISIONS)),
+        ck('decision', closed_set('decision', OVERRIDE_DECISIONS_0024)),
     ),
 )
 

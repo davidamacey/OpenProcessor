@@ -329,17 +329,20 @@ def _calendar_album_clause(
 ) -> str:
     """The test of an album of a calendar entry, a created output: the rules that keep a person out of
     anything the library makes (``block`` and ``hide``, and the face test that fails closed) apply to
-    every photo; the utility test applies only to the photos the rule matched, so a photo the person
-    added is in even if it is a screenshot; a photo the person took out is out. No quality or stack test:
-    an album keeps every shot."""
-    kept = ' AND '.join([compile_rule(rule, scope, b), *utility_clause(album.meanings_on)])
-    added, removed = (
-        ('FALSE', 'FALSE')
+    every photo; the utility test applies to the photos the rule matched and to the photos matching pinned
+    (a machine decision), so only a photo the person added is in when it is a screenshot; a photo the person
+    took out is out. No quality or stack test: an album keeps every shot."""
+    added, pinned, removed = (
+        ('FALSE', 'FALSE', 'FALSE')
         if album.album_key is None
         else (
             collections.album_override(album.album_key, 'added', b),
+            collections.album_override(album.album_key, 'pinned', b),
             collections.album_override(album.album_key, 'removed', b),
         )
+    )
+    kept = ' AND '.join(
+        [f'({compile_rule(rule, scope, b)} OR {pinned})', *utility_clause(album.meanings_on)]
     )
     created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
     return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
