@@ -38,6 +38,11 @@ DECISIONS: tuple[str, ...] = ('same', 'different')
 # say otherwise.
 ALGORITHM_VERSION = 'nd-1'
 DEFAULT_IMAGE_DEDUP_COSINE = 0.98
+# Seeded image cut by the frame encoder's model key. MobileCLIP2-S2 moves under JPEG re-encoding, so at
+# 0.98 only 0.61 of q60 re-saves are stacked with their original; 0.965 stacks 0.96 of them with no mixed
+# stack on three samples (docs/research/near_duplicate_detection.md section 11). An encoder not listed
+# (PE: its cut stays 0.98, a mixed stack hides a different photo) keeps the default.
+IMAGE_DEDUP_COSINE_BY_FRAME_MODEL: dict[str, float] = {'mobileclip2_s2': 0.965}
 DEFAULT_ITEM_DEDUP_COSINE = 0.98
 DEFAULT_K = 64
 DEFAULT_MAX_GROUP_SIZE = 1000
@@ -47,6 +52,11 @@ MIN_LEAK_COSINE = 0.5
 MIN_GROUP_SIZE_GUARD = 2
 # Runs kept per (project, level) besides the current one.
 KEPT_SUPERSEDED_RUNS = 2
+
+
+def image_dedup_cosine(frame_model_key: str) -> float:
+    """The seeded image-level dedup (and leak) cut of a project whose frame space is ``frame_model_key``."""
+    return IMAGE_DEDUP_COSINE_BY_FRAME_MODEL.get(frame_model_key, DEFAULT_IMAGE_DEDUP_COSINE)
 
 
 def order_pair(a: int, b: int) -> tuple[int, int]:
