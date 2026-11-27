@@ -29,13 +29,19 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-from src.db.queries.library_filter.utility_flag import UTILITY_BACKFILL_SQL
+from src.db.queries.library_filter.utility_flag import metadata_utility_test
 
 
 revision = '0020a_utility_by_metadata'
 down_revision = '0020_library_advanced'
 branch_labels = None
 depends_on = None
+
+BACKFILL_SQL = (
+    'UPDATE photo_state s SET utility_by_metadata = true '  # nosec B608  the patterns are constants
+    'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
+    f'WHERE s.photo_key = p.photo_key AND {metadata_utility_test("p", "c")}'
+)
 
 
 def upgrade() -> None:
@@ -45,7 +51,7 @@ def upgrade() -> None:
             'utility_by_metadata', sa.Boolean(), server_default=sa.text('false'), nullable=False
         ),
     )
-    op.execute(UTILITY_BACKFILL_SQL)
+    op.execute(BACKFILL_SQL)
 
 
 def downgrade() -> None:
