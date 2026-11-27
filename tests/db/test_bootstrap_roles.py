@@ -50,6 +50,12 @@ def test_the_schema_vec_is_owned_by_the_owner_role_and_the_trigram_extension_is_
     assert catalog.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'").fetchone()
 
 
+def test_the_statement_statistics_extension_is_installed(catalog) -> None:
+    assert catalog.execute(
+        "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'"
+    ).fetchone()
+
+
 def test_the_vector_role_cannot_bypass_row_security_and_is_granted_to_nobody(catalog) -> None:
     role = vector_ddl.OWNER_ROLE
     assert catalog.execute(
