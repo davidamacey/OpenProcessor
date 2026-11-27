@@ -1,13 +1,17 @@
 <script lang="ts">
   /**
    * One memory in the list: its cover, title and a line of facts, as a link to its page, with a
-   * "New" mark until the list route has shown it once. The card itself is the collection card.
+   * "New" mark until the list route has shown it once, "Still collecting" while it waits for
+   * photos and the served count of photos that could join it. The card itself is the
+   * collection card.
    */
   import CollectionCard from '$components/library/collections/CollectionCard.svelte';
   import Badge from '$components/ui/Badge.svelte';
   import type { MemoryCard } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { plural } from '$lib/format/plural';
   import { cardDetail } from './memoryText';
+  import { STAGE_DRAFT, STAGE_WORDS } from './memoryWords';
 
   interface Props {
     memory: MemoryCard;
@@ -24,12 +28,26 @@
     icon="memories"
     testid="memory-link"
   />
-  {#if memory.is_new}
+  {#if memory.is_new || memory.stage === STAGE_DRAFT || memory.n_new_photos > 0}
     <span
-      class="pointer-events-none absolute left-2 top-2 rounded-full bg-surface-1"
-      data-testid="memory-new"
+      class="pointer-events-none absolute left-2 top-2 flex flex-col items-start gap-1"
+      data-testid="memory-marks"
     >
-      <Badge tone="accent">New</Badge>
+      {#if memory.is_new}
+        <span class="rounded-full bg-surface-1" data-testid="memory-new">
+          <Badge tone="accent">New</Badge>
+        </span>
+      {/if}
+      {#if memory.stage === STAGE_DRAFT}
+        <span class="rounded-full bg-surface-1" data-testid="memory-collecting">
+          <Badge tone="info">{STAGE_WORDS[STAGE_DRAFT]}</Badge>
+        </span>
+      {/if}
+      {#if memory.n_new_photos > 0}
+        <span class="rounded-full bg-surface-1" data-testid="memory-new-photos">
+          <Badge tone="success">{plural(memory.n_new_photos, 'new photo')}</Badge>
+        </span>
+      {/if}
     </span>
   {/if}
 </div>

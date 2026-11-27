@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe('memory routes', () => {
   it('reads the list narrowed by state, one memory, its timeline and the featured photos', async () => {
-    await listMemories({ state: 'saved', cursor: 'c1' });
+    await listMemories({ state: 'saved', kind: null, stage: null, cursor: 'c1' });
     await getMemory('m/1');
     await getTimeline('m1');
     await getFeatured();
@@ -54,6 +54,7 @@ describe('memory routes', () => {
       title: 'T',
       subtitle: null,
       state: null,
+      note: null,
       expected_revision: 4,
     });
     await putTimeline('m1', {

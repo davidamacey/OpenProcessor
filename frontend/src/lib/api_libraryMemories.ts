@@ -25,12 +25,20 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 
 const id = encodeURIComponent;
 
+/** What `GET {L}/memories` is narrowed by: the state, the kind and the stage (`draft` lists
+ *  the memories that are still collecting; left out is the ready ones). */
+export interface MemoriesFilter {
+  state: string | null;
+  kind: string | null;
+  stage: string | null;
+}
+
 /** One page of memories is at most this many (`MemoriesQuery.limit`). */
 export const MEMORIES_LIMIT = 50;
 
 /** `GET {L}/memories`: the list route also marks what it returns as seen. */
 export function listMemories(
-  query: { state: string | null; cursor: string | null },
+  query: MemoriesFilter & { cursor: string | null },
   signal?: AbortSignal,
 ): Promise<Memories> {
   return apiFetch<Memories>(
