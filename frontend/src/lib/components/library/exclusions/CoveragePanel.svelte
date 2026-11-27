@@ -8,6 +8,7 @@
   import type { AuditRow, ExclusionCoverage } from '$contracts/ts/libraryWire';
   import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { formatCount } from '$lib/format/count';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
 
@@ -16,7 +17,7 @@
   }
   let { coverage }: Props = $props();
 
-  const when = (iso: string): string => new Date(iso).toLocaleString();
+  const when = formatInstant;
   const stateLabel = (state: string | null): string =>
     state === null ? 'Not run yet' : exclusionWords.sweepState(state);
   $effect(() => {

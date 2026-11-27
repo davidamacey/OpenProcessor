@@ -2,7 +2,7 @@
   /** /export's "Export to staging" section: options, registry downloads,
    *  and the served status of the latest export. */
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import { getClassRegistryUrl, getDataYamlUrl, getManifestUrl } from '$lib/api_export';
@@ -167,7 +167,7 @@
     <div class="mt-3 text-meta text-fg-2">
       Last status: <span class="text-fg-1">{run.exportState.status}</span>
       {#if run.exportState.last_run}
-        · {formatTimestamp(run.exportState.last_run)}
+        · {formatInstant(run.exportState.last_run)}
       {/if}
       {#if run.exportState.export_name}
         · <code class="text-fg-2">{run.exportState.export_name}</code>

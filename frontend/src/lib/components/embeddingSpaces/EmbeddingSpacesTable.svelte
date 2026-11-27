@@ -5,7 +5,7 @@
    * primary space offers neither promote nor retire; every other refusal is the server's.
    */
   import ReindexRunProgress from '$components/embeddingSpaces/ReindexRunProgress.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type {
     EmbeddingSpacesState,
     SpaceAction,
@@ -60,7 +60,7 @@
           <td class="py-1.5 pr-3 text-meta" data-testid="space-role">{s.role}</td>
           <td class="py-1.5 pr-3 text-meta" data-testid="space-status">{s.status}</td>
           <td class="py-1.5 pr-3 text-meta text-fg-2"
-            >{s.ready_at ? formatTimestamp(s.ready_at) : '—'}</td
+            >{s.ready_at ? formatInstant(s.ready_at) : '—'}</td
           >
           <td class="py-1.5 pr-3 text-meta tabular-nums">{s.docs_with_vector ?? '—'}</td>
           <td class="py-1.5 pr-3">

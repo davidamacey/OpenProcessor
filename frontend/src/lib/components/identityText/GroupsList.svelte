@@ -17,6 +17,7 @@
   import { listIdentityTextGroups } from '$lib/api_identityText';
   import { pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
+  import { formatDay } from '$lib/format/date';
   import { createPager } from '$lib/pager.svelte';
   import { projectHref } from '$lib/projectPaths';
   import OffNotice from './OffNotice.svelte';
@@ -49,8 +50,7 @@
       `/identity_text/group?same_text_as=${encodeURIComponent(g.representative.same_text_as)}`,
     );
   const failed = new SvelteSet<string>();
-  const dayOf = (iso: string): string =>
-    new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const dayOf = (iso: string): string => formatDay(iso);
   /** One day when the group was found on one day, else the first and last day. */
   const whenOf = (g: IdentityTextGroup): string => {
     const first = dayOf(g.first_indexed_at);

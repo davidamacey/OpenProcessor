@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { CropHistoryEntry } from '$lib/types';
   import { classSourcesStore } from '$stores/classSources.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   interface Props {
     historyEntries: CropHistoryEntry[] | null;
@@ -49,7 +49,7 @@
           {/if}
           {#if entry.at}
             <span class="text-fg-3 tabular-nums" title={entry.at}
-              >{formatTimestamp(entry.at)}</span
+              >{formatInstant(entry.at)}</span
             >
           {/if}
         </li>

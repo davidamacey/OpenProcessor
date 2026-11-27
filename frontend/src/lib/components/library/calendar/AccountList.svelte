@@ -9,6 +9,7 @@
   import Card from '$components/ui/Card.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { CalendarAccount } from '$contracts/ts/libraryWire';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import CalendarSources from './CalendarSources.svelte';
   import {
@@ -16,7 +17,6 @@
     PROVIDER_LABELS,
     STATUS_LABELS,
     STATUS_TONES,
-    formatMoment,
     wordsOf,
   } from './calendarLabels';
 
@@ -58,7 +58,7 @@
               <span class="tabular-nums">{plural(a.sources_enabled, 'calendar')} on</span>
               <span>
                 {a.last_sync_at
-                  ? `Last read ${formatMoment(a.last_sync_at)}`
+                  ? `Last read ${formatInstant(a.last_sync_at)}`
                   : 'Not read yet'}
               </span>
             </p>

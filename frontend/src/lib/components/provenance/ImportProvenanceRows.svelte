@@ -7,7 +7,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { datasetsAvailability } from '$lib/datasets/datasetsAvailability.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { projectHref } from '$lib/projectPaths';
   import type { Crop } from '$lib/types';
 
@@ -51,7 +51,7 @@
 {#if crop.imported_at}
   <dt class="text-fg-3">Imported</dt>
   <dd class="text-fg-2 tabular-nums" title={crop.imported_at} data-testid="import-at">
-    {formatTimestamp(crop.imported_at)}
+    {formatInstant(crop.imported_at)}
   </dd>
 {/if}
 {#if crop.proposed_by_import}

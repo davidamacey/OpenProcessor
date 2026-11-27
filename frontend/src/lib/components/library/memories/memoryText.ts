@@ -1,11 +1,10 @@
 /** Presentational text for a memory's served facts. */
-import { formatDateOnly } from '$lib/format/date';
+import { formatDayRange } from '$lib/format/date';
 import { plural } from '$lib/format/plural';
 
-/** "6/10/2026", or "6/10/2026 to 6/14/2026" for a span. */
+/** "Jun 10, 2026", or "Jun 10 – 14, 2026" for a span, in the person's locale. */
 export function periodText(start: string, end: string): string {
-  const a = formatDateOnly(start);
-  return start === end ? a : `${a} to ${formatDateOnly(end)}`;
+  return formatDayRange(start, end);
 }
 
 /** The line under a memory's title: when it was and how many photos it holds. */

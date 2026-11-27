@@ -14,7 +14,7 @@
   import { reviewSearch } from '$lib/workspace/workspaceUrl';
   import { createCombineJob } from '$lib/combine/combineJobController.svelte';
   import { combineLabel, reportCell } from '$lib/combine/combineText';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { formatCount } from '$lib/format/count';
   import { projectHref } from '$lib/projectPaths';
   import { createProjectsAdmin } from '$lib/projects/projectsAdminController.svelte';
@@ -144,9 +144,9 @@
             <code>{(served.sources ?? []).join(', ') || '—'}</code>
           </dd>
           <dt class="text-fg-3">Started</dt>
-          <dd class="text-fg-2">{formatTimestamp(served.started_at)}</dd>
+          <dd class="text-fg-2">{formatInstant(served.started_at)}</dd>
           <dt class="text-fg-3">Finished</dt>
-          <dd class="text-fg-2">{formatTimestamp(served.finished_at)}</dd>
+          <dd class="text-fg-2">{formatInstant(served.finished_at)}</dd>
         </dl>
 
         {#if served.error}

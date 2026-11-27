@@ -9,7 +9,7 @@
   import AssistLoopBudgetEdit from '$components/assistLoop/AssistLoopBudgetEdit.svelte';
   import { formatCount } from '$lib/format/count';
   import { formatDuration } from '$lib/format/duration';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { LoopPoolBudget } from '$lib/types_assistLoop';
 
   interface Props {
@@ -110,7 +110,7 @@
         {/if}
       </p>
       <span class="text-fg-3 tabular-nums" title={loop.created_at ?? ''}
-        ><code>{loop.loop_id}</code> · {formatTimestamp(
+        ><code>{loop.loop_id}</code> · {formatInstant(
           loop.started_at ?? loop.created_at,
         )}</span
       >

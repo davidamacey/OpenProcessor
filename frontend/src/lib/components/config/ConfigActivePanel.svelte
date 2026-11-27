@@ -34,7 +34,7 @@
   import type { Snippet } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import type { ConfigActive } from '$lib/config/configActive.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { ActiveConfigResponse, ActiveRef } from '$lib/types_config';
 
   interface Props {
@@ -117,7 +117,7 @@
         >{/if}
       {#if a.activated_at}
         <span class="text-meta text-fg-3" title={a.activated_at}
-          >since {formatTimestamp(a.activated_at)}</span
+          >since {formatInstant(a.activated_at)}</span
         >
       {/if}
       <span class="grow"></span>
@@ -177,7 +177,7 @@
                 >
                 <td class="py-0.5 pr-3 tabular-nums">{r.applied_config_revision}</td>
                 <td class="py-0.5 pr-3 tabular-nums" data-testid="applied-at"
-                  >{formatTimestamp(r.applied_at)}</td
+                  >{formatInstant(r.applied_at)}</td
                 >
                 <td class="py-0.5">
                   {#if r.lagging}

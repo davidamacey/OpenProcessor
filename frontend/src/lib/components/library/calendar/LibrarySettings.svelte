@@ -22,12 +22,12 @@
     type SettingsChange,
   } from '$lib/api_librarySettings';
   import { getThingsStatus } from '$lib/api_libraryThings';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { toastStore } from '$stores/toast.svelte';
   import {
     THINGS_STATE_LABELS,
     VLM_TITLES_LABELS,
-    formatMoment,
     languageName,
     regionName,
     wordsOf,
@@ -396,7 +396,7 @@
               {plural(things.n_meanings, 'thing')}{things.n_not_measured > 0
                 ? `, ${things.n_not_measured.toLocaleString()} not measured yet`
                 : ''}{things.last_run_at
-                ? `. Last updated ${formatMoment(things.last_run_at)}`
+                ? `. Last updated ${formatInstant(things.last_run_at)}`
                 : ''}
             </p>
           {/if}

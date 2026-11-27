@@ -10,6 +10,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getGroupingStatus, startGrouping } from '$lib/api_libraryPeople';
   import { pluralTotal } from '$lib/format/count';
+  import { formatInstant } from '$lib/format/date';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -53,8 +54,7 @@
     }
   }
 
-  const when = (iso: string): string =>
-    new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = formatInstant;
 </script>
 
 <div

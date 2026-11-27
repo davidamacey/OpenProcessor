@@ -66,6 +66,12 @@ def pytest_addoption(parser):
 
 
 @pytest.fixture(scope='session')
+def browser_context_args(browser_context_args):
+    """Dates follow the browser's locale and zone, so the suite fixes both: assertions on a date read the same on any host."""
+    return {**browser_context_args, 'locale': 'en-US', 'timezone_id': 'UTC'}
+
+
+@pytest.fixture(scope='session')
 def screenshots_dir(request):
     """The folder of `--screenshots-dir`, or None when pictures were not asked for."""
     chosen = request.config.getoption('--screenshots-dir')

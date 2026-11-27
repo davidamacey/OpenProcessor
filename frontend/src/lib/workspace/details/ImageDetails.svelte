@@ -7,7 +7,7 @@
   import ViewState from '$components/state/ViewState.svelte';
   import { getImage } from '$lib/api_images';
   import { apiErrorText } from '$lib/api_errors';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { activeMap } from '$lib/map/activeMap.svelte';
   import { editorHref } from '$lib/editor/editorUrl';
   import ShowInLibraryLink from '$lib/workspace/details/ShowInLibraryLink.svelte';
@@ -91,11 +91,11 @@
         {/if}
         {#if image.taken_at}
           <dt class="text-fg-3">Taken</dt>
-          <dd>{formatTimestamp(image.taken_at)}</dd>
+          <dd>{formatInstant(image.taken_at)}</dd>
         {/if}
         {#if image.indexed_at}
           <dt class="text-fg-3">Indexed</dt>
-          <dd>{formatTimestamp(image.indexed_at)}</dd>
+          <dd>{formatInstant(image.indexed_at)}</dd>
         {/if}
       </dl>
       <p class="text-meta text-fg-1 tabular-nums" data-testid="image-details-items">

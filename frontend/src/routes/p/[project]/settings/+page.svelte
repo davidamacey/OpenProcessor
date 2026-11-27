@@ -16,7 +16,7 @@
    */
 
   import { createDefaultsEditor } from '$lib/curationSettingsEditor.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import {
     advisoryAxes,
     axisCopy,
@@ -123,7 +123,7 @@
             class="text-meta text-fg-3"
             title={curationSettingsStore.settings.updated_at}
           >
-            last changed {formatTimestamp(curationSettingsStore.settings.updated_at)}
+            last changed {formatInstant(curationSettingsStore.settings.updated_at)}
           </span>
         {/if}
       </div>

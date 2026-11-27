@@ -13,7 +13,7 @@
    */
   import { onMount, onDestroy } from 'svelte';
   import { createBakeoffController } from '$lib/bakeoff/bakeoffController.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { metricLabel } from '$lib/bakeoff/view';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
   import DatasetPicker from '$components/bakeoff/DatasetPicker.svelte';
@@ -217,7 +217,7 @@
                   ? ` · ${r.profile}`
                   : ''}
               </div>
-              <div class="text-caption text-fg-3">{formatTimestamp(r.started_at)}</div>
+              <div class="text-caption text-fg-3">{formatInstant(r.started_at)}</div>
             </button>
           </li>
         {:else}

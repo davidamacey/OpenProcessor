@@ -9,7 +9,7 @@
   import type { CalendarAccount, CalendarSource } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getSources, patchSources } from '$lib/api_libraryCalendar';
-  import { formatMoment } from './calendarLabels';
+  import { formatInstant } from '$lib/format/date';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -102,7 +102,7 @@
             <span class="text-meta text-fg-3">{s.time_zone}</span>
             {#if s.last_synced_at}
               <span class="text-meta text-fg-3">
-                Read {formatMoment(s.last_synced_at)}
+                Read {formatInstant(s.last_synced_at)}
               </span>
             {/if}
           </label>

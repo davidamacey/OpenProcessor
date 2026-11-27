@@ -98,22 +98,6 @@ export function formatSpan(start: string, end: string | null, locale?: string): 
   return `${day(from.date, locale)} to ${day(to.date, locale)}`;
 }
 
-/** An instant (a sync time) in the viewer's locale; empty for none. */
-export function formatMoment(
-  value: string | null,
-  locale?: string,
-  timeZone?: string,
-): string {
-  if (!value) return '';
-  const when = new Date(value);
-  if (Number.isNaN(when.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(when);
-}
-
 /** A language code as its name in the viewer's language ("en" is "English"). */
 export function languageName(code: string, locale?: string): string {
   try {

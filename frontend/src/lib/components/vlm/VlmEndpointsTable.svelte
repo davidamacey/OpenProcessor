@@ -11,7 +11,7 @@
    * project.
    */
   import { resolve } from '$app/paths';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { projectHref } from '$lib/projectPaths';
   import type {
     VlmEndpointList,
@@ -127,7 +127,7 @@
               {/if}
             </td>
             <td class="py-1.5 pr-3 text-meta text-fg-2" title={e.last_probe_at ?? ''}
-              >{formatTimestamp(e.last_probe_at)}</td
+              >{formatInstant(e.last_probe_at)}</td
             >
             <td class="py-1.5 pr-3 text-meta" data-testid="vlm-active-in">
               {#each e.active_in ?? [] as slug (slug)}
