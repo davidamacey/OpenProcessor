@@ -6,6 +6,7 @@
    */
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
+  import Badge from '$components/ui/Badge.svelte';
   import Card from '$components/ui/Card.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -15,11 +16,21 @@
   import type { CalendarMatch } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
-  import { acceptMatch, getMatches, rejectMatch } from '$lib/api_libraryCalendar';
+  import {
+    acceptMatch,
+    createCalendarAlbum,
+    getMatches,
+    rejectMatch,
+  } from '$lib/api_libraryCalendar';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
-  import { MATCH_STATE_LABELS, formatSpan } from './calendarLabels';
+  import {
+    DECIDED_BY_LABELS,
+    MATCH_STATE_LABELS,
+    formatSpan,
+    wordsOf,
+  } from './calendarLabels';
 
   const EMPTY: Record<string, { title: string; description: string }> = {
     suggested: {
@@ -58,6 +69,21 @@
       if (signal?.aborted) return;
       error = e;
       status = 'failed';
+    }
+  }
+
+  async function makeAlbum(row: CalendarMatch): Promise<void> {
+    busy = row.match_id;
+    try {
+      const album = await createCalendarAlbum({
+        calendar_event_id: row.calendar_event.calendar_event_id,
+        mode: 'sync',
+      });
+      toastStore.success(`Album "${album.title}" made`);
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      busy = null;
     }
   }
 
@@ -131,6 +157,13 @@
                     {formatSpan(m.calendar_event.start, m.calendar_event.end)}
                   </p>
                   <p class="text-meta text-fg-3">{m.calendar_event.source_title}</p>
+                  {#if m.decided_by}
+                    <p class="mt-1" data-testid="match-decided-by">
+                      <Badge tone={m.decided_by === 'auto' ? 'info' : 'neutral'}
+                        >{wordsOf(DECIDED_BY_LABELS, m.decided_by)}</Badge
+                      >
+                    </p>
+                  {/if}
                 </div>
                 <a
                   class="flex min-w-0 items-center gap-3 rounded-card"
@@ -179,6 +212,15 @@
               {/if}
               <div class="mt-3 flex flex-wrap justify-end gap-2">
                 {#if shown !== 'rejected'}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="max-md:min-h-11"
+                    icon="plus"
+                    loading={busy === m.match_id}
+                    data-testid="match-make-album"
+                    onclick={() => void makeAlbum(m)}>Make an album</Button
+                  >
                   <Button
                     size="sm"
                     variant="ghost"

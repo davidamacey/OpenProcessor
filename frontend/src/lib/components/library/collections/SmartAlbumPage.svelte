@@ -3,7 +3,8 @@
    * One smart album: the photos its rule matches now, with Edit rule and Delete beside the
    * title. `new` as the id opens the rule builder for a new one; Edit rule opens it on the
    * saved one (`?edit`). Deleting asks once: a smart album has no undo (its photos are
-   * untouched).
+   * untouched). A calendar album has no rule to edit: it shows the entry it follows, how many
+   * photos the person added and took out, a mode picker, and "Take out of album" on a selection.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -17,7 +18,22 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import type { SmartAlbum } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { deleteSmartAlbum, getSmartAlbum } from '$lib/api_libraryCollections';
+  import Popover from '$components/ui/Popover.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import {
+    ALBUM_KIND_LABELS,
+    ALBUM_MODE_LABELS,
+    formatSpan,
+    wordsOf,
+  } from '$components/library/calendar/calendarLabels';
+  import {
+    deleteSmartAlbum,
+    getSmartAlbum,
+    removeFromSmartAlbum,
+    setSmartAlbumMode,
+  } from '$lib/api_libraryCollections';
+  import type { Act } from '$lib/library/libraryActs';
+  import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -27,7 +43,6 @@
   let { smartAlbumId }: { smartAlbumId: string } = $props();
 
   const isNew = $derived(smartAlbumId === 'new');
-  const editing = $derived(isNew || page.url.searchParams.has('edit'));
   const listHref = libraryHref('/library/smart-albums');
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
@@ -35,6 +50,9 @@
   let album = $state<SmartAlbum | null>(null);
   let deleting = $state(false);
   let busy = $state(false);
+  const editing = $derived(
+    isNew || (page.url.searchParams.has('edit') && album?.kind !== 'calendar_album'),
+  );
 
   async function load(signal?: AbortSignal): Promise<void> {
     if (isNew) {
@@ -66,6 +84,58 @@
     toastStore.success(`Smart album "${next.title}" saved`);
     void goto(resolve(pageOf(next.smart_album_id) as '/'));
   }
+
+  async function setMode(mode: string, undo = true): Promise<void> {
+    if (!album || busy || album.mode === mode) return;
+    busy = true;
+    const before = album.mode;
+    try {
+      album = await setSmartAlbumMode(album.smart_album_id, mode);
+      toastStore.push({
+        kind: 'success',
+        text: modeWord(mode),
+        ttl_ms: 8000,
+        action: undo
+          ? { label: 'Undo', run: () => void setMode(before, false) }
+          : undefined,
+      });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Takes the selected single photos out; the route takes photo ids only, so a selection of
+   *  whole months is refused rather than guessed at. */
+  function takeOut(albumId: string): Act {
+    return {
+      write: async (selection) => {
+        if (!selection.image_ids) {
+          throw new Error('Select single photos to take them out of this album.');
+        }
+        album = await removeFromSmartAlbum(albumId, selection.image_ids);
+        return {
+          dry_run: false,
+          n_photos: selection.image_ids.length,
+          changes: {},
+          op_id: null,
+          job_id: null,
+        };
+      },
+      done: (photos) => `${photos} taken out of the album`,
+    };
+  }
+
+  const modeWord = (mode: string): string => ALBUM_MODE_LABELS[mode]?.label ?? mode;
+
+  const followed = (a: SmartAlbum): string =>
+    a.calendar_event
+      ? `Follows "${a.calendar_event.summary}", ${formatSpan(a.calendar_event.start, a.calendar_event.end)}`
+      : 'Its entry is gone; the album keeps its photos';
+
+  const counts = (a: SmartAlbum): string =>
+    `${plural(a.n_added, 'photo')} added by you, ${plural(a.n_removed, 'photo')} taken out`;
 
   async function remove(): Promise<void> {
     if (!album || busy) return;
@@ -117,16 +187,54 @@
   {@const current = album}
   <LibraryPhotoList
     title={current.title}
-    help={current.kind === 'saved_search' ? 'Saved search' : 'Smart album'}
+    help={current.kind === 'calendar_album'
+      ? `${followed(current)} · ${counts(current)}`
+      : wordsOf(ALBUM_KIND_LABELS, current.kind)}
     filter={{ ...NO_FILTER, smart_album: current.smart_album_id }}
     failedTitle="The photos of this smart album did not load"
   >
     {#snippet actions()}
-      <a
-        class="btn"
-        href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
-        data-testid="edit-rule">Edit rule</a
-      >
+      {#if current.kind === 'calendar_album'}
+        <Popover label="Album mode" panelClass="w-80 p-3">
+          {#snippet trigger({ open, attrs })}
+            <button
+              type="button"
+              class="btn max-md:min-h-11"
+              data-testid="album-mode-toggle"
+              {...attrs}
+            >
+              {modeWord(current.mode)}
+              <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
+            </button>
+          {/snippet}
+          <div role="radiogroup" aria-label="Album mode" class="flex flex-col gap-2">
+            {#each Object.entries(ALBUM_MODE_LABELS) as [mode, words] (mode)}
+              <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+                <input
+                  type="radio"
+                  class="mt-1"
+                  name="album-mode"
+                  value={mode}
+                  checked={current.mode === mode}
+                  disabled={busy}
+                  onchange={() => void setMode(mode)}
+                  data-testid="album-mode-{mode}"
+                />
+                <span>
+                  <span class="block">{words.label}</span>
+                  <span class="block text-meta text-fg-3">{words.help}</span>
+                </span>
+              </label>
+            {/each}
+          </div>
+        </Popover>
+      {:else}
+        <a
+          class="btn"
+          href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
+          data-testid="edit-rule">Edit rule</a
+        >
+      {/if}
       <Button
         icon="trash"
         onclick={() => (deleting = true)}
@@ -136,16 +244,32 @@
     {#snippet empty()}
       <EmptyState
         icon="smart-album"
-        title="No photo matches this rule"
-        description="The album fills itself as photos that match arrive. You can change the rule at any time."
+        title={current.kind === 'calendar_album'
+          ? 'No photos in this album yet'
+          : 'No photo matches this rule'}
+        description={current.kind === 'calendar_album'
+          ? 'The album fills itself with photos taken during the entry as they arrive.'
+          : 'The album fills itself as photos that match arrive. You can change the rule at any time.'}
       >
         {#snippet action()}
-          <a
-            class="btn btn-primary"
-            href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}>Edit rule</a
-          >
+          {#if current.kind !== 'calendar_album'}
+            <a
+              class="btn btn-primary"
+              href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}>Edit rule</a
+            >
+          {/if}
         {/snippet}
       </EmptyState>
+    {/snippet}
+    {#snippet selectionActs({ run, busy: running })}
+      {#if current.kind === 'calendar_album'}
+        <Button
+          icon="minus"
+          disabled={running}
+          onclick={() => void run(takeOut(current.smart_album_id))}
+          data-testid="take-out-of-album">Take out of album</Button
+        >
+      {/if}
     {/snippet}
   </LibraryPhotoList>
   {#if deleting}

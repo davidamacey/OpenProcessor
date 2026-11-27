@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  ALBUM_KIND_LABELS,
+  ALBUM_MODE_LABELS,
+  DECIDED_BY_LABELS,
   EVENT_KIND_FILTERS,
   EVENT_KIND_LABELS,
   MATCH_STATE_LABELS,
@@ -24,11 +27,13 @@ const schemas = JSON.parse(
   ),
 ).components.schemas as Record<
   string,
-  { properties: Record<string, { enum?: string[] }> }
+  { properties: Record<string, { enum?: string[]; anyOf?: { enum?: string[] }[] }> }
 >;
 
-const served = (model: string, field: string): string[] =>
-  schemas[model]!.properties[field]!.enum!;
+const served = (model: string, field: string): string[] => {
+  const prop = schemas[model]!.properties[field]!;
+  return prop.enum ?? prop.anyOf!.flatMap((a) => a.enum ?? []);
+};
 
 describe('the words of the codes the server names', () => {
   it.each([
@@ -38,6 +43,8 @@ describe('the words of the codes the server names', () => {
     ['event kinds', EVENT_KIND_LABELS, 'EventCard', 'kind'],
     ['event kind filters', EVENT_KIND_FILTERS, 'EventCard', 'kind'],
     ['things states', THINGS_STATE_LABELS, 'MeaningStatus', 'state'],
+    ['who decided a match', DECIDED_BY_LABELS, 'CalendarMatch', 'decided_by'],
+    ['album kinds', ALBUM_KIND_LABELS, 'SmartAlbum', 'kind'],
     ['title writers', VLM_TITLES_LABELS, 'LibrarySettings', 'vlm_titles'],
   ])(
     '%s: one word for every code of the contract, and no other',
@@ -45,6 +52,15 @@ describe('the words of the codes the server names', () => {
       expect(Object.keys(labels).sort()).toEqual([...served(model, field)].sort());
     },
   );
+});
+
+describe('the modes of a calendar album', () => {
+  it('has a word and a help line for every mode of the contract, and no other', () => {
+    expect(Object.keys(ALBUM_MODE_LABELS).sort()).toEqual(
+      [...served('SmartAlbum', 'mode')].sort(),
+    );
+    for (const m of Object.values(ALBUM_MODE_LABELS)) expect(m.help).not.toBe('');
+  });
 });
 
 describe('dates and names', () => {

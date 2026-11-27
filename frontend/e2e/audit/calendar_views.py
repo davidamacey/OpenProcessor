@@ -64,6 +64,13 @@ def build() -> list[Any]:
         page.get_by_test_id('google-finish').click()
         page.get_by_test_id('google-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def switch_on(page: Any) -> None:
+        press('account-sources-toggle', '[data-testid=source-switches]')(page)
+        page.get_by_test_id('switch-auto_album_min_photos').first.check()
+        page.get_by_test_id('limit-auto_album_min_photos').first.wait_for(
+            state='visible', timeout=STEP_TIMEOUT_MS
+        )
+
     accounts = '[data-testid=account-row]'
     calendars = View(
         'library-calendars',
@@ -92,6 +99,24 @@ def build() -> list[Any]:
             ),
             State('many', served(n_matches=40), accounts),
             State(
+                'switches-on',
+                served(),
+                accounts,
+                switch_on,
+            ),
+            State(
+                'trust-offer-disable',
+                served(offer='disable'),
+                accounts,
+                press('account-sources-toggle', '[data-testid=trust-offer]'),
+            ),
+            State(
+                'trust-offer-accept',
+                served(offer='auto_accept'),
+                accounts,
+                press('account-sources-toggle', '[data-testid=trust-offer]'),
+            ),
+            State(
                 'sources-open',
                 served(),
                 accounts,
@@ -117,6 +142,27 @@ def build() -> list[Any]:
                 served(),
                 accounts,
                 press('account-disconnect', '[data-testid=disconnect-confirm]'),
+            ),
+        ),
+    )
+
+    suggestions = View(
+        'library-calendars-suggestions',
+        f'{url}/calendars',
+        (
+            State('full', served(), '[data-testid=suggestion-row]'),
+            State('many', served(n_albums=14), '[data-testid=suggestion-row]'),
+            State('empty', served(n_albums=0), '[data-testid=album-suggestions]'),
+            State(
+                'loading',
+                held(r'/library/calendar/albums$', fail=False),
+                '[data-testid=suggestions-loading]',
+            ),
+            State(
+                'failed',
+                held(r'/library/calendar/albums$', fail=True),
+                '[data-testid=album-suggestions] [data-testid=error-state]',
+                expects_failures=True,
             ),
         ),
     )
@@ -148,12 +194,39 @@ def build() -> list[Any]:
         data = cal.serve_calendar(stub)
         data.events[0]['calendar_match'] = {'summary': 'Anna`s birthday', 'state': 'accepted'}
 
+    def suggested(stub: Any) -> None:
+        data = cal.serve_calendar(stub)
+        data.extras[one] = {'note': None, 'note_suggestion': 'Dinner at six', 'revision': 2}
+
+    def noted(stub: Any) -> None:
+        data = cal.serve_calendar(stub)
+        data.extras[one] = {'note': 'Grandma came for the cake.', 'revision': 2}
+
+    def stale_note(stub: Any) -> None:
+        cal.serve_calendar(stub)
+        stub.on('PATCH', rf'/library/events/{one}$', (409, {'detail': cal.SENTENCE_STALE_EVENT}))
+
+    def write_note(page: Any) -> None:
+        area = page.get_by_test_id('note-text')
+        area.fill('A new note')
+        area.press('Control+Enter')
+        page.get_by_test_id('note-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     event = View(
         'library-event',
         f'{url}/events/{one}',
         (
             State('full', served(), '[data-testid=event-chapters]'),
             State('with-calendar-entry', matched, '[data-testid=event-chapters]'),
+            State('with-note', noted, '[data-testid=event-note]'),
+            State('note-suggestion', suggested, '[data-testid=note-suggestion]'),
+            State(
+                'note-refused',
+                stale_note,
+                '[data-testid=event-note]',
+                write_note,
+                expects_failures=True,
+            ),
             State(
                 'loading',
                 held(rf'/library/events/{one}$', fail=False),
@@ -162,6 +235,39 @@ def build() -> list[Any]:
             State(
                 'failed',
                 held(rf'/library/events/{one}$', fail=True),
+                '[data-testid=error-state]',
+                expects_failures=True,
+            ),
+        ),
+    )
+
+    album_id = cal.ALBUM_ID
+
+    def album_page(stub: Any) -> None:
+        cal.serve_calendar(stub, with_album_page=True)
+
+    def album_held(*, fail: bool) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            cal.serve_calendar(stub, with_album_page=True)
+            places.hold(stub, rf'/library/smart_albums/{cal.ALBUM_ID}$', fail=fail)
+
+        return run
+
+    calendar_album = View(
+        'library-calendar-album',
+        f'{url}/smart-albums/{album_id}',
+        (
+            State('full', album_page, '[data-testid=album-mode-toggle]'),
+            State(
+                'mode-open',
+                album_page,
+                '[data-testid=album-mode-toggle]',
+                press('album-mode-toggle', '[data-testid=album-mode-sync]'),
+            ),
+            State('loading', album_held(fail=False), '[data-testid=smart-album-loading]'),
+            State(
+                'failed',
+                album_held(fail=True),
                 '[data-testid=error-state]',
                 expects_failures=True,
             ),
@@ -201,4 +307,4 @@ def build() -> list[Any]:
             State('change-refused', stale, form, switch, expects_failures=True),
         ),
     )
-    return [calendars, events, event, settings]
+    return [calendars, suggestions, events, event, calendar_album, settings]

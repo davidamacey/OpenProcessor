@@ -39,6 +39,31 @@ export const MATCH_STATE_LABELS: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+/** Who decided a match; null (undecided) has no word. */
+export const DECIDED_BY_LABELS: Record<string, string> = {
+  person: 'Decided by you',
+  auto: 'Accepted automatically',
+};
+
+/** What a smart album is called on its card and page. */
+export const ALBUM_KIND_LABELS: Record<string, string> = {
+  smart_album: 'Smart album',
+  saved_search: 'Saved search',
+  calendar_album: 'Calendar album',
+};
+
+/** How a calendar album treats its photos: the word and the one line of help under it. */
+export const ALBUM_MODE_LABELS: Record<string, { label: string; help: string }> = {
+  sync: {
+    label: 'Follow the entry',
+    help: 'The album holds the photos taken during the entry, and changes if the entry moves.',
+  },
+  add_only: {
+    label: 'Never take photos out',
+    help: 'A photo that is in the album stays, even if the entry moves.',
+  },
+};
+
 export const EVENT_KIND_LABELS: Record<string, string> = {
   event: 'Event',
   trip: 'Trip',

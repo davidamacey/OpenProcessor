@@ -9,6 +9,8 @@ import { apiFetch, qs, scoped } from '$lib/api';
 import { projectPrefix } from '$lib/api_projects';
 import type {
   CalendarAccount,
+  CalendarAlbumCreate,
+  CalendarAlbums,
   CalendarAccounts,
   CalendarDisconnect,
   CalendarMatchResult,
@@ -18,6 +20,7 @@ import type {
   CalendarSourcesPatch,
   Event,
   Events,
+  EventPatch,
   EventsQuery,
   EventsRebuildRequest,
   GoogleCompleteRequest,
@@ -25,10 +28,14 @@ import type {
   IcsUrlRequest,
   JobRefWire,
   OAuthStart,
+  SmartAlbum,
 } from '$contracts/ts/libraryWire';
 
 /** One page of events is at most this many. */
 export const EVENTS_PAGE_LIMIT = 48;
+
+/** One page of album suggestions is at most this many. */
+export const ALBUMS_PAGE_LIMIT = 12;
 
 /** One page of matches is at most this many. */
 export const MATCHES_PAGE_LIMIT = 50;
@@ -192,6 +199,37 @@ export function rebuildEvents(scope: EventsRebuildRequest['scope']): Promise<Job
   const body: EventsRebuildRequest = { scope };
   return apiFetch<JobRefWire>(`${scoped()}/library/events/rebuild`, {
     method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `GET {L}/calendar/albums`: the albums suggested from calendar entries, cursor paged. */
+export function getCalendarAlbums(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<CalendarAlbums> {
+  return apiFetch<CalendarAlbums>(
+    `${scoped()}/library/calendar/albums${qs({ cursor, limit: ALBUMS_PAGE_LIMIT })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/calendar/albums`: makes the album of one calendar entry; saved and dismissed
+ *  suggestions are answered by `saveCalendarAlbum` and `dismissCalendarAlbum` of
+ *  `$lib/api_libraryToday`. */
+export function createCalendarAlbum(body: CalendarAlbumCreate): Promise<SmartAlbum> {
+  return apiFetch<SmartAlbum>(`${scoped()}/library/calendar/albums`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `PATCH {L}/events/{event_id}`: writes the person's note (empty or null clears it); 409 when
+ *  `expected_revision` is behind. */
+export function patchEvent(eventId: string, body: EventPatch): Promise<Event> {
+  return apiFetch<Event>(`${scoped()}/library/events/${encodeURIComponent(eventId)}`, {
+    method: 'PATCH',
     ...json(body),
   });
 }
