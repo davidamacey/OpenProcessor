@@ -17,7 +17,7 @@ import type {
   CalendarMatches,
   CalendarMatchesQuery,
   CalendarSources,
-  CalendarSourcesPatch,
+  CalendarSourceToggle,
   Event,
   Events,
   EventPatch,
@@ -123,10 +123,14 @@ export function getSources(
   );
 }
 
+/** One calendar's switch. A threshold left out is kept; null turns it off. */
+export type SourceSwitch = Pick<CalendarSourceToggle, 'source_id' | 'enabled'> &
+  Partial<Omit<CalendarSourceToggle, 'source_id' | 'enabled'>>;
+
 /** `PATCH {L}/calendar/accounts/{account_id}/sources`: switches calendars on or off. */
 export function patchSources(
   accountId: string,
-  body: CalendarSourcesPatch,
+  body: { sources: SourceSwitch[] },
 ): Promise<CalendarSources> {
   return apiFetch<CalendarSources>(
     `${scoped()}/library/calendar/accounts/${encodeURIComponent(accountId)}/sources`,

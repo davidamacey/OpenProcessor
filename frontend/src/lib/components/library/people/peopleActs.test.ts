@@ -92,6 +92,8 @@ const card = (id: string, revision: number, name: string | null = id) => ({
   suggested_count: 0,
   state: 'named',
   revision,
+  birth_date: null,
+  age_years: null,
 });
 
 describe('mergeInto', () => {

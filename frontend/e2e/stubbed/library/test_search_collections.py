@@ -14,17 +14,21 @@ NARROW = {'width': 430, 'height': 900}
 HITS = [
     {
         'kind': 'trip',
-        'kind_word': 'Trip',
+        'kind_label': 'Trip',
         'collection_id': 'trip-1',
         'title': 'Lisbon 2024',
-        'match_line': 'Sunset at the miradouro with the whole family',
+        'photo_count': 12,
+        'cover_url': None,
+        'snippet': 'Sunset at the miradouro with the whole family',
     },
     {
         'kind': 'memory',
-        'kind_word': 'Memory',
+        'kind_label': 'Memory',
         'collection_id': 'mem-1',
         'title': 'Summer by the sea',
-        'match_line': None,
+        'photo_count': 12,
+        'cover_url': None,
+        'snippet': None,
     },
 ]
 
@@ -62,7 +66,7 @@ def test_collections_show_above_the_photos_as_served(stub, page, app_url):
     expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text('Trip')
     expect(rows.first).to_contain_text('Lisbon 2024')
-    expect(rows.first.get_by_test_id('collection-line')).to_have_text(HITS[0]['match_line'])
+    expect(rows.first.get_by_test_id('collection-line')).to_have_text(HITS[0]['snippet'])
     expect(rows.nth(1).get_by_test_id('collection-line')).to_have_count(0)
     assert page.evaluate(
         "document.querySelector('[data-testid=search-collections]').compareDocumentPosition("

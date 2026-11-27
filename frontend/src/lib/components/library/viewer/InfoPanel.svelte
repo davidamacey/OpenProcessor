@@ -13,12 +13,7 @@
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type {
-    MediaMetadata,
-    PhotoDetail,
-    PhotoPersonWire,
-  } from '$contracts/ts/libraryWire';
-  import type { PersonAge } from '$lib/library/wireStage0';
+  import type { MediaMetadata, PhotoDetail } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getMediaMetadata } from '$lib/api_libraryMetadata';
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
@@ -73,7 +68,7 @@
   /** The served age of each person on this photo (their age when it was taken), by person id. */
   const ages = $derived(
     new Map(
-      (photo.people as (PhotoPersonWire & PersonAge)[]).flatMap((p) =>
+      photo.people.flatMap((p) =>
         p.age_years == null ? [] : [[p.person_id, p.age_years] as const],
       ),
     ),

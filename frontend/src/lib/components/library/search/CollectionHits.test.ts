@@ -17,17 +17,21 @@ describe('CollectionHits', () => {
       hits: [
         {
           kind: 'trip',
-          kind_word: 'Journey',
+          kind_label: 'Journey',
           collection_id: 't1',
           title: 'Lisbon 2024',
-          match_line: 'Pastel de nata',
+          snippet: 'Pastel de nata',
+          photo_count: 3,
+          cover_url: null,
         },
         {
           kind: 'memory',
-          kind_word: 'Story',
+          kind_label: 'Story',
           collection_id: 'm1',
           title: 'Summer',
-          match_line: null,
+          snippet: null,
+          photo_count: 3,
+          cover_url: null,
         },
       ],
     });

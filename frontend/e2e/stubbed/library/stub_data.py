@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.contract import job
-from fixtures.wire import project, projects_response
+from fixtures.wire import library_model as model, project, projects_response
 from harness.constants import API_PREFIX
 
 
@@ -195,6 +195,20 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
     stub.on('GET', r'/library/timeline/photos$', photos)
     # The viewer tells the server which photos were opened; the answer is empty.
     stub.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
+    # The Photos screen opens with today's card; a library starts with a quiet day.
+    stub.on(
+        'GET',
+        r'/library/today$',
+        model(
+            'Today',
+            day='2026-06-12',
+            memories=[],
+            featured=[],
+            birthdays=[],
+            album_suggestions=[],
+            collecting=None,
+        ),
+    )
     # Library settings read the ranking that learns; a library starts with it off.
     serve_ranking(stub, 'off')
     return lib
@@ -298,25 +312,32 @@ def serve_report(stub: Any, report: dict[str, Any] | None = None) -> dict[str, A
 
 
 RANKING_REASONS = {
-    'off': 'Not enough saved or dismissed memories yet to learn from.',
-    'offered': 'Your choices so far would order memories better than the default.',
-    'on': 'Memories are ordered by what you saved and dismissed.',
+    'not_enough': 'Not enough saved or dismissed memories yet to learn from.',
+    'no_gain': 'Your choices would not order memories better than the default.',
+    'offered': None,
+    'on': None,
+    'off': None,
 }
-RANKING_WORDS = {'off': 'Off', 'offered': 'Ready to turn on', 'on': 'On'}
+RANKING_WORDS = {
+    'not_enough': 'Not enough yet',
+    'no_gain': 'No gain',
+    'offered': 'Ready',
+    'on': 'On',
+    'off': 'Off',
+}
 
 
-def ranking_status(state: str, revision: int = 1) -> dict[str, Any]:
-    """A `RankingStatus` in one state, with the served words."""
-    return {
-        'state': state,
-        'state_word': RANKING_WORDS[state],
-        'reason': RANKING_REASONS[state],
-        'numbers': [
-            {'label': 'Memories you decided on', 'value': '64'},
-            {'label': 'Better than the default order', 'value': '0.07'},
-        ],
-        'revision': revision,
-    }
+def ranking_status(state: str) -> dict[str, Any]:
+    """A `RankingStatus` in one state, built on the contract's example."""
+    return model(
+        'RankingStatus',
+        state=state,
+        reason=RANKING_REASONS[state],
+        n_decisions=64,
+        n_saved=40,
+        n_dismissed=24,
+        fitted_weights=None if state != 'on' else {'size': 1.1, 'people': 1.4, 'novelty': 0.5},
+    )
 
 
 def serve_ranking(stub: Any, state: str = 'offered') -> dict[str, Any]:
@@ -329,12 +350,9 @@ def serve_ranking(stub: Any, state: str = 'offered') -> dict[str, Any]:
 
     def patch(request: Any, _match: Any) -> Any:
         body = request.post_data_json
-        if body['expected_revision'] != live['revision']:
-            return (409, {'detail': 'This changed since you opened it. Reload and try again.'})
-        if body['action'] == 'turn_on' and live['state'] != 'offered':
+        if body['state'] == 'on' and live['state'] != 'offered':
             return (409, {'detail': 'It can only be turned on when it is offered.'})
-        live.update(ranking_status('on' if body['action'] == 'turn_on' else 'off'))
-        live['revision'] = body['expected_revision'] + 1
+        live.update(ranking_status(body['state']))
         return live
 
     stub.on('GET', r'/library/memories_ranking$', read)

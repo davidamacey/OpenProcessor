@@ -14,7 +14,6 @@ import type {
   Track,
   Tracks,
 } from '$contracts/ts/libraryWire';
-import type { CollectionHit } from '$lib/library/wireStage0';
 
 /** One page of places, tracks or search results is at most this many entries. */
 export const PLACES_PAGE_LIMIT = 200;
@@ -64,8 +63,8 @@ export function getTrack(
 export function getSearch(
   query: LibraryFilter & { q: string | null; cursor: string | null; limit: number },
   signal?: AbortSignal,
-): Promise<LibrarySearch & { collections?: CollectionHit[] }> {
-  return apiFetch<LibrarySearch & { collections?: CollectionHit[] }>(
+): Promise<LibrarySearch> {
+  return apiFetch<LibrarySearch>(
     `${scoped()}/library/search${qs({ ...query })}`,
     {},
     signal,

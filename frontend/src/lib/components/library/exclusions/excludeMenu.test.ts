@@ -40,6 +40,8 @@ const person = {
   suggested_count: 0,
   state: 'unnamed',
   revision: 1,
+  birth_date: null,
+  age_years: null,
 };
 
 function photo(excluded_by: PhotoDetail['excluded_by']): PhotoDetail {

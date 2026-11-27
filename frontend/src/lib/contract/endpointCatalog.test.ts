@@ -93,6 +93,9 @@ const SCANNED_FILES = [
   'lib/api_libraryCalendar.ts',
   'lib/api_libraryMemories.ts',
   'lib/api_libraryStacks.ts',
+  'lib/api_libraryRanking.ts',
+  'lib/api_libraryToday.ts',
+  'lib/library/viewBeacon.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */

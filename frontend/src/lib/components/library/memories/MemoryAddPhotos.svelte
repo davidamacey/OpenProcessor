@@ -40,7 +40,7 @@
     try {
       const read = await getMemoryCandidates(memoryId, mine.signal);
       if (mine.signal.aborted) return;
-      candidates = read.candidates;
+      candidates = read.photos;
       status = 'ready';
     } catch (e) {
       if (mine.signal.aborted) return;
@@ -96,23 +96,23 @@
       class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5"
       data-testid="add-photos-grid"
     >
-      {#each candidates as c (c.photo.image_id)}
+      {#each candidates as c (c.image_id)}
         <li class="relative min-w-0">
           <label class="block cursor-pointer overflow-hidden rounded-card">
             <img
-              src={resolveApiUrl(c.photo.thumbnail_url)}
-              alt={c.photo.alt}
+              src={resolveApiUrl(c.thumbnail_url)}
+              alt={c.alt}
               loading="lazy"
               class="aspect-square w-full bg-surface-2 object-cover"
             />
             <input
               type="checkbox"
               class="absolute right-1 top-1 size-5"
-              checked={chosen.has(c.photo.image_id)}
-              onchange={() => toggle(c.photo.image_id)}
-              aria-label="Add {c.photo.alt}"
+              checked={chosen.has(c.image_id)}
+              onchange={() => toggle(c.image_id)}
+              aria-label="Add {c.alt}"
               data-testid="add-photo-check"
-              data-image-id={c.photo.image_id}
+              data-image-id={c.image_id}
             />
           </label>
           {#if c.mark}

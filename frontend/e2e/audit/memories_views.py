@@ -163,13 +163,24 @@ def build() -> list[Any]:
 
     chapters = '[data-testid=memory-chapters]'
     facts = [
-        {
-            'label': 'Photos chosen for memories',
-            'value': '1,204',
-            'person_id': None,
-            'place_key': None,
-        },
-        {'label': 'Most photographed', 'value': 'Ana', 'person_id': 'per-ana', 'place_key': None},
+        load('fixtures.wire').library_model(
+            'FactItem',
+            key='facts.chosen',
+            label='Photos chosen for memories',
+            value=1204,
+            count=None,
+            ref_kind=None,
+            ref_id=None,
+        ),
+        load('fixtures.wire').library_model(
+            'FactItem',
+            key='facts.people',
+            label='Most photographed',
+            value='Ana',
+            count=41,
+            ref_kind='person',
+            ref_id='per-ana',
+        ),
     ]
     memory_states += (
         State('draft', memory_with(stage='draft', state='suggested'), chapters),

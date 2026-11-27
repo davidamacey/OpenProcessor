@@ -113,7 +113,7 @@ def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_put
     assert data.writes[-1] == (
         'PATCH',
         'mem-1',
-        {'title': None, 'subtitle': None, 'state': 'saved', 'expected_revision': 4},
+        {'title': None, 'subtitle': None, 'state': 'saved', 'note': None, 'expected_revision': 4},
     )
     expect(page.get_by_test_id('memory-save')).to_have_count(0)
     page.get_by_role('button', name='Undo').click()
@@ -122,6 +122,7 @@ def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_put
         'title': None,
         'subtitle': None,
         'state': 'suggested',
+        'note': None,
         'expected_revision': 5,
     }
     page.get_by_test_id('memory-dismiss').click()
@@ -258,6 +259,7 @@ def test_the_title_is_written_against_the_revision_and_a_stale_one_shows_the_ref
             'title': 'Summer in Lisbon',
             'subtitle': '5 days',
             'state': None,
+            'note': None,
             'expected_revision': 4,
         },
     )

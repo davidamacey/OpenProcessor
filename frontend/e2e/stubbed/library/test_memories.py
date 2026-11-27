@@ -124,7 +124,8 @@ def test_a_long_list_pages_by_the_served_cursor(stub, page, app_url):
     expect(page.get_by_test_id('memory-card')).to_have_count(8)
     page.get_by_test_id('more-memories').click()
     expect(page.get_by_test_id('memory-card')).to_have_count(min(16, len(suggested)))
-    assert data.list_requests[1]['cursor'] == ['8']
+    ready = [q for q in data.list_requests if q.get('stage', ['ready']) == ['ready']]
+    assert ready[1]['cursor'] == ['8']
 
 
 def test_a_failed_list_shows_the_error_and_retries(stub, page, app_url):
@@ -132,8 +133,8 @@ def test_a_failed_list_shows_the_error_and_retries(stub, page, app_url):
     hold(stub, r'/library/memories$', fail=True)
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{MEMORY_URL}')
-    expect(page.get_by_test_id('error-state')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('error-state')).to_contain_text('Your memories did not load')
+    failed = page.get_by_test_id('error-state').filter(has_text='Your memories did not load')
+    expect(failed).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_loading_list_draws_the_grid_skeleton(stub, page, app_url):

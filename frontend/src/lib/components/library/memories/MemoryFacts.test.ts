@@ -1,24 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
+import type { FactItem } from '$contracts/ts/libraryWire';
 import MemoryFacts from './MemoryFacts.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 
-const fact = (label: string, value: string, over = {}) => ({
+const fact = (label: string, value: string | number, over = {}): FactItem => ({
+  key: `facts.${label}`,
   label,
   value,
-  person_id: null,
-  place_key: null,
+  count: null,
+  ref_kind: null,
+  ref_id: null,
   ...over,
 });
 
 describe('the facts of a memory', () => {
   it('renders each served label and value as given', () => {
     const el = mountUi(MemoryFacts, {
-      facts: [
-        fact('Photos chosen for memories', '1,204'),
-        fact('Busiest day', '12 June'),
-      ],
+      facts: [fact('Photos chosen for memories', 1204), fact('Busiest day', '12 June')],
     });
     const terms = [...el.querySelectorAll('dt')].map((n) => n.textContent);
     const values = [...el.querySelectorAll('dd')].map((n) => n.textContent!.trim());
@@ -30,8 +30,8 @@ describe('the facts of a memory', () => {
   it('links a person to their screen and a place to its photos', () => {
     const el = mountUi(MemoryFacts, {
       facts: [
-        fact('Most photographed', 'Ana', { person_id: 'p/1' }),
-        fact('Top place', 'Lisbon', { place_key: 'pt~lisbon' }),
+        fact('Most photographed', 'Ana', { ref_kind: 'person', ref_id: 'p/1' }),
+        fact('Top place', 'Lisbon', { ref_kind: 'place', ref_id: 'pt~lisbon' }),
       ],
     });
     const hrefs = [...el.querySelectorAll('a')].map((a) => a.getAttribute('href')!);

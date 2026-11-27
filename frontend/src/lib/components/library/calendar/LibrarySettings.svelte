@@ -14,12 +14,14 @@
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { MeaningStatus } from '$contracts/ts/libraryWire';
+  import type {
+    LibrarySettings as LibrarySettingsView,
+    MeaningStatus,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getLibrarySettings,
     patchLibrarySettings,
-    type LibrarySettingsView,
     type SettingsChange,
   } from '$lib/api_librarySettings';
   import { getThingsStatus } from '$lib/api_libraryThings';
@@ -275,7 +277,7 @@
           onchange={async (e) => {
             const field = e.currentTarget;
             const next = field.value.trim();
-            const known = settings!.time_zone_options ?? [];
+            const known = settings!.time_zone_options;
             if (next === (settings!.time_zone ?? '')) return;
             if (next !== '' && !known.includes(next)) {
               error = 'Choose a time zone from the list.';
@@ -291,7 +293,7 @@
           }}
         />
         <datalist id="time-zone-options">
-          {#each settings.time_zone_options ?? [] as zone (zone)}
+          {#each settings.time_zone_options as zone (zone)}
             <option value={zone}></option>
           {/each}
         </datalist>

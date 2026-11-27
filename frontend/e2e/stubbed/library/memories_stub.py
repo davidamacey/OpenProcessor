@@ -248,14 +248,11 @@ def default_memories(n: int = 6, *, tracks: int = 5) -> Memories:
         data.candidates.append(
             model(
                 'MemoryCandidate',
-                photo=model(
-                    'PhotoTile',
-                    image_id=image_id,
-                    aspect=ASPECTS[j % len(ASPECTS)],
-                    thumbnail_url=f'{L}/photos/{image_id}/thumbnail',
-                    thumbhash=None,
-                    alt=f'A photo from the same days, number {j + 1}',
-                ),
+                image_id=image_id,
+                aspect=ASPECTS[j % len(ASPECTS)],
+                thumbnail_url=f'{L}/photos/{image_id}/thumbnail',
+                thumbhash=None,
+                alt=f'A photo from the same days, number {j + 1}',
                 mark='Screenshot' if j == 2 else None,
             )
         )
@@ -376,14 +373,13 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
     def refresh(_r: Any, m: Any) -> Any:
         data.writes.append(('REFRESH', m.group(1), None))
         data.job_reads = 0
-        return model(
-            'JobRefWire',
-            kind='library_memory_refresh',
-            kind_label='Memory refresh',
-            id='job-refresh',
-            label='Memory refresh',
-            started_at=None,
-        )
+        return {
+            'kind': 'library_memory_refresh',
+            'kind_label': 'Memory refresh',
+            'id': 'job-refresh',
+            'label': 'Memory refresh',
+            'started_at': None,
+        }
 
     stub.on('POST', r'/library/memories/([^/]+)/refresh$', refresh)
 
@@ -399,7 +395,7 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
     stub.on(
         'GET',
         r'/library/memories/([^/]+)/candidates$',
-        lambda _r, _m: {'candidates': data.candidates},
+        lambda _r, _m: model('MemoryCandidates', memory_id='mem-1', photos=data.candidates),
     )
 
     def add_photos(request: Any, m: Any) -> Any:
