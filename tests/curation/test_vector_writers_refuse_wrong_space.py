@@ -15,6 +15,7 @@ import pytest
 from _embedding_registry_fake import new_space
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
+from src.clients.photo_path import file_key
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.curation import ingest_index, item_embed_inline
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
@@ -61,7 +62,7 @@ def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[EmbedTarget]
     doc = item(
         'c0', image_id='img-0', image_path=str(path), bbox_norm=BOX, class_id=1, class_name='x'
     )
-    target = EmbedTarget(image_id='img-0', image_path=str(path), items=[('c0', doc)])
+    target = EmbedTarget(image_id='img-0', storage_key=file_key(str(path)), items=[('c0', doc)])
     return [target]
 
 

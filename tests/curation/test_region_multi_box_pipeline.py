@@ -245,7 +245,7 @@ class TestPerBoxEmbeddings:
             return path
 
         monkeypatch.setattr(region_embed_stage_mod, 'call_frame_engine', _engine)
-        monkeypatch.setattr(region_embed_stage_mod, 'photo_file_for_path', _photo)
+        monkeypatch.setattr(region_embed_stage_mod, 'photo_file_for_key', _photo)
 
         published: list[dict[str, Any]] = []
 

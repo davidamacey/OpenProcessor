@@ -178,6 +178,9 @@ class PlanSession:
         return _Savepoint()
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
+        # here, not at the top: the module is also imported as ``db._item_read_support`` from outside
+        # tests/db, where the sibling ``_app_plan`` is not on the path
+        from _app_plan import app_explain
         from sqlalchemy.dialects import postgresql
 
         compiled = statement.compile(
@@ -185,7 +188,9 @@ class PlanSession:
         )
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
-            self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
+            self.plans.append(
+                '\n'.join(r[0] for r in app_explain(self._conn, 'EXPLAIN ' + sql, values))
+            )
         try:
             cursor = self._conn.execute(sql, values)
         except psycopg.errors.QueryCanceled as exc:
@@ -212,6 +217,14 @@ class _Rows:
     def first(self) -> Any:
         rows = list(self)
         return rows[0] if rows else None
+
+    def one(self) -> Any:
+        rows = list(self)
+        assert len(rows) == 1, f'one row expected, got {len(rows)}'
+        return rows[0]
+
+    def scalar_one_or_none(self) -> Any:
+        return next(iter(self._rows[0].values())) if self._rows else None
 
     def scalar_one(self) -> Any:
         return next(iter(self._rows[0].values()))

@@ -19,6 +19,7 @@ from typing import Any, cast
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain, app_plan_with_bodies
 from _research_seed import make_project
 
 from src.db.repos import core_reads, project_sizes, vector_search
@@ -176,7 +177,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(
@@ -293,7 +294,11 @@ def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, ca
     conn, people = planner
     name, index, tables, statement, values = next(c for c in _core_cases(people) if c[0] == case)
     sql, bound = _prepared(statement, values)
-    plan = explain(conn, sql, bound)
+    if 'public.op_' in sql:
+        # the word search's matches come from a definer function: its body's plan is read too
+        plan = app_plan_with_bodies(conn, sql, bound, project=people.project)
+    else:
+        plan = explain(conn, sql, bound)
     assert any(i in plan for i in index.split('|')), f'{name}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{name}:\n{plan}'

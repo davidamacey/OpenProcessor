@@ -79,12 +79,21 @@ async def stored_page(
     after: tuple[dt.date, int] | None,
     limit: int,
 ) -> list[StoredMemory]:
-    """A page of the memories of ``kind``, newest period first, after a keyset position."""
+    """A page of the memories of ``kind``, newest period first, after a keyset position.
+
+    The state of each memory is read by key (``pk_entity_state``) for the rows of the page: the
+    row policy's ``OR`` over two ``InitPlan`` values makes the planner guess a quarter of each
+    table away, which tipped a hash join over every ``entity_state`` row and a sort of the
+    memories against the walk of ``ix_memory_details_period`` that ends at the ``LIMIT``; a
+    ``LIMIT 1`` lateral read cannot be folded into the join
+    (https://www.postgresql.org/docs/18/ddl-rowsecurity.html,
+    https://www.postgresql.org/docs/18/planner-stats.html)."""
     rows = await session.execute(
         text(
             "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "
             'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at FROM memory_details d '
-            'JOIN entity_state s ON s.entity_key = d.entity_key '
+            'CROSS JOIN LATERAL (SELECT e.state FROM entity_state e '
+            'WHERE e.entity_key = d.entity_key LIMIT 1) s '
             'WHERE d.project_id = :project AND d.kind = :kind '
             'AND (CAST(:after_start AS date) IS NULL '
             'OR (d.period_start, d.entity_key) < (CAST(:after_start AS date), :after_key)) '

@@ -521,3 +521,18 @@ def test_the_list_serves_who_decided_each_match(
         matching.list_matches(NO_SESSION, PROJECT, CalendarMatchesQuery(state='accepted'))
     )
     assert [m.decided_by for m in served.matches] == ['person', None]
+
+
+def test_the_entry_bounds_are_the_windows_the_statement_compared_with() -> None:
+    """``(lo AT TIME ZONE 'UTC') - make_interval(days => span, hours => slack)``, the same for ``hi`` plus
+    the slack, ``(lo - span days)::date`` and ``hi::date``; an aware time is read in UTC first."""
+    lo = dt.datetime.fromisoformat('2022-06-13T10:00:00')
+    hi = dt.datetime.fromisoformat('2022-06-14T02:00:00')
+    aware = (dt.datetime(2022, 6, 13, 12, tzinfo=dt.timezone(dt.timedelta(hours=2))), hi)
+    bounds = repo.entry_bounds([(lo, hi), aware])
+    span, slack = repo.MAX_EVENT_DAYS, repo.SLACK_HOURS
+    assert bounds['at_los'][0] == lo.replace(tzinfo=dt.UTC) - dt.timedelta(days=span, hours=slack)
+    assert bounds['at_his'][0] == hi.replace(tzinfo=dt.UTC) + dt.timedelta(hours=slack)
+    assert bounds['day_los'][0] == (lo - dt.timedelta(days=span)).date()
+    assert bounds['day_his'][0] == dt.date(2022, 6, 14)
+    assert bounds['at_los'][1] == bounds['at_los'][0], 'noon at UTC+2 is 10:00 UTC'

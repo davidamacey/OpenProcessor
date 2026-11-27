@@ -18,6 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -292,7 +293,7 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
 
 def _check_in(conn: Any, name: str, index: str | None, statement: str, params: Any) -> list[str]:
     """:func:`test_memory_plans._check` with the larger tables of this fixture counted as large."""
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_walk(plan[0]['Plan']))
     problems = _check(conn, name, index, statement, params)

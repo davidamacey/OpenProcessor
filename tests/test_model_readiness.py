@@ -250,6 +250,34 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
     assert (await health._probe_required_models())[0] is True
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['LOADING', 'UNAVAILABLE', 'UNLOADING'])
+async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
+    monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """An install serving MobileCLIP is not ready while either of its engines is not READY, even
+    when every other required model is (the install start waits on this answer)."""
+    from src.routers import health
+    from src.services.models import triton_control
+
+    monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip', raising=False)
+    served = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
+
+    for loading in served:
+
+        async def index(_self: object, loading: str = loading) -> list[dict[str, str]]:
+            return [
+                _entry(n, state if n == loading else 'READY') for n in mr.required_model_names()
+            ]
+
+        monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+        ok, detail, bad = await health._probe_required_models()
+        assert ok is False
+        assert [b['name'] for b in bad] == [loading]
+        assert loading in detail
+
+
 # ---- the MobileCLIP image model must take UINT8 ----
 
 

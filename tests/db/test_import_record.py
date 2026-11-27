@@ -23,6 +23,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, scalar, wire
 from sqlalchemy import select
@@ -119,7 +120,7 @@ def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    plan = conn.execute('EXPLAIN ' + str(compiled), compiled.params)
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
@@ -172,7 +173,8 @@ def test_the_item_wires_read_of_a_pages_sources_uses_the_provenance_key_index(pl
 
 def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(plan_world) -> None:
     conn, _project, _import_id, ops = plan_world
-    plan = conn.execute(
+    plan = app_explain(
+        conn,
         'EXPLAIN '
         + str(_LIVE_OF_OPERATION.text)
         .replace(':op', '%(op)s')

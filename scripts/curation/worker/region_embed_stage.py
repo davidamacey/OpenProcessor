@@ -30,7 +30,7 @@ import numpy as np
 from src.clients.pe_encoder import _l2_normalize
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
-from src.services.curation.engine_detect import photo_file_for_path
+from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.ingest_gpu_decode import call_frame_engine, crop_embed_spec
 from src.utils.task_group import run_all
 
@@ -60,15 +60,15 @@ def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
 
 
 async def _photo_vectors(
-    engine: Any, image_path: str, boxes: list[RegionBox], slots: asyncio.Semaphore
+    engine: Any, storage_key: str, boxes: list[RegionBox], slots: asyncio.Semaphore
 ) -> np.ndarray | None:
-    """The vectors of ``boxes`` of the photo at ``image_path``, one row per box; ``None`` when the
+    """The vectors of ``boxes`` of the photo ``storage_key``, one row per box; ``None`` when the
     engine cannot read the photo or answers the wrong rows (those boxes carry no vector; the
     backfill picks them up). Any exception of one photo stays with that photo, so one bad source
     never fails the flush or the writer behind it (#374); cancellation still propagates."""
     async with slots:
         try:
-            photo = await photo_file_for_path(image_path)
+            photo = await photo_file_for_key(storage_key)
             if photo is None:
                 return None
             rows = np.asarray([b.bbox_norm for b in boxes], np.float64).reshape(-1, 4)
@@ -82,7 +82,7 @@ async def _photo_vectors(
         except Exception as exc:
             logger.warning(
                 'region_embed_photo_failed',
-                path=image_path,
+                key=storage_key,
                 n_boxes=len(boxes),
                 error_type=type(exc).__name__,
                 error=str(exc),
@@ -102,7 +102,7 @@ async def embed_written_regions(tasks: list[_ItemTask], engine: Any) -> None:
     by_path: dict[str, list[tuple[_ItemTask, RegionBox]]] = defaultdict(list)
     for t in tasks:
         for b in _accepted_boxes(t):
-            by_path[t.image_path].append((t, b))
+            by_path[t.storage_key].append((t, b))
     slots = asyncio.Semaphore(ENGINE_CALLS_IN_FLIGHT)
     paths = list(by_path)
     found = await run_all(

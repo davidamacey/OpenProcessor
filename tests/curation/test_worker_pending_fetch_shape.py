@@ -44,7 +44,7 @@ def test_cascade_worker_poll_pushes_in_flight_exclusion_server_side() -> None:
 
 def test_cascade_worker_poll_reads_the_stored_boxes_in_the_same_statement() -> None:
     sql = _sql(pending_region_statement(PROJECT, limit=64))
-    assert 'region_boxes.item_key = item_region_results.item_key' in sql
+    assert 'region_boxes.item_key = page.item_key' in sql
     assert 'region_boxes.import_id IS NULL' in sql
 
 
@@ -59,8 +59,11 @@ def test_cascade_worker_poll_reads_the_run_verify_of_a_live_assist_job_not_yet_s
     assert 'jobs.kind =' in sql
     assert 'jobs.status IN' in sql
     assert 'jobs.started_at IS NOT NULL' in sql
-    assert 'job_items.item_id = replace(CAST(items.crop_id AS TEXT), ' in sql
-    assert 'item_region_results.detected_at <= jobs.started_at' in sql
+    # the item's wire id is a column of the page, so the probe of job_items is a plain column
+    # equality: ``replace`` is not leakproof and cannot be an index condition under row-level security
+    assert 'replace(CAST(items.crop_id AS TEXT), ' in sql
+    assert 'job_items.item_id = page.wire_id' in sql
+    assert 'page.detected_at <= jobs.started_at' in sql
     params = statement.compile(dialect=postgresql.psycopg.dialect()).params
     assert 'assist_run' in params.values()
     assert 'verify' in params.values()

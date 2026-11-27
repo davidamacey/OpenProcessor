@@ -9,11 +9,18 @@ run is not ranked yet. A pick whose photo has left the group no longer counts. W
 not in the default list (trashed, hidden or archived) the stack falls apart into its members that are,
 until the next ranking: a photo is never lost from the timeline by collapsing.
 
-Every probe is by primary key: the member row by ``(run_id, purpose, member_id)``, its group by
+Every probe is by an index: the member row by ``(run_id, purpose, member_id)``, its group by
 ``near_dup_groups`` primary key, the group's members by ``ix_near_dup_members_group`` joined to
-``photo_state`` by its primary key (the person's pick), and the top's own ``photo_state`` row. The
-tests are TRUE or FALSE, never NULL. The family serves no rule field: collapsing is a way to show a
-list, not something a smart album keeps.
+``photo_state`` by its primary key (the person's pick), and the top's own ``photo_state`` row by its
+primary key. The application reads under row-level security, where a qual that is not leakproof runs
+only after the policy's and cannot be an index condition below it
+(https://www.postgresql.org/docs/18/ddl-rowsecurity.html, ``LEAKPROOF`` in
+https://www.postgresql.org/docs/18/sql-createfunction.html). The planner holds a ``COALESCE`` to be
+leaky, so the top is never probed as ``photo_key = COALESCE(pick, auto top, representative)`` (that
+was a sequential scan of ``photo_state`` for each stacked photo): a ``CASE`` picks the branch, and
+each branch probes by a plain column (``photo_key = g.auto_top_key``). The tests are TRUE or FALSE,
+never NULL (``hidden`` and ``archived`` are ``NOT NULL``). The family serves no rule field: collapsing
+is a way to show a list, not something a smart album keeps.
 """
 
 from __future__ import annotations
@@ -45,14 +52,30 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
         '(NOT EXISTS (SELECT 1 FROM near_dup_members nm '  # nosec B608  constant fragments; values are bound
         f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key) "
         'OR EXISTS (SELECT 1 FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '
-        'CROSS JOIN LATERAL (SELECT COALESCE((SELECT pm.member_id FROM near_dup_members pm '
+        'LEFT JOIN LATERAL (SELECT pm.member_id AS top_key, '
+        f'({_shown("ps")}) AS shown FROM near_dup_members pm '
         'JOIN photo_state ps ON ps.photo_key = pm.member_id '
         'WHERE pm.group_id = g.id AND ps.stack_pick_group = g.lineage_id '
-        'ORDER BY pm.member_id LIMIT 1), g.auto_top_key, g.representative_id) AS top_key) t '
+        'ORDER BY pm.member_id LIMIT 1) pick ON TRUE '
         f"WHERE nm.run_id = {bound} AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key "
-        'AND (s.photo_key = t.top_key OR NOT EXISTS (SELECT 1 FROM photo_state ts '
-        'WHERE ts.photo_key = t.top_key AND ts.trashed_at IS NULL AND NOT ts.hidden '
-        'AND NOT ts.archived))))'
+        'AND CASE WHEN pick.top_key IS NOT NULL THEN (s.photo_key = pick.top_key OR NOT pick.shown) '
+        f'WHEN g.auto_top_key IS NOT NULL THEN {_top_or_gone("g.auto_top_key")} '
+        f'ELSE {_top_or_gone("g.representative_id")} END))'
+    )
+
+
+def _shown(alias: str) -> str:
+    """The ``photo_state`` row ``alias`` is in the default list."""
+    return f'{alias}.trashed_at IS NULL AND NOT {alias}.hidden AND NOT {alias}.archived'
+
+
+def _top_or_gone(top: str) -> str:
+    """The photo is the top ``top`` (a column of the group), or that top is not in the default list;
+    the probe is ``photo_key = <column>``, a leakproof equality the planner serves by the primary
+    key under row-level security."""
+    return (
+        f'(s.photo_key = {top} OR NOT EXISTS (SELECT 1 FROM photo_state ts '  # nosec B608  constant fragments
+        f'WHERE ts.photo_key = {top} AND {_shown("ts")}))'
     )
 
 

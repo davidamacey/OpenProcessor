@@ -25,6 +25,10 @@ IFS=, read -r -a OVERLAYS <<<"${VERIFY_COMPOSE_OVERLAYS:-}"
 for overlay in "${OVERLAYS[@]}"; do [[ -n "$overlay" ]] && FILES+=(-f "docker/test/$overlay"); done
 mkdir -p "$OUT"
 cd "$ROOT" || exit 2
+# and the profiles of those overlays' own services, or a store reader's depends_on names a disabled service
+mapfile -t PROFILE_ARGS < <(.venv/bin/python -c 'import os, sys; sys.path.insert(0, "tests")
+from live.conftest import compose_profile_args; sys.stdout.writelines(a + "\n" for a in compose_profile_args(os.environ))')
+FILES+=("${PROFILE_ARGS[@]}")
 
 # shellcheck disable=SC2317  # called by the EXIT trap
 teardown() {

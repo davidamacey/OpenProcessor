@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from src.clients import photo_path
 from src.config import get_curation_config
 from src.config.project_context import current_project_id, current_project_key
 from src.db.repos.embedding_spaces import get_primary_space
@@ -123,7 +122,7 @@ def _targets(photos: Sequence[StoredPhoto], spec: EmbedSpec, read: _Read) -> lis
     return [
         EmbedTarget(
             image_id=photo.image_id,
-            image_path=str(photo_path.key_path(photo.storage_key)),
+            storage_key=photo.storage_key,
             items=by_photo.get(photo.photo_key, []),
             skip_crop=frozenset(skip),
         )

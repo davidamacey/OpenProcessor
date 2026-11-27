@@ -9,19 +9,21 @@ The pairs below are copied from those files; the build never reads them. Run R9 
 whose name is not a word of that vocabulary has no number of its own and is judged by the encoder's phrase
 floor. A group-mode meaning's group number is the word's number as well: it was not measured for groups.
 
-The PE numbers of snow, sunset, forest, water and pets are not R8's: they were measured on the meaning's
+The numbers of snow, sunset, forest, water and pets are not R8's: they were measured on the meaning's
 whole phrase set as the product applies it (``scripts/bench/library_eval_meaning_threshold.py``, reports in
 ``artifacts_local/research/meanings_2026-11-26/``). A one-phrase word number lets false matches in for a meaning
-that applies the best of several phrases, so those five have no MobileCLIP number until the same tool has measured
-them on a MobileCLIP library: they use its phrase floor.
+that applies the best of several phrases. Snow and pets carry a number for each encoder (measured 2026-11-27 on the
+``/embed`` vectors of each install, held-out precision at least 0.95 on both halves); sunset, forest and water
+carry a PE number only until the same tool has measured them on a MobileCLIP library: they use its phrase floor.
 """
 
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from src.domain.search_floor import phrase_floor
-from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS
+from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS, MeaningEntry
 from src.services.library.meanings import document, template
 
 
@@ -40,7 +42,8 @@ NAMES = {
 
 # name -> (R8 word, R8 phrase, PE number, MobileCLIP v2 number); a MobileCLIP number of None: not shipped
 MEASURED = {
-    'snow': ('snow', 'a photo of a snowy landscape', 0.14, None),
+    'snow': ('snow', 'a photo of a snowy landscape', 0.175, 0.22),
+    'pets': ('pet', 'a photo of a pet dog or cat at home', 0.121, 0.1452),
     'sunset': ('sunset', 'a photo of a sunset over the horizon', 0.20, None),
     'forest': ('forest', 'a photo of a forest with tall trees', 0.20, None),
     'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24775052070617676),
@@ -61,7 +64,7 @@ MEASURED = {
 }  # fmt: skip
 
 # measured on the whole phrase set as the product applies it, PE only (MobileCLIP uses the phrase floor)
-PE_ONLY_MEASURED = {'water': 0.20, 'pets': 0.185}
+PE_ONLY_MEASURED = {'water': 0.20}
 
 SNOW_PHRASES = [
     'a photo of a snowy landscape',
@@ -117,7 +120,7 @@ def test_snow_has_no_phrase_that_scores_streets_and_roads(body) -> None:
 
 
 @pytest.mark.parametrize('name', sorted(PE_ONLY_MEASURED))
-def test_water_and_pets_carry_a_pe_number_measured_on_their_phrase_set(body, name: str) -> None:
+def test_water_carries_a_pe_number_measured_on_its_phrase_set(body, name: str) -> None:
     entry = _by_name(body)[name]
     assert set(entry.thresholds) == {PE}
     assert entry.thresholds[PE].photo == PE_ONLY_MEASURED[name]
@@ -150,10 +153,19 @@ def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
     assert {'city', 'party'} <= {m.name for m in others}
 
 
+def test_a_class_share_needs_a_required_class(body) -> None:
+    city = _by_name(body)['city'].model_dump()
+    with pytest.raises(ValidationError, match='needs require_classes'):
+        MeaningEntry(**{**city, 'require_class_min_share': 0.05})
+    pets = _by_name(body)['pets'].model_dump()
+    assert MeaningEntry(**{**pets, 'require_class_min_share': 0.05}).require_class_min_share == 0.05
+
+
 def test_only_pets_has_a_guard_and_it_names_the_four_classes(body) -> None:
     guarded = [m for m in body.meanings if m.require_classes or m.forbid_classes]
     assert [m.name for m in guarded] == ['pets']
     assert guarded[0].require_classes == ['cat', 'dog', 'bird', 'horse']
+    assert guarded[0].require_class_min_share == 0.05  # a box of about a fifth of each side
     assert all(not m.data_guards and m.text_area_min is None for m in body.meanings)
 
 
@@ -175,9 +187,8 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
         assert city.source == 'phrase_floor'
         assert city.photo == phrase_floor(model)
         assert mountains.source == 'measured'
-        # snow was measured as applied for PE only: MobileCLIP judges it by the phrase floor until it is
-        assert snow.source == ('measured' if model == PE else 'phrase_floor')
-        assert document.n_not_measured(body, model) == (16 if model == PE else 26)
+        assert snow.source == 'measured'
+        assert document.n_not_measured(body, model) == (16 if model == PE else 24)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:

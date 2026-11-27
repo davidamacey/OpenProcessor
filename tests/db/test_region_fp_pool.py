@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos.region_fp_rows import CANDIDATE_PARAMS, CANDIDATE_WHERE
 from src.db.repos.vector_stream import box_stream_sql, client_side, stream_box_vectors
@@ -74,7 +75,7 @@ def test_the_candidate_statement_walks_the_vector_key_and_never_sorts_the_vector
         },
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
     table = search_world.box_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert f'Seq Scan on {table}' not in plan, plan

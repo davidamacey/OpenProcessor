@@ -30,7 +30,7 @@ def _task(**kw: Any) -> _ItemTask:
     kw.setdefault('region_status', 'pending_detection')
     return _ItemTask(
         crop_id=CROP,
-        image_path='/x.jpg',
+        storage_key='/x.jpg',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         class_name='car',
         **kw,

@@ -10,6 +10,7 @@ from curation.derived_fakes import IMAGE_ID, JPEG, FakeDerivedEngine
 from scripts.curation.worker import state as worker_state
 from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.region_text_stage import read_region_text
+from src.clients.photo_path import file_key
 from src.config import DetectionProfile
 from src.domain import derived_keys
 from src.services.curation.derived_files import DerivedBusyError
@@ -26,7 +27,7 @@ def _task(photo_front: Any) -> worker_state._ItemTask:
     return worker_state._ItemTask(
         crop_id='crop-1',
         image_id=IMAGE_ID,
-        image_path=photo_front.put('a.jpg', b'photo bytes'),
+        storage_key=file_key(photo_front.put('a.jpg', b'photo bytes')),
         item_bbox_norm=ITEM,
         region_status='pending',
         class_name='audi',

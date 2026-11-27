@@ -37,6 +37,7 @@ from src.config.storage import (
     PROJECT_STATE_ROOT,
     SOURCE_ROOT_NAME,
     require_storage_url,
+    store_is_bucket,
     store_local_dir,
 )
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
@@ -271,6 +272,29 @@ def key_path(key: str) -> Path:
     if name not in roots:
         raise UnservablePathError(f'{key!r} names no configured root {name!r}')
     return roots[name].joinpath(*relative)
+
+
+def in_bucket(key: str) -> bool:
+    """Whether ``key`` is an object of a bucket store, which has no file path: a ``store/...`` key while
+    ``OP_STORAGE_URL`` is ``s3://...``. A ``source/...`` file is always a folder's.
+
+    Raises:
+        ValueError: ``key`` is not a storage key.
+    """
+    return store_is_bucket() and parse_key(key).root == STORE_ROOT
+
+
+def kept_location(key: str) -> str:
+    """The name of the stored photo ``key`` where a path is wanted (a result, a log, a crop
+    request): its absolute path, or, for an object of a bucket store (which has no path), the key
+    itself. A reader of the bytes asks the front by the key, never by this name.
+
+    Raises :class:`UnservablePathError` for a value that is not a photo key or names no root."""
+    try:
+        bucket_object = in_bucket(key)
+    except ValueError as exc:
+        raise UnservablePathError(f'not a photo key: {key!r}: {exc}') from exc
+    return key if bucket_object else str(key_path(key))
 
 
 # ---------------------------------------------------------------- wire parsing

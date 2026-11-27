@@ -116,7 +116,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
     t = _ItemTask(
         project=current_project().record,
         crop_id='crop-1',
-        image_path='/dev/null/never-read',
+        storage_key='/dev/null/never-read',
         item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
         region_status='pending_detection',
         class_name='',

@@ -15,3 +15,8 @@ ADD --checksum=sha256:35f311f4015b82d8f375dbb93bbe6137c75618a69bb08bfcc019226c18
     /tmp/vchord.deb
 
 RUN dpkg-deb -x /tmp/vchord.deb / && rm /tmp/vchord.deb
+
+# The postgres image starts as root only to chown the data folder and drop to this user through
+# gosu; it supports running as postgres from the start (the docker-library/postgres "arbitrary
+# --user" mode), so the final stage never runs as root. The data volume is created owned by postgres.
+USER postgres

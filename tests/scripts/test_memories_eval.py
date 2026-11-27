@@ -551,13 +551,41 @@ def test_a_clean_library_passes_both_leak_rows() -> None:
     assert result['suspects'] == []
 
 
-def test_a_seeded_excluded_photo_in_a_memory_fails() -> None:
-    photos = _photos(600, 120, excluded=1)
-    truth = _truth(f0=('excluded', 'face'))
-    result, code = mem.score(Library(_clean(6), {}), photos, set(), truth)
+def test_the_leak_bars_are_the_owners_tolerance() -> None:
+    for bar in (mem.LEAK_EXCLUDED, mem.LEAK_UTILITY):
+        assert (bar.point, bar.bound, bar.side) == (0.005, 0.01, 'upper')
+
+
+def _seeded(
+    n: int, placed: int = 600
+) -> tuple[dict[str, list[str]], list[dict[str, Any]], pt.Truth]:
+    """``placed`` photos in memories, the first ``n`` of them photos of an excluded identity judged ``face``."""
+    memories = {f'm{i}': [f'f{i * 100 + j}' for j in range(100)] for i in range(placed // 100)}
+    for j in range(placed % 100):
+        memories['m0'].append(f'f{placed - placed % 100 + j}')
+    truth = _truth(**{f'f{i}': ('excluded', 'face') for i in range(n)})
+    return memories, _photos(placed, 120, excluded=n), truth
+
+
+@pytest.mark.parametrize(('k', 'placed'), [(1, 600), (4, 1176)])
+def test_a_handful_of_seeded_excluded_photos_in_memories_passes(k: int, placed: int) -> None:
+    memories, photos, truth = _seeded(k, placed)
+    result, code = mem.score(Library(memories, {}), photos, set(), truth)
+    assert code == 0
+    assert result['bars'][0]['verdict'] == 'pass'
+    assert result['bars'][0]['k'] == k
+    assert result['bars'][0]['judged'] == {'face': k, 'suspects': k}
+
+
+@pytest.mark.parametrize(('k', 'placed'), [(12, 600), (3, 600), (2, 600)])
+def test_a_large_amount_or_one_just_over_the_bound_fails(k: int, placed: int) -> None:
+    """12 in 600 is over both limits; 3 in 600 sits at the point limit, over the bound; 2 in 600 is
+    under the point limit and just over the bound (upper 95 % = 1.05 %)."""
+    memories, photos, truth = _seeded(k, placed)
+    result, code = mem.score(Library(memories, {}), photos, set(), truth)
     assert code == 1
-    assert result['bars'][0]['k'] == 1
-    assert result['bars'][0]['judged'] == {'face': 1, 'suspects': 1}
+    assert result['bars'][0]['verdict'] == 'fail'
+    assert result['bars'][0]['k'] == k
 
 
 @pytest.mark.parametrize('status', ['present_no_face', 'absent'])
@@ -587,10 +615,9 @@ def test_suspects_without_verified_truth_are_not_measured_and_exit_with_the_prec
 
 
 def test_a_missed_bar_is_a_fail_even_when_another_row_is_unverified() -> None:
-    memories = _clean(6)
+    memories, photos, truth = _seeded(12)
     memories['m0'][1] = 'u5'
-    truth = _truth(f0=('excluded', 'face'))
-    code = mem.score(Library(memories, {}), _photos(600, 120, excluded=1), set(), truth)[1]
+    code = mem.score(Library(memories, {}), photos, set(), truth)[1]
     assert code == ea.EXIT_BARS_MISSED
 
 
@@ -599,9 +626,14 @@ def test_a_face_of_an_excluded_person_or_a_covering_rule_fails() -> None:
     face = {'f3': {'faces': [{'person_id': 'p1'}], 'excluded_by': []}}
     assert mem.score(Library(_clean(6), face), photos, {'p1'})[1] == ea.EXIT_PRECONDITION
     truth = _truth(f3=('excluded', 'face'))
-    assert mem.score(Library(_clean(6), face), photos, {'p1'}, truth)[1] == 1
+    assert mem.score(Library(_clean(6), face), photos, {'p1'}, truth)[1] == 0  # one is a handful
+    many = {f'f{i}': {'faces': [{'person_id': 'p1'}], 'excluded_by': []} for i in range(12)}
+    many_truth = _truth(**{f'f{i}': ('excluded', 'face') for i in range(12)})
+    assert mem.score(Library(_clean(6), many), photos, {'p1'}, many_truth)[1] == 1
     rule = {'f3': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]}}
-    assert mem.score(Library(_clean(6), rule), photos, set(), truth)[1] == 1
+    assert mem.score(Library(_clean(6), rule), photos, set(), truth)[1] == 0
+    rules = {f'f{i}': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]} for i in range(12)}
+    assert mem.score(Library(_clean(6), rules), photos, set(), many_truth)[1] == 1
     no_face = _truth(f3=('excluded', 'absent'))
     assert mem.score(Library(_clean(6), rule), photos, set(), no_face)[1] == 0
 
@@ -611,18 +643,36 @@ def test_a_flagged_photo_outside_the_manifest_cannot_be_judged_and_counts_as_a_l
     memories = _clean(6)
     memories['m0'][0] = 'stranger'
     result, code = mem.score(Library(memories, rule), _photos(600, 120), set(), {})
-    assert code == 1
+    assert code == 0  # one is a handful, but it counted
     assert result['bars'][0]['k'] == 1
+    strangers = {f'x{i}': {'faces': [], 'excluded_by': [{'rule_id': 'r'}]} for i in range(12)}
+    memories = _clean(6)
+    for i in range(12):
+        memories['m0'][i] = f'x{i}'
+    result, code = mem.score(Library(memories, strangers), _photos(600, 120), set(), {})
+    assert code == 1
+    assert result['bars'][0]['k'] == 12
 
 
-def test_a_utility_photo_in_a_memory_fails_only_the_utility_row() -> None:
+def test_a_utility_photo_in_a_memory_is_a_handful_and_passes() -> None:
     memories = _clean(6)
     memories['m0'][0] = 'u5'
     truth = _truth(u5=('utility', True))
     result, code = mem.score(Library(memories, {}), _photos(600, 120), set(), truth)
+    assert code == 0
+    assert [r['verdict'] for r in result['bars']] == ['pass', 'pass']
+    assert result['bars'][1]['judged'] == {'true': 1, 'suspects': 1}
+
+
+def test_many_utility_photos_in_memories_fail_only_the_utility_row() -> None:
+    memories = _clean(6)
+    for i in range(12):
+        memories['m0'][i] = f'u{i}'
+    truth = _truth(**{f'u{i}': ('utility', True) for i in range(12)})
+    result, code = mem.score(Library(memories, {}), _photos(600, 120), set(), truth)
     assert code == 1
     assert [r['verdict'] for r in result['bars']] == ['pass', 'fail']
-    assert result['bars'][1]['judged'] == {'true': 1, 'suspects': 1}
+    assert result['bars'][1]['judged'] == {'true': 12, 'suspects': 12}
 
 
 def test_a_labelled_utility_photo_judged_an_ordinary_scene_is_no_leak_and_is_counted() -> None:
@@ -830,12 +880,16 @@ def test_a_photo_of_a_scored_identity_in_a_memory_is_a_suspect_the_run_cannot_sc
     ]
 
 
-def test_a_photo_of_a_scored_identity_in_a_memory_fails_even_when_its_face_has_no_person(
+def test_a_photo_of_a_scored_identity_in_a_memory_counts_as_a_leak_even_when_its_face_has_no_person(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     truth = _truth_file(tmp_path / 'truth.jsonl', 'face')
-    assert _run_crowd(tmp_path, 30, 'x3_3', '--placed-truth', str(truth)) == 1
-    assert 'judged suspects {"face": 1, "suspects": 1}' in capsys.readouterr().out
+    assert (
+        _run_crowd(tmp_path, 30, 'x3_3', '--placed-truth', str(truth)) == 0
+    )  # one in 507 is a handful
+    out = capsys.readouterr().out
+    assert 'pass (k 1, n 507' in out
+    assert 'judged suspects {"face": 1, "suspects": 1}' in out
 
 
 def test_the_same_photo_judged_without_the_face_passes(tmp_path: Path) -> None:

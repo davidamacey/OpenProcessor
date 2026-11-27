@@ -1,7 +1,7 @@
 """Memories and calendar albums: two claim kinds, a birth date, the surfacing log, photo views, album overrides.
 
 Revision ID: 0024_memories_calendar
-Revises: 0023_search_project_gin
+Revises: 0024_definer_reads
 
 Chapter 8, lane B8. Everything chapter 8 stores, in one revision so no later lane writes a migration.
 
@@ -60,7 +60,7 @@ from src.db.migrations.schema_0024 import changes, indexes, tables
 
 
 revision = '0024_memories_calendar'
-down_revision = '0023_search_project_gin'
+down_revision = '0024_definer_reads'
 branch_labels = None
 depends_on = None
 

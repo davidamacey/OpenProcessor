@@ -1,9 +1,9 @@
 """Plans of lane L-B3's stack reads (pending the wave run: needs PostgreSQL 18 and a library of 100,000
 photos whose current image run holds 10,000 pairs, beside two older runs of 50,000 groups each).
 
-Every statement is captured from the code that runs it, then explained as the owner role with the planner
-at its defaults: the plan must name the index of the statement (``a|b``: either) and hold no sequential
-scan of a large table (``photo_state``, ``photo_signals``, ``near_dup_members``, ``near_dup_groups``,
+Every statement is captured from the code that runs it, then explained as the application role under
+row-level security (``_app_plan``) with the planner at its defaults: the plan must name the index of the
+statement (``a|b``: either), have no JIT section and hold no sequential scan of a large table (``photo_state``, ``photo_signals``, ``near_dup_members``, ``near_dup_groups``,
 ``photos``). Covered: the collapse clause on a timeline page and its count, the quality filter, the stacks
 page and its count, the shown tops of a page, the ranking's work list, the facts of a stack's members, the
 stack of one lineage id, the picks of a stack and the ``stack_size`` of a page of tiles.
@@ -12,17 +12,22 @@ stack of one lineage id, the picks of a stack and the ``stack_size`` of a page o
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain, as_app
 from _plan_seed import analyse
 from _research_seed import make_profile
 from _storage_seed import analyser
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter import stacks
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_culling as culling, library_stacks as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -110,8 +115,12 @@ def _nodes(plan: dict[str, Any]):
         yield from _nodes(child)
 
 
-def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+def _check(
+    conn: Any, project: Any, name: str, index: str, statement: str, params: Any
+) -> list[str]:
+    plan = app_explain(
+        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
+    ).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     used = {n.get('Index Name') for n in nodes}
@@ -301,8 +310,64 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
     ]
     for name, statement, parameters in captured:
         if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
+            problems += _check(conn, project, name, expected[name], statement, parameters)
     assert not problems, '\n'.join(problems)
+
+
+def _psycopg(sql: str) -> str:
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
+
+
+async def test_a_collapsed_list_shows_each_stack_by_its_top_under_row_level_security(
+    library,
+) -> None:
+    """The collapse clause's answer as the application reads it, on five stacks of two (``a`` the
+    representative, ``b`` the stored automatic top) and one photo in no stack: the automatic top; the
+    representative while unranked; a person's pick; a stack whose top is trashed falls apart into the
+    members that are shown; and so does one whose pick is hidden. All changes are rolled back."""
+    conn, project, run = library
+    shown = 'trashed_at IS NULL AND NOT hidden AND NOT archived'
+    groups = conn.execute(
+        'SELECT g.id, g.lineage_id, g.representative_id, m.member_id FROM near_dup_groups g '
+        'JOIN near_dup_members m ON m.group_id = g.id AND NOT m.is_representative '
+        'WHERE g.run_id = %s AND g.auto_top_key = m.member_id AND NOT EXISTS (SELECT 1 '
+        f'FROM photo_state x WHERE x.photo_key IN (g.representative_id, m.member_id) AND NOT ({shown})) '
+        'ORDER BY g.id LIMIT 5',
+        (run,),
+    ).fetchall()
+    (_, _, a1, b1), (g2, _, a2, _), (_, l3, a3, b3), (_, _, a4, b4), (_, l5, a5, b5) = groups
+    (loose,) = conn.execute(
+        f'SELECT p.photo_key FROM photo_state p WHERE p.project_id = %s AND {shown} '
+        'AND NOT EXISTS (SELECT 1 FROM near_dup_members m WHERE m.run_id = %s '
+        'AND m.member_id = p.photo_key) LIMIT 1',
+        (project, run),
+    ).fetchone()
+    b = Binder()
+    clause = stacks.condition(
+        'collapse_stacks', 'is', True, LibraryScope(project_id=project, stack_run_id=run), b
+    )
+    keys = [a1, b1, a2, a3, b3, a4, b4, a5, b5, loose]
+    with conn.transaction(force_rollback=True):
+        conn.execute('UPDATE near_dup_groups SET auto_top_key = NULL WHERE id = %s', (g2,))
+        conn.execute('UPDATE photo_state SET stack_pick_group = %s WHERE photo_key = %s', (l3, a3))
+        conn.execute('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', (b4,))
+        conn.execute(
+            'UPDATE photo_state SET stack_pick_group = %s, hidden = true WHERE photo_key = %s',
+            (l5, a5),
+        )
+        with as_app(conn, project) as app:
+            listed = {
+                r[0]
+                for r in app.execute(
+                    _psycopg(
+                        'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :p '
+                        'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived '
+                        f'AND s.photo_key = ANY(:keys) AND {clause}'
+                    ),
+                    {**b.params, 'p': project, 'keys': keys},
+                )
+            }
+    assert listed == {b1, a2, a3, a4, b5, loose}
 
 
 async def test_a_stack_read_never_returns_another_projects_groups(library) -> None:

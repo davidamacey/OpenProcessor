@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import APP_ROLE, TEXT_OWNER, app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
 
@@ -64,8 +65,8 @@ def planner(pg: Any) -> Any:
         yield conn, project
 
 
-def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    rows = conn.execute('EXPLAIN ' + sql, params).fetchall()
+def _plan(conn: Any, sql: str, params: dict[str, Any], *, role: str = APP_ROLE) -> str:
+    rows = app_explain(conn, 'EXPLAIN ' + sql, params, role=role).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 
@@ -105,6 +106,7 @@ def test_the_trigram_candidates_use_x7(planner: Any) -> None:
         'SELECT t.item_key FROM txt.item_box_text AS t '
         'WHERE t.project_id = %(p)s AND %(k)s OPERATOR(public.<%%) t.folds LIMIT 10001',
         {'p': project, 'k': key},
+        role=TEXT_OWNER,  # the body of a ``txt`` definer function runs as the schema's owner
     )
     assert 'ix_item_box_text_trgm' in plan, plan
     assert 'Seq Scan' not in plan, plan

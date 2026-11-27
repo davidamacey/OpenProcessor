@@ -7,6 +7,7 @@ import uuid
 import _cluster_world as cw
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_project
 
 from src.db.repos import sum_compact
@@ -85,7 +86,8 @@ def test_one_clusters_pending_deltas_are_read_by_the_partial_index_at_size(pg_en
         conn.execute('ANALYZE sum_deltas')
         plan = '\n'.join(
             r[0]
-            for r in conn.execute(
+            for r in app_explain(
+                conn,
                 'EXPLAIN SELECT sum(n) FROM sum_deltas WHERE partition_id = %s AND cluster_uid = %s '
                 'AND kind = 7 AND partition_id IS NOT NULL',
                 (uuid.uuid4(), uuid.uuid4()),

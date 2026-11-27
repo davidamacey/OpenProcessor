@@ -17,8 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
-from src.config.storage import storage_root_paths
+from src.clients import photo_path
+from src.clients.storage.roots import RootNotConfiguredError
 from src.db.repos.photo_reads import crops_of_photos, photo_storage_keys
 from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import to_uuid
@@ -39,7 +39,9 @@ if TYPE_CHECKING:
 class StemResolution:
     kind: Literal['frame', 'item_crop']
     image_id: str
-    image_path: str
+    storage_key: str
+    """The stored original's key: the import reads the photo by it (a photo kept in a bucket store
+    has no local path)."""
     crop_id: str | None = None
     crop_bbox_norm: tuple[float, float, float, float] | None = None
     """``item_crop``: the item's own box in the source frame (the parent the
@@ -69,12 +71,13 @@ async def read_stems(
     return photos, crops
 
 
-def _path_of(storage_key: str) -> str | None:
-    """The file of a photo on this host, or None when no configured root holds it."""
+def _held(storage_key: str) -> bool:
+    """Whether a configured root or the store holds ``storage_key`` (``kept_location`` names it)."""
     try:
-        return str(build_rooted_store(storage_root_paths()).local_path_for(storage_key))
-    except (ValueError, RootNotConfiguredError):
-        return None
+        photo_path.kept_location(storage_key)
+    except (photo_path.UnservablePathError, RootNotConfiguredError):
+        return False
+    return True
 
 
 def _bbox(value: Any) -> tuple[float, float, float, float] | None:
@@ -98,14 +101,14 @@ async def resolve_stems(
     resolved: dict[str, StemResolution] = {}
     photos, crops = await read_stems(frame_stems, crop_stems)
     for stem, key in photos.items():
-        path = _path_of(key)
-        if path:
-            resolved[stem] = StemResolution('frame', stem, path)
+        if _held(key):
+            resolved[stem] = StemResolution('frame', stem, key)
     for stem, crop in crops.items():
-        path = _path_of(crop.storage_key)
         bbox = _bbox(crop.bbox)
-        if path and bbox:
-            resolved[stem] = StemResolution('item_crop', crop.image_id, path, stem, bbox)
+        if _held(crop.storage_key) and bbox:
+            resolved[stem] = StemResolution(
+                'item_crop', crop.image_id, crop.storage_key, stem, bbox
+            )
 
     if issues is not None:
         for entry in entries:

@@ -16,6 +16,7 @@ from typing import Any
 import _library_photos_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain, app_plan_with_bodies
 
 from src.db.repos import library_photo_reads as reads
 from src.domain.tallies import UNDATED_BUCKET
@@ -95,7 +96,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    plan = conn.execute('EXPLAIN ' + _psycopg(statement), params)
+    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(statement), params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
@@ -104,7 +105,12 @@ def test_each_read_uses_its_index_and_never_scans_its_large_table(
     planner, name: str, index: str | None, no_seq: tuple[str, ...]
 ) -> None:
     conn, params = planner
-    plan = explain(conn, getattr(reads, name), params)
+    statement = getattr(reads, name)
+    if 'public.op_' in str(statement):
+        # a definer function reads the index for the bound project: its body's plan is read too
+        plan = app_plan_with_bodies(conn, _psycopg(statement), params, project=params['project'])
+    else:
+        plan = explain(conn, statement, params)
     if index is not None:
         assert index in plan, f'{index} is not used:\n{plan}'
     for table in no_seq:

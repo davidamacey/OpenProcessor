@@ -379,10 +379,14 @@ _STORED = text(
     "WHERE es.project_id = :project AND es.kind = 'meaning'"
 )
 
-# B3: the facts the guards look at, each from the foreign-key index of its table by photo key
+# B3: the facts the guards look at, each from the foreign-key index of its table by photo key.
+# A box is [x1, y1, x2, y2] normalised (arrays count from 1); the share is the largest box of the class.
 _GUARD_CLASSES = text(
-    'SELECT DISTINCT photo_key, class_name FROM detections '
-    'WHERE project_id = :project AND photo_key = ANY(:keys) AND class_name = ANY(:names)'
+    'SELECT photo_key, class_name, '
+    'max(least(1.0, greatest(0.0, (bbox[3] - bbox[1]) * (bbox[4] - bbox[2])))) AS share '
+    'FROM detections '
+    'WHERE project_id = :project AND photo_key = ANY(:keys) AND class_name = ANY(:names) '
+    'GROUP BY photo_key, class_name'
 ).bindparams(bindparam('keys', type_=_KEYS), bindparam('names', type_=_STRINGS))
 _GUARD_MAKE = text(
     'SELECT photo_key, camera_make FROM photo_capture '
@@ -469,13 +473,13 @@ async def guard_facts(
     """B3: what the guards look at for each photo, one statement per fact asked for. A photo with no
     capture row has no camera make recorded, one with no text lines covers none of its area."""
     keys = sorted(set(photo_keys))
-    classes: dict[int, set[str]] = {}
+    classes: dict[int, dict[str, float]] = {}
     if needs.class_names and keys:
         found = await session.execute(
             _GUARD_CLASSES, {'project': project, 'keys': keys, 'names': needs.class_names}
         )
         for r in found:
-            classes.setdefault(int(r.photo_key), set()).add(r.class_name)
+            classes.setdefault(int(r.photo_key), {})[r.class_name] = float(r.share)
     makes: dict[int, str | None] = {}
     if needs.camera_make and keys:
         makes = {
@@ -500,6 +504,7 @@ async def guard_facts(
             not makes.get(k),
             min(areas.get(k, 0.0), 1.0),
             k in faced,
+            classes.get(k, {}),
         )
         for k in keys
     }

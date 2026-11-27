@@ -143,7 +143,7 @@ def _kept_photos(
             failed.append(_failure(item, 'fetch_error', answer.detail))
             continue
         files.append(PhotoFile(answer.key, landed.content))
-        paths.append(str(photo_path.key_path(answer.key)))
+        paths.append(photo_path.kept_location(answer.key))
         if item.named:
             identifiers.append(item.identifier)
         else:

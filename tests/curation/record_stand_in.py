@@ -295,7 +295,6 @@ class RecordStandIn:
                 'project_tx': tx,
                 'async_session_factory': lambda: lambda: session(),
                 'current_project_id': lambda: PROJECT,
-                '_photo_path': lambda _item: '/nonexistent/source.jpg',
             },
             bulk_writer: {
                 'item_keys_by_crop_id': keys,

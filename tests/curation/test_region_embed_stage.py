@@ -24,11 +24,11 @@ def _make_task(
     crop_id: str = 'crop-1',
     boxes: list[RegionBox] | None = None,
     crop_jpeg: bytes | None = None,
-    image_path: str = '/photos/a.jpg',
+    storage_key: str = 'source/photos/a.jpg',
 ) -> _ItemTask:
     t = _ItemTask(
         crop_id=crop_id,
-        image_path=image_path,
+        storage_key=storage_key,
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status='pending',
         class_name='',
@@ -68,7 +68,7 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
         return None if path.endswith('gone.jpg') else path
 
     monkeypatch.setattr(stage, 'call_frame_engine', fake)
-    monkeypatch.setattr(stage, 'photo_file_for_path', photo_file)
+    monkeypatch.setattr(stage, 'photo_file_for_key', photo_file)
     return fake
 
 
@@ -86,11 +86,11 @@ async def test_a_photo_is_one_engine_call_for_all_its_boxes_with_the_stored_rect
 ) -> None:
     first = _make_task(crop_id='c1', boxes=[_box('b1', x=0.1)])
     second = _make_task(crop_id='c2', boxes=[_box('b2', x=0.5)])
-    other = _make_task(crop_id='c3', boxes=[_box('b3')], image_path='/photos/b.jpg')
+    other = _make_task(crop_id='c3', boxes=[_box('b3')], storage_key='source/photos/b.jpg')
     await stage.embed_written_regions([first, second, other], object())
     by_photo = {photo: rows for photo, _plan, rows in engine.calls}
     assert len(engine.calls) == 2
-    assert by_photo['/photos/a.jpg'].tolist() == [
+    assert by_photo['source/photos/a.jpg'].tolist() == [
         [0.1, 0.1, 0.30000000000000004, 0.4],
         [0.5, 0.1, 0.7, 0.4],
     ]
@@ -123,7 +123,7 @@ async def test_a_task_with_no_boxes_or_no_loaded_crop_makes_no_call(engine: _Fak
 async def test_a_photo_the_front_cannot_read_leaves_its_boxes_without_a_vector(
     engine: _FakeEngine,
 ) -> None:
-    t = _make_task(boxes=[_box('b1')], image_path='/photos/gone.jpg')
+    t = _make_task(boxes=[_box('b1')], storage_key='source/photos/gone.jpg')
     await stage.embed_written_regions([t], object())
     assert t.box_vectors == {}
     assert engine.calls == []
@@ -133,9 +133,9 @@ async def test_a_photo_the_front_cannot_read_leaves_its_boxes_without_a_vector(
 async def test_one_failing_photo_leaves_only_its_own_boxes_without_a_vector(
     engine: _FakeEngine,
 ) -> None:
-    engine.fail_paths = ('/photos/bad.jpg',)
-    bad = _make_task(crop_id='c1', boxes=[_box('b1')], image_path='/photos/bad.jpg')
-    good = _make_task(crop_id='c2', boxes=[_box('b2')], image_path='/photos/good.jpg')
+    engine.fail_paths = ('source/photos/bad.jpg',)
+    bad = _make_task(crop_id='c1', boxes=[_box('b1')], storage_key='source/photos/bad.jpg')
+    good = _make_task(crop_id='c2', boxes=[_box('b2')], storage_key='source/photos/good.jpg')
     await stage.embed_written_regions([bad, good], object())
     assert bad.box_vectors == {}
     assert set(good.box_vectors) == {'b2'}

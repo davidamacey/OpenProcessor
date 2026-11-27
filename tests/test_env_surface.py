@@ -38,10 +38,10 @@ _DIRECT_ENV_RE = re.compile(
     r"\(\s*['\"](OP_[A-Z0-9_]+)['\"]"
 )
 
-# A variable named once in a module-level ``<NAME>_ENV = 'OP_...'`` constant and read through it
-# (``env_int(REFRESH_INTERVAL_ENV, ...)``).
+# A variable named once in a module-level ``<NAME>_ENV`` or ``<NAME>_VAR`` constant (``= 'OP_...'``) and
+# read through it (``env_int(REFRESH_INTERVAL_ENV, ...)``, ``env_bool(UPLOAD_DIRECT_VAR)``).
 _ENV_CONSTANT_RE = re.compile(
-    r"^[A-Z0-9_]*_ENV(?::\s*Final)?\s*=\s*['\"](OP_[A-Z0-9_]+)['\"]", re.M
+    r"^[A-Z0-9_]*_(?:ENV|VAR)(?::\s*Final)?\s*=\s*['\"](OP_[A-Z0-9_]+)['\"]", re.M
 )
 
 # First-party Python this repo ships. ``docker/`` holds the side-car container
@@ -148,6 +148,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_VALKEY_MEM_LIMIT',
     'OP_UID',
     'OP_GID',
+    # The one host folder for downloaded model files: docker-compose.yml's own ${OP_MODEL_CACHE_DIR:-./cache}
+    # bind mounts and the installer / scripts/lib/bind_dirs.sh (bash) read it, not Python code.
+    'OP_MODEL_CACHE_DIR',
     'OP_JOBS_CONCURRENCY',
     'OP_JOBS_MAX_MEMORY_PER_CHILD_KB',
     'OP_JOBS_MEM_LIMIT',

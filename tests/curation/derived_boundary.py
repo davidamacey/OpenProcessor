@@ -26,7 +26,7 @@ def patch_derived_boundary(monkeypatch: pytest.MonkeyPatch, jpeg: bytes) -> list
         return [f'store/projects/12/derived/crops/{"ab" * 16}/{i}.jpg' for i in range(len(cuts))]
 
     monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', item_crop)
-    monkeypatch.setattr(stage_a_mod, 'photo_file_for_path', AsyncMock(return_value=object()))
+    monkeypatch.setattr(stage_a_mod, 'photo_file_for_key', AsyncMock(return_value=object()))
     monkeypatch.setattr(region_cuts, 'crop_store_keys', keys)
     monkeypatch.setattr(region_cuts, 'derived_bytes', lambda _key: jpeg)
     monkeypatch.setattr(

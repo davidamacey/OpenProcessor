@@ -28,6 +28,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from src.clients.photo_path import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.job_kinds.library_render import RENDER_SOFT_LIMIT_S
 from src.config.storage import storage_root_paths, store_is_bucket
@@ -41,7 +42,7 @@ from src.domain.memory_timeline import Timeline, drop_shots
 from src.domain.storage_keys import make_key
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto, DerivedRenderError
 from src.services.jobs.bound import bound_job_project
-from src.services.library.job_scratch import STORE_ERRORS, in_bucket, scratch_folder
+from src.services.library.job_scratch import STORE_ERRORS, scratch_folder
 from src.services.library.memories.eligibility import EligibilityError, eligibility
 from src.services.library.render import assemble
 from src.services.library.render.crops import CropFetch, ShotWant, shot_box, shot_files

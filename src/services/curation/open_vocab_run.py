@@ -154,7 +154,7 @@ async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
         ValueError: the photo cannot be read.
         DerivedBusyError: the engine cannot write the cut now (a retry can succeed).
     """
-    path = str(photo_path.key_path(photo.storage_key))
+    path = photo_path.kept_location(photo.storage_key)
     file = await photo_file_for_key(photo.storage_key, dimensions=True)
     if file is None:
         raise ValueError(f'the stored image could not be read: {photo.storage_key!r}')
@@ -393,7 +393,7 @@ async def run_open_vocab_image(
     ctx = await reprocess_context(
         service,
         photo.image_id,
-        str(photo_path.key_path(photo.storage_key)),
+        photo_path.kept_location(photo.storage_key),
         frame.file,
         REPROCESS_SOURCE,
         width=frame.width,

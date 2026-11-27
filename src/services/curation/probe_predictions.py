@@ -68,6 +68,7 @@ import io
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
@@ -90,7 +91,6 @@ from src.utils.class_names import normalize_class_name
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Callable, Sequence
-    from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,7 +123,8 @@ class _Candidate:
     item_key: int
     crop_id: str
     image_id: str
-    image_path: Path
+    image_path: str
+    storage_key: str
     bbox: tuple[float, float, float, float]
     class_name: str | None
 
@@ -164,7 +165,8 @@ async def _predict_photo(
     The probe bypasses NMS so it sees a real per-class posterior (see the module docstring and
     ``_build_predictor``)."""
     size = int(getattr(predict_fn, 'input_size', 0))
-    photo = DerivedPhoto(group[0].image_id, str(group[0].image_path))
+    first = group[0]
+    photo = DerivedPhoto(first.image_id, first.image_path, storage_key=first.storage_key)
     try:
         keys = await crop_store_keys(photo, [CropCut(item.bbox, max_side=size) for item in group])
     except _UNREADABLE as exc:
@@ -178,7 +180,9 @@ def _candidate(row: score_reads.ProbeCandidate) -> _Candidate | None:
     path = _resolve_image(row.storage_key)
     if path is None:
         return None
-    return _Candidate(row.item_key, row.crop_id, row.image_id, path, row.bbox, row.class_name)
+    return _Candidate(
+        row.item_key, row.crop_id, row.image_id, path, row.storage_key, row.bbox, row.class_name
+    )
 
 
 def _by_photo(rows: Sequence[score_reads.ProbeCandidate]) -> dict[str, list[_Candidate]]:
@@ -362,14 +366,18 @@ def _entropy(probs: list[float]) -> float:
     return e
 
 
-def _resolve_image(storage_key: str) -> Path | None:
-    """The photo file of a storage key, as the image server resolves it; ``None`` (never raises)
-    for a key that names no configured root or no file."""
+def _resolve_image(storage_key: str) -> str | None:
+    """The name of the photo of a storage key (:func:`~src.clients.photo_path.kept_location`): its
+    file, or the key of an object of a bucket store, which the engine reads by the key and reports
+    missing when it is gone; ``None`` (never raises) for a key that names no configured root or no
+    file."""
     try:
-        path = photo_path.key_path(storage_key)
+        name = photo_path.kept_location(storage_key)
     except (photo_path.UnservablePathError, RootNotConfiguredError):
         return None
-    return path if path.is_file() else None
+    if photo_path.in_bucket(storage_key):
+        return name
+    return name if Path(name).is_file() else None
 
 
 __all__ = [

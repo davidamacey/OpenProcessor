@@ -5,7 +5,9 @@
     reads.py findable --api URL --project SLUG --label ROW --probe-list FILE --out-dir DIR [--count 20]
 
 ``routes`` times, over HTTP, the budgeted reads of a library: the timeline's month counts
-(``{L}/library/timeline/buckets``) and one month of tiles (``.../timeline/photos``, 200 tiles), a text
+(``{L}/library/timeline/buckets``) and the first 200 tiles of the library's largest bucket
+(``.../timeline/photos``: the busiest month, or the "No date" list when that is larger; one rule on
+every install, so two installs time the same kind of list, and the record names it), a text
 search with three filters, page 100 (``.../search``), the map cells with a library filter
 (``{P}/map/cells``), the people list, and the events list. Each runs ``--runs`` times in each of
 ``--repetitions`` repetitions (three by default) after one warm-up call. The verdict of a row is the
@@ -160,31 +162,35 @@ def bar_for(name: str, column: str) -> float | None:
 
 
 def discover(api: Any, prefix: str) -> dict[str, Any]:
-    """The values the rows need, read from the library itself: its busiest month and its date range."""
+    """The values the rows need, read from the library itself: its largest bucket and its date range."""
     buckets = api.get(f'{prefix}/library/timeline/buckets?granularity=month')
-    months = [b for b in buckets['buckets'] if b['count'] > 0]
-    if not months:
-        raise ReadsError('the library has no dated photo: nothing to time')
-    busiest = max(months, key=lambda b: b['count'])
+    listed = [b for b in buckets['buckets'] if b['count'] > 0]
+    if not listed:
+        raise ReadsError('the library has no photo: nothing to time')
+    dated = [b for b in listed if b['first_taken_local'] is not None]
+    # the largest bucket, the "No date" list included: picking a month whenever one exists timed a
+    # month of 63 photos on one install against a list of 2,000 on an undated one
+    busiest = max(listed, key=lambda b: b['count'])
     return {
-        'rows': int(buckets['total']) + int(buckets['undated_count']),
+        # ``total`` sums every bucket, the undated list's included
+        'rows': int(buckets['total']),
         'month': busiest['key'],
-        'taken_from': min(b['first_taken_local'] for b in months),
-        'taken_to': max(b['last_taken_local'] for b in months),
+        'month_count': int(busiest['count']),
+        'taken_from': min(b['first_taken_local'] for b in dated) if dated else None,
+        'taken_to': max(b['last_taken_local'] for b in dated) if dated else None,
     }
 
 
 def row_paths(ctx: Mapping[str, Any], search_text: str, zoom: int) -> dict[str, str]:
     """The route and query of each row, as the frontend sends them."""
-    search = urlencode(
-        {
-            'q': search_text,
-            'limit': SEARCH_PAGE,
-            'taken_from': ctx['taken_from'],
-            'taken_to': ctx['taken_to'],
-            'has_location': 'true',
-        }
-    )
+    query = {
+        'q': search_text,
+        'limit': SEARCH_PAGE,
+        'taken_from': ctx['taken_from'],
+        'taken_to': ctx['taken_to'],
+        'has_location': 'true',
+    }
+    search = urlencode({k: v for k, v in query.items() if v is not None})
     return {
         'timeline_buckets': '/library/timeline/buckets?granularity=month',
         'timeline_photos': '/library/timeline/photos?'
@@ -222,6 +228,7 @@ def run_routes(args: argparse.Namespace) -> int:
         'kind': 'routes',
         'column': args.column,
         'library_rows': ctx['rows'],
+        'timeline_bucket': {'key': ctx['month'], 'photos': ctx['month_count']},
         'runs': args.runs,
         'rows': rows,
     }

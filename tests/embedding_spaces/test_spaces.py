@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 
 import pytest
+from fixtures.job_rows import deployment_session
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -14,6 +15,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.flip import promote
+from src.services.training.builtin_engines import seed_builtin_engines
 from tests.embedding_spaces._seed import make_project, shipped_engines
 
 
@@ -208,6 +210,24 @@ async def test_a_model_without_a_ready_engine_cannot_back_a_space(pg_env, catalo
                 ready_engines={},
             )
     assert err.value.code == 'embedding_model_unavailable'
+
+
+async def test_register_sees_the_seeded_engines_from_inside_a_project(pg, pg_env, catalog) -> None:
+    """The engine inventory is deployment-wide: the builtin rows have no project, so a read inside
+    the project's own transaction finds none and called every installed engine "not installed"."""
+    with deployment_session(pg.engine('app')) as session:
+        seed_builtin_engines(session)
+    project, _ = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        row = await spaces.register_space(
+            session,
+            project,
+            model_key='mobileclip2_s2',
+            version=2,
+            target=Target.ITEM,
+            created_by='test',
+        )
+    assert row.space_key == 'mobileclip2_s2_v2'
 
 
 async def test_the_primary_cannot_be_retired_and_an_optional_one_can(pg_env, catalog) -> None:

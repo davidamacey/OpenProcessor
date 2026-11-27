@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _vector_world import World, _bare, _no_scan_of, _plan_run, _Session, new_project
 from sqlalchemy import text
 
@@ -296,7 +297,8 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         delete = '\n'.join(
             r[0]
-            for r in conn.execute(
+            for r in app_explain(
+                conn,
                 'EXPLAIN '
                 + vectors.delete_by_keys_sql(table).replace('CAST(:keys AS bigint[])', '%s'),
                 ([3, 4, 5],),
@@ -307,7 +309,8 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         gaps = '\n'.join(
             r[0]
-            for r in conn.execute(
+            for r in app_explain(
+                conn,
                 'EXPLAIN '
                 + vectors.delete_gaps_sql()
                 .replace(':space', '%s')

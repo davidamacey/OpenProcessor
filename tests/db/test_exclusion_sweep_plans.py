@@ -19,6 +19,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos import exclusion_review as review, exclusion_sweep as sweep
 
@@ -146,7 +147,7 @@ def test_each_sweep_statement_uses_its_index_and_never_scans_a_probed_table(
     conn, base = planner
     sql = _insert_statement() if statement == 'EXPLAIN-INSERT' else statement
     params = {**base, **extra}
-    plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, params).fetchall())
+    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in _PROBED:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'

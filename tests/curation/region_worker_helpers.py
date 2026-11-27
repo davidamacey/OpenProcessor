@@ -53,7 +53,7 @@ def _make_task(
     return worker_state._ItemTask(
         project=current_project().record,
         crop_id=crop_id,
-        image_path='/dev/null/never-read',
+        storage_key='/dev/null/never-read',
         item_bbox_norm=item_bbox,
         region_status=status,
         class_name=class_name,

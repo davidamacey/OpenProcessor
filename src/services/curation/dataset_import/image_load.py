@@ -14,8 +14,9 @@ import asyncio
 import shutil
 from typing import TYPE_CHECKING
 
+from src.clients import photo_path
 from src.services.curation.dataset_import.paths import resolve_ref
-from src.services.curation.engine_detect import photo_file_for_path
+from src.services.curation.engine_detect import photo_file_for_key, photo_file_for_path
 from src.services.curation.image_serving import is_servable_image_path
 
 
@@ -56,10 +57,17 @@ def _copy_into_place(source: Path, dest: Path) -> None:
     tmp.replace(dest)
 
 
-async def load_photo(ctx: ImportContext, entry: ScanEntry) -> tuple[PhotoFile, Path]:
-    """``(photo, stored_path)``: the Rust front's description of the stored file (its key and
-    hashes); copies an export-root image into the upload root the first time. No byte of the
-    picture is read here. Raises :class:`ImageLoadError`."""
+async def load_photo(ctx: ImportContext, entry: ScanEntry) -> tuple[PhotoFile, str]:
+    """``(photo, name)``: the Rust front's description of the stored file (its key and hashes) and
+    the name the images doc carries (its path, or the key of a bucket object); copies an
+    export-root image into the upload root the first time. An entry resolved to a stored original
+    (``stored_key``) is read by that key. No byte of the picture is read here. Raises
+    :class:`ImageLoadError`."""
+    if entry.stored_key is not None:
+        stored = await photo_file_for_key(entry.stored_key)
+        if stored is None:
+            raise ImageLoadError('image_unreadable', f'{entry.rel_path}: the stored photo is gone')
+        return stored, photo_path.kept_location(entry.stored_key)
     source = entry.abs_image_path.resolve()
     dest = stored_path(ctx, entry)
     try:
@@ -72,7 +80,7 @@ async def load_photo(ctx: ImportContext, entry: ScanEntry) -> tuple[PhotoFile, P
     photo = await photo_file_for_path(str(dest))
     if photo is None:
         raise ImageLoadError('image_unreadable', f'{entry.rel_path}: the file cannot be read')
-    return photo, dest
+    return photo, str(dest)
 
 
 __all__ = ['MAX_IMAGE_BYTES', 'ImageLoadError', 'load_photo', 'stored_path']

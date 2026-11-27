@@ -8,6 +8,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos import events as repo
 from src.db.session import async_session_factory, project_tx
@@ -179,7 +180,7 @@ def test_both_cursor_queries_use_their_index(stream_world, stream: str, index: s
     else:
         sql, params = repo._page_sql(None), {}
     literal = sql.replace(':xid', "'0'").replace(':id', '0').replace(':limit', '500')
-    plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + literal, params))
+    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + literal, params))
     assert f'Index Scan using {index}' in plan, plan
     assert 'Seq Scan' not in plan, plan
     assert 'Sort' not in plan, plan

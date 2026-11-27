@@ -79,7 +79,8 @@ class DerivedSourceChangedError(DerivedRenderError):
 
 @dataclass(frozen=True)
 class DerivedPhoto:
-    """A stored photo: its wire id and its absolute path.
+    """A stored photo: its wire id and its name, the absolute path, or the key where no path is at
+    hand (an object of a bucket store has none; the region worker names a photo by its key).
 
     A photo read from ``photos`` also carries its ``storage_key`` and, when the row has them, its
     ``content`` (size, imohash, sha256), so a render needs no fingerprint from the front."""

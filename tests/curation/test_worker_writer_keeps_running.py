@@ -102,9 +102,9 @@ async def test_a_photo_the_decoder_cannot_read_never_stops_the_writer(
         return path
 
     monkeypatch.setattr(stage, 'call_frame_engine', engine)
-    monkeypatch.setattr(stage, 'photo_file_for_path', photo_file)
+    monkeypatch.setattr(stage, 'photo_file_for_key', photo_file)
     first, second = _make_task(crop_id='c1', boxes=[_box('b1')]), _make_task(crop_id='c2')
-    first.image_path, second.image_path = bad, good
+    first.storage_key, second.storage_key = bad, good
     second.pending_boxes = [_box('b2')]
     ctx = _ctx(_FakeEngine())
 

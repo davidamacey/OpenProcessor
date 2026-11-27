@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-BASE_HEAD = '0023_search_project_gin'
+BASE_HEAD = '0024_definer_reads'
 
 
 @pytest.fixture(scope='module')

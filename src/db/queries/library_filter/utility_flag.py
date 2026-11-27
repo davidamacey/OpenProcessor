@@ -1,5 +1,6 @@
 """The SQL form of the metadata utility rule, for the one statement that sets ``photo_state.utility_by_metadata``
-for every stored photo at once (the migration that added the column).
+for every stored photo at once (revision 0020a, which holds that statement: only the state writer writes a counted
+table outside the migrations).
 
 The rules and their patterns are ``src/domain/utility_metadata.py``; the writer of the column
 (:func:`src.db.repos.photo_state.store_photo_states`) calls the Python function of that module, this module
@@ -28,10 +29,4 @@ def metadata_utility_test(photo: str = 'p', capture: str = 'c') -> str:
     )
 
 
-UTILITY_BACKFILL_SQL = (
-    'UPDATE photo_state s SET utility_by_metadata = true '  # nosec B608  the patterns are constants
-    'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
-    f'WHERE s.photo_key = p.photo_key AND {metadata_utility_test("p", "c")}'
-)
-
-__all__ = ['UTILITY_BACKFILL_SQL', 'metadata_utility_test']
+__all__ = ['metadata_utility_test']

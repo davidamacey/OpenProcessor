@@ -21,6 +21,7 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
 from sqlalchemy.dialects import postgresql
 
@@ -93,12 +94,14 @@ def planned(pg):
 def explain(conn: Any, statement: Any, *, analyze: bool = False) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
     head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
-    return '\n'.join(r[0] for r in conn.execute(head + str(compiled), compiled.params).fetchall())
+    return '\n'.join(
+        r[0] for r in app_explain(conn, head + str(compiled), compiled.params).fetchall()
+    )
 
 
 def explain_sql(conn: Any, sql: str, params: dict[str, Any], *, analyze: bool = False) -> str:
     head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
-    return '\n'.join(r[0] for r in conn.execute(head + sql, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, head + sql, params).fetchall())
 
 
 def rows_read(plan: str) -> int:

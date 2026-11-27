@@ -402,9 +402,20 @@ def project_jobs(api: Any, prefix: str) -> list[dict[str, Any]]:
     return job_rows(found)
 
 
+DATABASE_FOLDER: Final = 'postgres'
+"""The install's database folder: readable by the PostgreSQL user only (the server refuses a data
+folder others can read, https://www.postgresql.org/docs/18/creating-cluster.html), and measured
+inside its container by ``database_bytes``, so the folder size leaves it out."""
+
+
 def data_dir_bytes(path: Path) -> int:
     out = subprocess.run(  # nosec B603 B607  fixed argv, no shell
-        ['du', '-sb', str(path)], capture_output=True, text=True, timeout=DU_TIMEOUT_S, check=True
+        ['du', '-sb', f'--exclude=./{DATABASE_FOLDER}', '.'],
+        capture_output=True,
+        text=True,
+        timeout=DU_TIMEOUT_S,
+        check=True,
+        cwd=path,
     ).stdout
     return int(out.split()[0])
 

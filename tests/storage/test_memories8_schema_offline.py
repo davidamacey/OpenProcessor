@@ -32,7 +32,7 @@ from src.services.erasure import catalogue
 
 MODULE = 'src.db.migrations.versions.0024_memories_calendar'
 VERSIONS = Path('src/db/migrations/versions')
-BASE_HEAD = '0023_search_project_gin'
+BASE_HEAD = '0024_definer_reads'
 
 
 def _render(module_name: str, name: str) -> str:

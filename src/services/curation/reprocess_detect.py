@@ -19,7 +19,7 @@ from src.core.logging import get_logger
 from src.services.curation.engine_detect import (
     detect_file,
     frame_for_items,
-    photo_file_for_path,
+    photo_file_for_key,
     reprocess_context,
 )
 from src.services.curation.ingest_index import index_items
@@ -39,8 +39,8 @@ async def redetect_image(service: CurationIngestService, photo: StoredPhoto) -> 
     """Re-detect one stored photo. Returns ``{'refreshed', 'created', 'removed'}`` (the photo's items
     the run found again, made new, and the ones left with no detection or claim); raises on a photo
     the engine cannot read."""
-    path = str(photo_path.key_path(photo.storage_key))
-    file = await photo_file_for_path(path)
+    path = photo_path.kept_location(photo.storage_key)
+    file = await photo_file_for_key(photo.storage_key)
     if file is None:
         raise ValueError(f'the stored photo is not readable: {photo.storage_key!r}')
     detection = await detect_file(service, file)

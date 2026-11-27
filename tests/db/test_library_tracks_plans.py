@@ -16,6 +16,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain, app_plan_with_bodies
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -65,8 +66,19 @@ def _nodes(plan: dict[str, Any]):
         yield from _nodes(child)
 
 
+def _check_with_bodies(
+    conn: Any, name: str, index: str, statement: str, params: Any, project: Any
+) -> list[str]:
+    """``_check`` of a statement that calls a definer function: its body reads the index for the bound
+    project (``schema_0024/definer_reads.py``), so the body's plan is read with the statement's."""
+    plan = app_plan_with_bodies(conn, statement, params, project=project)
+    problems = [] if index in plan else [f'{name}: the plan does not use {index}']
+    problems += [f'{name}: sequential scan of {t}' for t in LARGE if f'Seq Scan on {t} ' in plan]
+    return problems
+
+
 def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     problems = []
@@ -190,7 +202,11 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
     seen = {name for name, _, _ in captured}
     problems += [f'{name}: no statement was captured' for name in expected if name not in seen]
     for name, statement, parameters in captured:
-        if name in expected:
+        if name in expected and 'public.op_' in statement:
+            problems += _check_with_bodies(
+                conn, name, expected[name], statement, parameters, project
+            )
+        elif name in expected:
             problems += _check(conn, name, expected[name], statement, parameters)
     assert problems == []
 
@@ -222,7 +238,9 @@ async def test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_bi
     problems = _check(
         conn, 'tracks of the library map', 'ix_media_tracks_start', statement, {'project': project}
     )
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[
+        0
+    ]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     used = {n.get('Index Name') for n in _nodes(plan[0]['Plan'])}
     # the unique (project_id, track_id) index also leads with the project: either reaches its rows

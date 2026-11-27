@@ -115,11 +115,15 @@ class WrittenVectors:
 
 def servable_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Declare ``tmp_path`` the only configured source root (the guard every
-    stored ``image_path`` must pass before a reprocess reads it)."""
+    stored ``image_path`` must pass before a reprocess reads it), also the root the photo keys
+    (``file_key``, ``key_path``) are made against."""
+    from src.config import curation_accessors
     from src.services.curation import image_serving
 
     root = tmp_path.resolve()
     monkeypatch.setattr(image_serving, '_configured_roots', lambda *_args, **_kwargs: (root,))
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
     return root
 
 
@@ -212,13 +216,16 @@ async def fake_embed_on_gpu(
     return StoredBoxVectors(frame=whole, boxes=rows)
 
 
-async def fake_photo_file_for_path(path: str) -> Any:
-    """A file the test wrote under the servable root; ``None`` for any other path."""
-    from pathlib import Path
+async def fake_photo_file_for_key(key: str) -> Any:
+    """A file the test wrote under a configured root; ``None`` for a key no root serves or a
+    file that is gone."""
+    from src.clients import photo_path
 
-    from src.services.curation.image_serving import is_servable_image_path
-
-    return object() if is_servable_image_path(path) and Path(path).is_file() else None
+    try:
+        path = photo_path.key_path(key)
+    except photo_path.UnservablePathError:
+        return None
+    return object() if path.is_file() else None
 
 
 class _Entry:

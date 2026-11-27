@@ -17,6 +17,7 @@ from typing import Any
 import _library_video_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -47,7 +48,7 @@ def _nodes(plan: dict[str, Any]):
 
 
 def _plan(conn: Any, statement: str, params: Any, options: str = 'FORMAT JSON') -> dict[str, Any]:
-    plan = conn.execute(f'EXPLAIN ({options}) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, f'EXPLAIN ({options}) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     return plan[0]
 

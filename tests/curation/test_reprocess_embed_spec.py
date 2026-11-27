@@ -60,7 +60,6 @@ class Reads:
         monkeypatch.setattr(svc, 'items_with_boxes', self.items_with_boxes)
         monkeypatch.setattr(svc, 'keys_with_vector', self.keys_with_vector)
         monkeypatch.setattr(svc, 'box_ids_with_current_vector', self.current_boxes)
-        monkeypatch.setattr(svc.photo_path, 'key_path', lambda key: f'/lib/{key}')
 
     async def table(self, _s: Any, target: Any) -> str:
         return f'vectors_{target.value}'
@@ -91,8 +90,23 @@ async def test_every_item_of_the_photos_is_a_target_read_by_the_photos_key_path(
         ('a' * 32, [f'{1:032x}', f'{2:032x}']),
         ('b' * 32, [f'{3:032x}']),
     ]
-    assert targets[0].image_path == '/lib/source/a.jpg'
+    # the key, never a local path: a photo kept in a bucket store has none
+    assert targets[0].storage_key == 'source/a.jpg'
     assert targets[0].items[0][1]['bbox_norm'] == list(BOX)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_kept_in_a_bucket_store_is_a_target_by_its_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bucket object has no local path: the target carries the key the engine reads it by."""
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    kept = StoredPhoto(1, 'a' * 32, f'store/projects/3/originals/ab/{"ab" * 32}')
+    Reads(monkeypatch, [_item(1, 1)])
+
+    [target] = await embed_targets([kept], _spec())
+
+    assert target.storage_key == kept.storage_key
 
 
 @pytest.mark.asyncio

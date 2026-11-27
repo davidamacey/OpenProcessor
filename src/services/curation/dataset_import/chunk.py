@@ -13,7 +13,6 @@ that re-run.
 from __future__ import annotations
 
 import dataclasses
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.core.logging import get_logger
@@ -60,7 +59,7 @@ def _resolve_stem(ctx: ImportContext, entry: ScanEntry) -> ScanEntry:
     if res is None:
         return entry
     boxes = project_item_crop_boxes(entry.boxes, res) if res.kind == 'item_crop' else entry.boxes
-    return dataclasses.replace(entry, abs_image_path=Path(res.image_path), boxes=list(boxes))
+    return dataclasses.replace(entry, stored_key=res.storage_key, boxes=list(boxes))
 
 
 @dataclasses.dataclass
@@ -89,14 +88,14 @@ async def _ingest_entry_image(
     size that disagrees with the engine's rejects the entry. ``stored`` is the image already known
     to hold this content, when the caller has it."""
     try:
-        file, path = await load_photo(ctx, entry)
+        file, name = await load_photo(ctx, entry)
     except ImageLoadError as exc:
         return _Rejected('failed', exc.kind, str(exc))
 
     service = ctx.service
     identity = await service.identify(
         file.content,
-        str(path),
+        name,
         None,
         adopt_existing=True,
         known_existing=stored or _seen_copy(ctx, file.content),
@@ -118,7 +117,7 @@ async def _ingest_entry_image(
         return _Rejected('skipped', 'image_size_mismatch')
     capture = None
     if identity.resolved.existing is None:
-        job = PhotoJob(file, str(path), ctx.options.source_tag)
+        job = PhotoJob(file, name, ctx.options.source_tag)
         got = await read_capture(job, new_photo=True)
         if isinstance(got, IngestResult):
             return _Rejected('failed', got.error_kind or 'image_unreadable', got.error or '')
@@ -126,7 +125,7 @@ async def _ingest_entry_image(
     img = service.context_for(
         identity,
         file.content,
-        str(path),
+        name,
         ctx.options.source_tag,
         width=width,
         height=height,

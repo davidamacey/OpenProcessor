@@ -30,7 +30,7 @@ def _candidate(detector: str = 'det') -> Any:
 def _task(crop_id: str, *, project: str = 'alpha', jpeg: bytes | None = b'jpeg') -> _ItemTask:
     return _ItemTask(
         crop_id=crop_id,
-        image_path=f'/{crop_id}.jpg',
+        storage_key=f'/{crop_id}.jpg',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status='pending_detection',
         class_name='',

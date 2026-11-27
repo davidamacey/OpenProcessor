@@ -1409,7 +1409,10 @@ Where a thing is named like a word of the title research (mountains, hiking, cam
 concert, wedding, birthday) it carries that research's measured threshold for each image model that
 has one. Snow, sunset, forest, water and pets carry a PE threshold measured on the thing's whole
 phrase set as the product applies it (`scripts/bench/library_eval_meaning_threshold.py`, public COCO
-caption truth, held-out half; snow 0.14, pets 0.185). Sunset, forest and water are set to 0.20: the
+truth, held-out half). Snow and pets also carry a MobileCLIP2-S2 threshold (`/embed` vectors of a MobileCLIP
+install over the same photos). Snow is true when a caption names snow (a ski or snowboard word is no proof), pets
+when a cat or dog fills at least 2 % of the frame (a COCO box). Snow's threshold is the lowest cosine whose hits keep a precision of 0.95 on both halves, five points over the 0.90 bar because a visual judge found the caption truth about four points kinder than the eye: 0.175 on PE and 0.22 on MobileCLIP. On the held-out half the PE snow threshold holds precision 61 of 64 (0.95, Wilson 0.87-0.98) and 0.66 of the snow photos (0.14 held 0.88 and 0.88).
+A pet far from the camera or hidden in a dark room scores like a close one, so no cosine keeps it out; pets carry a guard instead: a detected cat, dog, bird or horse whose box covers at least `require_class_min_share` (0.05) of the frame, and two close-up phrases besides the first three. With the guard the threshold falls to the encoder's phrase floor (PE 0.121, MobileCLIP 0.1452), which the rule's 0.95 target reached below the floor, and the guard decides: the box share was chosen on the COCO ground-truth boxes (the detector's own boxes were not read), the fraction with the best PE Wilson lower bound at a recall of 0.9. On the held-out half PE holds precision 112 of 114 (0.98, Wilson 0.94-0.99) and 0.91 of the pets (before: 70 of 76 and 0.48 on the old truth); MobileCLIP 112 of 116 (0.97, 0.92-0.99), 0.91 (before, on the phrase floor, 0.47). Sunset, forest and water are set to 0.20: the
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
 did not accept the caption truth, so they match few photos until a larger labelled set measures
 them. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
@@ -1421,7 +1424,7 @@ out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); 
 186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
 2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
 label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
-screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse). The set is copied into the
+screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame). The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
 with it; after that the library edits its own copy.
 

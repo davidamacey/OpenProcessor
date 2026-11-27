@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
@@ -270,6 +271,10 @@ def planner(pg):
                 'events': events,
                 'los': [start + dt.timedelta(days=i) for i in range(ASK)],
                 'his': [start + dt.timedelta(days=i, hours=8) for i in range(ASK)],
+                **repo.entry_bounds(
+                    [(start + dt.timedelta(days=i), start + dt.timedelta(days=i, hours=8))
+                     for i in range(ASK)]
+                ),
                 'skipped': ['focusTime', 'outOfOffice', 'workingLocation'],
                 'span': repo.MAX_EVENT_DAYS,
                 'slack': repo.SLACK_HOURS,
@@ -288,7 +293,7 @@ def planner(pg):
 
 
 def _explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(

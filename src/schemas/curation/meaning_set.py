@@ -82,6 +82,13 @@ class MeaningEntry(_Strict):
         max_length=20,
         description='Detector class names (by name): a photo needs at least one of them.',
     )
+    require_class_min_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description='With `require_classes`: the class must be detected in a box covering at least this '
+        'share of the photo (0 to 1).',
+    )
     forbid_classes: list[str] = Field(
         default_factory=list,
         max_length=20,
@@ -125,6 +132,9 @@ class MeaningEntry(_Strict):
     def _consistent(self) -> MeaningEntry:
         _needs_english(self.labels, f'the labels of {self.name!r}')
         _keep_out_fits(self)
+        if self.require_class_min_share is not None and not self.require_classes:
+            msg = 'require_class_min_share needs require_classes'
+            raise ValueError(msg)
         if ('text_area_min' in self.data_guards) != (self.text_area_min is not None):
             msg = 'the guard text_area_min and the number text_area_min go together'
             raise ValueError(msg)

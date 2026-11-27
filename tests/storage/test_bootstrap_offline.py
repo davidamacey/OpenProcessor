@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from psycopg import Connection
 
 
+# Every extension the bootstrap installs; a fake server that offers fewer is refused.
+_SERVER_EXTENSIONS = ('pg_trgm', 'btree_gin', 'vector', 'pg_stat_statements', 'unaccent')
+
+
 class RecordingConnection:
     """Stands for a psycopg connection: keeps every statement, answers the two catalog lookups."""
 
@@ -117,7 +121,7 @@ def test_a_rerun_alters_an_existing_vector_role(settings) -> None:
 
 
 def test_the_vector_role_is_never_granted_to_another_role(settings) -> None:
-    conn = RecordingConnection(available={'pg_trgm', 'btree_gin', 'vector'})
+    conn = RecordingConnection(available=set(_SERVER_EXTENSIONS))
     roles.ensure_roles(conn.connection, settings)
     roles.prepare_database(conn.connection, settings)
     roles.apply_grants(conn.connection, settings)
@@ -127,7 +131,7 @@ def test_the_vector_role_is_never_granted_to_another_role(settings) -> None:
 
 
 def test_the_database_step_makes_what_the_owner_may_not_create(settings) -> None:
-    conn = RecordingConnection(available={'vector', 'pg_trgm', 'btree_gin'})
+    conn = RecordingConnection(available=set(_SERVER_EXTENSIONS))
     roles.prepare_database(conn.connection, settings)
     sql = _joined(conn)
     # CREATE SCHEMA needs CREATE on the database, and CREATE EXTENSION does too even for a trusted one
@@ -139,9 +143,9 @@ def test_the_database_step_makes_what_the_owner_may_not_create(settings) -> None
     assert 'GRANT CONNECT ON DATABASE "openprocessor" TO "op_vector"' in sql
 
 
-@pytest.mark.parametrize('missing', ['pg_trgm', 'btree_gin', 'vector'])
+@pytest.mark.parametrize('missing', _SERVER_EXTENSIONS)
 def test_a_server_without_either_extension_is_refused_naming_it(settings, missing: str) -> None:
-    conn = RecordingConnection(available={'pg_trgm', 'btree_gin', 'vector'} - {missing})
+    conn = RecordingConnection(available=set(_SERVER_EXTENSIONS) - {missing})
     with pytest.raises(roles.BootstrapError, match=missing):
         roles.prepare_database(conn.connection, settings)
     assert 'CREATE SCHEMA IF NOT EXISTS "vec" AUTHORIZATION "op_owner"' not in _joined(conn)

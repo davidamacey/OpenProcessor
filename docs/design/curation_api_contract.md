@@ -1595,7 +1595,7 @@ embedding space create, build and retire; `POST /near_duplicates/runs`; `POST /s
 |---|---|---|
 | GET | `/curation/embedding/models` | the encoder versions the deployment can serve |
 | GET | `/embedding/spaces` | the project's spaces (`target` filter): `space_key`, target, dimension, role (`primary`, `optional`, `candidate`), status, the model version, `vector_field` |
-| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown` |
+| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown`, `503 embedding_model_loading` (Triton is still loading the model; `Retry-After`) |
 | POST | `/embedding/spaces/{space_key}/build` | fill the space (`202`, a reindex run) |
 | POST | `/embedding/spaces/{space_key}/promote` | make it the primary of its target (one fenced transaction; the old primary becomes optional; starts a cluster run and a near-duplicate score on the new primary). `409 embedding_space_not_ready`, `409 embedding_evaluation_missing` |
 | POST | `/embedding/spaces/{space_key}/retire` | `202`; removes the space and its field |
@@ -2865,7 +2865,7 @@ refused by its writers, and `{L}` below is `/curation/projects/{project}/library
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version`, `install_encoder`, `install_label`, `state`: `ready`, `switch_needed`, `re_embedding` or `failed`, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
-| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable` |
+| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable`, `503 embedding_model_loading` (Triton is still loading the install's encoder; `Retry-After`: ask again) |
 
 The re-embed registers (or builds again) the encoder's three spaces and queues one `embedding_reindex`
 build each. A space the library held and retired (a switch back to an earlier encoder) is built again

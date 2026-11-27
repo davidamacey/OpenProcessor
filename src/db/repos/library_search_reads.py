@@ -1,7 +1,8 @@
 """The reads of the library search: the ranked word matches and the suggestions.
 
 Every function takes a session inside ``project_tx``. The word list is the photos the library filter
-keeps whose search copy matches the words (``ix_photo_search_doc``, GIN), ranked by ``ts_rank_cd``
+keeps whose search copy matches the words (``ix_photo_search_doc``, GIN, read for the bound project by
+the definer function ``op_photos_matching``: ``@@`` is not leakproof), ranked by ``ts_rank_cd``
 (PostgreSQL 18, "Controlling Text Search": ranking search results) and cut to a bound. The
 suggestions read small registries by their listing index (``ix_entity_state_list``), the project's
 class table, and the place names of ``geo_places`` kept to the places the library holds
@@ -32,10 +33,11 @@ def ranked_words_sql(where: Sequence[str]) -> str:
     """The keys of the photos ``where`` keeps that match ``:search_words``, best first, at most
     ``:search_limit``; ties newest first."""
     return (
-        'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        'SELECT s.photo_key FROM public.op_photos_matching('  # nosec B608  constant fragments; values are bound
+        f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text))) AS m(photo_key) "
+        'JOIN photo_state s ON s.photo_key = m.photo_key '
         'JOIN photo_search ps ON ps.photo_key = s.photo_key '
         f'WHERE {" AND ".join(where)} '
-        f"AND ps.doc @@ websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text)) "
         f"ORDER BY ts_rank_cd(ps.doc, websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:search_words AS text))) "
         'DESC, s.photo_key DESC LIMIT :search_limit'
     )

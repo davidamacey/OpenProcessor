@@ -225,6 +225,8 @@ async def test_item_crop_export_is_flagged_and_stems_are_crop_ids(
 
 # --------------------------------------------------------------- resolve_stems
 
+KEPT = f'store/projects/3/originals/ab/{"ab" * 32}'
+
 
 def stored_stems(monkeypatch: pytest.MonkeyPatch, *, photos: dict, crops: dict) -> None:
     """The record's answer to the stems' two set reads; a storage key is its own path here."""
@@ -233,7 +235,7 @@ def stored_stems(monkeypatch: pytest.MonkeyPatch, *, photos: dict, crops: dict) 
         return photos, crops
 
     monkeypatch.setattr(op_export_stems, 'read_stems', read)
-    monkeypatch.setattr(op_export_stems, '_path_of', lambda key: key)
+    monkeypatch.setattr(op_export_stems, '_held', lambda _key: True)
 
 
 async def test_resolve_stems_frames_and_crops_and_projection(
@@ -443,3 +445,51 @@ def test_a_deeply_nested_manifest_reads_as_absent_not_as_a_crash(tmp_path: Path)
     assert read_json_object(tmp_path, 'manifest.json') is None
     (tmp_path / 'ok.json').write_text('{"a": 1}')
     assert read_json_object(tmp_path, 'ok.json') == {'a': 1}
+
+
+async def test_a_stem_of_a_photo_kept_in_a_bucket_store_resolves_to_its_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-importing a project's own export with the store on a bucket: the stored original has no
+    local path, so the stem resolves to its key and the photo is read by that key."""
+
+    async def read(_frames, _crops):
+        return {'img0': KEPT}, {}
+
+    scan = read_op_export(await _multi_export(tmp_path))  # written on a folder store
+    monkeypatch.setattr(op_export_stems, 'read_stems', read)
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    monkeypatch.setenv(
+        'OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch')
+    )  # a bucket store has one
+    resolved = await resolve_stems(scan.entries, issues=scan.issues)
+    assert resolved == {'img0': StemResolution('frame', 'img0', KEPT)}
+
+
+async def test_a_resolved_entry_is_loaded_by_its_stored_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from src.domain.content_ref import ContentRef, PhotoFile
+    from src.services.curation.dataset_import import image_load
+    from src.services.curation.dataset_import.scan import ScanEntry
+
+    asked: list[str] = []
+
+    async def by_key(key: str) -> PhotoFile:
+        asked.append(key)
+        return PhotoFile(key, ContentRef(10, 'e' * 32, 'f' * 64))
+
+    monkeypatch.setattr(image_load, 'photo_file_for_key', by_key)
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    entry = ScanEntry(
+        rel_path='images/train/img0.jpg',
+        source_stem='img0',
+        abs_image_path=tmp_path / 'img0.jpg',
+        split='train',
+        label_state='labeled',
+        stored_key=KEPT,
+    )
+    photo, name = await image_load.load_photo(SimpleNamespace(), entry)  # type: ignore[arg-type]
+    assert (asked, photo.key, name) == ([KEPT], KEPT, KEPT)

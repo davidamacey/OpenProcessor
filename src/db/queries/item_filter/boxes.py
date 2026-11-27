@@ -108,6 +108,7 @@ def box_conjuncts(bf: BoxPageFilter, b: Binder, *, bounded: bool) -> list[str]:
     if bf.cluster_uid is not None:
         out.append(
             'EXISTS (SELECT 1 FROM cluster_memberships m WHERE m.subject_key = b.box_key '  # nosec B608  constant fragments; values are bound
+            'AND m.project_id = :flt_project '
             'AND m.partition_id IN (SELECT a.serving_partition_id FROM cluster_activations a '
             "WHERE a.project_id = :flt_project AND a.target = 'region_box') "
             f'AND m.cluster_uid = {b.bind(bf.cluster_uid)})'

@@ -37,7 +37,7 @@ from ._bucket import (
 from ._combine_support import wait_project_deleted
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
-from .conftest import API_PREFIX, JOB_TERMINAL, wait_for_state, wait_until
+from .conftest import JOB_TERMINAL, wait_for_state, wait_until
 from .test_live_s3_library import _library_photo_ids
 from .test_live_training_set_export import _label_the_detected_object
 
@@ -50,6 +50,7 @@ pytestmark = [
 COUNT = 20
 SIZE = (1000, 750)  # long side above 720, so a mid_720 rendition is a real one
 POST_LIMIT = 1024
+MID_SIZE = 512  # the thumbnail route's largest size (le=512), served by the mid_720 rendition
 
 
 def _colour(i: int) -> tuple[int, int, int]:
@@ -117,11 +118,11 @@ def test_a_project_lives_in_the_bucket_from_upload_to_delete(api: Any) -> None:
             assert _thumbnail(api, project.prefix, image_id, 360) == object_bytes(client, key)
 
         mid = f'{prefix}derived/thumbs/{ids[0]}/mid_720.jpg'
-        first = _thumbnail(api, project.prefix, ids[0], 720)
+        first = _thumbnail(api, project.prefix, ids[0], MID_SIZE)
         assert mid in keys_under(client, STORE_BUCKET, mid), 'the first ask wrote no mid_720.jpg'
         assert object_bytes(client, mid) == first
         client.delete_object(Bucket=STORE_BUCKET, Key=mid)
-        again = _thumbnail(api, project.prefix, ids[0], 720)
+        again = _thumbnail(api, project.prefix, ids[0], MID_SIZE)
         assert wait_until(lambda: mid in keys_under(client, STORE_BUCKET, mid), timeout=60)
         assert again[:2] == b'\xff\xd8'
 
@@ -157,7 +158,9 @@ def test_erasing_a_photo_from_the_trash_removes_its_objects_and_keeps_the_others
         gone = ids[0]
         assert keys_under(client, STORE_BUCKET, f'{prefix}derived/thumbs/{gone}/')
 
-        trashed = api.post(f'{library.prefix}/library/photos/trash', json={'ids': [gone]})
+        trashed = api.post(
+            f'{library.prefix}/library/photos/trash', json={'selection': {'image_ids': [gone]}}
+        )
         assert trashed.status_code == 200, trashed.text
         dry = api.post(f'{library.prefix}/library/trash/empty', json={'dry_run': True})
         assert dry.status_code == 200, dry.text
@@ -167,7 +170,7 @@ def test_erasing_a_photo_from_the_trash_removes_its_objects_and_keeps_the_others
         job_id = emptied.json()['job_id']
 
         def fetch() -> dict[str, Any]:
-            job = api.get(f'{API_PREFIX}/jobs/{job_id}')
+            job = api.get(f'{library.prefix}/jobs/{job_id}')
             assert job.status_code == 200, job.text
             body: dict[str, Any] = job.json()
             return body

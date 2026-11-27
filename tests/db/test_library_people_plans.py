@@ -26,6 +26,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import capped_count_sql, facet_sql
@@ -243,7 +244,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'tables', 'statement'), CASES, ids=[c[0] for c in CASES])

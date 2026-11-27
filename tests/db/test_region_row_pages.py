@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import TEXT_OWNER, app_explain
 from _box_text_world import PROFILE, copy_texts, seed_box_world
 from _item_read_support import new_project, seed_items, seeded_project
 
@@ -298,7 +299,7 @@ def plans(pg: Any, plan_project: Any) -> Any:
 
 def _explain(conn: Any, sql: str, binder: Binder, project: uuid.UUID) -> str:
     sql = re.sub(r':([A-Za-z_]\w*)', r'%(\1)s', sql)
-    rows = conn.execute('EXPLAIN ' + sql, {**binder.params, 'flt_project': project}).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + sql, {**binder.params, 'flt_project': project}).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 
@@ -345,10 +346,12 @@ def test_the_fragment_probe_uses_the_trigram_index_x7(plans: Any) -> None:
     conn, project, _keys = plans
     plan = '\n'.join(
         r[0]
-        for r in conn.execute(
+        for r in app_explain(
+            conn,
             'EXPLAIN SELECT t.item_key FROM txt.item_box_text AS t '
             "WHERE t.project_id = %s AND t.folds LIKE '%%' || %s || '%%' LIMIT 10001",
             (project, 'BC12'),
+            role=TEXT_OWNER,  # the body of a ``txt`` definer function runs as the schema's owner
         )
     )
 

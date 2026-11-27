@@ -34,18 +34,24 @@ def _halfvec(values: list[float]) -> bytes:
 
 def test_the_stream_is_one_binary_copy_of_a_select_in_key_order() -> None:
     sql = item_stream_sql(TABLE, where='NOT s.holdout', limit=False)
-    assert sql.startswith(
-        'COPY (SELECT v.subject_key, i.crop_id, v.embedding FROM vec.v7_i_pe_item_v1 v '
-    )
-    assert 'JOIN item_state s ON s.item_key = v.subject_key' in sql
-    assert 'WHERE s.project_id = :stream_project AND (NOT s.holdout) ORDER BY v.subject_key' in sql
+    assert sql.startswith('COPY (SELECT s.item_key, i.crop_id, v.embedding FROM item_state s ')
+    # the vector is a per-key probe of its own, so the join cannot sort the 2 KB rows
+    assert (
+        'CROSS JOIN LATERAL (SELECT x.embedding FROM vec.v7_i_pe_item_v1 x '
+        'WHERE x.subject_key = s.item_key AND x.project_id = :stream_project LIMIT 1) v'
+    ) in sql
+    # every table names the project, so the planner estimates each side under the row policy
+    assert (
+        'WHERE s.project_id = :stream_project AND i.project_id = :stream_project '
+        'AND (NOT s.holdout) ORDER BY s.item_key'
+    ) in sql
     assert sql.endswith('TO STDOUT (FORMAT BINARY)')
-    assert 'LIMIT' not in sql
+    assert 'LIMIT :stream_limit' not in sql
 
 
 def test_a_limit_goes_inside_the_select() -> None:
     sql = item_stream_sql(TABLE, where='', limit=True)
-    assert 'ORDER BY v.subject_key LIMIT :stream_limit) TO STDOUT' in sql
+    assert 'ORDER BY s.item_key LIMIT :stream_limit) TO STDOUT' in sql
     assert 'AND ()' not in sql
 
 

@@ -48,6 +48,7 @@ def build_level(project: uuid.UUID, level: str) -> None:
                 level=level,
                 mode='full',
                 job_id=None,
+                started_at=dt.datetime.now(dt.UTC),
                 parent_run_id=None,
                 profile=(profile.config_id, profile.revision),
                 params={},

@@ -211,8 +211,8 @@ async def photos_along(
     view: Sequence[str] = (),
     view_params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """The visible photos inside a track's box (``ix_photo_state_location``, the GiST index) and time
-    span that ``view`` keeps (the conjuncts of the exclusion rules over ``photo_state s``), oldest
+    """The visible photos inside a track's box (``ix_photo_state_location``, the GiST index, read for the
+    bound project by ``op_state_photos_in_box``: ``<@`` is not leakproof) and time span that ``view`` keeps (the conjuncts of the exclusion rules over ``photo_state s``), oldest
     first, at most :data:`PHOTOS_ALONG_MAX`."""
     west, south, east, north = box
     kept = ''.join(f' AND {w}' for w in view)
@@ -220,8 +220,8 @@ async def photos_along(
         text(
             'SELECT p.image_id, s.taken_utc, s.lat, s.lon FROM photo_state s '  # nosec B608  constant fragments; values are bound
             'JOIN photos p ON p.photo_key = s.photo_key '
-            'WHERE s.project_id = :project AND s.lat IS NOT NULL '
-            'AND point(s.lon, s.lat) <@ box(point(:west, :south), point(:east, :north)) '
+            'WHERE s.project_id = :project AND s.lat IS NOT NULL AND s.photo_key IN '
+            '(SELECT public.op_state_photos_in_box(box(point(:west, :south), point(:east, :north)))) '
             'AND s.taken_utc BETWEEN :start AND :end '
             f'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived{kept} '
             'ORDER BY s.taken_utc, s.photo_key LIMIT :limit'

@@ -112,7 +112,8 @@ def install_project_exception_handlers(app: FastAPI) -> None:
             'embedding_space_refused', code=refusal.code, status=refusal.status, error=str(exc)
         )
         body = {'error': refusal.code, 'message': refusal.detail}
-        return JSONResponse(status_code=refusal.status, content={'detail': body})
+        headers = None if refusal.retry_after is None else {'Retry-After': str(refusal.retry_after)}
+        return JSONResponse(status_code=refusal.status, content={'detail': body}, headers=headers)
 
     app.add_exception_handler(EmbeddingSpaceError, _embedding_space_refusal)
     app.add_exception_handler(IngestProfileUnresolvedError, _ingest_profile_unresolved)

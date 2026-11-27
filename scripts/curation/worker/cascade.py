@@ -12,39 +12,20 @@ pending-fetch query and the crop/geometry helpers ``runner.py`` still calls.
 
 from __future__ import annotations
 
-# ruff: noqa: E402
 from typing import TYPE_CHECKING, Any
 
-from src.clients import photo_path
-from src.clients.storage.roots import RootNotConfiguredError
+from scripts.curation.worker.state import _ItemTask
+from scripts.curation.worker.verify_policy import project_region_verify
 from src.config.project_context import current_project_id
-from src.core.logging import get_logger
 from src.db.repos.region_results import PendingRegionItem, pending_region_items
 from src.db.session import async_session_factory, project_tx
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.profile_registry import get_active_region_profile
 
 
-logger = get_logger('curation_worker')
-
-
-from scripts.curation.worker.state import _ItemTask
-from scripts.curation.worker.verify_policy import project_region_verify
-
-
 if TYPE_CHECKING:
     from scripts.curation.worker.client import SegmenterClient
     from scripts.curation.worker.region_cuts import ItemCuts
-
-
-def _photo_path(item: PendingRegionItem) -> str:
-    """The stored photo's absolute path, or ``''`` for a key no root serves: the stage reports
-    that photo as unreadable, as it always did for a path it cannot read."""
-    try:
-        return str(photo_path.key_path(item.storage_key))
-    except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
-        logger.warning('region_photo_unservable', crop_id=item.crop_id, error=str(exc))
-        return ''
 
 
 def _task(item: PendingRegionItem, policy_verify: str, project: Any) -> _ItemTask:
@@ -53,7 +34,7 @@ def _task(item: PendingRegionItem, policy_verify: str, project: Any) -> _ItemTas
     return _ItemTask(
         crop_id=item.crop_id,
         image_id=item.image_id,
-        image_path=_photo_path(item),
+        storage_key=item.storage_key,
         item_bbox_norm=item.bbox,
         region_status=item.status,
         class_name=item.class_name or '',

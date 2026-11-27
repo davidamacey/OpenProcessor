@@ -26,6 +26,7 @@ from src.clients.photo_path import (
     UnservablePathError,
     file_key,
     get_photo_path_client,
+    kept_location,
     key_path,
     originals_dir,
     tracks_read_timeout,
@@ -148,6 +149,21 @@ def test_no_local_store_gives_no_originals_dir_and_a_named_error(
     assert originals_dir(12) is None
     with pytest.raises(RootNotConfiguredError, match='OP_STORAGE_URL'):
         key_path(f'store/projects/12/originals/ab/{SHA}')
+
+
+def test_a_kept_file_is_named_by_its_path_on_a_folder_store_and_by_its_key_in_a_bucket(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ingest result names what the store kept: the file's path, or, for an object of a bucket
+    store (no path exists), the key; a source file keeps its path either way."""
+    kept = f'store/projects/12/originals/ab/{SHA}'
+    source = 'source/archive/c.jpg'
+    assert kept_location(kept) == str(_original(world, 12, SHA))
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://bucket')
+    assert kept_location(kept) == kept
+    assert kept_location(source) == str(world.archive / 'c.jpg')
+    with pytest.raises(UnservablePathError):
+        kept_location('../etc/passwd')
 
 
 # ------------------------------------------------------------------ the client

@@ -1,28 +1,32 @@
 """Live cohort-(e) scenarios: the YOLO export write path.
 
 The exporter is the only write endpoint whose product is files rather than
-documents, so these assertions read the bytes it wrote through the harness
-bind mount rather than trusting the response envelope.
+documents, so these assertions read the bytes it wrote where the store keeps
+them (the harness mount of a folder store, the bucket of the S3 overlays)
+rather than trusting the response envelope.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import pytest
 
-from ._record import exports_dir
+from ._export_files import current_export, export_bytes, export_files
 
 
 pytestmark = pytest.mark.live
 
-# The API names an export by its folder; the test reads the same bytes through the host side of the
-# store mount (``exports_dir``: the project's derived exports folder, docker/test/compose.yml).
+# The API names an export by its folder; the test reads the same bytes from the store
+# (``_export_files``: the project's derived exports folder or its bucket prefix).
+
+_LABEL = re.compile(r'labels/[^/]+/[^/]+\.txt')
 
 
-def _host_path(export_name: str) -> Any:
-    return exports_dir() / export_name
+def _labels(export_name: str) -> list[str]:
+    return sorted(f for f in export_files(export_name) if _LABEL.fullmatch(f))
 
 
 @pytest.fixture(scope='module')
@@ -43,15 +47,17 @@ def test_export_writes_labels_artifacts_and_flips_the_current_symlink(
     assert total > 0, body
     assert len(body['dataset_sha']) == 64
 
-    export_dir = _host_path(body['export_name'])
-    assert export_dir.is_dir(), export_dir
+    name = body['export_name']
+    files = export_files(name)
+    assert files, f'export {name} wrote no file to the store'
 
     # One YOLO label file per exported image; each holds one well-formed row
     # per labelled box on it.
-    label_files = sorted(export_dir.glob('labels/*/*.txt'))
+    label_files = _labels(name)
     assert len(label_files) == total, (len(label_files), counts)
     for label_file in label_files:
-        rows = [line.split() for line in label_file.read_text().splitlines() if line.strip()]
+        text = export_bytes(name, label_file).decode()
+        rows = [line.split() for line in text.splitlines() if line.strip()]
         assert rows, label_file
         for parts in rows:
             assert len(parts) == 5, (label_file, parts)
@@ -62,9 +68,9 @@ def test_export_writes_labels_artifacts_and_flips_the_current_symlink(
     assert counts['test'] > 0, counts
 
     for artifact in ('manifest.json', 'data.yaml', 'class_registry.json', 'label_stats.json'):
-        assert (export_dir / artifact).is_file(), artifact
+        assert artifact in files, artifact
 
-    manifest = json.loads((export_dir / 'manifest.json').read_text())
+    manifest = json.loads(export_bytes(name, 'manifest.json'))
     assert manifest['dataset_sha'] == body['dataset_sha']
     assert manifest['image_count'] == total
     assert manifest['seed'] == 42
@@ -72,15 +78,13 @@ def test_export_writes_labels_artifacts_and_flips_the_current_symlink(
     # class_registry.json carries the dense export-id map the training
     # preflight reads back — the artifact that used to have readers and no
     # producer at all.
-    registry = json.loads((export_dir / 'class_registry.json').read_text())
+    registry = json.loads(export_bytes(name, 'class_registry.json'))
     assert registry['export_id_map'], registry
     assert set(registry['export_id_map'].values()) == set(range(len(registry['export_id_map'])))
 
-    current = exports_dir() / 'current'
-    assert current.is_symlink(), 'the current symlink was not flipped'
-    # The link is a sibling name, so it stays valid however the export root
-    # is mounted; compare it to the export directory's own name.
-    assert current.readlink().as_posix() == export_dir.name
+    # The pointer (a symlink, or current.json in a bucket) names a sibling folder, so it stays
+    # valid however the export root is mounted; compare it to the export's own name.
+    assert current_export() == name, 'current was not flipped to the new export'
 
 
 def test_export_is_deterministic_across_two_tags(
@@ -97,19 +101,11 @@ def test_export_is_deterministic_across_two_tags(
     assert second['dataset_sha'] == first_export['dataset_sha']
     assert second['split_counts'] == first_export['split_counts']
 
-    first_labels = {
-        p.relative_to(_host_path(first_export['export_name']))
-        for p in _host_path(first_export['export_name']).glob('labels/*/*.txt')
-    }
-    second_labels = {
-        p.relative_to(_host_path(second['export_name']))
-        for p in _host_path(second['export_name']).glob('labels/*/*.txt')
-    }
-    assert first_labels == second_labels
+    first_labels = _labels(first_export['export_name'])
+    assert first_labels, first_export
+    assert first_labels == _labels(second['export_name'])
 
-    assert (exports_dir() / 'current').readlink().as_posix() == _host_path(
-        second['export_name']
-    ).name
+    assert current_export() == second['export_name']
 
 
 def test_export_status_and_dataset_listing_see_both_runs(api_client: Any) -> None:
@@ -143,8 +139,7 @@ def test_registry_artifact_is_served_byte_for_byte(
     assert resp.headers['content-type'].startswith(content_type)
     assert resp.headers['cache-control'] == 'no-store'
 
-    on_disk = (_host_path(current_dir) / artifact).read_bytes()
-    assert resp.content == on_disk
+    assert resp.content == export_bytes(current_dir, artifact)
 
 
 def test_unknown_export_artifact_is_a_404(api_client: Any) -> None:

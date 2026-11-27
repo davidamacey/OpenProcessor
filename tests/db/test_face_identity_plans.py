@@ -17,6 +17,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos import person_faces as repo
 from src.db.repos.vector_stream import vectors_by_keys_sql
@@ -79,7 +80,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'tables', 'statement'), CASES, ids=[c[0] for c in CASES])
@@ -95,8 +96,8 @@ def test_each_people_statement_uses_its_index_and_never_scans_its_table(
 
 def test_the_work_list_reads_the_pending_rows_and_never_the_done_ones(planner) -> None:
     conn, params, _table = planner
-    rows = conn.execute(
-        'EXPLAIN (ANALYZE, FORMAT JSON) ' + _psycopg(repo._PENDING), params
+    rows = app_explain(
+        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + _psycopg(repo._PENDING), params
     ).fetchone()[0]
     done = conn.execute("SELECT count(*) FROM analysis_ledger WHERE state = 'done'").fetchone()[0]
     assert done > 1_000_000

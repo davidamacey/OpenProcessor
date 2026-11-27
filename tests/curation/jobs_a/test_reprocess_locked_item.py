@@ -76,7 +76,7 @@ async def test_the_job_entry_point_never_writes_a_locked_item_either(
         return outcome
 
     monkeypatch.setattr(reprocess_detect.photo_path, 'key_path', lambda key: f'/lib/{key}')
-    monkeypatch.setattr(reprocess_detect, 'photo_file_for_path', file)
+    monkeypatch.setattr(reprocess_detect, 'photo_file_for_key', file)
     monkeypatch.setattr(reprocess_detect, 'detect_file', nothing_found)
     monkeypatch.setattr(reprocess_detect, 'reprocess_context', context)
     monkeypatch.setattr(reprocess_detect, 'frame_for_items', frame)

@@ -97,7 +97,7 @@ _NIGHT_PLACE = text(
   SELECT CASE WHEN pp.geonames_id IS NOT NULL THEN 'locality:' || pp.geonames_id
               WHEN pp.admin1 IS NOT NULL THEN 'admin1:' || pp.country_code || '.' || pp.admin1
               ELSE 'country:' || pp.country_code END AS key
-  FROM photo_state s JOIN photo_places pp ON pp.photo_key = s.photo_key
+  FROM photo_state s JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p
   WHERE s.project_id = :p AND s.trashed_at IS NULL AND s.taken_local IS NOT NULL
     AND (extract(hour FROM s.taken_local) >= {NIGHT_FROM_HOUR} OR extract(hour FROM s.taken_local) < {NIGHT_TO_HOUR})
     AND pp.country_code IS NOT NULL) t
@@ -106,7 +106,7 @@ GROUP BY key ORDER BY count(*) DESC, key LIMIT 1"""  # nosec B608  constants onl
 _TOWN_CENTRE = text('SELECT lat, lon FROM geo_places WHERE geonames_id = :id')
 _AREA_CENTRE = text(
     """SELECT avg(s.lat) AS lat, avg(s.lon) AS lon FROM photo_places pp
-JOIN photo_state s ON s.photo_key = pp.photo_key
+JOIN photo_state s ON s.photo_key = pp.photo_key AND s.project_id = :p
 WHERE pp.project_id = :p AND pp.country_code = :country AND (CAST(:admin1 AS text) IS NULL OR pp.admin1 = :admin1)
   AND s.lat IS NOT NULL AND s.trashed_at IS NULL"""
 )

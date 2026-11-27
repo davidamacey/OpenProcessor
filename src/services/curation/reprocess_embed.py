@@ -37,7 +37,7 @@ from src.db.repos.vectors import (
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.region_boxes import read_boxes
-from src.services.curation.engine_detect import photo_file_for_path
+from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.region_box_edits import same_box
 from src.services.curation.region_box_embeddings import embeddable, missing_boxes
 from src.services.curation.reprocess_gpu_embed import embed_on_gpu
@@ -76,7 +76,8 @@ class EmbedTarget:
     """One image and the items on it to re-embed."""
 
     image_id: str
-    image_path: str
+    storage_key: str
+    """The photo's key; the engine reads it through the front by this key."""
     items: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     """``(crop_id, _source)``; the source needs ``bbox_norm`` for the crop
     part, the region boxes (and, for ``only_missing``, the stored box
@@ -301,7 +302,7 @@ async def reembed_items(
             if 'region' in parts
             for box in (missing_boxes(s) if only_missing else embeddable(read_boxes(s)))
         ]
-        photo = await photo_file_for_path(target.image_path)
+        photo = await photo_file_for_key(target.storage_key)
         if photo is None:
             writes.counts['missing_image'] += 1
             return

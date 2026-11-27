@@ -361,6 +361,6 @@ def _fake_embed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
         return fx.FakeEngineRoute(service.pe_encoder)
 
     monkeypatch.setattr(reprocess_embed, 'embed_on_gpu', fx.fake_embed_on_gpu)
-    monkeypatch.setattr(reprocess_embed, 'photo_file_for_path', fx.fake_photo_file_for_path)
+    monkeypatch.setattr(reprocess_embed, 'photo_file_for_key', fx.fake_photo_file_for_key)
     monkeypatch.setattr(reprocess_images, 'gpu_embed_route', route_of)
     monkeypatch.setattr(region_box_refresh, 'app_embed_route', fx.source_route)

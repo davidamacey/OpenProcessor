@@ -14,10 +14,13 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain, app_plan_with_bodies
 from _item_read_support import sorted_rows
 
+from src.db.queries.item_filter.photos import PhotoBinder, in_box
 from src.db.repos import photo_reads
 from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
+from src.domain.geo_box import GeoBox
 
 
 pytestmark = pytest.mark.db
@@ -152,7 +155,7 @@ def world(pg):
 
 
 def _plan(conn, sql: str, params) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _pg(sql), params))
 
 
 @pytest.mark.parametrize('name', sorted(SEGMENTS))
@@ -183,10 +186,14 @@ def test_the_card_counts_and_the_boxes_read_by_photo_key(world) -> None:
 
 
 def test_the_map_grid_uses_the_position_index(world) -> None:
+    """The viewport is the one ``map_grid`` sends: its keys come from the definer function that reads
+    the position index for the bound project, so the body's plan is read with the statement's."""
     conn, project = world
-    box = 'point(c.lon, c.lat) <@ box(point(20, 10), point(22, 12))'
-    sql = map_grid_statement(box_sql=box, where=[], coarse=False, with_pin=False)
-    plan = _plan(conn, sql, {'project': project, 'z': 8, 'cells': 5001})
+    binder = PhotoBinder()
+    box = in_box(GeoBox(west=20.0, south=10.0, east=22.0, north=12.0), binder, 'c', 'photo_capture')
+    sql = map_grid_statement(box_sql='TRUE', where=[box], coarse=False, with_pin=False)
+    params = {**binder.params, 'project': project, 'z': 8, 'cells': 5001}
+    plan = app_plan_with_bodies(conn, _pg(sql), params, project=project)
     assert 'ix_photo_capture_location' in plan, plan
     assert 'Seq Scan on photo_capture' not in plan, plan
 
@@ -210,7 +217,8 @@ def test_the_analyser_names_read_the_primary_key(world) -> None:
     conn, _ = world
     plan = '\n'.join(
         r[0]
-        for r in conn.execute(
+        for r in app_explain(
+            conn,
             'EXPLAIN SELECT analyser_id, name, version FROM analysers '
             'WHERE analyser_id = ANY(%(ids)s)',
             {'ids': [1, 2, 3]},

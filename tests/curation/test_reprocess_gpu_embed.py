@@ -28,6 +28,7 @@ from curation.reprocess_fixtures import (
     servable_root,
 )
 from src.clients import frame_engine
+from src.clients.photo_path import file_key, key_path
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef
@@ -154,7 +155,7 @@ def _world(
     engine: Engine,
     front: PhotoFront,
 ) -> tuple[Any, bytes, EmbedTarget]:
-    servable_root(tmp_path, monkeypatch)
+    servable_root(front.root, monkeypatch)
     data = jpeg_bytes((400, 300), seed=11)
     path = Path(front.put('a.jpg', data))
     doc = item(
@@ -169,7 +170,7 @@ def _world(
     )
     service = make_service(GpuTriton())
     service.frame_engine = engine
-    target = EmbedTarget(image_id='img-1', image_path=str(path), items=[('c0', doc)])
+    target = EmbedTarget(image_id='img-1', storage_key=file_key(str(path)), items=[('c0', doc)])
     return service, data, target
 
 
@@ -349,7 +350,7 @@ async def test_a_photo_whose_file_is_gone_is_one_missing_photo_and_no_engine_cal
 ) -> None:
     triton = Engine()
     service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
-    Path(target.image_path).unlink()
+    key_path(target.storage_key).unlink()
     counts = await reembed_items(await gpu_embed_route(service), [target])
     assert counts['missing_image'] == 1
     assert (counts['crop_written'], counts['frame_written'], counts['region_written']) == (0, 0, 0)

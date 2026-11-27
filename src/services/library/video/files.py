@@ -13,11 +13,11 @@ import posixpath
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.clients.photo_path import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_video_reads as reads
-from src.services.library.job_scratch import in_bucket
 
 
 if TYPE_CHECKING:

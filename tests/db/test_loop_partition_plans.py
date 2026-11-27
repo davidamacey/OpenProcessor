@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_identity, make_partition, make_project
 from sqlalchemy.dialects import postgresql
 
@@ -51,7 +52,7 @@ def _plan(conn: Any, call: Any) -> str:
     [(statement, params)] = recorder.statements
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
     values = {**compiled.params, **(params or {})}
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), values))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), values))
 
 
 @pytest.fixture(scope='module')

@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project
 from sqlalchemy.dialects import postgresql
 
@@ -119,7 +120,7 @@ def _plan(pg: Any, statement: Any) -> str:
         # one row per project is too small a table for the planner to prefer the index, so ask it
         # whether the key can serve the statement at all
         conn.execute('SET enable_seqscan = off')
-        return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql).fetchall())
+        return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql).fetchall())
 
 
 def test_the_read_and_the_write_use_the_primary_key(pg_env: Any, project: uuid.UUID) -> None:

@@ -50,7 +50,7 @@ def in_bbox(bbox: tuple[float, ...], scope: FilterScope, b: Binder) -> str:
     antimeridian), nothing under ``drop``."""
     west, south, east, north = bbox
     box = snap_box(GeoBox(west=west, south=south, east=east, north=north), _policy(scope))
-    return 'FALSE' if box is None else f'{_LOCATED} AND {in_box(box, b, "s")}'
+    return 'FALSE' if box is None else f'{_LOCATED} AND {in_box(box, b, "s", "photo_state")}'
 
 
 def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:

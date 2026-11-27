@@ -62,8 +62,8 @@ def _stub(monkeypatch: pytest.MonkeyPatch, status: str | None, calls: list[str])
         calls.append(f'photos {keys}')
         return keys
 
-    async def live(_s: object, project: uuid.UUID, rule_id: str) -> list[int]:
-        assert (project, str(rule_id)) == (PROJECT, str(RULE_ID))
+    async def live(_s: object, rule_id: str) -> list[int]:
+        assert str(rule_id) == str(RULE_ID)
         calls.append('claims')
         return [3, 4]
 
