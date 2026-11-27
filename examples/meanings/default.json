@@ -291,7 +291,8 @@
         "people skiing or snowboarding on a snowy slope"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.14}
+        "pe_core_l14_336@1": {"photo": 0.175},
+        "mobileclip2_s2@2": {"photo": 0.22}
       },
       "trend_scopes": ["generic", "person", "place"],
       "mood": "calm",
@@ -480,10 +481,13 @@
       "phrases": [
         "a photo of a pet dog or cat at home",
         "a cat lying on a sofa",
-        "a dog playing outdoors"
+        "a dog playing outdoors",
+        "a close up photo of a cat",
+        "a close up photo of a dog"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.185}
+        "pe_core_l14_336@1": {"photo": 0.195},
+        "mobileclip2_s2@2": {"photo": 0.2325}
       },
       "require_classes": ["cat", "dog", "bird", "horse"]
     }

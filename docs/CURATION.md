@@ -1158,7 +1158,15 @@ Where a thing is named like a word of the title research (mountains, hiking, cam
 concert, wedding, birthday) it carries that research's measured threshold for each image model that
 has one. Snow, sunset, forest, water and pets carry a PE threshold measured on the thing's whole
 phrase set as the product applies it (`scripts/bench/library_eval_meaning_threshold.py`, public COCO
-caption truth, held-out half; snow 0.14, pets 0.185). Sunset, forest and water are set to 0.20: the
+truth, held-out half). Snow and pets also carry a MobileCLIP2-S2 threshold (`/embed` vectors of a MobileCLIP
+install over the same photos). Snow is true when a caption names snow (a ski or snowboard word is no proof), pets
+when a cat or dog fills at least 2 % of the frame (a COCO box). Their thresholds are the lowest cosine whose hits keep
+a precision of 0.95 on both halves, five points over the 0.90 bar because a visual judge found the caption truth about
+four points kinder than the eye: snow 0.175 on PE and 0.22 on MobileCLIP, pets 0.195 and 0.2325 (pets use two close-up
+phrases besides the first three). On the held-out half the PE snow threshold holds precision 61 of 64 (0.95, Wilson 0.87-0.98)
+and 0.66 of the snow photos (0.14 held 0.88 and 0.88); the PE pets threshold 51 of 52 and 0.35 of the pets (0.185 held 0.92 and 0.48).
+A pet far from the camera or hidden in a dark room still scores like a close one, so a few of them are served; a guard on the
+detected box size is the way to keep them out. Sunset, forest and water are set to 0.20: the
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
 did not accept the caption truth, so they match few photos until a larger labelled set measures
 them. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
