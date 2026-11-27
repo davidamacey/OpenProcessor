@@ -22,12 +22,14 @@ from src.db.repos import (
     library_memory_reads as eligible_reads,
     library_memory_views as views,
     library_memory_writes as writes,
+    memory_surfaced,
     photo_reads,
 )
 from src.db.session import project_tx
 from src.domain.calendar_words import UTILITY_MARK
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.memory_stage import READY
+from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.schemas.curation.library_create import (
     Memories,
     MemoriesQuery,
@@ -170,9 +172,27 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         by_kind = await views.kind_counts(
             session, project, state=q.state, stage=stage, where=e.member_where, params=e.params
         )
-        language = (await library_settings.read_values(session, project)).language
+        values = await library_settings.read_values(session, project)
+        language = values.language
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
-        cards = [memory_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
+        today = await memory_surfaced.picks_of_days(
+            session, project, [library_settings.day_of(values)]
+        )
+        kinds = {r.entity_key: r.kind for r in shown}
+        reasons = {
+            p.entity_key: ReasonItem(
+                label=SURFACED_LABEL[language],
+                value=reason_sentence(language, p.reason, kinds[p.entity_key], p.years),
+            )
+            for p in today
+            if p.entity_key in kinds
+        }
+        cards = [
+            memory_card(
+                r, counts[r.entity_key], ids[covers[r.entity_key]], reasons.get(r.entity_key)
+            )
+            for r in shown
+        ]
         await writes.mark_seen(
             session, project, [r.entity_key for r in shown], dt.datetime.now(dt.UTC)
         )
