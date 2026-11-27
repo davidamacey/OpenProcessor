@@ -148,10 +148,12 @@ library encoder; plate text needs the `curation` tier.
 
 **Engine builds on the Triton card.** The API container builds the TensorRT engines on Triton's own card, so
 `--gpu-plan triton=N` is refused when that card has less free memory than the biggest build the plan installs
-needs, and the sentence names the group: the PE encoders 16 GB, OCR 10 GB, the detector, the face models and
-MobileCLIP2-S2 6 GB each (the TensorRT workspace of the group's largest engine, 4 GB or 8 GB, plus what the
-builder holds beside it). A library-only plan with `--encoder mobileclip` therefore builds on a 12 GB card;
-one that builds PE does not. `--force` keeps the placement anyway; the automatic placement only warns.
+needs, and the sentence names the group. The build workspace follows the profile: `minimal` and `small` build
+with the small target's 2 GB workspace (a limit on the builder's scratch memory, not a requirement), the other
+profiles with 4 GB, or 8 GB for the PE encoders and the OCR recogniser. The floor is that workspace plus what the
+builder holds beside it: on `minimal` and `small` 4 GB for the detector, the face models, MobileCLIP2-S2 and OCR,
+and 10 GB for the PE encoders; on `standard` and `full` 6 GB, OCR 10 GB and PE 16 GB. A library-only plan with
+`--encoder mobileclip` therefore builds, OCR included, on a card with 9 GB free. `--force` keeps the placement anyway; the automatic placement only warns.
 
 **Encoders.** The library (the built-in `core` library and every library) searches, groups and finds
 near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.

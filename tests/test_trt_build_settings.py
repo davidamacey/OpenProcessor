@@ -62,11 +62,14 @@ def test_small_target_uses_2gb_workspace_for_every_model(monkeypatch: pytest.Mon
     assert sizes == {2 * GB}
 
 
-def test_small_profile_implies_the_small_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('GPU_PROFILE', 'small')
-    assert tbs.build_target() == 'small'
-    monkeypatch.setenv('GPU_PROFILE', 'standard')
-    assert tbs.build_target() == 'default'
+@pytest.mark.parametrize(('profile', 'target'), [
+    ('minimal', 'small'), ('small', 'small'), ('standard', 'default'), ('full', 'default'),
+])  # fmt: skip
+def test_small_profile_implies_the_small_target(
+    monkeypatch: pytest.MonkeyPatch, profile: str, target: str
+) -> None:
+    monkeypatch.setenv('GPU_PROFILE', profile)
+    assert tbs.build_target() == target
 
 
 def test_explicit_target_beats_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -880,17 +880,18 @@ mobileclip_need_gb() {
     echo $(( (MOBILECLIP_MIB * 2 + 1024) / 2048 ))
 }
 
-# export_need_gb GROUP: whole GB of free VRAM the engine builds of a model group need on the Triton card, the
-# floor the plan checks before it lets the API run the exports there. It is the TensorRT workspace pool of the
-# group's largest engine at the default build target (scripts/lib/trt_settings.sh, the one workspace table) plus
-# what the builder holds beside it: 2 GB (CUDA context, the engine being timed), 8 GB for the PE group (the
-# L/14-336 tower at its largest batch), which with its 8 GB workspace is the 16 GB floor of #111. A group
-# that builds no engine (preflight, base) needs 0; the default target is used on purpose, the small target's
-# 2 GB workspace is a rebuild the user asks for. Returns 1 when a workspace setting is invalid.
+# export_need_gb GROUP [PROFILE]: whole GB of free VRAM the engine builds of a model group need on the Triton
+# card, the floor the plan checks before it lets the API run the exports there. It is the TensorRT workspace
+# pool limit of the group's largest engine, as the build for PROFILE sets it (scripts/lib/trt_settings.sh, the
+# one workspace table: the minimal and small profiles build with the small target's 2 GB, the others 4 or 8 GB;
+# the workspace caps tactic scratch memory, it is not a requirement) plus what the builder holds beside it:
+# 2 GB (CUDA context, the engine being timed), 8 GB for the PE group (the L/14-336 tower at its largest
+# batch), which with its 8 GB default workspace is the 16 GB floor of #111. A group that builds no engine
+# (preflight, base) needs 0. Returns 1 when a workspace setting is invalid.
 export_need_gb() {
-    local group="$1" m w ws=0
+    local group="$1" profile="${2:-}" m w ws=0
     for m in $(model_setup_group_models "$group"); do
-        w="$(OP_TRT_BUILD_TARGET=default OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$m")" || return 1
+        w="$(GPU_PROFILE="$profile" OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$m")" || return 1
         (( w > ws )) && ws=$w
     done
     (( ws == 0 )) && { echo 0; return 0; }
@@ -912,15 +913,16 @@ _export_group_label() {
     esac
 }
 
-# _plan_export_floor TIERS SETS ACTIVE: "GB GROUP" of the group that needs the most free VRAM on the Triton
-# card to build, among the groups this plan installs (the tiers, the encoder sets, faces on or off). SETS
-# `ask` is planned as MobileCLIP2-S2, the only set it can turn into. "0 none" when nothing builds.
+# _plan_export_floor TIERS SETS ACTIVE PROFILE: "GB GROUP" of the group that needs the most free VRAM on the
+# Triton card to build, among the groups this plan installs (the tiers, the encoder sets, faces on or off),
+# with the build workspace of PROFILE. SETS `ask` is planned as MobileCLIP2-S2, the only set it can turn into.
+# "0 none" when nothing builds.
 _plan_export_floor() {
-    local tiers="$1" sets="$2" active="$3" both=0 g n need=0 who=none
+    local tiers="$1" sets="$2" active="$3" profile="$4" both=0 g n need=0 who=none
     [[ "$sets" == both ]] && both=1
     [[ -n "$active" && "$sets" != ask ]] || active=mobileclip
     for g in $(OP_CORE_ENCODER="$active" MODEL_SETUP_BOTH_ENCODERS="$both" model_setup_groups_for_tiers "$tiers"); do
-        n="$(export_need_gb "$g")" || return 1
+        n="$(export_need_gb "$g" "$profile")" || return 1
         if (( n > need )); then need=$n; who=$g; fi
     done
     echo "$need $who"
@@ -1107,6 +1109,9 @@ recommend_plan() {
     pe_need="$(pe_need_gb "$crop_size")"
     tn=$(_triton_need_gb "$profile")
 
+    # A plan refused after the placement still says which card and profile it refused.
+    _plan_placed_keys() { echo "TRITON_GPU_ID=${ids[tri]}"; echo "GPU_PROFILE=${profile}"; }
+
     # Extra PE encoder GPUs (triton=0+2): each needs room for one instance
     # (GPU_MIB_PER_INSTANCE in models/pe_image_encoder/config.pbtxt, 2 GB here).
     local x pe_shared_vlm=0
@@ -1115,6 +1120,7 @@ recommend_plan() {
             local pe_msg="GPU ${ids[x]} has only ${free[x]} GB free; the PE encoder needs about ${pe_need} GB there"
             if [[ "$force" != 1 ]]; then
                 echo "gpu_count=${n}"
+                _plan_placed_keys
                 echo "refuse=--gpu-plan triton: ${pe_msg} (free it, drop that GPU from triton=, or pass --force)"
                 for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                 return 1
@@ -1210,6 +1216,7 @@ recommend_plan() {
                     warns+=("tier ${tt}: ${why[$tt]:-not supported on this hardware}; forced")
                 else
                     echo "gpu_count=${n}"
+                    _plan_placed_keys
                     echo "refuse=tier ${tt}: ${why[$tt]:-not supported on this hardware}"
                     for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                     return 1
@@ -1257,6 +1264,7 @@ recommend_plan() {
             esac
             if [[ "$force" != 1 ]] && { [[ "$enc_sets" == both ]] || { [[ "$enc_sets" == pe ]] && (( curation_on == 0 )); }; }; then
                 echo "gpu_count=${n}"
+                _plan_placed_keys
                 echo "refuse=${enc_msg}"
                 for kv in "${warns[@]}"; do echo "warn=${kv}"; done
                 return 1
@@ -1271,7 +1279,7 @@ recommend_plan() {
     # (export_need_gb). An explicit --gpu-plan onto a card below it is refused unless --force; the
     # automatic plan only warns (a fresh install has no engines loaded yet).
     local export_floor_gb export_group export_floor
-    export_floor="$(_plan_export_floor "${final//,/ }" "$enc_sets" "$enc_active")" \
+    export_floor="$(_plan_export_floor "${final//,/ }" "$enc_sets" "$enc_active" "$profile")" \
         || { _plan_refuse "$n" "the engine export memory could not be worked out (a TensorRT workspace setting is invalid)"; return 1; }
     read -r export_floor_gb export_group <<< "$export_floor"
     if (( free[tri] < export_floor_gb )); then
@@ -1280,6 +1288,7 @@ recommend_plan() {
         share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; building ${group_label} needs about ${export_floor_gb} GB there and fails with out-of-GPU-memory once Triton has engines loaded"
         if (( tri_explicit == 1 )) && [[ "$force" != 1 ]]; then
             echo "gpu_count=${n}"
+            _plan_placed_keys
             echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N), install fewer groups, or pass --force to try anyway"
             for kv in "${warns[@]}"; do echo "warn=${kv}"; done
             return 1
@@ -3120,7 +3129,8 @@ select_tiers_interactive() {
 }
 
 print_gpu_plan() {
-    local plan="$1" key
+    local plan="$1" key refused
+    refused="$(plan_get "$plan" refuse)"
     # shellcheck disable=SC2034  # read by _has_tier
     local SELECTED_TIERS
     SELECTED_TIERS="$(plan_get "$plan" tiers)"
@@ -3132,11 +3142,15 @@ print_gpu_plan() {
             VLM_*|vlm_*) _has_tier vlm || continue ;;
             OP_TRAIN_GPU_ORDER) _has_tier trainer || continue ;;
         esac
+        # A refused plan carries only what it knows; it prints those keys, not empty ones.
+        [[ -n "$refused" && -z "$(plan_get "$plan" "$key")" ]] && continue
         printf '  %-22s %s\n' "$key" "$(plan_get "$plan" "$key")"
     done
-    gpu_plan_memory_lines "$plan"
-    gpu_enc_line "$plan"
-    gpu_plan_off_line "$plan"
+    if [[ -z "$refused" ]]; then
+        gpu_plan_memory_lines "$plan"
+        gpu_enc_line "$plan"
+        gpu_plan_off_line "$plan"
+    fi
     while IFS= read -r key; do
         log_warn "${key#warn=}"
     done < <(printf '%s\n' "$plan" | grep '^warn=' || true)

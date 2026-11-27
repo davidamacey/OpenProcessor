@@ -99,9 +99,15 @@ def test_a_default_stamp_is_stale_for_the_small_target(bash, tmp_path: Path) -> 
     assert 'built for target default, now small' in out
 
 
-def test_the_small_profile_alone_makes_a_default_stamp_stale(bash, tmp_path: Path) -> None:
+@pytest.mark.parametrize('profile', ['minimal', 'small'])
+def test_the_small_profile_alone_makes_a_default_stamp_stale(
+    bash, tmp_path: Path, profile: str
+) -> None:
     stale, out = _stale(
-        bash, tmp_path, 'trt-python-api fp16 target=default workspace=4G', env='GPU_PROFILE=small'
+        bash,
+        tmp_path,
+        'trt-python-api fp16 target=default workspace=4G',
+        env=f'GPU_PROFILE={profile}',
     )
     assert stale
     assert 'now small' in out
@@ -114,7 +120,7 @@ def test_a_small_stamp_is_current_under_the_small_profile(bash, tmp_path: Path) 
     assert not stale, out
 
 
-@pytest.mark.parametrize('profile', ['minimal', 'standard', 'full'])
+@pytest.mark.parametrize('profile', ['standard', 'full'])
 def test_switching_between_the_other_profiles_rebuilds_nothing(
     bash, tmp_path: Path, profile: str
 ) -> None:

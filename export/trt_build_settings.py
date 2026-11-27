@@ -1,7 +1,7 @@
 """TensorRT build settings: the one place that decides workspace and engine max batch.
 
-``OP_TRT_BUILD_TARGET`` selects ``default`` or ``small``; ``GPU_PROFILE=small``
-implies ``small`` when the target is not set. ``OP_TRT_WORKSPACE_GB`` overrides the
+``OP_TRT_BUILD_TARGET`` selects ``default`` or ``small``; ``GPU_PROFILE=minimal`` or
+``small`` implies ``small`` when the target is not set. ``OP_TRT_WORKSPACE_GB`` overrides the
 workspace of every model. Invalid values raise: a build never silently falls back.
 
 ``scripts/lib/model_setup.sh`` keeps the same workspace table for the trtexec
@@ -15,6 +15,10 @@ import re
 
 
 TARGETS = ('default', 'small')
+
+# Profiles whose card has no room for the default workspace pools build with the small target
+# (scripts/lib/trt_settings.sh holds the same rule; a test keeps them equal).
+SMALL_TARGET_PROFILES = ('minimal', 'small')
 
 # Triton max_batch_size of config_templates/profiles/small.json (a test keeps them equal):
 # an engine whose profile max is below it would make Triton reject full batches.
@@ -34,7 +38,7 @@ def build_target() -> str:
     """Return ``default`` or ``small``; raises ValueError on any other value."""
     raw = os.environ.get('OP_TRT_BUILD_TARGET', '')
     if raw == '':
-        return 'small' if os.environ.get('GPU_PROFILE', '') == 'small' else 'default'
+        return 'small' if os.environ.get('GPU_PROFILE', '') in SMALL_TARGET_PROFILES else 'default'
     if raw not in TARGETS:
         raise ValueError(f'OP_TRT_BUILD_TARGET must be one of {TARGETS}, got {raw!r}')
     return raw
