@@ -15,6 +15,9 @@
   --color-surface-nav: rgb(14 14 18 / 0.85); /* top nav, with backdrop blur */
   --color-line: rgb(255 255 255 / 0.07);
   --color-line-strong: rgb(255 255 255 / 0.12);
+  /* The outline of a text field or select: 3:1 against the page, a card and the field (WCAG
+     1.4.11); line-strong is for decoration. */
+  --color-field-line: rgb(113 113 125);
 
   /* Text. fg-3 is for captions of 12px or more only. */
   --color-fg-1: rgb(244 244 245);
@@ -153,6 +156,10 @@ body {
    every border-colour utility and component class (the Tailwind utilities are layered), which
    left each border the same colour whatever its class said. */
 @layer base {
+  ::placeholder {
+    color: var(--color-fg-3);
+    opacity: 1;
+  }
   * {
     border-color: var(--color-line);
   }
@@ -283,17 +290,6 @@ button {
   .btn-sm:hover {
     background-color: var(--color-surface-3);
   }
-  .btn:disabled,
-  .btn-sm:disabled,
-  .btn[aria-disabled='true'],
-  .btn-sm[aria-disabled='true'] {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-  .btn:disabled:hover,
-  .btn[aria-disabled='true']:hover {
-    background-color: var(--color-surface-2);
-  }
   .btn-primary {
     background-color: var(--color-accent-fill);
     border-color: var(--color-accent-fill);
@@ -320,6 +316,23 @@ button {
   .btn-ghost:hover {
     background-color: var(--color-surface-2);
     color: var(--color-fg-1);
+  }
+  /* A disabled button is one flat look for every variant: opaque, so its label keeps 4.5:1
+     (a filled button used to fade to dim blue on blue). A busy button keeps its variant. */
+  .btn:disabled:not([aria-busy='true']),
+  .btn-sm:disabled:not([aria-busy='true']),
+  .btn[aria-disabled='true'],
+  .btn-sm[aria-disabled='true'] {
+    background-color: var(--color-surface-2);
+    border-color: var(--color-line);
+    color: var(--color-fg-3);
+    filter: none;
+    cursor: not-allowed;
+  }
+  .btn[aria-busy='true']:disabled,
+  .btn-sm[aria-busy='true']:disabled {
+    opacity: 0.6;
+    cursor: progress;
   }
   /* A pressed toggle reads as selected in every toggle group, not just by its border. */
   .btn-sm[aria-pressed='true'],
@@ -365,7 +378,7 @@ button {
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    border: 1px solid var(--color-line-strong);
+    border: 1px solid var(--color-field-line);
     background-color: var(--color-surface-2);
     color: var(--color-fg-1);
     transition:
