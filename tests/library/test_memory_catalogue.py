@@ -79,9 +79,6 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     async def history(*_a: Any) -> writes.KindHistory:
         return writes.KindHistory(0, None)
 
-    async def nothing(*_a: Any, **_k: Any) -> Any:
-        return 0
-
     async def kept(*_a: Any, **_k: Any) -> list[frozenset[int]]:
         return []
 
@@ -98,8 +95,6 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     monkeypatch.setattr(builder, '_stored', stored)
     monkeypatch.setattr(builder, '_pool', pool)
     monkeypatch.setattr(builder.writes, 'kind_history', history)
-    # the daily budget's reads, which the catalogue no longer has
-    monkeypatch.setattr(builder.writes, 'created_since', nothing, raising=False)
     monkeypatch.setattr(builder.writes, 'kept_photo_sets', kept)
     monkeypatch.setattr(builder.writes, 'earlier_sets', kept, raising=False)
 
