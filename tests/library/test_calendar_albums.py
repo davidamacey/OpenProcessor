@@ -32,12 +32,14 @@ from _exclusion_worlds import _sql, add_june_photo, create_person_rule
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_albums as repo
+from src.db.session import async_session_factory
 from src.domain.calendar_albums import MAX_SUGGESTED
 from src.domain.library_rules import RuleError
+from src.schemas.curation.library_curate import ExclusionRuleCreate
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_rules import LibraryRule, SmartAlbumWrite
 from src.schemas.curation.library_today import SmartAlbumModePatch, SmartAlbumPhotosRequest
-from src.services.library import smart_albums
+from src.services.library import exclusions, smart_albums
 from src.services.library.calendar import albums
 
 
@@ -130,6 +132,47 @@ def test_a_person_under_a_rule_is_never_in_the_album_even_when_added_by_hand(
     answer = _add(world, album.smart_album_id, 0)
     assert world['keys'][0] not in asyncio.run(photos_of(world, album.smart_album_id))
     assert answer.count == len(asyncio.run(photos_of(world, album.smart_album_id)))
+
+
+async def _show_less_on(world: dict[str, Any], *days: str) -> None:
+    """A show-less rule over each day (``YYYY-MM-DD``) of the library."""
+    async with async_session_factory()() as session:
+        for day in days:
+            request = ExclusionRuleCreate.model_validate(
+                {
+                    'subject_kind': 'date_range',
+                    'subject': {'from': day, 'to': day},
+                    'level': 'show_less',
+                }
+            )
+            await exclusions.create_rule(session, world['project'], request)
+
+
+def _cover(world: dict[str, Any], album_id: str) -> tuple[int, str]:
+    again = _go(world, lambda s: smart_albums.get_smart_album(s, world['project'], album_id))
+    return again.count, again.cover_url or ''
+
+
+def test_the_cover_of_an_album_is_a_photo_no_show_less_rule_covers(world: dict[str, Any]) -> None:
+    _, entry_id = entry(world, source(world), 'Trip')
+    album = asyncio.run(make(world, entry_id))
+    newest = world['ids'][world['keys'][7]]
+    assert newest in (album.cover_url or ''), 'the cover is the newest photo of the window'
+    asyncio.run(_show_less_on(world, '2019-06-08'))
+    count, cover = _cover(world, album.smart_album_id)
+    assert count == 8, 'show less leaves the photo in the album'
+    assert newest not in cover
+    assert world['ids'][world['keys'][6]] in cover
+
+
+def test_the_cover_stays_a_show_less_photo_when_no_other_photo_is_left(
+    world: dict[str, Any],
+) -> None:
+    _, entry_id = entry(world, source(world), 'Day', JUNE_FIRST, JUNE_FIRST + dt.timedelta(hours=8))
+    album = asyncio.run(make(world, entry_id))
+    asyncio.run(_show_less_on(world, '2019-06-01'))
+    count, cover = _cover(world, album.smart_album_id)
+    assert (count, world['ids'][world['keys'][0]] in cover) == (1, True)
 
 
 def test_a_utility_photo_is_in_the_album_only_when_the_person_adds_it(

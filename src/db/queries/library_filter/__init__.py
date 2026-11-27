@@ -349,20 +349,29 @@ def _calendar_album_clause(
 
 
 def smart_album_page_sql(
-    branches: Sequence[Sequence[str]], sort: SortSpec, *, cap_param: str
+    branches: Sequence[Sequence[str]],
+    sort: SortSpec,
+    *,
+    cap_param: str,
+    lessened: Sequence[str | None] = (),
 ) -> str:
     """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
     ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album ``i`` (its conjuncts
     ``branches[i]``), the cover being the album's first photo in the taken order (dated first, then
-    undated), each probe a walk of the timeline index."""
+    undated), each probe a walk of the timeline index. ``lessened[i]``, when it is a test, names the photos a
+    show-less rule covers: album ``i``'s cover is the first photo that test does not cover, and the first
+    photo of all only when it covers every one."""
     rows = []
     for i, where in enumerate(branches):
         cond = ' AND '.join(where)
         counted = f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
+        less = lessened[i] if i < len(lessened) else None
+        conds = [f'{cond} AND NOT {less}'] if less else []
         covers = [
             '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
-            f'WHERE {cond} AND {keyset_clause(sort, None, seg).sql} '
+            f'WHERE {picked} AND {keyset_clause(sort, None, seg).sql} '
             f'ORDER BY {index_order(sort)} LIMIT 1)'
+            for picked in [*conds, cond]
             for seg in ('v', 'n')
         ]
         rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')

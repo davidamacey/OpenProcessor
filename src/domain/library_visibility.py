@@ -116,13 +116,18 @@ def created_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
     return _left_out(tests)
 
 
+def show_less_test(rules: Iterable[ActiveRule], sql: RuleSql) -> str | None:
+    """TRUE for a photo a show-less rule covers (a boolean expression over the photo row), or ``None``
+    when no show-less rule exists."""
+    lessening = [r for r in rules if r.level == SHOW_LESS]
+    return f'({sql.excluded(lessening)})' if lessening else None
+
+
 def show_less_weight(rules: Iterable[ActiveRule], sql: RuleSql) -> str:
     """A photo's weight as a created output's cover or key photo: :data:`SHOW_LESS_WEIGHT` when a
     show-less rule covers it, else 1.0 (a number expression over the photo row)."""
-    lessening = [r for r in rules if r.level == SHOW_LESS]
-    if not lessening:
-        return '1.0'
-    return f'(CASE WHEN ({sql.excluded(lessening)}) THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
+    test = show_less_test(rules, sql)
+    return '1.0' if test is None else f'(CASE WHEN {test} THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
 
 
 def left_out_by_surface(level: str, n_covered: int | None) -> dict[str, int | None]:
