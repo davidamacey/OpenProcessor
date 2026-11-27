@@ -961,6 +961,12 @@ with a saved or recently seen memory. Period memories are the exception: every f
 eligible photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once.
 These numbers are the fields of the config kind `memories_profile` (document `default`).
 
+A month or year memory also shows a small block of facts in its `facts` list: the photos and the days they
+cover, the busiest day, the three people and the three towns on the most photos (none under the location
+policy `drop`), and the trips inside the period. Each is a grouped count taken when the memory is read over
+the photos a memory may hold, so "Photos chosen for memories" is lower than the timeline's count: it leaves
+out stack copies, blurred shots, receipts and screenshots, and everything of a blocked or hidden person.
+
 "Today" in every memory rule is the library's day, not the server's: "this day in earlier years" turns over at
 the person's midnight. A trip, an event or a calendar memory whose last photo was taken less than
 `lifecycle.quiet_days` (7) before the library's day is still collecting: its `stage` is `draft`, and it is

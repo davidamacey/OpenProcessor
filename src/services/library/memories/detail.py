@@ -40,6 +40,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.library import query
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.facts import period_facts
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 
@@ -174,6 +175,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         covers = await views.eligible_covers(session, project, [row.entity_key], e.where, e.params)
         cover_ids = await photo_reads.pin_image_ids(session, list(covers.values()))
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
+        facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
     meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
@@ -211,5 +213,6 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'meanings': [m.model_dump() for m in meanings],
             'revision': row.revision,
             'note': note,
+            'facts': [f.model_dump() for f in facts],
         }
     )

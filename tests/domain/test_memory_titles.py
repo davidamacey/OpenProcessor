@@ -198,6 +198,7 @@ def test_every_shipped_language_has_a_file_with_the_keys_of_english() -> None:
             'list': sorted(table['list']),
             'plurals': sorted(table['plurals']),
             'rows': {k: sorted(v) for k, v in table['rows'].items()},
+            'facts': sorted(table['facts']),
         }
 
     assert 'en' in TITLE_LANGUAGES
