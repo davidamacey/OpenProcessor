@@ -19,7 +19,7 @@ use http::uri::{Authority, Scheme};
 use op_config::{Env, EnvError};
 use op_ingest::settings::{SettingsError as UploadSettingsError, UploadSettings};
 use op_media::exiftool::{ExifToolSettings, TracksSettings};
-use op_storage::durable::{S3_ALLOW_HTTP_KEY, S3_ENDPOINT_KEY, STORAGE_URL_KEY, local_store_dir};
+use op_storage::durable::{SETTINGS_KEYS, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
 
@@ -226,11 +226,11 @@ fn default_blocking() -> u64 {
         .max(2) as u64
 }
 
-/// The keys of the storage settings, copied out of `env`; `Durable::from_settings` reads these
-/// and (for S3) the process's `AWS_*` variables itself.
+/// The storage settings (`SETTINGS_KEYS`), copied out of `env`; `Durable::from_settings` also
+/// reads the process's `AWS_*` variables itself.
 fn storage_env(env: &Env) -> Result<Env, EnvError> {
     let mut pairs = Vec::new();
-    for key in [STORAGE_URL_KEY, S3_ENDPOINT_KEY, S3_ALLOW_HTTP_KEY] {
+    for &key in SETTINGS_KEYS {
         if env.is_set(key) {
             pairs.push((key, env.get(key, String::new())?));
         }
@@ -332,6 +332,40 @@ mod tests {
     fn settings(extra: &[(&str, &str)]) -> Result<ApiSettings, SettingsError> {
         let f = Fixture::new();
         ApiSettings::from_env(&f.env("", extra))
+    }
+
+    #[test]
+    fn the_storage_env_carries_every_storage_key_and_an_s3_cache_builds_from_it() {
+        use op_storage::derived::Derived;
+        use op_storage::durable::Durable;
+
+        let f = Fixture::new();
+        fs::create_dir(f.path("store/landing")).unwrap();
+        let cache = f.path("cache");
+        let key_file = f.path("key");
+        let extra = [
+            (STORAGE_URL_KEY, "s3://bucket"),
+            ("OP_STORAGE_CACHE_ROOT", cache.as_str()),
+            ("OP_STORAGE_CACHE_MAX_BYTES", "4096"),
+            ("OP_STORAGE_CACHE_MAX_AGE_S", "60"),
+            ("OP_STORAGE_S3_REGION", "eu-west-1"),
+            ("OP_STORAGE_S3_ACCESS_KEY_ID_FILE", key_file.as_str()),
+            ("OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE", key_file.as_str()),
+        ];
+        let s = ApiSettings::from_env(&f.env("", &extra)).unwrap();
+        for (key, value) in extra {
+            assert_eq!(
+                s.storage_env.get(key, String::new()).unwrap(),
+                value,
+                "{key}"
+            );
+        }
+        let durable = Durable::from_settings(
+            &Env::from_pairs([(STORAGE_URL_KEY, "s3://bucket")]),
+            &s.roots,
+        )
+        .unwrap();
+        Derived::from_settings(&s.storage_env, durable).unwrap();
     }
 
     #[test]

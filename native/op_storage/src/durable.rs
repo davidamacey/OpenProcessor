@@ -24,6 +24,7 @@ use object_store::{
 use op_config::Env;
 use tokio::io::AsyncReadExt;
 
+use crate::derived::{CACHE_MAX_AGE_KEY, CACHE_MAX_BYTES_KEY, CACHE_ROOT_KEY};
 use crate::error::StorageError;
 use crate::keys::StorageKey;
 use crate::landing::LandedPhoto;
@@ -42,6 +43,20 @@ pub const S3_REGION_KEY: &str = "OP_STORAGE_S3_REGION";
 pub const S3_ACCESS_KEY_ID_FILE_KEY: &str = "OP_STORAGE_S3_ACCESS_KEY_ID_FILE";
 /// The setting naming a file (mode 600) whose trimmed text is the S3 secret access key.
 pub const S3_SECRET_ACCESS_KEY_FILE_KEY: &str = "OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE";
+
+/// Every setting `Durable::from_settings` and `Derived::from_settings` read; a caller that builds
+/// their `Env` from a larger one copies exactly these.
+pub const SETTINGS_KEYS: &[&str] = &[
+    STORAGE_URL_KEY,
+    S3_ENDPOINT_KEY,
+    S3_ALLOW_HTTP_KEY,
+    S3_REGION_KEY,
+    S3_ACCESS_KEY_ID_FILE_KEY,
+    S3_SECRET_ACCESS_KEY_FILE_KEY,
+    CACHE_ROOT_KEY,
+    CACHE_MAX_BYTES_KEY,
+    CACHE_MAX_AGE_KEY,
+];
 
 /// How long an S3 transfer may stay idle (no byte received) before it fails.
 const S3_READ_TIMEOUT: Duration = Duration::from_secs(30);
