@@ -152,7 +152,7 @@ def _face(
 def _excluded_row(
     row: dict[str, Any],
     where: str,
-    size: tuple[int, int],
+    size_of: Callable[[str], tuple[int, int]],
     candidates: list[tuple[Box, float]] | None,
 ) -> tuple[Truth | None, dict[str, Any], str | None]:
     status = row.get('status')
@@ -169,7 +169,7 @@ def _excluded_row(
         )
     box, score = face
     return (
-        Truth(status, box, _side_px(box, size), score),
+        Truth(status, box, _side_px(box, size_of(row['file'])), score),
         {'file': row['file'], 'status': status, 'box': list(box), 'det_score': score},
         None,
     )
@@ -219,7 +219,7 @@ def check(
         else:
             if by_file[name]['excluded']:
                 got = _excluded_row(
-                    row, where, size_of(name), candidates.get(name) if candidates else None
+                    row, where, size_of, candidates.get(name) if candidates else None
                 )
             else:
                 got = _kept_row(row, where, excluded_names)

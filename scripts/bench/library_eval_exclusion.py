@@ -12,7 +12,7 @@ Three modes (spec: ``20_p2b_curate.md`` section 11):
         --set commons=<commons_faces.npz> [--seed 0]
 
     # score against a running API (ingests the copies first when the manifest has no image ids)
-    python -I scripts/bench/library_eval_exclusion.py --project <slug> --work <dir> \
+    python -I scripts/bench/library_eval_exclusion.py --project <slug> --work <dir> --truth <truth.jsonl> \
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>]
 
 Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled set (see
@@ -20,10 +20,22 @@ Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled 
 (``heldout.fit_mask``, same seed): the fit reads the fit half only; ``--prepare`` and the scoring use
 the other half, whose identities the fit never saw. Half of the held-out identities are excluded
 (``POST {L}/exclusions``, a ``person`` rule at ``block``); the photos of the others are the control
-that measures false exclusion. The person of an identity is the one its own face is linked to (the served
-face at the photo's recorded main face box votes; bystanders never do); the result reports per
-identity how its main faces split, because the sweep must recover the identity's faces outside the person.
-A manifest without those boxes is refused: re-run ``--prepare``. Only counts and rates are printed, never a file name or an id.
+that measures false exclusion.
+
+Scoring needs the truth file (``--truth``, schema in ``exclusion_truth.py``, made with
+``exclusion_truth_sheets.py``): what each photo really shows. Without it the run is refused (exit 8): the
+face nearest the photo centre is not the identity's face, so it is no basis for a bar. The person of an
+identity is the one its own face is linked to (the served face at the truth face box votes; bystanders
+never do; a runner-up above ``TRUTH_MAX_RUNNER_UP_SHARE`` of the winner's votes is a near-tie and refuses
+the run, naming the identity); the result reports per identity how its faces split, because the sweep must
+recover the identity's faces outside the person. Recall counts only photos whose truth is ``face``: the
+clear-face class is the identity's own face passing the person gate (``passes_gate``, at least 40 px), the
+visible class every ``face`` photo; ``present_no_face`` photos go to ``recall_no_visible_face`` and
+``absent`` photos are left out and counted. A photo of a kept identity that an excluded identity truly
+appears in is no false exclusion by that identity's rule. False exclusion is reported over all rules (the
+bar) and per rule (mean and maximum; the maximum is its own bar, ``FALSE_EXCLUSION_PER_RULE``). A manifest
+without main face boxes is refused: re-run ``--prepare``. Only counts and rates are printed, never a file
+name or an id; the file names of hidden photos of kept identities go to ``<work>/hidden_kept.txt``.
 
 Registered before any score (bars are never moved). Every bar passes only when the point estimate and
 the one-sided 95 % Clopper-Pearson bound both pass (``_eval_stats``). A sample below its minimum
@@ -72,14 +84,29 @@ from scripts.bench._eval_api import (
     write_exif_time,
 )
 from scripts.bench._eval_stats import rate
+from scripts.bench.exclusion_truth import (
+    ABSENT,
+    FACE,
+    PRESENT_NO_FACE,
+    Truth,
+    TruthError,
+    iou,
+    load_truth,
+    oriented_size,
+)
 from scripts.research.face_grouping import face_table as ft
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
 
 
-MIN_FACE_SIDE_PX = 40  # a face this side or larger counts for the recall bar of clear faces
+# The clear-face class is the identity's own face passing the person gate (``passes_gate``: score and at
+# least 40 px on the longest side), judged on the truth file's face, not on the face nearest the centre.
 RECALL_CLEAR_FACE = Bar('recall_face_side_40px', 0.99, 0.98, 'lower', 500, 20)
 RECALL_ANY_FACE = Bar('recall_any_visible_face', 0.95, 0.935, 'lower', 1_000)
 FALSE_EXCLUSION = Bar('false_exclusion_other_photos', 0.05, 0.06, 'upper', 2_000)
+# One person at a time (the owner's single-exclusion case): the worst rule's false rate over the photos of
+# kept identities. PROPOSED, to be confirmed: the measured worst rule is 0.0346 (a person whose own faces
+# are masked), the mean 0.0022; 0.01 is 5,000 photos hidden for one person in a library of 500,000.
+FALSE_EXCLUSION_PER_RULE = Bar('false_exclusion_per_rule_max', 0.01, 0.02, 'upper', 1_000)
 # Lane L-B5 (body link, merges only if it passes): of the photos only the body link proposed, at most
 # 1 in 10 is not a photo of the rule's own identity; point and one-sided 95 % bound, at least 100 photos.
 BODY_FALSE_CANDIDATES = Bar('body_link_false_candidates', 0.10, 0.10, 'upper', 100)
@@ -103,6 +130,9 @@ MIN_GATED_FACES = 2 * MIN_PERSON_FACES
 # runner-up under this share of the winner's votes: a near-tie is a guess, not a person. A split or
 # unassigned share of the main faces is what the sweep must recover; the recall bars score it.
 MAX_RUNNER_UP_SHARE = 0.9
+# With the truth file the votes come from the identity's own faces only, so a runner-up above half the
+# winner's votes is a split the sweep could not be scored on (a 7 to 6 tie is a guess).
+TRUTH_MAX_RUNNER_UP_SHARE = 0.5
 # A served face is the identity's main face when its box overlaps the recorded main box at least this much.
 MIN_MAIN_FACE_IOU = 0.5
 
@@ -330,22 +360,14 @@ def prepare(
 # ------------------------------------------------------------------ scoring against the API
 
 
-def _iou(a: list[float], b: list[float]) -> float:
-    wide = max(min(a[2], b[2]) - max(a[0], b[0]), 0.0)
-    high = max(min(a[3], b[3]) - max(a[1], b[1]), 0.0)
-    both = wide * high
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
-    return both / union if union > 0 else 0.0
-
-
 def main_face_person(
-    api: Reader, photos: list[dict[str, Any]]
+    api: Reader, photos: list[dict[str, Any]], max_runner_up_share: float = MAX_RUNNER_UP_SHARE
 ) -> tuple[str | None, dict[str, Any]]:
     """The person the identity's own face is linked to, and how the identity's main faces split.
 
     Each photo with a ``main_box`` votes with the served face that overlaps it best (``MIN_MAIN_FACE_IOU``
     at least); a bystander's face never votes. The person needs ``MIN_PERSON_FACES`` votes and a runner-up
-    under ``MAX_RUNNER_UP_SHARE`` of its votes. The report holds the winner's votes, the runner-up's,
+    under ``max_runner_up_share`` of its votes. The report holds the winner's votes, the runner-up's,
     the main faces with no person and the photos with no served face at the main box."""
     votes: dict[str, int] = {}
     unassigned = unmatched = 0
@@ -353,8 +375,8 @@ def main_face_person(
         if p['main_box'] is None:
             continue
         faces = api.get(f'/library/photos/{p["image_id"]}')['faces']
-        best = max(faces, key=lambda f: _iou(f['box'], p['main_box']), default=None)
-        if best is None or _iou(best['box'], p['main_box']) < MIN_MAIN_FACE_IOU:
+        best = max(faces, key=lambda f: iou(f['box'], p['main_box']), default=None)
+        if best is None or iou(best['box'], p['main_box']) < MIN_MAIN_FACE_IOU:
             unmatched += 1
         elif best['person_id'] is None:
             unassigned += 1
@@ -364,7 +386,7 @@ def main_face_person(
     top = ranked[0][1] if ranked else 0
     runner = ranked[1][1] if len(ranked) > 1 else 0
     chosen = (
-        ranked[0][0] if top >= MIN_PERSON_FACES and runner <= MAX_RUNNER_UP_SHARE * top else None
+        ranked[0][0] if top >= MIN_PERSON_FACES and runner <= max_runner_up_share * top else None
     )
     return chosen, {
         'person_votes': top,
@@ -380,24 +402,55 @@ def require_main_boxes(photos: list[dict[str, Any]]) -> None:
         refuse('the manifest has no main face boxes: re-run --prepare')
 
 
+def require_truth(photos: list[dict[str, Any]]) -> None:
+    """Refuse to score photos with no truth: the gate must not run on the centre-face heuristic."""
+    if any('truth' not in p for p in photos):
+        refuse(
+            'no scoring without the truth file of the photos: pass --truth (exclusion_truth_sheets.py)'
+        )
+
+
+def attach_truth(photos: list[dict[str, Any]], truth: dict[str, Truth]) -> list[dict[str, Any]]:
+    """The manifest photos, each with its ``truth`` (the manifest itself is never written with it)."""
+    return [{**p, 'truth': truth[p['file']]} for p in photos]
+
+
+def identity_faces(photos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The photos with ``main_box`` set to the identity's own face of the truth (None: no face to vote with)."""
+    return [
+        {**p, 'main_box': list(p['truth'].box) if p['truth'].status == FACE else None}
+        for p in photos
+    ]
+
+
 def exclude_identities(
     api: Api,
     photos: list[dict[str, Any]],
     timeout: float,
-    rule_ids: dict[str, str] | None = None,
+    rule_ids: dict[str, str],
+    *,
+    strict: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """One ``person`` rule at ``block`` per excluded identity; an identity with no person refuses the run
-    (``require_persons``: its exclusion would be void, so no bar is scored on it).
-    ``rule_ids`` (when given) receives each identity's rule id, and a sweep that does not complete stops
-    the run: the body link's scoring is void when its sweep failed (for example ``body_cut_missing``).
-    Returns per identity how its main faces split over persons (``main_face_person``)."""
+    """One ``person`` rule at ``block`` per excluded identity; the person is the one the identity's own
+    faces (the truth boxes) vote for. An identity with no person refuses the run (``require_persons``: its
+    exclusion would be void, so no bar is scored on it), after naming it.
+    ``rule_ids`` receives each identity's rule id; ``strict`` stops the run when a sweep does not complete:
+    the body link's scoring is void when its sweep failed (for example ``body_cut_missing``).
+    Returns per identity how its faces split over persons (``main_face_person``)."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
     found = {
-        who: main_face_person(api, [p for p in photos if p['identity'] == who])
+        who: main_face_person(
+            api,
+            identity_faces([p for p in photos if p['identity'] == who]),
+            TRUTH_MAX_RUNNER_UP_SHARE,
+        )
         for who in identities
     }
     persons = {who: person for who, (person, _) in found.items()}
-    require_persons(sum(person is None for person in persons.values()))
+    refused = sorted(who for who, person in persons.items() if person is None)
+    if refused:
+        print('identities with no single person: ' + '; '.join(refused), file=sys.stderr)
+    require_persons(len(refused))
     for who, person in persons.items():
         rule = api.post(
             '/library/exclusions',
@@ -405,17 +458,43 @@ def exclude_identities(
         )
         if rule.get('sweep_job_id'):
             status = wait_job(api, rule['sweep_job_id'], timeout)
-            if rule_ids is not None and status != 'completed':
+            if strict and status != 'completed':
                 raise SystemExit(
                     f'the sweep of a rule ended {status}: no scoring of its candidates'
                 )
-        if rule_ids is not None:
-            rule_ids[who] = rule['rule']['rule_id']
+        rule_ids[who] = rule['rule']['rule_id']
     return {who: report for who, (_, report) in found.items()}
 
 
-def is_excluded(api: Api, image_id: str) -> bool:
-    return bool(api.get(f'/library/photos/{image_id}').get('excluded_by'))
+def covering_rules(api: Api, image_id: str) -> set[str]:
+    """The ids of the rules that hide the photo (``excluded_by`` of its detail)."""
+    return {e['rule_id'] for e in api.get(f'/library/photos/{image_id}').get('excluded_by', [])}
+
+
+def false_by_rule(
+    kept: list[dict[str, Any]], covered: dict[str, set[str]], rule_ids: dict[str, str]
+) -> dict[str, tuple[int, int]]:
+    """Per rule (by identity): kept photos it hides although its identity is not in them, and the kept
+    photos its identity is not in. A photo not judged counts as having no excluded identity in it."""
+    out = {}
+    for who, rule_id in sorted(rule_ids.items()):
+        eligible = [p for p in kept if who not in (p['truth'].excluded_present or ())]
+        out[who] = (sum(rule_id in covered[p['image_id']] for p in eligible), len(eligible))
+    return out
+
+
+def per_rule_report(by_rule: dict[str, tuple[int, int]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Mean and maximum of the per-rule false rates, and the bar row on the worst rule."""
+    rates = {who: k / n if n else 0.0 for who, (k, n) in by_rule.items()}
+    worst = max(rates, key=lambda who: rates[who])
+    k, n = by_rule[worst]
+    report = {
+        'rules': len(rates),
+        'mean': sum(rates.values()) / len(rates),
+        'max': rates[worst],
+        'worst_identity': worst,
+    }
+    return report, judge(FALSE_EXCLUSION_PER_RULE, k, n, len(rates))
 
 
 def score(
@@ -423,37 +502,64 @@ def score(
     photos: list[dict[str, Any]],
     sweep_timeout: float,
     rule_ids: dict[str, str] | None = None,
+    hidden_kept: list[str] | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Exclude the seeded identities, then read every photo's state; the result document and exit code."""
-    split = exclude_identities(api, photos, sweep_timeout, rule_ids)
-    state = {p['image_id']: is_excluded(api, p['image_id']) for p in photos}
+    """Exclude the seeded identities, then read every photo's state; the result document and exit code.
+
+    Every photo carries its ``truth``. ``hidden_kept`` (when given) receives the file names of the kept
+    identities' photos that a rule hides although no hiding rule's identity is truly in them."""
+    require_truth(photos)
+    ids = rule_ids if rule_ids is not None else {}
+    split = exclude_identities(api, photos, sweep_timeout, ids, strict=rule_ids is not None)
+    covered = {p['image_id']: covering_rules(api, p['image_id']) for p in photos}
+    who_of = {rule_id: who for who, rule_id in ids.items()}
     mine = [p for p in photos if p['excluded']]
     other = [p for p in photos if not p['excluded']]
+    false_photos = [
+        p
+        for p in other
+        if any(
+            who_of.get(r) not in (p['truth'].excluded_present or ()) for r in covered[p['image_id']]
+        )
+    ]
+    if hidden_kept is not None:
+        hidden_kept.extend(sorted(p['file'] for p in other if covered[p['image_id']]))
 
     def hits(group: list[dict[str, Any]]) -> tuple[int, int, int]:
         return (
-            sum(state[p['image_id']] for p in group),
+            sum(bool(covered[p['image_id']]) for p in group),
             len(group),
             len({p['identity'] for p in group}),
         )
 
-    clear = [p for p in mine if (p['face_side_px'] or 0) >= MIN_FACE_SIDE_PX]
-    visible = [p for p in mine if p['face_side_px'] is not None]
-    faceless = [p for p in mine if p['face_side_px'] is None]
+    status = {
+        s: [p for p in mine if p['truth'].status == s] for s in (FACE, PRESENT_NO_FACE, ABSENT)
+    }
+    clear = [
+        p
+        for p in status[FACE]
+        if passes_gate(p['truth'].det_score or 0.0, int(p['truth'].side_px or 0))
+    ]
+    k_false = len(false_photos)
+    per_rule, per_rule_row = per_rule_report(false_by_rule(other, covered, ids))
     rows = [
         judge(RECALL_CLEAR_FACE, *hits(clear)),
-        judge(RECALL_ANY_FACE, *hits(visible)),
-        judge(FALSE_EXCLUSION, *hits(other)),
+        judge(RECALL_ANY_FACE, *hits(status[FACE])),
+        judge(FALSE_EXCLUSION, k_false, len(other), len({p['identity'] for p in other})),
+        per_rule_row,
     ]
-    k, n, who = hits(faceless)
+    k, n, who = hits(status[PRESENT_NO_FACE])
     result = {
         'bars': rows,
         'identity_persons': split,
         'recall_no_visible_face': {
             **rate(k, n),
             'identities': who,
-            'note': 'reported; a bar only if lane L-B5 ships',
+            'note': 'photos where the identity is there with no usable face; reported, a bar only if lane L-B5 ships',
         },
+        'photos_identity_absent': len(status[ABSENT]),
+        'false_exclusion_per_rule': per_rule,
+        'kept_photos_not_judged': sum(p['truth'].excluded_present is None for p in other),
         'output_leak': 'not measured (memories evaluation, lane L-C5)',
     }
     return result, exit_code(rows)
@@ -480,7 +586,8 @@ def body_added(
 
     Returns the false-candidate row (an added photo that is not a photo of the rule's own identity,
     whether it is another seeded identity's or one of the library's) and the added recall: the
-    excluded identities' photos with no visible face that the body link alone proposed."""
+    excluded identities' photos where the identity is present with no usable face (truth) that the body
+    link alone proposed."""
     by_id = {p['image_id']: p for p in photos}
     added = false = 0
     linked: set[str] = set()
@@ -498,7 +605,7 @@ def body_added(
             else:
                 linked.add(tile['image_id'])
         rules_with_added += mine > 0
-    faceless = [p for p in photos if p['excluded'] and p['face_side_px'] is None]
+    faceless = [p for p in photos if p['excluded'] and p['truth'].status == PRESENT_NO_FACE]
     gained = sum(p['image_id'] in linked for p in faceless)
     return (
         judge(BODY_FALSE_CANDIDATES, false, added, rules_with_added),
@@ -510,14 +617,17 @@ def body_added(
 
 
 def score_body_link(
-    api: SettingsApi, photos: list[dict[str, Any]], sweep_timeout: float
+    api: SettingsApi,
+    photos: list[dict[str, Any]],
+    sweep_timeout: float,
+    hidden_kept: list[str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """The standard bars with the switch on (the body link must not break them), and the body link's own
     bar. The switch is put back off at the end."""
     set_body_link(api, True)
     try:
         rule_ids: dict[str, str] = {}
-        result, _ = score(api, photos, sweep_timeout, rule_ids)
+        result, _ = score(api, photos, sweep_timeout, rule_ids, hidden_kept)
         row, recall = body_added(api, photos, rule_ids)
     finally:
         set_body_link(api, False)
@@ -547,6 +657,11 @@ def build_parser() -> argparse.ArgumentParser:
         '--images', type=Path, help='folder the stored extraction names its files under'
     )
     ap.add_argument('--work', type=Path)
+    ap.add_argument(
+        '--truth',
+        type=Path,
+        help='the per-photo truth file (JSONL, schema in exclusion_truth.py); scoring needs it',
+    )
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
@@ -594,6 +709,14 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
+    if not args.truth:
+        refuse(
+            'no scoring without the truth file of the photos: pass --truth (exclusion_truth_sheets.py)'
+        )
+    try:
+        truth = load_truth(args.truth, manifest['photos'], lambda f: oriented_size(args.work / f))
+    except TruthError as bad:
+        refuse(bad.sentence())
     if args.ingest_root:
         failed = ingest(client, manifest['photos'], args.ingest_root, 'library_eval_exclusion')
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
@@ -603,8 +726,13 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     group_people(client, args.sweep_timeout)
-    run = score_body_link if args.body_link else score
-    result, code = run(client, manifest['photos'], args.sweep_timeout)  # type: ignore[arg-type]
+    hidden_kept: list[str] = []
+    scored = attach_truth(manifest['photos'], truth)
+    if args.body_link:
+        result, code = score_body_link(client, scored, args.sweep_timeout, hidden_kept)  # type: ignore[arg-type]
+    else:
+        result, code = score(client, scored, args.sweep_timeout, hidden_kept=hidden_kept)
+    (args.work / 'hidden_kept.txt').write_text('\n'.join(hidden_kept))
     result['identities_dropped'] = manifest.get('identities_dropped', {})
     for row in result['bars']:
         print(

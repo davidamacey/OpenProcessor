@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from scripts.bench import _eval_api as ea, library_eval_exclusion as ev
+from scripts.bench.exclusion_truth import Truth
 
 
 class BodyApi:
@@ -31,7 +32,8 @@ class BodyApi:
             who = self.rules[path.split('/')[3]]
             return {'photos': self.candidates.get(who, []), 'next_cursor': None}
         p = self.by_id[path.rsplit('/', 1)[1]]
-        faces = [{'box': p['main_box'], 'person_id': f'P-{p["identity"]}'}] if p['main_box'] else []
+        box = p['truth'].box
+        faces = [{'box': list(box), 'person_id': f'P-{p["identity"]}'}] if box else []
         return {'people': [{'person_id': f'P-{p["identity"]}'}], 'faces': faces, 'excluded_by': []}
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -49,15 +51,23 @@ class BodyApi:
         return {}
 
 
+def _truth(excluded: bool, side: float | None) -> Truth:
+    if not excluded:
+        return Truth('kept', excluded_present=frozenset())
+    if side is None:
+        return Truth('present_no_face')
+    return Truth('face', (0.3, 0.3, 0.6, 0.6), side, 0.9)
+
+
 def _photos(faceless: int = 3) -> list[dict[str, Any]]:
     """Per identity: ``faceless`` photos with no visible face, then enough with a clear face to make a person."""
     return [
         {
             'image_id': f'{who}-{j}',
+            'file': f'{who}-{j}.jpg',
             'identity': who,
             'excluded': who == 'a',
-            'face_side_px': side,
-            'main_box': None if side is None else [0.3, 0.3, 0.6, 0.6],
+            'truth': _truth(who == 'a', side),
         }
         for who in ('a', 'b')
         for j, side in enumerate([None] * faceless + [90.0] * ev.MIN_PERSON_FACES)
