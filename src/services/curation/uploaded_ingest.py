@@ -128,7 +128,7 @@ async def ingest_uploaded(
                 content=ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
             )
         )
-        paths.append(str(photo_path.key_path(outcome.key)))
+        paths.append(photo_path.kept_location(outcome.key))
         identifiers.append(photo.identifier if identifiers_of is None else identifiers_of[position])
         metadata.append(None if client_metadata_of is None else client_metadata_of[position])
 

@@ -8,12 +8,16 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from src.clients import photo_path
 from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
 from src.schemas.curation.internal_ingest import UploadedRequest
 from src.services.curation import uploaded_ingest
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.curation.uploaded_ingest import ingest_uploaded
+
+
+REAL_KEY_PATH = photo_path.key_path
 
 
 def photo(index: int, sha: str, project: int = 12, ident: str | None = None) -> dict[str, Any]:
@@ -154,3 +158,19 @@ async def test_an_unreachable_front_raises_the_retryable_error(fakes: dict[str, 
     with pytest.raises(EngineUnavailableError):
         await ingest_uploaded(request(photo(0, 'a')), registry=None)
     assert fakes['ingested'] == []
+
+
+@pytest.mark.asyncio
+async def test_with_the_store_on_a_bucket_a_kept_photo_is_ingested_under_its_key(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bucket store has no local path for a kept photo: the flow is handed the stored key as the
+    photo's name instead of failing the whole upload (500) on the path lookup."""
+    monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', REAL_KEY_PATH)
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    result = await ingest_uploaded(request(photo(0, 'a')), registry=None)
+
+    (files,) = fakes['ingested']
+    assert [r.status for r in result.results] == ['success']
+    assert result.results[0].image_path == files[0].key
+    assert files[0].key.startswith('store/projects/12/originals/aa/')
