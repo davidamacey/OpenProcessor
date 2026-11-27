@@ -1,0 +1,2 @@
+# Lane FX-MCSHOT: the utility threshold test renamed when screenshots gained a MobileCLIP number.
+tests/domain/test_meanings_template.py::test_the_utility_meanings_carry_the_measured_pe_threshold_and_no_mobileclip_number	python: tests/domain/test_meanings_template.py::test_the_utility_meanings_carry_the_measured_pe_threshold_and_only_screenshots_a_mobileclip_one
