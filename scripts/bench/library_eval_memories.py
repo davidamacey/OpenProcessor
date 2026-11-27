@@ -55,11 +55,12 @@ reason) are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
 series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
 an id.
 
-How many memories there can be (``30_p2c_create.md`` section 4.3, ``memory_scoring.pick_offers``): the product
-makes at most one new memory per kind per build, and at most ``surfacing.max_new_per_day`` new non-period memories
-per UTC day; period memories (full months and years) have no day budget. ``--prepare`` works the number out from the
-planned capture times alone (``predicted_memories``: periods from the product's own ``periods.full_periods``, events
-capped by the day budget, other non-period kinds not predicted), prints it with meanings on and off, and refuses
+How many memories there can be: the product makes every memory the library can make in one build (the catalogue,
+at most ``builder.MAX_NEW_PER_BUILD`` new ones of a kind a build, no twin of an earlier kind of
+``memory_catalogue.CATALOGUE_ORDER``); period memories (full months and years) keep their cap of waiting ones.
+``--prepare`` works the number out from the planned capture times alone (``predicted_memories``: periods from the
+product's own ``periods.full_periods``, events capped here at ``PROFILE_MAX_NEW_PER_DAY``, so the prediction is a
+lower bound, other non-period kinds not predicted), prints it with meanings on and off, and refuses
 (exit ``EXIT_BELOW_FRAMING_SAMPLE`` = 9, nothing written) a library that makes fewer than ``MIN_FRAMING_MEMORIES``
 (the framing tool's registered sample). The run then builds memories until a build adds nothing new (``build``, at most
 ``MAX_BUILDS``), so the sample is reachable.
@@ -223,9 +224,8 @@ PERIOD_MIN_PHOTOS_MONTH = (
     _PROFILE.period_min_photos_month
 )  # a month needs this many eligible photos
 PERIOD_MIN_PHOTOS_YEAR = _PROFILE.period_min_photos_year
-# The product offers at most one new memory per kind per build and ``surfacing.max_new_per_day`` over the
-# non-period kinds per UTC day (``memory_scoring.pick_offers``, ``builder._offered_by_score``), so the build
-# step repeats the build until one adds nothing, at most this many times.
+# The product makes every memory in one build and a second build makes none new; the build step still repeats
+# the build until one adds nothing, at most this many times.
 MAX_BUILDS = PROFILE_MAX_NEW_PER_DAY + 2
 EXIT_BELOW_FRAMING_SAMPLE = 9  # ``--prepare``: the predicted memories are below the framing sample
 
@@ -445,12 +445,11 @@ def event_candidates(photos: list[dict[str, Any]], meanings_on: bool) -> int:
 
 
 def predicted_events(photos: list[dict[str, Any]], meanings_on: bool) -> int:
-    """Event memories the surfacing rule lets the repeated builds of one day make.
+    """Event memories the builds of one day make, at most ``PROFILE_MAX_NEW_PER_DAY``.
 
-    ``pick_offers`` makes at most one new memory per kind per build and the builder spends at most
-    ``max_new_per_day`` new non-period memories per UTC day, so ``PROFILE_MAX_NEW_PER_DAY`` is the ceiling
-    however many event candidates there are. Other non-period kinds (themes, holidays) share that day budget
-    and are not predicted, so this is an upper bound."""
+    The product makes every event candidate that is not a twin of an earlier kind; this prediction keeps
+    ``PROFILE_MAX_NEW_PER_DAY`` as its ceiling, so it is a lower bound of what one build makes. Other
+    non-period kinds (themes, holidays) are not predicted."""
     return min(event_candidates(photos, meanings_on), PROFILE_MAX_NEW_PER_DAY)
 
 
