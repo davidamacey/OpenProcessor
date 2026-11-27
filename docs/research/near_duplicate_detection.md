@@ -413,3 +413,54 @@ Result against the bar: purity 0.95 is missed in every window, cut and space. Th
 - L-B3 builds stacks by exact copy (content hash) and near-copy only with today's 0.98 near-copy cut (`src/domain/near_dup.py`) as the registered rule leaves it; the best cut and its shortfall (0.9225; 0.61 % false groups against 0.5 %, 2 groups of 329) are recorded above for the owner to weigh against the 0.98 control's recall of 0.226 to 0.29. No burst tier and no burst window are handed over (purity 0.95 not reached at 2, 5 or 10 s, either space).
 - Licences: no new data or model is added by this run: `nd_copies`, `nd_copies_t2` and `copydays` are the registered sets of section 1.12; PE and MobileCLIP are the product models. The personal-library photos were read by the machine pipeline only; the vectors, paths and burst map stay private under `artifacts_local/research/R4/` and the committed text holds counts and scores only.
 - Reproduce: `scripts/research/near_dup/sweep.py` (cuts), `window_counts.py` (time gaps), `bursts.py` (chains and scoring; run as a module so the repo is on the path, since `python -I` cannot import `scripts`), at code commit `364f722fc`.
+
+## 10. Run RW-4: PE cuts 0.98 to 0.92 on a fresh sample (2026-11-27)
+
+Question: on PE, the shipped image cut 0.98 stacks almost no JPEG re-save with its original (0 of 300 `T-q60` in the G4 stacks gate). Sections 8 and 9 named a lower cut (0.92) as the next step but could not confirm it on the sample that chose it. This run measures 0.98, 0.95, 0.93 and 0.92 on families drawn after those sections were read, so none of them informs a cut.
+
+Registered before any score was read (in the lane brief): cuts 0.98, 0.95, 0.93, 0.92 (0.925 and 0.9225 were added to the curve for context and are not choices); a cut passes when `T-q60` recall is at least 0.90 (the section 1.8 bar; the Wilson half-width margin of the stacks tool is shown beside it) and the number of mixed stacks is 0; if no cut passes, the shipped cut stays.
+
+### 10.1 Setup
+
+| Field | Value |
+|---|---|
+| Sample | 400 originals from COCO val2017, seed `20261127`, disjoint by SHA-256 from every original and copy of tier 1 and tier 2 and from every pin (0 overlaps checked); the same 13 `build_sets.py` transforms (5,200 copies, 5,600 items). Open Images is not used: its local pool was exhausted by tiers 1 and 2 |
+| Vectors | `pe_frame` through the harness (`encode.py`, product preprocessing, CPU fp32, torch 2.15.0+cpu, timm 1.0.31, PE-Core-L14-336 from the local Hugging Face cache). Not the live GPU-decode path: the lane may not run GPU or the stack. Harness against live product vectors on the G4 library: median cosine 0.9994 |
+| Rule | single linkage, the product's grouping (`sweep.py confirm`), control 0.98 on the same vectors |
+| Host | 48 threads (E5-2680 v3), load 35 to 55 from peers during the encode; about 11 minutes per 700 images |
+| Raw outputs | `artifacts_local/near_dup/fresh_rw4/` (manifest, copies, vectors); backing JSON `docs/benchmarks/near_duplicate_detection/rw4_fresh_pe.json` |
+
+### 10.2 Results (400 families, 5,600 items; `T-q60` n = 400; `CB-q60` writes the same bytes as `T-q60`)
+
+| Cut | `T-q60` recall (Wilson 95 %) | `T-q30` | `C-social` | `CB-half` | `T-half` | `T-crop90` | Pooled | Mixed stacks / stacks (Wilson upper) | Four bars of section 1.8 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.98 (control) | 0.000 (0.000-0.010) | 0.000 | 0.000 | 0.000 | 0.092 | 0.650 | 0.221 | 0 / 980 (0.39 %) | n/a |
+| 0.95 | 0.223 (0.184-0.266) | 0.210 | 0.035 | 0.095 | 0.930 | 0.983 | 0.513 | 0 / 814 (0.47 %) | fail (`T-q60`) |
+| 0.93 | 0.820 (0.779-0.855) | 0.815 | 0.502 | 0.695 | 0.998 | 0.990 | 0.852 | 0 / 512 (0.74 %) | fail (`T-q60`) |
+| 0.925 | 0.877 (0.842-0.906) | 0.873 | 0.620 | 0.790 | 0.998 | 0.990 | 0.893 | 0 / 479 (0.80 %) | fail on the point estimate (0.877 < 0.90); passes with the Wilson margin |
+| 0.9225 | 0.895 (0.861-0.921) | 0.890 | 0.655 | 0.818 | 0.998 | 0.995 | 0.907 | 0 / 464 (0.82 %) | fail on the point estimate (0.895); passes with the margin |
+| **0.92** | **0.930 (0.901-0.951)** | 0.922 | 0.698 | 0.855 | 0.998 | 0.995 | 0.928 | **0 / 446 (0.85 %)** | **pass** |
+
+No transform falls below the control at any cut. The largest stack is 7 at 0.98 and 14 at every cut from 0.95 to 0.92.
+
+### 10.3 Findings
+
+1. **The G4 result reproduces on fresh data.** At 0.98 PE stacks 0 of 400 `T-q60` copies and 0 of 400 `T-q30`, `C-social` and `CB-q60` copies, as on the 300 families of tier 2 (0 of 300).
+2. **0.92 meets both bars on this sample**: `T-q60` 0.930 with a lower Wilson bound of 0.901, and 0 mixed stacks of 446. It is the highest grid cut whose point estimate clears 0.90; 0.9225 and 0.925 clear it only with the margin. Recall falls steeply between 0.92 and 0.95 (0.930 to 0.223), so the cut sits on the steep part of the curve: a 0.005 move changes `T-q60` by 0.03 to 0.05.
+3. **What is not shown.** The false-group count is 0, but its Wilson upper bound is 0.85 % (the bar is 0.5 % on a point estimate, which a sample this size cannot close). The earlier samples at 0.92 held 2 of 317 mixed stacks (tier 2, section 9.4) and 3 of about 1,035 (`nd_copies`); the two examined in section 2.2 were same-scene siblings. Copydays (holiday-photo series) holds 7 of 27 mixed groups at 0.92. A cut at 0.92 is a copy-and-recompression cut on the burst boundary: it can stack two frames of one scene. The burst level on a real library (set P) was not measured here. `C-social` (half size, then JPEG q75) stays at 0.70 and `CB-half` at 0.86: a re-save that also shrinks the photo is still often missed.
+4. **The harness is not the live path.** The vectors are the harness's CPU fp32 PE vectors, not the live GPU-decode ones; the product-against-harness cosine is 0.9994 median with a minimum of 0.958 on the G4 library, so a few live vectors differ more. The live check is the G4 stacks row on a library seeded at 0.92 (`scripts/bench/library_eval_stacks.py`, PE arm).
+5. **Decision.** The PE seed of the image-level cut moves from 0.98 to 0.92 (dedup and leak, both, since leak may not exceed dedup), for new projects whose frame encoder is PE. An encoder the research did not measure (MobileCLIP) keeps 0.98: this run says nothing about it. Existing projects keep their active profile revision.
+
+### 10.4 Reproduce
+
+```bash
+PY=.venv/bin/python   # torch 2.15.0+cpu; timm 1.0.31 on PYTHONPATH (pip install --no-deps --target <dir> timm==1.0.31)
+export PYTHONPATH=.:<timm dir> HF_HUB_OFFLINE=1 OMP_NUM_THREADS=24
+# seed 20261127; the manifest dir holds scripts/datasets/manifests/*.json plus the tier-1 and tier-2 manifests (their hashes are excluded)
+$PY scripts/research/near_dup/build_sets.py --coco-dir <val2017> --oi-dir <empty dir> --manifest-dir <manifests> \
+    --out-dir <copies> --manifest fresh.json --per-source 400 --seed 20261127 --workers 8
+$PY -m scripts.research.near_dup.sweep paths --manifest fresh.json --out paths.txt
+$PY -m scripts.research.near_dup.encode --paths paths.txt --space pe_frame --out fresh_pe_frame --device cpu --batch 8 --threads 6
+$PY -m scripts.research.near_dup.sweep confirm --manifest fresh.json --vectors fresh_pe_frame \
+    --cuts 0.98 0.95 0.93 0.925 0.9225 0.92 --out rw4_fresh_pe.json
+```

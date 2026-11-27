@@ -3,6 +3,7 @@ image level's leak groups)."""
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import Any, cast
 
@@ -48,6 +49,7 @@ async def _build_item_run(env, lib) -> None:
             level='item',
             mode='full',
             job_id=None,
+            started_at=dt.datetime.now(dt.UTC),
             parent_run_id=None,
             profile=(env.profile.config_id, env.profile.revision),
             params={},
