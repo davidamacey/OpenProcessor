@@ -7,7 +7,8 @@ leak false matches (measured 2026-11-26: snow). This tool scores a meaning as th
 strictly above its best contrast-phrase cosine; then it applies the repo's rule (``utility_rule.py``: the
 lowest cosine whose hits reach precision 0.90 on a seeded tuning half, reported on the held-out half, every
 rate with a Wilson 95 % interval). Guards (``require_classes`` and the like) read detector facts that no
-route serves, so they are not applied: a meaning with guards is measured without them and the report says so.
+route serves, so the cosine sweeps do not apply them: a meaning with guards is flagged ``cosine_only`` and its
+shipped threshold is measured on the photos the product serves for it instead (below).
 
 Two steps. First the truth file; then the score. Truth is COCO caption truth (``meaning_truth.py``) over the
 photos of a meanings-bench ``library.json`` (COCO val2017 + utility photos, ``library_eval_meanings.py
@@ -31,10 +32,13 @@ Truth file: ``{"schema": "meaning-truth/1", "definitions": {meaning: sentence}, 
 "file", "set", "positives": [meaning]}]}``. The report (``meaning-eval/1``) holds per variant and meaning
 ``tuning``, ``heldout`` and ``heldout_at_tuning_threshold`` blocks (see ``utility_rule.fit_report``), the
 shipped threshold measured on the held-out half and on all photos, each ``--at`` value the same way, and
-the phrase contributions at the tuning threshold.
+the phrase contributions at the tuning threshold. A meaning with guards also holds ``guarded``, ``cosine_only``
+and ``cosine_note``, and ``served`` (``all`` and ``heldout`` blocks of ``utility_rule.measure``), ``served_n`` and
+``served_precision``: the precision of the photos of ``GET {L}/library/meanings/{meaning_id}/photos`` (the
+product's own guard-filtered answer at the shipped threshold) against the same truth.
 
 Bar (exit code): for every meaning that has a shipped threshold, the held-out precision at that threshold
-(``at.shipped.heldout.precision``) must be at least ``--bar`` (default 0.90, ``utility_rule.PRECISION``).
+(``at.shipped.heldout.precision``, or ``served_precision`` for a meaning with guards) must be at least ``--bar`` (default 0.90, ``utility_rule.PRECISION``).
 The bar covers every ``--profile`` unless ``--bar-profile`` names the ones to judge. A meaning with no shipped
 threshold has no verdict (the phrase floor applies, nothing to judge); a threshold with no held-out hit is
 ``too_few``. Exit 0 all pass, 1 a meaning below the bar, 3 nothing could be judged.
@@ -56,6 +60,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench import meaning_truth, utility_rule as ur
 from scripts.bench._eval_api import EXIT_TOO_FEW, Bar, HttpApi, Reader, exit_code, judge
+from scripts.bench.library_eval_meanings import listed_meanings, matches_of
 from scripts.bench.library_eval_utility import SEARCH_DEPTH, EvalInputError, collect
 
 
@@ -207,6 +212,7 @@ def _meaning_report(
     photos: list[ur.Photo],
     seed: int,
     at: Collection[float],
+    served: Collection[str] | None = None,
 ) -> dict[str, Any]:
     own = _meaning_photos(photos, spec.name)
     positives = {p.image_id for p in own if p.classes}
@@ -217,6 +223,7 @@ def _meaning_report(
         'phrases': spec.phrases,
         'contrast_phrases': spec.contrast_phrases,
         'guards_not_applied': spec.guards,
+        'guarded': bool(spec.guards),
         'split': {
             'tuning': {'n': len(tuning), 'positives': len(tuning & positives)},
             'heldout': {'n': len(held), 'positives': len(held & positives)},
@@ -235,6 +242,8 @@ def _meaning_report(
         }
         for label, t in thresholds.items()
     }
+    if served is not None:
+        report.update(_served_report(served, own, positives, ids, held))
     tuned = report['tuning']['threshold']
     report['phrase_contributions'] = (
         ur.phrase_contributions(phrase_scores, spec.phrases, positives, tuning, tuned)
@@ -242,6 +251,42 @@ def _meaning_report(
         else []
     )
     return report
+
+
+def _served_report(
+    served: Collection[str],
+    own: list[ur.Photo],
+    positives: Collection[str],
+    ids: Collection[str],
+    held: Collection[str],
+) -> dict[str, Any]:
+    """The precision of the photos the product serves for a guarded meaning (its guard applied), among
+    the truth photos; ``measure`` at a threshold of 1.0 over a score of 1.0 per served photo."""
+    known = {p.image_id for p in own}
+    hit = {i: 1.0 for i in served if i in known}
+    blocks = {
+        'all': ur.measure(hit, ids, positives, 1.0),
+        'heldout': ur.measure(hit, held, positives, 1.0),
+    }
+    return {
+        'cosine_only': True,
+        'cosine_note': 'the guard is not applied to the cosine sweeps; see served_precision',
+        'served': blocks,
+        'served_n': len(hit),
+        'served_precision': blocks['heldout']['precision'],
+    }
+
+
+def _served_photos(api: Reader, specs: Mapping[str, MeaningSpec]) -> dict[str, list[str]]:
+    """Per guarded meaning of ``specs`` the image ids the product serves for it."""
+    guarded = [n for n, s in specs.items() if s.guards]
+    if not guarded:
+        return {}
+    ids = listed_meanings(api, guarded)
+    missing = [n for n in guarded if n not in ids]
+    if missing:
+        raise EvalInputError(f'guarded meanings not listed by the library: {", ".join(missing)}')
+    return {n: matches_of(api, ids[n]) for n in guarded}
 
 
 def run_score(
@@ -268,6 +313,7 @@ def run_score(
     served, cuts = collect(api, phrases)
     ignored = {i for sc in served.values() for i in sc if i not in known}
     phrase_scores = {ph: {i: s for i, s in sc.items() if i in known} for ph, sc in served.items()}
+    guarded_served = {pname: _served_photos(api, specs) for pname, specs in wanted.items()}
     return {
         'schema': REPORT_SCHEMA,
         'seed': seed,
@@ -279,7 +325,15 @@ def run_score(
         'ignored_hits': len(ignored),
         'variants': {
             pname: {
-                n: _meaning_report(s, phrase_scores, cuts, photos, seed, at.get(n, []))
+                n: _meaning_report(
+                    s,
+                    phrase_scores,
+                    cuts,
+                    photos,
+                    seed,
+                    at.get(n, []),
+                    guarded_served[pname].get(n),
+                )
                 for n, s in specs.items()
             }
             for pname, specs in wanted.items()
@@ -288,7 +342,8 @@ def run_score(
 
 
 def summary_lines(report: Mapping[str, Any]) -> list[str]:
-    """One line per variant and meaning: the held-out threshold, recall and precision with Wilson bounds."""
+    """Per variant and meaning: the held-out threshold, recall and precision with Wilson bounds; a guarded
+    meaning adds the precision of the photos the product serves."""
     lines = []
     for pname, meanings in report['variants'].items():
         for name, m in meanings.items():
@@ -297,14 +352,20 @@ def summary_lines(report: Mapping[str, Any]) -> list[str]:
                 lines.append(
                     f'{pname}/{name}: no threshold reaches precision {report["precision_bar"]}'
                 )
-                continue
-            rec, pre = block['recall'], block['precision']
-            lines.append(
-                f'{pname}/{name}: threshold {block["threshold"]:.4f}, '
-                f'recall {rec["k"]}/{rec["n"]}, precision {pre["k"]}/{pre["n"]} '
-                f'({pre["low95"]:.3f}-{pre["high95"]:.3f})'
-                + (' [at the depth bound]' if block['at_depth_bound'] else '')
-            )
+            else:
+                rec, pre = block['recall'], block['precision']
+                lines.append(
+                    f'{pname}/{name}: threshold {block["threshold"]:.4f}, '
+                    f'recall {rec["k"]}/{rec["n"]}, precision {pre["k"]}/{pre["n"]} '
+                    f'({pre["low95"]:.3f}-{pre["high95"]:.3f})'
+                    + (' [at the depth bound]' if block['at_depth_bound'] else '')
+                )
+            if m.get('cosine_only'):
+                pre = m['served_precision']
+                lines.append(
+                    f'{pname}/{name}: guarded, the numbers above are cosine only; the product serves '
+                    f'{m["served_n"]} photos, held-out precision {pre["k"]}/{pre["n"]}'
+                )
     return lines
 
 
@@ -323,7 +384,7 @@ def bar_rows(
             shipped = m['at'].get('shipped')
             if shipped is None:
                 continue
-            precision = shipped['heldout']['precision']
+            precision = m.get('served_precision') or shipped['heldout']['precision']
             row = judge(
                 Bar(f'{pname}/{name}_heldout_precision', bar, 0.0, 'lower', 1),
                 precision['k'],
