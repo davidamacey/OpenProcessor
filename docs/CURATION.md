@@ -949,18 +949,31 @@ archived or hidden, is a receipt or another utility photo, is below the culling 
 top of its stack, or is covered by a `block` or `hide` exclusion rule is left out, and the rules are applied
 again at every read, so a rule you add today removes the photo from memories you were already offered.
 
-A build is the job `library_memories_build`. It runs every night at 03:00 UTC for each library whose setting
-`memories_enabled` is on, and `POST {L}/memories/build` (optional `kinds`) starts it by hand (`409
+A build is the job `library_memories_build`. It runs every night at 03:00 in the library's time zone (the
+setting `time_zone`; none means UTC) for each library whose setting `memories_enabled` is on, and
+`POST {L}/memories/build` (optional `kinds`) starts it by hand (`409
 memories_disabled` while the setting is off, `409 job_busy` while a build runs). The build goes one memory kind
 at a time and writes whole memories, so a job that is stopped or killed starts again where it was. It rebuilds
-the memories it already made (their photos follow the rules and the library as they are now) and makes new
+the suggested memories it already made (their photos follow the rules and the library as they are now), only
+counts the new photos that could join a saved one, leaves a dismissed one alone, and makes new
 ones: at most three a day, best score first, one of each kind, none that shares more than half of its photos
 with a saved or recently seen memory. Period memories are the exception: every full month with at least 80
 eligible photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once.
 These numbers are the fields of the config kind `memories_profile` (document `default`).
 
+"Today" in every memory rule is the library's day, not the server's: "this day in earlier years" turns over at
+the person's midnight. A trip, an event or a calendar memory whose last photo was taken less than
+`lifecycle.quiet_days` (7) before the library's day is still collecting: its `stage` is `draft`, and it is
+listed only with `stage=draft` until the quiet days pass or the person presses "Finish now"
+(`POST {L}/memories/{memory_id}/ready`); then it is `ready` for good. The stage keys on when the photos were
+taken, never on when they arrived, so an old trip imported today is ready at once. A memory you saved is yours:
+the nightly build does not change it, it only sets `n_new_photos` (the eligible photos of its pool that arrived
+since it was built), and `POST {L}/memories/{memory_id}/refresh` (the job `library_memory_refresh`; `404`
+for an unknown memory, `409 job_busy` while a build runs, `409 invalid_transition` when the library no longer
+makes the memory from its photos) rebuilds it once, keeping what you changed. A dismissed memory is not rebuilt.
+
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
-`dismissed`) and `kind`; each card carries the count and the cover of the photos it may show now, and the list
+`dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, and the list
 marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
 chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
 match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
@@ -1025,7 +1038,7 @@ deleted with its entry.
 ## Featured photos
 
 `GET {L}/featured` answers up to six photos from earlier years, with `years_ago` for each. The job
-`library_featured_build` picks them once a day: it is queued at the end of the nightly memories build (not after a
+`library_featured_build` picks them once a day (the library's day): it is queued at the end of the nightly memories build (not after a
 paused build, nor while `memories_enabled` is off) and picks from the newest 1,500 eligible photos taken before
 this year, none that was featured on any of the last 90 days, preferring clear photos with their faces showing and
 unlike each other (the same choice as inside a memory). A day is picked once, so a repeat or a resumed job changes
@@ -1178,7 +1191,9 @@ The answer gives every key with its default for a key never set: `language` (def
 codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
 `home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
 `vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
-and the `revision`. A `PATCH` names the keys to change and the `expected_revision` it read; a stale revision
+`time_zone` (an IANA name from `time_zone_options`, default none, which means UTC; it decides when the library's
+day starts and the hours of the nightly jobs: meanings from 01:30, the exclusion check at 02:00, the memories
+build from 03:00 local time) and the `revision`. A `PATCH` names the keys to change and the `expected_revision` it read; a stale revision
 answers `409 revision_conflict`. `home_place` is set by the person only, as a `place` filter value
 (`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
 project's settings row, so its revision is the settings' revision; this route is separate from
@@ -1300,7 +1315,7 @@ with it; after that the library edits its own copy.
 
 `POST {L}/meanings/build` queues the job `library_meanings_build` (all photos the build has not seen under
 the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also runs
-every night at 01:30 UTC in each library with photos waiting. The job encodes the phrases once, scores
+every night from 01:30 in the library's time zone in each library with photos waiting. The job encodes the phrases once, scores
 each photo's stored frame vector against them and writes the matches as edges, 5,000 photos at a
 time; it reads vectors, never recomputes them, and a run after a phrase edit or a model change writes only
 the rows that differ. A person's removal ("not this") survives every run. With no threshold and no
