@@ -786,7 +786,21 @@ is good for ten minutes and for one use (`400 oauth_state_invalid` otherwise); l
 off until you pick.
 
 **Pick calendars and sync.** `GET {L}/calendar/accounts/{account_id}/sources` lists the calendars and
-`PATCH {L}/calendar/accounts/{account_id}/sources` switches them on or off. Every 15 minutes a job
+`PATCH {L}/calendar/accounts/{account_id}/sources` switches them on or off. The same rows carry two more
+switches per calendar, both off (null) until you turn them on: `auto_album_min_photos` (1 or more) saves an album
+suggestion that holds at least that many photos, and `auto_accept_min_score` (0.5 to 1) accepts a match that scores at
+least that, recorded as decided automatically (`decided_by: auto`). A field left out of a row is unchanged, an explicit
+null turns the switch off, and a value out of range is `422`. The machine accepts only a match that is still
+suggested: one you accepted or rejected is never touched. Both run whenever matching runs, after a sync of the calendar
+and after the events job, so an entry added before the trip gets its album suggestion when the photos arrive.
+Each calendar in the answer also carries `trust` once you have decided any of its matches: the matches you accepted and
+rejected yourself (never the machine's, never ones decided before this was recorded), the rate, and an `offer` with its
+sentence. With at least 10 decisions a rate of accepted of 0.2 or less offers `disable` ("You rejected 9 of 10 matches
+from this calendar. Turn it off?") and 0.9 or more offers `auto_accept` (accept its matches of 85% or more without
+asking). Nothing is done until you take it: turning the calendar off is `enabled: false`, and the automatic accept is
+`auto_accept_min_score` in the same patch. A calendar already off is not offered to be turned off, nor one that already
+accepts offered that. Every
+15 minutes a job
 (`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
 read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`
 runs it now. A rate limit or a Google server error is retried with a growing wait; when Google drops the
@@ -876,8 +890,14 @@ pins.
 it touched), an entry is suggested for an event when at least 60 percent of the event's visible photos were taken
 inside the entry's window: an all-day entry's local days in its own time zone, a timed entry's start to end (an hour
 when it has no end), read as the wall clock of its zone. When a place name of the event is also a word of the entry's
-place text, the score is higher. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
-event card and the reasons (`Photos inside the entry`, `Place agrees`); `POST {L}/calendar/matches/{match_id}/accept`
+place text, the score is higher. So it is when a person named in the entry's title ("Visit Grandma Rosa" names Rosa
+and Grandma Rosa) is on a photo of the event taken inside the window: every word of a person's name (each at least 3
+characters) must be a whole word of the title, case and accents ignored, and only named, shown people no exclusion rule
+names count. A private or confidential entry never gets this reason, and the reason holds counts, never a name. Reasons
+are worked out when a pair is scored, so naming a person takes effect at the next sync of that calendar or the next
+events run over those photos. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
+event card and the reasons (`Photos inside the entry`, `Place agrees`, `Named in the title`) and who decided
+(`decided_by`: `person`, or null while suggested or decided before this was recorded); `POST {L}/calendar/matches/{match_id}/accept`
 and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
 a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
 (`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and

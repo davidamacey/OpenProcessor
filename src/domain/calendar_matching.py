@@ -12,8 +12,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
+from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from src.domain.calendar_events import zone_of
 
@@ -28,9 +30,20 @@ NO_END: Final = dt.timedelta(hours=1)
 SHARE_WEIGHT: Final = 0.85
 PLACE_BONUS: Final = 0.15
 MIN_PLACE_CHARS: Final = 3
+PEOPLE_BONUS: Final = 0.10
+MIN_NAME_CHARS: Final = 3
 TIME_LABEL: Final = 'Photos inside the entry'
 PLACE_LABEL: Final = 'Place agrees'
+PEOPLE_LABEL: Final = 'Named in the title'
+TRUST_MIN_DECISIONS: Final = 10
+"""Decisions by the person on one calendar's matches before it is offered anything."""
+TRUST_DISABLE_AT: Final = 0.2
+TRUST_AUTO_AT: Final = 0.9
+DEFAULT_AUTO_ACCEPT_SCORE: Final = 0.85
+"""The score limit that taking the ``auto_accept`` offer sets."""
 _WORD: Final = re.compile(r'\w+', re.UNICODE)
+
+TrustOffer = Literal['disable', 'auto_accept']
 
 
 @dataclass(frozen=True)
@@ -62,9 +75,15 @@ def window_of(
     return (lo, hi) if hi > lo else (lo, lo + NO_END)
 
 
+def _words(text: str) -> list[str]:
+    """The whole words of ``text`` without case or accents; letters of any script are kept."""
+    decomposed = unicodedata.normalize('NFKD', text)
+    plain = ''.join(c for c in decomposed if not unicodedata.combining(c))
+    return _WORD.findall(plain.casefold())
+
+
 def _fold(text: str) -> str:
-    plain = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode()
-    return ' '.join(_WORD.findall(plain.casefold()))
+    return ' '.join(_words(text))
 
 
 def place_agrees(location_text: str | None, place_label: str | None) -> str | None:
@@ -80,9 +99,43 @@ def place_agrees(location_text: str | None, place_label: str | None) -> str | No
     return None
 
 
-def score_of(inside: int, total: int, place: str | None) -> Scored | None:
+class NameIndex:
+    """The name words of a library's named people, folded once, so an entry's title is read against all of
+    them by its own words (a person is a candidate only when the title holds their first word)."""
+
+    def __init__(self, names: Mapping[int, str]) -> None:
+        self._words: dict[int, tuple[str, ...]] = {}
+        self._by_first: defaultdict[str, list[int]] = defaultdict(list)
+        for key, name in names.items():
+            words = tuple(_words(name))
+            if words and all(len(w) >= MIN_NAME_CHARS for w in words):
+                self._words[key] = words
+                self._by_first[words[0]].append(key)
+
+    def named_in(self, title_words: frozenset[str]) -> list[int]:
+        found = [
+            key
+            for first in title_words
+            for key in self._by_first.get(first, ())
+            if title_words.issuperset(self._words[key])
+        ]
+        return sorted(found)
+
+
+def names_in(summary: str, names: NameIndex) -> list[int]:
+    """The keys of the people whose every name word (each at least :data:`MIN_NAME_CHARS` characters) is a
+    whole word of ``summary``, ignoring case and accents: ``Visit Grandma Rosa`` names ``Rosa`` and
+    ``Grandma Rosa``, never ``Ros``."""
+    return names.named_in(frozenset(_words(summary)))
+
+
+def score_of(
+    inside: int, total: int, place: str | None, people: int = 0, named: int = 0
+) -> Scored | None:
     """The score of an entry for an event with ``inside`` of its ``total`` photos in the window, or ``None``
-    when the share is under :data:`MIN_SHARE_PERCENT`."""
+    when the share is under :data:`MIN_SHARE_PERCENT``. ``people`` of the ``named`` people of the entry's
+    title who are on a photo inside the window add :data:`PEOPLE_BONUS` once; the reason holds the counts,
+    never a name."""
     if total <= 0 or inside * 100 < total * MIN_SHARE_PERCENT:
         return None
     share = inside / total
@@ -91,4 +144,30 @@ def score_of(inside: int, total: int, place: str | None) -> Scored | None:
     if place is not None:
         reasons.append({'label': PLACE_LABEL, 'value': place})
         bonus = PLACE_BONUS
+    if people > 0:
+        reasons.append(
+            {
+                'label': PEOPLE_LABEL,
+                'value': f'{people} of {named} named in the title are in the photos',
+            }
+        )
+        bonus += PEOPLE_BONUS
     return Scored(round(min(1.0, share * SHARE_WEIGHT + bonus), 4), reasons)
+
+
+def trust_offer(accepted: int, rejected: int, dismissed: str | None) -> TrustOffer | None:
+    """What a calendar is offered from the person's own decisions: ``disable`` when they nearly always
+    rejected, ``auto_accept`` when they nearly always accepted, and nothing under
+    :data:`TRUST_MIN_DECISIONS` or for an offer they already dismissed (the other one can still come)."""
+    decided = accepted + rejected
+    if decided < TRUST_MIN_DECISIONS:
+        return None
+    rate = accepted / decided
+    offer: TrustOffer
+    if rate <= TRUST_DISABLE_AT:
+        offer = 'disable'
+    elif rate >= TRUST_AUTO_AT:
+        offer = 'auto_accept'
+    else:
+        return None
+    return None if offer == dismissed else offer

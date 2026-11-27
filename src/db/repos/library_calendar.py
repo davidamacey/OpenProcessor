@@ -47,7 +47,7 @@ from src.domain.calendar_albums import album_window, frozen_rule
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -407,6 +407,9 @@ class SourceRow:
     full_synced_at: dt.datetime | None
     instances_from: dt.datetime | None
     instances_to: dt.datetime | None
+    auto_album_min_photos: int | None = None
+    auto_accept_min_score: float | None = None
+    trust_offer_dismissed: str | None = None
 
 
 _SOURCE = (
@@ -420,7 +423,12 @@ _SOURCE = (
     CalendarSource.full_synced_at,
     CalendarSource.instances_from,
     CalendarSource.instances_to,
+    CalendarSource.auto_album_min_photos,
+    CalendarSource.auto_accept_min_score,
+    CalendarSource.trust_offer_dismissed,
 )
+LIMIT_COLUMNS = frozenset({'auto_album_min_photos', 'auto_accept_min_score'})
+"""The two switches a toggle may write with ``enabled``: a column left out of ``limits`` is unchanged."""
 
 
 def _source(values: Sequence[object]) -> SourceRow:
@@ -464,10 +472,17 @@ async def set_enabled(
     account_key: int,
     source_ids: Sequence[uuid.UUID],
     enabled: bool,
+    *,
+    limits: Mapping[str, int | float | None] | None = None,
 ) -> None:
-    """Switch calendars of one account on or off, by set."""
+    """Switch calendars of one account on or off, by set, and set the ``limits`` (the columns of
+    :data:`LIMIT_COLUMNS`, ``None`` for off) of the same calendars; a limit not named is left as it is."""
     if not source_ids:
         return
+    unknown = set(limits or ()) - LIMIT_COLUMNS
+    if unknown:
+        msg = f'not a switch of a calendar: {sorted(unknown)}'
+        raise ValueError(msg)
     await session.execute(
         update(CalendarSource)
         .where(
@@ -475,7 +490,7 @@ async def set_enabled(
             CalendarSource.account_key == account_key,
             CalendarSource.source_id == any_(literal(list(source_ids), type_=ARRAY(Uuid()))),
         )
-        .values(enabled=enabled)
+        .values(enabled=enabled, **(limits or {}))
     )
 
 

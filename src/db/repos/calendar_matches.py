@@ -32,6 +32,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library_advanced import CalendarEvent, CalendarMatch, CalendarSource
 from src.db.repos.library_event_reads import EventRow
+from src.db.repos.library_memory_reads import OWNING
 from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
 
 
@@ -60,6 +61,8 @@ class EntryWindow:
     end_date: dt.date | None
     time_zone: str
     location_text: str | None
+    summary: str = ''
+    visibility: str = 'default'
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,8 @@ async def entries_of(
             CalendarEvent.end_date,
             CalendarEvent.time_zone,
             CalendarEvent.location_text,
+            CalendarEvent.summary,
+            CalendarEvent.visibility,
         )
         .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
         .where(
@@ -257,6 +262,139 @@ async def shares(
     return [Share(r.key, r.entity_key, r.inside, r.total) for r in rows]
 
 
+NAMED_PEOPLE_LIMIT = 2_000
+"""The people whose names an entry's title is read against: the ones with most photos."""
+_NAMED_PEOPLE = text(
+    'SELECT entity_key, name FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person' AND name IS NOT NULL AND merged_into IS NULL "
+    'AND NOT hidden AND entity_key <> ALL(:exclude) '
+    'ORDER BY member_count DESC, entity_key LIMIT :limit'
+).bindparams(bindparam('exclude', type_=_KEYS))
+
+
+async def named_people(
+    session: AsyncSession, project: uuid.UUID, exclude: Sequence[int]
+) -> dict[int, str]:
+    """``{person key: name}`` of the named, shown, live people that are not in ``exclude`` (the people an
+    exclusion rule names), most photos first, at most :data:`NAMED_PEOPLE_LIMIT`; by ``ix_entity_state_list``
+    ``(project_id, kind, member_count DESC, entity_key)``."""
+    rows = await session.execute(
+        _NAMED_PEOPLE,
+        {'p': project, 'exclude': sorted(set(exclude)), 'limit': NAMED_PEOPLE_LIMIT},
+    )
+    return {r.entity_key: r.name for r in rows}
+
+
+def people_present_statement(where: Sequence[str]) -> Any:
+    """The statement :func:`people_present` sends over the library filter's conjuncts ``where`` (the plan test
+    reads its plan): for each ``(entry, event, window, person)`` whether a face assigned or confirmed to the
+    person is on a visible photo of the event taken inside the window. The photos come by the primary key of
+    ``membership_state`` and ``photo_state``, the faces by ``ix_faces_photo_key``, their state by its primary key."""
+    sql = (
+        'SELECT p.k AS key, p.ev AS entity_key, p.person '  # nosec B608  constant fragments; values are bound
+        'FROM unnest(:ks, :evs, :los, :his, :persons) AS p(k, ev, lo, hi, person) WHERE EXISTS ('
+        'SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        'JOIN faces f ON f.photo_key = s.photo_key '
+        'JOIN face_state fs ON fs.face_key = f.face_key '
+        "WHERE m.entity_key = p.ev AND m.subject_kind = 'photo' "
+        'AND fs.person_entity_key = p.person AND fs.person_state = ANY(:owning) '
+        f'AND s.taken_local >= p.lo AND s.taken_local < p.hi AND {" AND ".join(where)})'
+    )
+    return text(sql).bindparams(
+        bindparam('ks', type_=_KEYS),
+        bindparam('evs', type_=_KEYS),
+        bindparam('los', type_=_TIMES),
+        bindparam('his', type_=_TIMES),
+        bindparam('persons', type_=_KEYS),
+        bindparam('owning', type_=ARRAY(Text())),
+    )
+
+
+async def people_present(
+    session: AsyncSession,
+    rows: Sequence[tuple[int, int, dt.datetime, dt.datetime, int]],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[tuple[int, int, int]]:
+    """Of these ``(key, entity_key, lo, hi, person)`` rows, the ``(key, entity_key, person)`` of the ones whose
+    person is on a photo of the event inside ``[lo, hi)``, in one read."""
+    if not rows:
+        return set()
+    found = await session.execute(
+        people_present_statement(where),
+        {
+            **params,
+            'ks': [r[0] for r in rows],
+            'evs': [r[1] for r in rows],
+            'los': [r[2] for r in rows],
+            'his': [r[3] for r in rows],
+            'persons': [r[4] for r in rows],
+            'owning': list(OWNING),
+        },
+    )
+    return {(r.key, r.entity_key, r.person) for r in found}
+
+
+_AUTO_ACCEPT = text(
+    "UPDATE calendar_matches m SET state = 'accepted', decided_by = 'auto', decided_at = now() "
+    'FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key '
+    "WHERE m.project_id = :p AND m.state = 'suggested' AND m.calendar_event_key = ANY(:keys) "
+    'AND e.calendar_event_key = m.calendar_event_key AND s.enabled '
+    'AND s.auto_accept_min_score IS NOT NULL AND m.score >= s.auto_accept_min_score'
+).bindparams(bindparam('keys', type_=_KEYS))
+_ALBUM_LIMITS = text(
+    'SELECT DISTINCT s.source_key, s.auto_album_min_photos FROM calendar_events e '
+    'JOIN calendar_sources s ON s.source_key = e.source_key '
+    'WHERE e.project_id = :p AND e.calendar_event_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def auto_accept(session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]) -> int:
+    """Accept, for the calendars whose person switched it on (``auto_accept_min_score`` set), the ``suggested``
+    matches of these entries that score at least that; one statement, by ``uq_calendar_matches_pair`` and the
+    primary keys of the entries and the calendars. A match not ``suggested`` (a person's decision) is never
+    touched, and a calendar with the switch off (the default) accepts nothing. Returns the matches accepted."""
+    if not entry_keys:
+        return 0
+    result = await session.execute(
+        _AUTO_ACCEPT.execution_options(preserve_rowcount=True),
+        {'p': project, 'keys': sorted(set(entry_keys))},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def album_limits(
+    session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]
+) -> dict[int, int | None]:
+    """``{source_key: auto_album_min_photos}`` of the calendars these entries belong to (``None``: switched
+    off), by the primary keys of the entries and the calendars."""
+    if not entry_keys:
+        return {}
+    rows = await session.execute(_ALBUM_LIMITS, {'p': project, 'keys': sorted(set(entry_keys))})
+    return {r.source_key: r.auto_album_min_photos for r in rows}
+
+
+_TRUST_COUNTS = text(
+    "SELECT e.source_key, count(*) FILTER (WHERE m.state = 'accepted') AS accepted, "
+    "count(*) FILTER (WHERE m.state = 'rejected') AS rejected "
+    'FROM calendar_sources s JOIN calendar_events e ON e.source_key = s.source_key '
+    'JOIN calendar_matches m ON m.calendar_event_key = e.calendar_event_key '
+    "WHERE s.project_id = :p AND s.account_key = :account AND m.decided_by = 'person' "
+    'GROUP BY e.source_key'
+)
+
+
+async def trust_counts(
+    session: AsyncSession, project: uuid.UUID, account_key: int
+) -> dict[int, tuple[int, int]]:
+    """``{source_key: (accepted, rejected)}`` of the matches a person decided (never the machine's, and never a
+    match decided before ``decided_by`` was recorded) for each calendar of an account that has any: one
+    statement, from the account's calendars by ``uq_calendar_sources_account_external`` to their entries by
+    ``uq_calendar_events_source_external`` and their matches by ``uq_calendar_matches_pair``."""
+    rows = await session.execute(_TRUST_COUNTS, {'p': project, 'account': account_key})
+    return {r.source_key: (r.accepted, r.rejected) for r in rows}
+
+
 @dataclass(frozen=True)
 class Suggestion:
     calendar_event_key: int
@@ -337,6 +475,7 @@ class MatchRow:
     reasons: list[dict[str, str]]
     calendar_event_key: int
     event_entity_key: int
+    decided_by: str | None
 
 
 _MATCH = (
@@ -346,6 +485,7 @@ _MATCH = (
     CalendarMatch.reasons,
     CalendarMatch.calendar_event_key,
     CalendarMatch.event_entity_key,
+    CalendarMatch.decided_by,
 )
 
 
@@ -395,11 +535,11 @@ async def match_by_id(
 async def set_state(
     session: AsyncSession, project: uuid.UUID, match_id: uuid.UUID, state: str
 ) -> None:
-    """A person's decision on a match, by ``uq_calendar_matches_match_id``."""
+    """A person's decision on a match, by ``uq_calendar_matches_match_id``; it records who decided and when."""
     await session.execute(
         update(CalendarMatch)
         .where(CalendarMatch.project_id == project, CalendarMatch.match_id == match_id)
-        .values(state=state)
+        .values(state=state, decided_by='person', decided_at=func.now())
     )
 
 

@@ -142,6 +142,10 @@ class World:
         self.asked_pairs: list[Any] = []
         self.states: dict[uuid.UUID, str] = {}
         self.known: set[uuid.UUID] = set()
+        self.people: dict[int, str] = {}
+        self.on_photos: set[tuple[int, int]] = set()
+        self.excluded_asked: list[list[int]] = []
+        self.people_asked: list[list[tuple[int, int, dt.datetime, dt.datetime, int]]] = []
 
     async def entries_of(self, session: Any, project: Any, keys: Any) -> list[repo.EntryWindow]:
         return [e for e in self.entries if e.calendar_event_key in keys]
@@ -160,6 +164,22 @@ class World:
     ) -> list[repo.Share]:
         self.asked_pairs.append((list(pairs), list(where)))
         return self.shares
+
+    async def named_people(self, session: Any, project: Any, exclude: Any) -> dict[int, str]:
+        self.excluded_asked.append(list(exclude))
+        return {k: v for k, v in self.people.items() if k not in exclude}
+
+    async def people_present(
+        self, session: Any, rows: Any, where: Any, params: Any
+    ) -> set[tuple[int, int, int]]:
+        self.people_asked.append(list(rows))
+        return {(k, ev, p) for k, ev, _lo, _hi, p in rows if (ev, p) in self.on_photos}
+
+    async def auto_accept(self, session: Any, project: Any, keys: Any) -> int:
+        return 0
+
+    async def album_limits(self, session: Any, project: Any, keys: Any) -> dict[int, int | None]:
+        return {}
 
     async def upsert_suggestions(self, session: Any, project: Any, rows: Any) -> int:
         self.written.extend(rows)
@@ -201,6 +221,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'candidate_events',
         'event_spans',
         'candidate_entries',
+        'named_people',
+        'people_present',
+        'auto_accept',
+        'album_limits',
         'upsert_suggestions',
         'drop_stale',
         'match_by_id',
@@ -218,6 +242,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         ),
     )
     monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
+
+    async def nothing(*a: Any, **k: Any) -> Any:
+        return 0
+
+    monkeypatch.setattr(
+        matching,
+        'albums',
+        SimpleNamespace(suggest_calendar_albums=nothing, pin_matches=nothing),
+    )
     return made
 
 
@@ -301,6 +334,95 @@ def test_a_deleted_event_has_its_suggestions_dropped(world: World) -> None:
     assert world.dropped[0]['kept'] == []
 
 
+# --- a person named in the title ------------------------------------------------------------------------
+
+
+def _named_world(world: World, **entry: Any) -> None:
+    world.entries = [_entry(1, summary='Visit Grandma Rosa', **entry)]
+    world.candidates = [repo.Candidate(1, 70, None)]
+    world.shares = [repo.Share(1, 70, 10, 10)]
+    world.people = {5: 'Rosa', 6: 'Grandma Rosa', 7: 'Anna'}
+
+
+def _labels(world: World) -> list[str]:
+    (row,) = world.written
+    return [r['label'] for r in row.reasons]
+
+
+def test_a_person_named_in_the_title_who_is_on_a_photo_inside_the_window_raises_the_match(
+    world: World,
+) -> None:
+    _named_world(world)
+    world.on_photos = {(70, 5)}
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    assert _labels(world) == ['Photos inside the entry', 'Named in the title']
+    assert row.score == pytest.approx(0.95)
+    assert row.reasons[-1]['value'] == '1 of 2 named in the title are in the photos'
+
+
+def test_a_named_person_who_is_on_no_photo_inside_the_window_adds_no_reason(world: World) -> None:
+    _named_world(world)
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert _labels(world) == ['Photos inside the entry']
+    (row,) = world.written
+    assert row.score == pytest.approx(0.85)
+
+
+def test_a_private_entry_never_gets_the_people_reason(world: World) -> None:
+    for visibility in ('private', 'confidential'):
+        world.written.clear()
+        world.people_asked.clear()
+        _named_world(world, visibility=visibility)
+        world.on_photos = {(70, 5)}
+        asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+        assert _labels(world) == ['Photos inside the entry']
+        assert world.people_asked in ([], [[]])
+
+
+def test_a_person_under_an_exclusion_rule_is_never_named(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.domain.library_visibility import ActiveRule
+
+    _named_world(world)
+    world.on_photos = {(70, 5), (70, 6)}
+    rule = ActiveRule(1, 'person', 'block', {}, person_key=5)
+    monkeypatch.setattr(matching, 'rules_of', lambda scope: (rule,))
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert world.excluded_asked == [[5]]
+    asked = {person for _k, _ev, _lo, _hi, person in world.people_asked[0]}
+    assert asked == {6}
+
+
+def test_the_reason_and_the_row_hold_no_name_or_key(world: World) -> None:
+    _named_world(world)
+    world.on_photos = {(70, 5), (70, 6)}
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    stored = repr(row.reasons)
+    assert 'Rosa' not in stored
+    assert 'Grandma' not in stored
+    assert row.reasons[-1]['value'] == '2 of 2 named in the title are in the photos'
+
+
+def test_the_people_are_asked_once_for_the_pairs_that_scored(world: World) -> None:
+    _named_world(world)
+    world.candidates = [repo.Candidate(1, 70, None), repo.Candidate(1, 71, None)]
+    world.shares = [repo.Share(1, 70, 10, 10), repo.Share(1, 71, 2, 10)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert len(world.people_asked) == 1
+    assert {ev for _k, ev, *_ in world.people_asked[0]} == {70}
+
+
+def test_an_entry_that_names_nobody_asks_nothing(world: World) -> None:
+    _named_world(world)
+    world.entries = [_entry(1, summary='Dentist')]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert world.people_asked in ([], [[]])
+    assert _labels(world) == ['Photos inside the entry']
+
+
 # --- the decision ---------------------------------------------------------------------------------------
 
 
@@ -316,3 +438,64 @@ def test_a_decision_sets_the_state_and_an_unknown_match_is_404(world: World) -> 
         with pytest.raises(RequestRejectedError) as raised:
             asyncio.run(matching.decide(NO_SESSION, PROJECT, wanted, 'accepted'))
         assert raised.value.status_code == 404
+
+
+# --- who decided -----------------------------------------------------------------------------------------
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.statements: list[Any] = []
+
+    async def execute(self, statement: Any, *args: Any, **kw: Any) -> None:
+        self.statements.append(statement)
+
+
+def test_a_decision_records_that_the_person_made_it_and_when() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    recorder = _Recorder()
+    asyncio.run(repo.set_state(recorder, PROJECT, uuid.uuid4(), 'accepted'))  # type: ignore[arg-type]
+    (statement,) = recorder.statements
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert compiled.params['decided_by'] == 'person'
+    assert 'decided_at=now()' in str(compiled).replace(' ', '')
+    assert compiled.params['state'] == 'accepted'
+
+
+def test_the_list_serves_who_decided_each_match(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.schemas.curation.library_calendar import CalendarEventRow, CalendarMatchesQuery
+    from src.schemas.curation.library_create import EventCard
+    from src.schemas.curation.library_organise import sample
+
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    page = [
+        repo.MatchRow(ids[0], 'accepted', 0.9, [], 1, 70, 'person'),
+        repo.MatchRow(ids[1], 'accepted', 0.9, [], 2, 70, None),
+    ]
+
+    async def matches_page(*a: Any, **k: Any) -> list[repo.MatchRow]:
+        return page
+
+    async def entries_by_keys(session: Any, project: Any, keys: Any) -> dict[int, Any]:
+        return {k: k for k in keys}
+
+    async def cards_of(session: Any, project: Any, keys: Any) -> dict[int, Any]:
+        return {k: EventCard.model_validate(sample(EventCard)) for k in keys}
+
+    async def total(*a: Any, **k: Any) -> int:
+        return 2
+
+    monkeypatch.setattr(repo, 'matches_page', matches_page)
+    monkeypatch.setattr(repo, 'matches_total', total)
+    monkeypatch.setattr(matching.calendar_repo, 'entries_by_keys', entries_by_keys)
+    monkeypatch.setattr(matching.event_lists, 'cards_of', cards_of)
+    monkeypatch.setattr(
+        matching, 'entry_row', lambda e: CalendarEventRow.model_validate(sample(CalendarEventRow))
+    )
+    served = asyncio.run(
+        matching.list_matches(NO_SESSION, PROJECT, CalendarMatchesQuery(state='accepted'))
+    )
+    assert [m.decided_by for m in served.matches] == ['person', None]

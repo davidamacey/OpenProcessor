@@ -10,13 +10,17 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_calendar as repo
+from src.db.repos import calendar_matches as matches_repo, library_calendar as repo
+from src.db.repos.library_calendar import LIMIT_COLUMNS
 from src.db.session import project_tx
+from src.domain.calendar_matching import DEFAULT_AUTO_ACCEPT_SCORE, trust_offer
+from src.domain.calendar_words import TRUST_OFFER_SENTENCES
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
     CalendarSource,
     CalendarSources,
     CalendarSourcesPatch,
+    SourceTrust,
 )
 from src.services.jobs.service import start_job
 from src.services.library.calendar.accounts import account_uuid, not_found
@@ -30,7 +34,42 @@ SYNC_KIND = 'library_calendar_sync'
 SYNC_LABEL = 'Calendar sync'
 
 
-def _wire(row: repo.SourceRow) -> CalendarSource:
+def _trust(row: repo.SourceRow, counts: tuple[int, int] | None) -> SourceTrust | None:
+    """How the person judged this calendar's matches and the offer that follows; ``None`` before they decided any.
+    A calendar already switched off is not offered to be turned off, nor one that already accepts without asking
+    offered that."""
+    if counts is None:
+        return None
+    accepted, rejected = counts
+    offer = trust_offer(accepted, rejected, row.trust_offer_dismissed)
+    if (offer == 'disable' and not row.enabled) or (
+        offer == 'auto_accept' and row.auto_accept_min_score is not None
+    ):
+        offer = None
+    decided = accepted + rejected
+    return SourceTrust(
+        n_accepted=accepted,
+        n_rejected=rejected,
+        rate=round(accepted / decided, 4),
+        offer=offer,
+        sentence=None
+        if offer is None
+        else TRUST_OFFER_SENTENCES[offer].format(
+            accepted=accepted,
+            rejected=rejected,
+            decided=decided,
+            score=round(DEFAULT_AUTO_ACCEPT_SCORE * 100),
+        ),
+    )
+
+
+async def _served(session: AsyncSession, project: uuid.UUID, account_key: int) -> CalendarSources:
+    rows = await repo.sources_of(session, project, account_key)
+    counts = await matches_repo.trust_counts(session, project, account_key)
+    return CalendarSources(sources=[_wire(r, counts.get(r.source_key)) for r in rows])
+
+
+def _wire(row: repo.SourceRow, counts: tuple[int, int] | None) -> CalendarSource:
     return CalendarSource(
         source_id=str(row.source_id),
         title=row.title,
@@ -39,6 +78,9 @@ def _wire(row: repo.SourceRow) -> CalendarSource:
         last_synced_at=None
         if row.full_synced_at is None
         else row.full_synced_at.isoformat().replace('+00:00', 'Z'),
+        auto_album_min_photos=row.auto_album_min_photos,
+        auto_accept_min_score=row.auto_accept_min_score,
+        trust=_trust(row, counts),
     )
 
 
@@ -59,8 +101,7 @@ async def list_sources(
     """
     async with project_tx(session, project):
         account = await _account(session, project, account_id)
-        rows = await repo.sources_of(session, project, account.account_key)
-    return CalendarSources(sources=[_wire(r) for r in rows])
+        return await _served(session, project, account.account_key)
 
 
 async def patch_sources(
@@ -68,13 +109,19 @@ async def patch_sources(
 ) -> CalendarSources:
     """Switch calendars on or off; every id must be a calendar of this account or nothing changes.
 
+    The two limits (``auto_album_min_photos``, ``auto_accept_min_score``) travel in the same rows: one left out
+    is unchanged, an explicit null turns it off.
+
     Raises:
         RequestRejectedError: ``404 not_found`` for the account or for any calendar id it does not hold.
     """
-    wanted: dict[uuid.UUID, bool] = {}
+    wanted: dict[uuid.UUID, tuple[bool, tuple[tuple[str, int | float | None], ...]]] = {}
     for toggle in body.sources:
+        limits = tuple(
+            sorted((c, getattr(toggle, c)) for c in LIMIT_COLUMNS if c in toggle.model_fields_set)
+        )
         try:
-            wanted[uuid.UUID(toggle.source_id)] = toggle.enabled
+            wanted[uuid.UUID(toggle.source_id)] = (toggle.enabled, limits)
         except ValueError:
             raise not_found(toggle.source_id) from None
     async with project_tx(session, project):
@@ -83,11 +130,13 @@ async def patch_sources(
         unknown = sorted(str(i) for i in wanted if i not in held)
         if unknown:
             raise rejection(404, 'not_found', f'no calendar {unknown[0]} in this account')
-        for value in (True, False):
-            ids = [i for i, on in wanted.items() if on is value]
-            await repo.set_enabled(session, project, account.account_key, ids, value)
-        rows = await repo.sources_of(session, project, account.account_key)
-    return CalendarSources(sources=[_wire(r) for r in rows])
+        groups: dict[tuple[bool, tuple[tuple[str, int | float | None], ...]], list[uuid.UUID]] = {}
+        for source_id, change in wanted.items():
+            groups.setdefault(change, []).append(source_id)
+        for (enabled, limits), ids in groups.items():
+            extra = {'limits': dict(limits)} if limits else {}
+            await repo.set_enabled(session, project, account.account_key, ids, enabled, **extra)
+        return await _served(session, project, account.account_key)
 
 
 async def start_sync(session: AsyncSession, project: uuid.UUID, account_id: str) -> JobRefWire:
