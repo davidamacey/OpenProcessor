@@ -11,6 +11,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key).
 * ``photos_in_ranges`` and ``month_counts``: ``ix_photo_state_taken (project_id, taken_local DESC, ...)``.
 * ``taken_bounds``: the same index, read as a min and a max.
+* ``taken_years``: the ``photo_state`` primary key (the photos of a pool by key).
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset), or the project's
   events read and sorted when a page holds all of them; ``median_event_size`` reads every event once.
 * ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``
@@ -227,6 +228,23 @@ async def taken_bounds(
         )
     ).one()
     return None if row.lo is None else (row.lo, row.hi)
+
+
+async def taken_years(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """The distinct local years these photos were taken in, oldest first."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(
+        text(
+            "SELECT DISTINCT date_part('year', taken_local)::int AS y FROM photo_state "
+            'WHERE project_id = :project AND photo_key = ANY(:keys) AND taken_local IS NOT NULL '
+            'ORDER BY y'
+        ),
+        {'project': project, 'keys': list(photo_keys)},
+    )
+    return [int(y) for y in rows.scalars()]
 
 
 async def event_rows(

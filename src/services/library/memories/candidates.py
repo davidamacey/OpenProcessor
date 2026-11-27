@@ -22,6 +22,7 @@ from src.services.library.memories.candidate_types import (
     Producer,
     anniversary_years,
     midnight,
+    on_this_day_window,
     span_facts,
 )
 
@@ -51,10 +52,11 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
     )
     if len(pool) < ctx.profile.minimums.on_this_day:
         return []
-    newest = max(lo.year for lo, _hi in ranges)
-    facts = span_facts(ctx.today, ctx.today) | {'n': ctx.today.year - newest}
-    start = ctx.today - dt.timedelta(days=ON_THIS_DAY_DAYS)
-    end = ctx.today + dt.timedelta(days=ON_THIS_DAY_DAYS)
+    years = await reads.taken_years(session, ctx.project, pool)
+    if not years:
+        return []
+    start, end, ago = on_this_day_window(ctx.today, years, ON_THIS_DAY_DAYS)
+    facts = span_facts(ctx.today, ctx.today) | {'n': ago, 'years': years}
     return [
         Candidate(
             'on_this_day',
@@ -64,7 +66,7 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
             len(pool),
             facts,
             ranges=tuple(ranges),
-            years_ago=ctx.today.year - newest,
+            years_ago=ago,
         )
     ]
 

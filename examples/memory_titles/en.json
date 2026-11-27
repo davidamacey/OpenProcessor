@@ -9,6 +9,10 @@
     "three": "{a}, {b} and {c}",
     "more": "{a}, {b} and {n} more"
   },
+  "years": {
+    "list": "Photos from {years}",
+    "range": "Photos from {first} to {last}"
+  },
   "plurals": {
     "year": {"one": "{n} year", "other": "{n} years"},
     "day": {"one": "{n} day", "other": "{n} days"}

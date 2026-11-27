@@ -14,6 +14,7 @@ from src.db.repos import library_memory_reads as reads, library_memory_writes as
 from src.domain.memory_selection import Pick, Reason, Selection, Shot
 from src.domain.memory_titles import load_templates
 from src.services.library.memories import builder, shots, store, title_sources
+from src.services.library.memories.candidate_types import on_this_day_window
 from src.services.library.memories.candidates import Candidate
 
 
@@ -147,3 +148,11 @@ def test_a_memory_is_stored_with_its_subject_as_the_key_a_rebuild_finds_it_by() 
     assert (row['entity_key'], row['analyser_id'], row['title_source']) == (9, 3, 'template')
     member = store._member_row(9, chosen.picks[0])
     assert (member['role'], member['photo_key'], member['chapter_idx']) == ('cover', 1, 0)
+
+
+def test_an_on_this_day_memory_dates_the_newest_year_that_has_photos() -> None:
+    today = dt.date(2026, 11, 27)
+    start, end, ago = on_this_day_window(today, [2020, 2022], 3)
+    assert (start, end, ago) == (dt.date(2022, 11, 24), dt.date(2022, 11, 30), 4)
+    start, end, ago = on_this_day_window(dt.date(2028, 2, 29), [2023], 3)
+    assert (start, end, ago) == (dt.date(2023, 2, 25), dt.date(2023, 3, 3), 5)

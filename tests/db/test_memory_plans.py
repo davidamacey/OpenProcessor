@@ -289,6 +289,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     session, project, 'event', (page[-1].start_local, page[-1].entity_key), 500
                 ),
             )
+            await step('taken years', 'pk_photo_state', reads.taken_years(session, project, photos))
             await step('median event size', None, reads.median_event_size(session, project))
             await step(
                 'photo facts',

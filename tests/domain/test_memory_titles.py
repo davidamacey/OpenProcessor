@@ -20,6 +20,7 @@ from src.domain.memory_titles import (
     join_list,
     load_templates,
     plural,
+    years_line,
 )
 from src.services.library.settings import TITLE_LANGUAGES
 
@@ -210,3 +211,9 @@ def test_every_shipped_language_has_a_file_with_the_keys_of_english() -> None:
 def test_a_prompt_memory_is_titled_with_the_persons_own_words() -> None:
     facts = {**ALWAYS, 'words': 'Our hikes in autumn'}
     assert fill_title('prompt', None, PLAIN, facts, EN, 'en') == 'Our hikes in autumn'
+
+
+def test_the_years_of_a_memory_are_listed_or_given_as_a_range() -> None:
+    assert years_line([2020], EN) == 'Photos from 2020'
+    assert years_line([2020, 2022], EN) == 'Photos from 2020 and 2022'
+    assert years_line([2018, 2019, 2021, 2024], EN) == 'Photos from 2018 to 2024'
