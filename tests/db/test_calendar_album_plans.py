@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from sqlalchemy import ARRAY, Text, and_, func, literal
@@ -53,7 +54,7 @@ def _psycopg(sql: str) -> str:
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _psycopg(sql), params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
 
 
 @pytest.fixture(scope='module')

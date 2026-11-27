@@ -18,6 +18,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 
@@ -57,7 +58,7 @@ def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Call
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    rows = conn.execute('EXPLAIN ' + statement, params)
+    rows = app_explain(conn, 'EXPLAIN ' + statement, params)
     return '\n'.join(r[0] for r in rows.fetchall())
 
 

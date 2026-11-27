@@ -15,6 +15,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from test_memory_plans import _check
@@ -60,7 +61,7 @@ def library(pg):
 
 
 def _arbiters(conn: Any, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     return list(plan[0]['Plan'].get('Conflict Arbiter Indexes', []))
 
@@ -127,7 +128,7 @@ async def test_the_exposure_statements_name_their_index_and_scan_no_large_table(
                 problems.append(f'{name}: the arbiter is {arbiters}, not {expected[name]}')
         else:
             problems += _check(conn, name, expected[name], statement, parameters)
-            plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, parameters).fetchone()[0]
+            plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, parameters).fetchone()[0]
             text = json.dumps(plan)
             if f'"Index Name": "{ARBITER}"' not in text:
                 problems.append(f'{name}: the plan does not probe {ARBITER}')

@@ -18,6 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from test_memory_plans import _nodes
@@ -81,7 +82,7 @@ def calendar(pg):
 
 
 def _plan(conn: Any, statement: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     return list(_nodes(plan[0]['Plan']))
 
