@@ -619,6 +619,10 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
         'queues a job (a row of jobs); the job makes the memory from the words'
     ),
     ('POST', '/library/events/rebuild'): 'queues a job (a row of jobs); the job groups the events',
+    ('POST', '/library/encoder/re_embed'): (
+        "the world's library is on the install's encoder, so nothing is queued (200); the queued "
+        'case is in tests/library/test_library_encoder_route.py'
+    ),
     ('POST', '/library/sidecars/export'): (
         'queues a job (a row of jobs); the sidecar files are made by the front in the store'
     ),

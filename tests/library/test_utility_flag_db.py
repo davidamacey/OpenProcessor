@@ -9,6 +9,7 @@ that a photo marked is kept out of the pool.
 from __future__ import annotations
 
 import datetime as dt
+import importlib
 import os
 import uuid
 from typing import Any
@@ -17,7 +18,6 @@ import pytest
 from _exclusion_worlds import _refold, _sql
 from _memories_world import meanings_off, pool
 
-from src.db.queries.library_filter.utility_flag import UTILITY_BACKFILL_SQL
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.utility_metadata import utility_by_metadata
@@ -127,7 +127,8 @@ async def test_the_set_based_backfill_gives_the_python_rules_verdict(world: dict
         'UPDATE photo_state SET utility_by_metadata = false WHERE photo_key = ANY(%s)',
         keys,
     )
-    _sql(world['pg'], UTILITY_BACKFILL_SQL)
+    backfill = importlib.import_module('src.db.migrations.versions.0020a_utility_by_metadata')
+    _sql(world['pg'], backfill.BACKFILL_SQL)
     flags = await _flags(world, keys)
     assert [flags[k] for k in keys] == _expected()
 
