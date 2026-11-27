@@ -68,6 +68,8 @@ class Candidate:
     facts: Mapping[str, Any] = field(default_factory=dict)
     entity_key: int | None = None
     ranges: tuple[tuple[dt.datetime, dt.datetime], ...] = ()
+    photo_keys: tuple[int, ...] = ()
+    """The pool itself, for a candidate whose photos no date range or entity names (the rediscovered ones)."""
     person_key: int | None = None
     scope: Scope | None = None
     away_from_home: bool = False
