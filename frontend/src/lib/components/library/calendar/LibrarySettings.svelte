@@ -14,11 +14,12 @@
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { LibrarySettings, MeaningStatus } from '$contracts/ts/libraryWire';
+  import type { MeaningStatus } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getLibrarySettings,
     patchLibrarySettings,
+    type LibrarySettingsView,
     type SettingsChange,
   } from '$lib/api_librarySettings';
   import { getThingsStatus } from '$lib/api_libraryThings';
@@ -33,11 +34,12 @@
     wordsOf,
   } from './calendarLabels';
   import HomePlacePicker from './HomePlacePicker.svelte';
+  import RankingSection from './RankingSection.svelte';
   import SettingSwitch from './SettingSwitch.svelte';
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let loadError = $state<unknown>(null);
-  let settings = $state.raw<LibrarySettings | null>(null);
+  let settings = $state.raw<LibrarySettingsView | null>(null);
   let things = $state.raw<MeaningStatus | null>(null);
   let thingsFailed = $state(false);
   let busy = $state(false);
@@ -58,7 +60,7 @@
       : null,
   );
 
-  function adopt(next: LibrarySettings): void {
+  function adopt(next: LibrarySettingsView): void {
     settings = next;
     country = next.holiday_country ?? '';
     subdivision = next.holiday_subdivision ?? '';
@@ -260,7 +262,46 @@
         testid="setting-memories-enabled"
         onchange={toggle('memories_enabled', 'Making memories')}
       />
+      <label class="mt-2 block text-body">
+        <span class="mb-1 block text-meta text-fg-2">Time zone</span>
+        <input
+          class="input w-full max-w-sm max-md:min-h-11"
+          type="text"
+          list="time-zone-options"
+          autocomplete="off"
+          value={settings.time_zone ?? ''}
+          disabled={busy}
+          data-testid="setting-time-zone"
+          onchange={async (e) => {
+            const field = e.currentTarget;
+            const next = field.value.trim();
+            const known = settings!.time_zone_options ?? [];
+            if (next === (settings!.time_zone ?? '')) return;
+            if (next !== '' && !known.includes(next)) {
+              error = 'Choose a time zone from the list.';
+              field.value = settings!.time_zone ?? '';
+              return;
+            }
+            const done = await apply(
+              { time_zone: next || null },
+              next ? `Time zone is ${next}` : 'Time zone cleared',
+              { time_zone: settings!.time_zone ?? null },
+            );
+            if (!done) field.value = settings!.time_zone ?? '';
+          }}
+        />
+        <datalist id="time-zone-options">
+          {#each settings.time_zone_options ?? [] as zone (zone)}
+            <option value={zone}></option>
+          {/each}
+        </datalist>
+        <span class="mt-1 block text-caption text-fg-3"
+          >Decides when a day starts for memories.</span
+        >
+      </label>
     </Section>
+
+    <RankingSection />
 
     <Section
       title="Home and holidays"
