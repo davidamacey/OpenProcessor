@@ -29,6 +29,7 @@ from src.db.repos.library_memory_writes import (
     LOCK_CLEANABLE_SQL,
 )
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
+from src.db.repos.library_ranking_reads import COUNT_SQL, DECISIONS_SQL, FIRST_COUNT, PAGE
 from src.db.repos.memory_surfaced import (
     LAST_SURFACED_SQL,
     OPENED_SQL,
@@ -466,3 +467,54 @@ def test_the_cards_of_the_picks_are_read_by_their_primary_keys(planner) -> None:
     for table in ('memory_details', 'entities', 'entity_state'):
         assert f'Seq Scan on {table}' not in found, found
     assert 'pk_memory_details' in found, found
+
+
+@seeded('memory_details')
+def _memory_terms(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The stored terms of the score on every memory but one in four (L-M5's decisions read)."""
+    conn.execute(
+        "UPDATE memory_details SET score_terms = jsonb_build_object('size', 2.0, 'people', 1.0) "
+        'WHERE project_id = %(p)s AND entity_key > %(base)s AND entity_key <= %(top)s '
+        'AND mod(entity_key, 4) <> 0',
+        {'p': project, 'base': base + MEMORY_KEYS, 'top': base + MEMORY_KEYS + MEMORIES},
+    )
+
+
+@seeded('claims')
+def _memory_decisions(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A ``memory_state_set`` claim for each saved and each dismissed memory (the states of ``_memory_states``)."""
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, subject_entity_key, payload) '
+        "SELECT %(p)s, 'human', 'p', 'memory_state_set', 'entity', %(base)s + g, "
+        "jsonb_build_object('state', CASE WHEN mod(g, 5) = 0 THEN 'saved' ELSE 'dismissed' END) "
+        'FROM generate_series(1, %(n)s) g WHERE mod(g, 5) = 0 OR mod(g, 10) = 1',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES},
+    )
+
+
+def test_the_ranking_reads_walk_the_entity_list_index_and_probe_the_claims_by_entity(
+    planner,
+) -> None:
+    """L-M5: the decided memories are read in keyset pages by ``ix_entity_state_list`` with the terms from the
+    primary key of ``memory_details``, and each page row probes ``ix_claims_entity_fields`` for its newest live
+    ``memory_state_set``; the count stops at the bound over the same index. No table is read whole."""
+    conn, base = planner
+    page = explain(
+        conn,
+        _named(DECISIONS_SQL.text),
+        {'project': base['p'], 'after_count': FIRST_COUNT, 'after_key': -1, 'limit': PAGE},
+    )
+    later = explain(
+        conn,
+        _named(DECISIONS_SQL.text),
+        {'project': base['p'], 'after_count': 0, 'after_key': MEMORY_KEYS + 5_000, 'limit': PAGE},
+    )
+    count = explain(conn, _named(COUNT_SQL.text), {'project': base['p'], 'limit': 5_000})
+    for found in (page, later):
+        assert 'ix_entity_state_list' in found, found
+        assert 'ix_claims_entity_fields' in found, found
+        assert 'pk_memory_details' in found, found
+    assert 'ix_entity_state_list' in count, count
+    for found in (page, later, count):
+        for table in ('entity_state', 'claims', 'memory_details'):
+            assert f'Seq Scan on {table}' not in found, found

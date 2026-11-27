@@ -24,6 +24,7 @@ from src.services.library.meanings import document
 from src.services.library.memories.builder import KindResult, build_kind
 from src.services.library.memories.candidates import PRODUCERS
 from src.services.library.memories.cleanup import clean_memories
+from src.services.library.memories.ranking import start_after_pick
 from src.services.rejections import rejection
 
 
@@ -109,3 +110,13 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
                 now=dt.datetime.now(dt.UTC),
             )
     return totals
+
+
+async def fit_after_pick(ctx: JobContext, result: dict[str, Any]) -> bool:
+    """Queue the ranking's fit after the nightly pick when the person's saved and dismissed memories grew by
+    ten since the last fit: not after a paused build, nor one that did nothing because the library's memories
+    are off."""
+    if ctx.cancelled() or result.get('skipped') or ctx.project_id is None or not ctx.project_slug:
+        return False
+    async with bound_job_project(ctx) as project, async_session_factory()() as session:
+        return await start_after_pick(session, project, ctx.project_slug)

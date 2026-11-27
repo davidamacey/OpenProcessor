@@ -42,6 +42,41 @@ BIRTHDAY_SENTENCES: Final = {
 """The label of a person on the today card: with the age they reach, or without a birth year."""
 
 
+RANKING_REASONS: Final = {
+    'en': {
+        'not_enough': (
+            'Save or dismiss a few more memories, at least 50 with 10 of each, and the library can start to '
+            'learn what you like.'
+        ),
+        'no_gain': (
+            'What you saved and dismissed does not yet say more than the standard order does, so nothing '
+            'is offered.'
+        ),
+        'no_fit': 'There is no learned order to turn on yet.',
+    }
+}
+"""Why the learned ranking is not offered (``not_enough``, ``no_gain``), and the refusal of turning on one that was
+never fitted (``no_fit``)."""
+RANKING_KIND_NOUNS: Final = {
+    'en': {
+        'on_this_day': 'on this day',
+        'trip': 'trip',
+        'event': 'event',
+        'person': 'person',
+        'holiday': 'holiday',
+        'birthday': 'birthday',
+        'calendar': 'calendar',
+        'theme': 'theme',
+        'period': 'month and year',
+        'prompt': 'own',
+        'rediscover': 'rediscovered',
+        'tradition': 'tradition',
+    }
+}
+"""The noun a kind of memory takes in "You saved 12 of 14 trip memories"."""
+RANKING_KIND_SENTENCE: Final = {'en': 'You saved {saved} of {total} {noun} memories'}
+
+
 def reason_sentence(language: str, reason: str, kind: str, years: int | None) -> str:
     """The sentence of the reason ``reason`` (a value of ``memory_surfaced.reason``) for a memory of ``kind``;
     ``years`` fills the braces of the reasons that carry them."""
@@ -65,3 +100,19 @@ def birthday_label(language: str, name: str, turns: int | None) -> str:
 
 def _number(years: int | None) -> str:
     return '_one' if years == 1 else '_other'
+
+
+def ranking_reason(language: str, state: str) -> str | None:
+    """The sentence the status serves for ``state``: only ``not_enough`` and ``no_gain`` have one."""
+    return RANKING_REASONS[language].get(state) if state in {'not_enough', 'no_gain'} else None
+
+
+def ranking_refusal(language: str, state: str) -> str:
+    """The sentence of the refusal to turn the ranking on while ``state`` holds no offered fit."""
+    return ranking_reason(language, state) or RANKING_REASONS[language]['no_fit']
+
+
+def ranking_kind_sentence(language: str, kind: str, saved: int, total: int) -> str:
+    """ "You saved 12 of 14 trip memories"."""
+    noun = RANKING_KIND_NOUNS[language][kind]
+    return RANKING_KIND_SENTENCE[language].format(saved=saved, total=total, noun=noun)

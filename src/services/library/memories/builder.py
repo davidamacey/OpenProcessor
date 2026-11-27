@@ -47,6 +47,7 @@ from src.services.library.memories import periods, shots
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.ranking import effective_weights
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import TitleFacts, title_of
 from src.services.library.memories.titles import HOSTED, fact_sheet, scene_words_of
@@ -121,6 +122,8 @@ async def load_profile(session: AsyncSession, project: uuid.UUID) -> MemoriesPro
 
 
 def _weights(profile: MemoriesProfileBody) -> scoring.Weights:
+    """The weights of ``profile``; the build and the pick hand it the profile whose weights are the ones in force
+    (:func:`~src.services.library.memories.ranking.effective_weights`)."""
     w = profile.weights
     return scoring.Weights(
         w.size, w.people, w.novelty, w.occasion, w.quality, w.anniversary, w.recently_shown
@@ -459,7 +462,10 @@ async def _context(
 ) -> tuple[BuildContext, library_settings.LibraryValues]:
     """The build context (profile, the library's day, eligibility ``e``) and the library's settings; the
     session is inside ``project_tx``."""
-    profile = await load_profile(session, project)
+    stored = await load_profile(session, project)
+    profile = stored.model_copy(
+        update={'weights': await effective_weights(session, project, stored)}
+    )
     values = await library_settings.read_values(session, project)
     return BuildContext(project, profile, library_settings.day_of(values, now), e), values
 
