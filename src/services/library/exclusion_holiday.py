@@ -11,7 +11,6 @@ not change a rule already made: delete it and make it again.
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 from typing import TYPE_CHECKING, Any, Final
 
 from src.domain.holidays import UnknownPlaceError, days_of
@@ -43,7 +42,7 @@ async def holiday_subject(session: AsyncSession, project: uuid.UUID, name: str) 
             'validation_failed',
             'set the library holiday country first (the settings), then name the holiday',
         )
-    year = dt.datetime.now(dt.UTC).year
+    year = settings.day_of(values).year
     try:
         found = await asyncio.to_thread(
             days_of,

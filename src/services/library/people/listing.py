@@ -12,7 +12,6 @@ deleted (forgotten) or unknown one is 404.
 from __future__ import annotations
 
 import dataclasses
-import datetime as dt
 import uuid
 from typing import TYPE_CHECKING
 
@@ -27,6 +26,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.schemas.curation.library_today import BirthDate
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
+from src.services.library import settings
 from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, view_filter
 from src.services.rejections import rejection
 
@@ -83,7 +83,9 @@ async def read_person(
         state=_state(row),
         revision=row.revision,
         birth_date=None if birth is None else BirthDate(**dataclasses.asdict(birth)),
-        age_years=None if birth is None else age_on(birth, dt.datetime.now(dt.UTC).date()),
+        age_years=None
+        if birth is None
+        else age_on(birth, settings.day_of(await settings.read_values(session, project))),
     )
 
 
