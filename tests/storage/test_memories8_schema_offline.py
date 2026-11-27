@@ -204,8 +204,8 @@ def test_the_word_index_is_the_shared_expression_in_the_search_configuration_of_
 ):
     assert SEARCH_CONFIG == 'op_simple'
     assert COLLECTION_WORDS == (
-        "to_tsvector('op_simple', ((((coalesce(name, '') || ' ') || coalesce(description, '')) "
-        "|| ' ') || coalesce(note, '')))"
+        "to_tsvector('op_simple', (((coalesce(name, '') || ' ') || coalesce(description, '')) "
+        "|| ' ') || coalesce(note, ''))"
     )
     assert COLLECTION_WORDS_WHERE == "kind IN ('event', 'trip', 'album', 'memory')"
     assert (

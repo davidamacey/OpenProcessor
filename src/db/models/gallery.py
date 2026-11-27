@@ -43,8 +43,8 @@ FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar')
 COLLECTION_KINDS = ('event', 'trip', 'album', 'memory')
 # the entity kinds a typed-words search finds as collections (statement N1)
 COLLECTION_WORDS = (
-    f"to_tsvector('{SEARCH_CONFIG}', ((((coalesce(name, '') || ' ') || coalesce(description, '')) "
-    "|| ' ') || coalesce(note, '')))"
+    f"to_tsvector('{SEARCH_CONFIG}', (((coalesce(name, '') || ' ') || coalesce(description, '')) "
+    "|| ' ') || coalesce(note, ''))"
 )
 # the one expression of ``ix_entity_state_words`` and of statement N1: a statement that writes it
 # differently cannot use the index. It is written with the parentheses PostgreSQL stores (left-associative
