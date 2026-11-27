@@ -955,11 +955,30 @@ setting `time_zone`; none means UTC) for each library whose setting `memories_en
 memories_disabled` while the setting is off, `409 job_busy` while a build runs). The build goes one memory kind
 at a time and writes whole memories, so a job that is stopped or killed starts again where it was. It rebuilds
 the suggested memories it already made (their photos follow the rules and the library as they are now), only
-counts the new photos that could join a saved one, leaves a dismissed one alone, and makes new
-ones: at most three a day, best score first, one of each kind, none that shares more than half of its photos
-with a saved or recently seen memory. Period memories are the exception: every full month with at least 80
-eligible photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once.
-These numbers are the fields of the config kind `memories_profile` (document `default`).
+counts the new photos that could join a saved one, leaves a dismissed one alone, and makes every memory the
+library can make, from the first build: every trip, event, holiday, birthday and calendar entry that reaches its
+minimum, best first, at most 1,000 new ones of a kind in one build (the job's result lists a kind that hit the
+bound in `bounded`, and the next night makes the rest). Making is not showing: which memories are offered on a day
+is chosen apart from the build. Period memories are the exception: every full month with at least 80 eligible
+photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once. These
+numbers are the fields of the config kind `memories_profile` (document `default`).
+
+There are no twin memories. The kinds are made in the order calendar, birthday, holiday, trip, event, then the
+others; a memory of a later kind is not made when more than `surfacing.max_overlap` (half) of its photos are
+already in a memory of an earlier kind whose days overlap it and that you did not dismiss. The calendar memory of
+your holiday wins over the event memory of the same days; dismiss it and the event memory comes back at the next
+build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `occasion`, `quality`,
+`anniversary`, `recently_shown` and the `show_less` penalty); a memory comes back on the anniversaries of
+`lifecycle.anniversary_years` (1, 2, 5 and 10 years).
+
+After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
+result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
+nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline or photo added or removed,
+even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
+tonight's build did not find it again, and it was last built more than `stale_days` ago. A saved, edited,
+rendered or recently shown memory is never removed. A stopped or cancelled build removes nothing. Each batch
+locks the memories it removes and decides again after the lock: an edit that lands first keeps the memory, and an
+edit sent while a batch holds it waits and then answers `404`, so no edit is lost silently.
 
 "Today" in every memory rule is the library's day, not the server's: "this day in earlier years" turns over at
 the person's midnight. A trip, an event or a calendar memory whose last photo was taken less than
@@ -973,7 +992,7 @@ for an unknown memory, `409 job_busy` while a build runs, `409 invalid_transitio
 makes the memory from its photos) rebuilds it once, keeping what you changed. A dismissed memory is not rebuilt.
 
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
-`dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, and the list
+`dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, `kinds` counts the memories of each kind the list would show for the same `state` and `stage` (with the kind's label), and the list
 marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
 chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
 match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
