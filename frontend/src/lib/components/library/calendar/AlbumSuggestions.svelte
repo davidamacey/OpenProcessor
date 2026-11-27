@@ -15,7 +15,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getCalendarAlbums } from '$lib/api_libraryCalendar';
   import { dismissCalendarAlbum, saveCalendarAlbum } from '$lib/api_libraryToday';
-  import { pluralTotal } from '$lib/format/count';
+  import { pluralOrUnknown } from '$lib/format/count';
   import { toastStore } from '$stores/toast.svelte';
   import { formatSpan } from './calendarLabels';
 
@@ -116,7 +116,12 @@
               </p>
               <p class="text-meta text-fg-2">{dates(a)}</p>
               <p class="text-meta text-fg-3 tabular-nums">
-                {pluralTotal(a.photo_count, a.photo_count_capped, 'photo')}
+                {pluralOrUnknown(
+                  a.photo_count,
+                  a.photo_count_capped,
+                  a.count_unknown,
+                  'photo',
+                )}
               </p>
             </div>
             <div class="flex gap-2">

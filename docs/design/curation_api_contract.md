@@ -3245,7 +3245,7 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 | Model | Carries | Served by |
 |---|---|---|
 | `Today`, `TodayMemory`, `TodayBirthday` | the library's day, up to 20 picks with the served reason, this day in earlier years, today's birthdays, at most 2 album suggestions, the newest draft | `GET {L}/today` |
-| `CalendarAlbums`, `CalendarAlbumCard`, `CalendarAlbumCreate` | the album of a calendar entry (`state` `suggested`, `saved` or `dismissed`; `mode` `sync` or `add_only`) | `GET`, `POST {L}/calendar/albums` |
+| `CalendarAlbums`, `CalendarAlbumCard`, `CalendarAlbumCreate` | the album of a calendar entry (`state` `suggested`, `saved` or `dismissed`; `mode` `sync` or `add_only`; a count that timed out is `count_unknown`, never 0) | `GET`, `POST {L}/calendar/albums` |
 | `SmartAlbumPhotosRequest` (1 to 500 ids), `SmartAlbumModePatch` | adds, removes and the mode of a calendar album | `POST {L}/smart_albums/{id}/photos`, `.../photos/remove`, `PATCH .../mode` |
 | `EventPatch`, `MemoryPatch.note` | a note of 1 to 2,000 characters, or `null` to clear it, with `expected_revision` | `PATCH {L}/events/{event_id}`, `PATCH {L}/memories/{memory_id}` |
 | `CollectionHit`, `LibrarySearch.collections` | events, trips, albums and memories found by the words of a title or note | `GET {L}/search` |

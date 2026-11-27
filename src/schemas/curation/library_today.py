@@ -109,6 +109,7 @@ class CalendarAlbumCard(LibraryResponse):
         calendar_event=sample(CalendarEventRow),
         photo_count=64,
         photo_count_capped=False,
+        count_unknown=False,
         cover_url=f'{_LIB}/photos/{IMAGE_ID}/thumbnail',
     )
 
@@ -123,6 +124,9 @@ class CalendarAlbumCard(LibraryResponse):
         ge=0, description="The photos in the entry's window by the album's test."
     )
     photo_count_capped: bool = Field(description='The album has more photos than `photo_count`.')
+    count_unknown: bool = Field(
+        description='The count did not finish in time: `photo_count` is then 0 and means nothing.'
+    )
     cover_url: str | None
 
 

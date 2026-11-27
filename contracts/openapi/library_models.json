@@ -937,6 +937,7 @@
               "start": "2026-06-13",
               "summary": "Anna`s birthday"
             },
+            "count_unknown": false,
             "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "mode": "sync",
             "photo_count": 64,
@@ -957,6 +958,11 @@
               }
             ],
             "description": "The entry the album follows; null once the entry is gone."
+          },
+          "count_unknown": {
+            "description": "The count did not finish in time: `photo_count` is then 0 and means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
           },
           "cover_url": {
             "anyOf": [
@@ -1014,6 +1020,7 @@
           "calendar_event",
           "photo_count",
           "photo_count_capped",
+          "count_unknown",
           "cover_url"
         ],
         "title": "CalendarAlbumCard",
@@ -1065,6 +1072,7 @@
                   "start": "2026-06-13",
                   "summary": "Anna`s birthday"
                 },
+                "count_unknown": false,
                 "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "mode": "sync",
                 "photo_count": 64,
@@ -21294,6 +21302,7 @@
                   "start": "2026-06-13",
                   "summary": "Anna`s birthday"
                 },
+                "count_unknown": false,
                 "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "mode": "sync",
                 "photo_count": 64,

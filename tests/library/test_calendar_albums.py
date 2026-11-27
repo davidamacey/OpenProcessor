@@ -416,6 +416,22 @@ def test_the_smart_album_list_and_its_total_leave_out_suggested_and_dismissed(
     assert listed.total == 1
 
 
+def test_a_count_that_timed_out_is_served_unknown_and_never_as_zero(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = entry(world, source(world), 'Trip')
+    asyncio.run(suggest(world, [key]))
+    (counted,) = _suggestions(world).albums
+    assert (counted.count_unknown, counted.photo_count > 0) == (False, True)
+
+    async def too_late(*a: Any, **k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(smart_albums, 'rows_in_budget', too_late)
+    (unknown,) = _suggestions(world).albums
+    assert unknown.count_unknown is True
+
+
 def test_the_suggestions_are_paged_newest_first_by_key(world: dict[str, Any]) -> None:
     src = source(world)
     keys = [entry(world, src, f'Trip {i}')[0] for i in range(3)]

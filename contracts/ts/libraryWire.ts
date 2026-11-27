@@ -133,6 +133,7 @@ export interface CalendarAlbumCard {
   calendar_event: CalendarEventRow | null;
   photo_count: number;
   photo_count_capped: boolean;
+  count_unknown: boolean;
   cover_url: string | null;
 }
 

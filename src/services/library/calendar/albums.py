@@ -337,6 +337,7 @@ async def list_calendar_albums(
                 calendar_event=a.calendar_event,
                 photo_count=a.count,
                 photo_count_capped=a.count_capped,
+                count_unknown=a.count_unknown,
                 cover_url=a.cover_url,
             )
             for a in albums

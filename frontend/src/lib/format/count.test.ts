@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, formatTotal, pluralTotal } from './count';
+import { formatCount, formatTotal, pluralOrUnknown, pluralTotal } from './count';
 
 describe('formatCount', () => {
   it('renders null as an em dash, not 0', () => {
@@ -38,5 +38,17 @@ describe('pluralTotal', () => {
     expect(pluralTotal(1204, false, 'photo')).toBe('1,204 photos');
     expect(pluralTotal(1, false, 'photo')).toBe('1 photo');
     expect(pluralTotal(10000, true, 'photo')).toBe('10,000+ photos');
+  });
+});
+
+describe('pluralOrUnknown', () => {
+  it('says an unknown count with a dash, never as 0', () => {
+    expect(pluralOrUnknown(0, false, true, 'photo')).toBe('— photos');
+  });
+
+  it('is the exact, capped or single count otherwise', () => {
+    expect(pluralOrUnknown(31, false, false, 'photo')).toBe('31 photos');
+    expect(pluralOrUnknown(10000, true, false, 'photo')).toBe('10,000+ photos');
+    expect(pluralOrUnknown(1, false, false, 'photo')).toBe('1 photo');
   });
 });
