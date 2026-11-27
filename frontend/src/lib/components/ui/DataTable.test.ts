@@ -87,4 +87,13 @@ describe('DataTable', () => {
     }
     expect(el.querySelector('tbody td:nth-child(2)')!.className).not.toContain('sticky');
   });
+
+  it('a column with full text is cut with an ellipsis and shows the full text as a tooltip', () => {
+    const el = mountUi(DataTableHarness);
+    const cells = [...el.querySelectorAll<HTMLElement>('tbody td:nth-child(4)')];
+    expect(cells.length).toBe(3);
+    for (const c of cells) expect(c.className).toContain('truncate');
+    expect(cells[0]!.title).toBe('The full name of cog');
+    expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
+  });
 });

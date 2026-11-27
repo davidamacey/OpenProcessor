@@ -6,6 +6,8 @@
     value?: (row: R) => number | string;
     /** A number column: right-aligned with tabular figures, so digits line up; sorts largest first. */
     numeric?: boolean;
+    /** The full text of a long cell: the cell is then cut with an ellipsis and shows this as its tooltip. */
+    full?: (row: R) => string;
     title?: string;
   }
 </script>
@@ -151,9 +153,10 @@
           <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
             {#each columns as col, i (col.id)}
               <td
-                class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {i === 0
-                  ? PINNED_CELL
-                  : ''}"
+                class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {col.full
+                  ? 'max-w-64 truncate'
+                  : ''} {i === 0 ? PINNED_CELL : ''}"
+                title={col.full?.(row)}
               >
                 {@render cell(row, col)}
               </td>
