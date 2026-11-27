@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
+  addMemoryPhotos,
   deleteMusic,
+  finishMemory,
+  getMemoryCandidates,
+  refreshMemory,
+  removeMemoryPhotos,
   getFeatured,
   getMemory,
   getRender,
@@ -36,7 +41,7 @@ beforeEach(() => {
 
 describe('memory routes', () => {
   it('reads the list narrowed by state, one memory, its timeline and the featured photos', async () => {
-    await listMemories({ state: 'saved', cursor: 'c1' });
+    await listMemories({ state: 'saved', kind: null, stage: null, cursor: 'c1' });
     await getMemory('m/1');
     await getTimeline('m1');
     await getFeatured();
@@ -54,6 +59,7 @@ describe('memory routes', () => {
       title: 'T',
       subtitle: null,
       state: null,
+      note: null,
       expected_revision: 4,
     });
     await putTimeline('m1', {
@@ -117,5 +123,35 @@ describe('music and render routes', () => {
       length: null,
     });
     expect(call(1).url.pathname).toBe(`${L}/renders/r1`);
+  });
+});
+
+describe('the memory lifecycle routes', () => {
+  it('sends the kind and the stage of the list as query keys, and leaves out nulls', async () => {
+    await listMemories({ state: 'saved', kind: 'trip', stage: 'draft', cursor: null });
+    await listMemories({ state: null, kind: null, stage: null, cursor: 'c2' });
+    expect(Object.fromEntries(call(0).url.searchParams)).toMatchObject({
+      state: 'saved',
+      kind: 'trip',
+      stage: 'draft',
+    });
+    expect([...call(1).url.searchParams.keys()].sort()).toEqual(['cursor', 'limit']);
+  });
+
+  it('finishes and refreshes by their routes', async () => {
+    await finishMemory('m1');
+    await refreshMemory('m1');
+    expect(call(0).url.pathname).toBe(`${L}/memories/m1/ready`);
+    expect(call(1).url.pathname).toBe(`${L}/memories/m1/refresh`);
+  });
+
+  it('reads candidates and adds and removes photos with their ids as JSON', async () => {
+    await getMemoryCandidates('m1');
+    await addMemoryPhotos('m1', ['p1', 'p2']);
+    await removeMemoryPhotos('m1', ['p3']);
+    expect(call(0).url.pathname).toBe(`${L}/memories/m1/candidates`);
+    expect(call(1).url.pathname).toBe(`${L}/memories/m1/photos`);
+    expect(JSON.parse(call(1).init.body as string)).toEqual({ image_ids: ['p1', 'p2'] });
+    expect(call(2).url.pathname).toBe(`${L}/memories/m1/photos/remove`);
   });
 });

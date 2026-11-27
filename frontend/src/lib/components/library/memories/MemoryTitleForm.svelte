@@ -35,6 +35,7 @@
         title: title.trim(),
         subtitle: subtitle.trim() === '' ? null : subtitle.trim(),
         state: null,
+        note: null,
         expected_revision: memory.revision,
       });
       title = saved.title;

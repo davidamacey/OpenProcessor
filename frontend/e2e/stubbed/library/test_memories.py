@@ -153,3 +153,32 @@ def test_the_narrow_screen_has_no_sideways_scroll_and_a_44_px_tab_and_card(stub,
     assert tab['height'] >= 44
     card = page.get_by_test_id('memory-link').first.bounding_box()
     assert card['width'] >= 44 and card['height'] >= 44
+
+
+def test_the_kind_chips_show_served_counts_and_send_the_kind_asked_for(stub, page, app_url):
+    data = serve_memories(stub)
+    _open(page, app_url)
+    kinds = page.get_by_test_id('memory-kinds')
+    expect(kinds.get_by_role('button', name='All kinds')).to_have_attribute('aria-pressed', 'true')
+    expect(kinds.get_by_role('button', name=re.compile(r'^Trips\s+1$'))).to_be_visible()
+    kinds.get_by_role('button', name=re.compile(r'^Trips')).click()
+    expect(page).to_have_url(f'{app_url}{MEMORY_URL}?kind=trip')
+    expect(page.get_by_test_id('memory-card')).to_have_count(1)
+    assert data.list_requests[-1]['kind'] == ['trip']
+    page.get_by_role('tab', name='Saved').click()
+    expect(page).to_have_url(f'{app_url}{MEMORY_URL}?state=saved&kind=trip')
+
+
+def test_memories_still_collecting_are_their_own_group_with_their_marks(stub, page, app_url):
+    data = serve_memories(stub)
+    data.cards[1].update(stage='draft', n_new_photos=0)
+    data.cards[0].update(n_new_photos=3)
+    _open(page, app_url)
+    group = page.get_by_role('heading', name='Still collecting', level=2)
+    expect(group).to_be_visible()
+    expect(page.get_by_test_id('memory-collecting')).to_have_count(1)
+    expect(page.get_by_test_id('memory-new-photos')).to_have_text('3 new photos')
+    assert {tuple(q.get('stage', ['ready'])) for q in data.list_requests} == {
+        ('ready',),
+        ('draft',),
+    }

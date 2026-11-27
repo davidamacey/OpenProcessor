@@ -37,6 +37,11 @@
     onmemory: (memory: Memory) => void;
     onsaved: (timeline: MemoryTimeline) => void;
     onretrytracks: () => void;
+    /** Opens the dialog that adds photos to the memory. */
+    onaddphotos: () => void;
+    onremovephoto: (imageId: string) => void;
+    /** The slideshow has unsaved changes: photos cannot be added or taken out until it is saved. */
+    locked: boolean;
   }
   let {
     memory,
@@ -49,12 +54,16 @@
     onmemory,
     onsaved,
     onretrytracks,
+    onaddphotos,
+    onremovephoto,
+    locked,
   }: Props = $props();
 
   let suggestedId = $state<string | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
+  const lockedWhy = 'Save or discard the slideshow changes first';
   const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(served.timeline));
 
   $effect(() => {
@@ -95,10 +104,23 @@
     title="Photo order"
     description="The photos play in this order. Each keeps its time slot."
   >
+    {#snippet actions()}
+      <Button
+        size="sm"
+        icon="plus"
+        class="max-md:min-h-11"
+        disabled={locked}
+        title={locked ? lockedWhy : undefined}
+        onclick={onaddphotos}
+        data-testid="memory-add-photos">Add photos</Button
+      >
+    {/snippet}
     <ShotOrder
       timeline={draft}
       {photos}
       onmove={(from, to) => ondraft(moveShot(draft, from, to))}
+      onremove={onremovephoto}
+      lockedReason={locked ? lockedWhy : null}
     />
   </Section>
 

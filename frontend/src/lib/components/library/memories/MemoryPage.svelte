@@ -2,7 +2,9 @@
   /**
    * One memory: its slideshow plays beside what it holds; Edit slideshow opens the editor in
    * place of the chapters and the preview plays the draft. Save, Dismiss and Restore change the
-   * memory's state with an Undo; Make video opens the render dialog. Times, order and titles are
+   * memory's state with an Undo; Make video opens the render dialog. A memory still collecting
+   * photos can be finished now; a saved one that has new photos is refreshed on request, as a
+   * job. The person's note, the facts, the reason it is shown today, titles, times and order are
    * the server's.
    */
   import { untrack } from 'svelte';
@@ -22,19 +24,28 @@
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
+    addMemoryPhotos,
+    finishMemory,
     getMemory,
     getTimeline,
     listMusic,
     patchMemory,
+    refreshMemory,
+    removeMemoryPhotos,
   } from '$lib/api_libraryMemories';
+  import { plural } from '$lib/format/plural';
+  import { followJob } from '$lib/jobs/followJob';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
+  import NoteBox from '$components/library/notes/NoteBox.svelte';
+  import MemoryAddPhotos from './MemoryAddPhotos.svelte';
   import MemoryChapters from './MemoryChapters.svelte';
   import MemoryEditor from './MemoryEditor.svelte';
+  import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
   import RenderDialog from './RenderDialog.svelte';
   import { cardDetail } from './memoryText';
-  import { STATE_WORDS } from './memoryWords';
+  import { STAGE_DRAFT, STAGE_WORDS, STATE_WORDS } from './memoryWords';
 
   interface Props {
     memoryId: string;
@@ -52,6 +63,9 @@
   let editing = $state(false);
   let rendering = $state(false);
   let changing = $state(false);
+  let finishing = $state(false);
+  let refreshing = $state(false);
+  let addingPhotos = $state(false);
   let ctrl = new AbortController();
 
   const photos = $derived(
@@ -82,11 +96,15 @@
     }
   }
 
-  async function load(id: string): Promise<void> {
+  /** Reads the memory and its slideshow. `quiet` keeps the page and the editor as they are
+   *  (a refresh, a photo added or taken out) instead of starting again from the skeleton. */
+  async function load(id: string, quiet = false): Promise<void> {
     ctrl.abort();
     const mine = (ctrl = new AbortController());
-    status = 'loading';
-    editing = false;
+    if (!quiet) {
+      status = 'loading';
+      editing = false;
+    }
     try {
       const [m, t] = await Promise.all([
         getMemory(id, mine.signal),
@@ -121,6 +139,7 @@
         title: null,
         subtitle: null,
         state: next,
+        note: null,
         expected_revision: before.revision,
       });
       memory = done;
@@ -143,12 +162,94 @@
         title: null,
         subtitle: null,
         state: previous,
+        note: null,
         expected_revision: memory?.revision ?? from.revision,
       });
       toastStore.success('Undone');
     } catch (e) {
       toastStore.error(apiErrorText(e));
     }
+  }
+
+  async function finish(): Promise<void> {
+    if (!memory || finishing) return;
+    finishing = true;
+    try {
+      memory = await finishMemory(memory.memory_id);
+      toastStore.success(`"${memory.title}" finished`);
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      finishing = false;
+    }
+  }
+
+  /** Starts the job that takes the new photos in and keeps the button busy until it ends. */
+  async function refresh(): Promise<void> {
+    if (!memory || refreshing) return;
+    const id = memory.memory_id;
+    refreshing = true;
+    try {
+      const job = await refreshMemory(id);
+      const ended = await followJob(job.id, { signal: ctrl.signal });
+      if (ended.status !== 'completed')
+        throw new Error(ended.error_message ?? 'The refresh did not finish');
+      await load(id, true);
+      toastStore.success(`"${memory?.title ?? ''}" refreshed`);
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') toastStore.error(apiErrorText(e));
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  async function saveNote(text: string): Promise<boolean> {
+    const before = memory;
+    if (!before) return false;
+    memory = await patchMemory(before.memory_id, {
+      title: null,
+      subtitle: null,
+      state: null,
+      note: text,
+      expected_revision: before.revision,
+    });
+    return true;
+  }
+
+  /** Photos were added or taken out: read the slideshow again and offer the opposite call. */
+  async function reshaped(said: string, opposite: () => Promise<unknown>): Promise<void> {
+    await load(memoryId, true);
+    toastStore.push({
+      kind: 'success',
+      text: said,
+      ttl_ms: UNDO_TTL_MS,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void opposite()
+            .then(() => load(memoryId, true))
+            .then(() => toastStore.success('Undone'))
+            .catch((e: unknown) => toastStore.error(apiErrorText(e))),
+      },
+    });
+  }
+
+  async function removePhoto(imageId: string): Promise<void> {
+    try {
+      await removeMemoryPhotos(memoryId, [imageId]);
+      await reshaped('1 photo taken out of the memory', () =>
+        addMemoryPhotos(memoryId, [imageId]),
+      );
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    }
+  }
+
+  function photosAdded(ids: string[]): void {
+    addingPhotos = false;
+    void reshaped(`${plural(ids.length, 'photo')} added to the memory`, () =>
+      removeMemoryPhotos(memoryId, ids),
+    );
   }
 
   function onsaved(t: MemoryTimeline): void {
@@ -172,6 +273,9 @@
         <Chip tone={memory.state === 'saved' ? 'success' : 'neutral'}
           >{STATE_WORDS[memory.state] ?? memory.state}</Chip
         >
+        {#if memory.stage === STAGE_DRAFT}
+          <Chip tone="info">{STAGE_WORDS[STAGE_DRAFT]}</Chip>
+        {/if}
       {/if}
     {/snippet}
     {#snippet actions()}
@@ -180,6 +284,25 @@
         href={resolve(libraryHref('/library/memories') as '/')}>All memories</a
       >
       {#if memory && status === 'ready'}
+        {#if memory.stage === STAGE_DRAFT}
+          <Button
+            class="max-md:min-h-11"
+            icon="circle-check"
+            loading={finishing}
+            onclick={() => void finish()}
+            data-testid="memory-finish">Finish now</Button
+          >
+        {/if}
+        {#if memory.n_new_photos > 0 && memory.state === 'saved'}
+          <Button
+            class="max-md:min-h-11"
+            icon="refresh-cw"
+            loading={refreshing}
+            onclick={() => void refresh()}
+            data-testid="memory-refresh"
+            >Refresh with {plural(memory.n_new_photos, 'new photo')}</Button
+          >
+        {/if}
         {#if memory.state === 'suggested'}
           <Button
             class="max-md:min-h-11"
@@ -227,6 +350,12 @@
     {/snippet}
   </PageHeader>
 
+  {#if memory?.surfaced && status === 'ready'}
+    <p class="mb-3 text-meta text-fg-2" data-testid="memory-surfaced">
+      {memory.surfaced.label}: {memory.surfaced.value}
+    </p>
+  {/if}
+
   {#if status === 'loading'}
     <div
       class="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
@@ -264,13 +393,33 @@
           onmemory={(m) => (memory = m)}
           {onsaved}
           onretrytracks={() => void loadTracks()}
+          onaddphotos={() => (addingPhotos = true)}
+          onremovephoto={(imageId) => void removePhoto(imageId)}
+          locked={dirty}
         />
       {:else}
-        <MemoryChapters {memory} />
+        <div class="flex flex-col gap-2">
+          <MemoryFacts facts={memory.facts} />
+          <NoteBox
+            value={memory.note ?? ''}
+            label="Your note"
+            help="Only you see this. It is found when you search for its words."
+            onsave={saveNote}
+          />
+          <MemoryChapters {memory} />
+        </div>
       {/if}
     </div>
   {/if}
 </PageShell>
+
+{#if addingPhotos && memory}
+  <MemoryAddPhotos
+    memoryId={memory.memory_id}
+    onclose={() => (addingPhotos = false)}
+    onadded={photosAdded}
+  />
+{/if}
 
 {#if rendering && memory && draft}
   <RenderDialog

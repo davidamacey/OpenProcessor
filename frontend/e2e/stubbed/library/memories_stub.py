@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 # The shared library stubs sit beside this file; the audit loads this module as `library.memories_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.contract import job
 from fixtures.wire import library_model as model
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL, serve_library
 from stub_video import MEDIA, _ranged
@@ -102,6 +103,10 @@ class Memories:
     renders: dict[str, dict[str, Any]] = field(default_factory=dict)
     render_reads: dict[str, int] = field(default_factory=dict)
     writes: list[tuple[str, str, Any]] = field(default_factory=list)
+    # The photos `GET .../candidates` serves, and the statuses the refresh job answers, one per read.
+    candidates: list[dict[str, Any]] = field(default_factory=list)
+    job_script: list[str] = field(default_factory=lambda: ['running', 'completed'])
+    job_reads: int = 0
     # Served page length of the memories list (all in one page when None) and what it was asked.
     page_size: int | None = None
     list_requests: list[dict[str, list[str]]] = field(default_factory=list)
@@ -237,6 +242,23 @@ def default_memories(n: int = 6, *, tracks: int = 5) -> Memories:
         for c in detail['chapters']:
             for p in c['photos']:
                 data.aspects[p['image_id']] = p['aspect']
+    for j in range(6):
+        image_id = f'cand-{j + 1}'
+        data.aspects[image_id] = ASPECTS[j % len(ASPECTS)]
+        data.candidates.append(
+            model(
+                'MemoryCandidate',
+                photo=model(
+                    'PhotoTile',
+                    image_id=image_id,
+                    aspect=ASPECTS[j % len(ASPECTS)],
+                    thumbnail_url=f'{L}/photos/{image_id}/thumbnail',
+                    thumbhash=None,
+                    alt=f'A photo from the same days, number {j + 1}',
+                ),
+                mark='Screenshot' if j == 2 else None,
+            )
+        )
     for j in range(4):
         image_id = f'feat-{j + 1}'
         data.aspects[image_id] = ASPECTS[j % len(ASPECTS)]
@@ -253,6 +275,15 @@ def default_memories(n: int = 6, *, tracks: int = 5) -> Memories:
         )
     return data
 
+
+KIND_LABELS = {
+    'trip': 'Trips',
+    'on_this_day': 'On this day',
+    'person': 'People',
+    'holiday': 'Holidays',
+    'period': 'Years and months',
+    'theme': 'Themes',
+}
 
 STALE = 'This memory changed while you were editing it. Reload and try again.'
 
@@ -285,11 +316,24 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
     def memory_list(request: Any, _m: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
         state = query.get('state', [None])[0]
+        kind = query.get('kind', [None])[0]
+        stage = query.get('stage', ['ready'])[0]
         data.list_requests.append(query)
-        rows = [c for c in data.cards if state in (None, c['state'])]
+        of_state = [c for c in data.cards if state in (None, c['state']) and c['stage'] == stage]
+        rows = [c for c in of_state if kind in (None, c['kind'])]
         start = int(query.get('cursor', ['0'])[0])
         end = start + data.page_size if data.page_size else len(rows)
-        out = {**_page(memories=[dict(c) for c in rows[start:end]]), 'total': len(rows)}
+        counts: dict[str, int] = {}
+        for c in of_state:
+            counts[c['kind']] = counts.get(c['kind'], 0) + 1
+        out = {
+            **_page(memories=[dict(c) for c in rows[start:end]]),
+            'total': len(rows),
+            'kinds': [
+                model('MemoryKindCount', kind=k, label=KIND_LABELS.get(k, k), count=n)
+                for k, n in counts.items()
+            ],
+        }
         out['next_cursor'] = str(end) if end < len(rows) else None
         for c in rows[start:end]:
             c['is_new'] = False
@@ -312,10 +356,64 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         for key in ('title', 'subtitle', 'state'):
             if body.get(key) is not None:
                 row[key] = card[key] = body[key]
+        if body.get('note') is not None:
+            row['note'] = body['note'] or None
         row['revision'] += 1
         return row
 
     stub.on('PATCH', r'/library/memories/([^/]+)$', patch)
+
+    def finish(_r: Any, m: Any) -> Any:
+        row = detail_of(m)
+        data.writes.append(('READY', m.group(1), None))
+        card = next(c for c in data.cards if c['memory_id'] == m.group(1))
+        row['stage'] = card['stage'] = 'ready'
+        row['revision'] += 1
+        return row
+
+    stub.on('POST', r'/library/memories/([^/]+)/ready$', finish)
+
+    def refresh(_r: Any, m: Any) -> Any:
+        data.writes.append(('REFRESH', m.group(1), None))
+        data.job_reads = 0
+        return model(
+            'JobRefWire',
+            kind='library_memory_refresh',
+            kind_label='Memory refresh',
+            id='job-refresh',
+            label='Memory refresh',
+            started_at=None,
+        )
+
+    stub.on('POST', r'/library/memories/([^/]+)/refresh$', refresh)
+
+    def read_job(_r: Any, _m: Any) -> Any:
+        data.job_reads += 1
+        status = data.job_script[min(data.job_reads, len(data.job_script)) - 1]
+        if status == 'completed':
+            for c in data.cards + list(data.details.values()):
+                c['n_new_photos'] = 0
+        return job('job-refresh', status, kind='library_memory_refresh')
+
+    stub.on('GET', r'/jobs/job-refresh$', read_job)
+    stub.on(
+        'GET',
+        r'/library/memories/([^/]+)/candidates$',
+        lambda _r, _m: {'candidates': data.candidates},
+    )
+
+    def add_photos(request: Any, m: Any) -> Any:
+        body = request.post_data_json
+        data.writes.append(('ADD', m.group(1), body['image_ids']))
+        return detail_of(m)
+
+    def remove_photos(request: Any, m: Any) -> Any:
+        body = request.post_data_json
+        data.writes.append(('REMOVE', m.group(1), body['image_ids']))
+        return detail_of(m)
+
+    stub.on('POST', r'/library/memories/([^/]+)/photos$', add_photos)
+    stub.on('POST', r'/library/memories/([^/]+)/photos/remove$', remove_photos)
     stub.on('GET', r'/library/memories/([^/]+)/timeline$', lambda _r, m: data.timelines[m.group(1)])
 
     def put_timeline(request: Any, m: Any) -> Any:
