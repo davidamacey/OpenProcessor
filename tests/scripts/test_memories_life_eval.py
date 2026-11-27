@@ -309,7 +309,7 @@ def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]
 
 
 def _albums(stack: Stack, work: Path, plain: bool = False) -> list[dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), plain)
+    run = life.prepare_run(stack, work, str(work), (0, 0) if plain else (2, 4))
     return life.row_albums(run)
 
 
@@ -522,7 +522,7 @@ def late_stack(stack: tuple[Stack, Path]) -> tuple[LateStack, Path]:
 
 
 def _late(stack: LateStack, work: Path) -> dict[str, dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), False)
+    run = life.prepare_run(stack, work, str(work), (2, 4))
     life.row_albums(run)
     return _by_bar(life.row_late(run))
 
@@ -581,7 +581,7 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     late_stack: tuple[LateStack, Path],
 ) -> None:
     fake, work = late_stack
-    run = life.prepare_run(fake, work, str(work), False)
+    run = life.prepare_run(fake, work, str(work), (2, 4))
     life.row_albums(run)
     next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
     with pytest.raises(SystemExit) as exit_info:
@@ -655,7 +655,7 @@ def named_stack(
 
 
 def _run(fake: Stack, work: Path) -> life.Run:
-    run = life.prepare_run(fake, work, str(work), False)
+    run = life.prepare_run(fake, work, str(work), (2, 4))
     life.row_albums(run)
     return run
 
