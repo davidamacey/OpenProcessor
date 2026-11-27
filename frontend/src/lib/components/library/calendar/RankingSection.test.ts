@@ -14,6 +14,7 @@ const status = (
   reason: string | null = null,
 ): RankingStatus => ({
   state,
+  state_label: `word-of-${state}`,
   reason,
   n_decisions: 61,
   n_saved: 40,
@@ -39,7 +40,7 @@ describe('RankingSection', () => {
     vi.mocked(getRanking).mockResolvedValue(status('not_enough', 'reason-off'));
     mountUi(RankingSection, {});
     await vi.waitFor(() => expect(q('ranking-reason')?.textContent).toBe('reason-off'));
-    expect(document.body.textContent).toContain('Not enough yet');
+    expect(document.body.textContent).toContain('word-of-not_enough');
     expect(document.body.textContent).toContain('Decisions');
     expect(document.body.textContent).toContain('You saved 12 of 14 trips');
     expect(q('ranking-turn-on')).toBeNull();

@@ -233,3 +233,4 @@ _.todays_birthdays  # src/services/library/people/birthdays.py: the named, visib
 _.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
+_.RANKING_STATE_LABELS  # src/domain/ranking_words.py: the word of each ranking state, served as RankingStatus.state_label: first caller lane L-M5 (chapter 8); entry removed by that lane

@@ -1789,6 +1789,7 @@ export interface RankingPatch {
 
 export interface RankingStatus {
   state: string;
+  state_label: string;
   reason: string | null;
   n_decisions: number;
   n_saved: number;

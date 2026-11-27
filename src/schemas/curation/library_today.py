@@ -306,6 +306,7 @@ class RankingStatus(LibraryResponse):
 
     model_config = example(
         state='offered',
+        state_label='Ready',
         reason=None,
         n_decisions=64,
         n_saved=40,
@@ -320,6 +321,7 @@ class RankingStatus(LibraryResponse):
     )
 
     state: RankingState
+    state_label: str = Field(description='The served word for `state`.')
     reason: str | None = Field(
         description='The served sentence for `not_enough` and `no_gain`; null otherwise.'
     )

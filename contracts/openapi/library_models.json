@@ -16197,6 +16197,7 @@
             "n_saved": 40,
             "reason": null,
             "state": "offered",
+            "state_label": "Ready",
             "weights": {
               "novelty": 0.5,
               "people": 1.4,
@@ -16308,6 +16309,11 @@
             "title": "State",
             "type": "string"
           },
+          "state_label": {
+            "description": "The served word for `state`.",
+            "title": "State Label",
+            "type": "string"
+          },
           "weights": {
             "additionalProperties": {
               "type": "number"
@@ -16319,6 +16325,7 @@
         },
         "required": [
           "state",
+          "state_label",
           "reason",
           "n_decisions",
           "n_saved",

@@ -3252,7 +3252,7 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 | `BirthDate`, `Person.birth_date`, `Person.age_years`, `PersonPatch.birth_date`, `PhotoPersonWire.age_years` | `{month, day, year}`; `year` may be `null` (no age); 29 February is allowed; a day the month lacks is 422; the year is 1850 to 2200; `PersonPatch.birth_date: null` clears it | `PATCH {L}/people/{person_id}` |
 | `MemoryPhotosAddRequest` (1 to 200 ids), `MemoryCandidates`, `MemoryCandidate` | photos of a memory's period that are not in it, with a served `mark` for a utility photo | `POST {L}/memories/{id}/photos`, `GET .../candidates` |
 | `PhotosViewedRequest` (1 to 200 ids) | the viewer's beacon: the photos the default view shows are recorded as opened, an unknown, trashed, hidden, archived or excluded id is ignored | `POST {L}/photos/viewed` (204) |
-| `RankingStatus`, `RankingPatch` | state `not_enough`, `no_gain`, `offered`, `on` or `off`; `reset` goes with `off` | `GET`, `PATCH {L}/memories_ranking` |
+| `RankingStatus`, `RankingPatch` | state `not_enough`, `no_gain`, `offered`, `on` or `off`, with its word in `state_label`; `reset` goes with `off` | `GET`, `PATCH {L}/memories_ranking` |
 | `MemoryCard.stage`, `n_new_photos`, `surfaced`; `Memory.note`, `facts`, `n_added`; `Memories.kinds`; `MemoriesQuery.stage` | the lifecycle (`draft` or `ready`), served `kinds` with counts | `GET {L}/memories` |
 | `Event.note`, `note_suggestion`, `revision` | the note and the revision `EventPatch` edits against | `GET {L}/events/{event_id}` |
 | `LibrarySettings.time_zone`, `time_zone_options`, `LibrarySettingsPatch.time_zone` | the library's day starts in this IANA zone; `null` is UTC | `GET`, `PATCH {L}/settings` |
