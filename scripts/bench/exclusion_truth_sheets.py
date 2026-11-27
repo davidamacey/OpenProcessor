@@ -48,6 +48,9 @@ COLUMNS = 5
 PER_SHEET = 20
 REF_TILE = 180
 REF_FACES = 8
+STRIP_FACES = 3  # reference faces under a suspect's cell
+STRIP_HEIGHT = 120
+STRIP_LABEL = 20
 REF_NEIGHBOURS = 5
 REF_MIN_SCORE = 0.7  # the person gate's detector score: a reference face must be a good one
 KEPT_REF_COLUMNS = 8
@@ -179,14 +182,31 @@ def photo_cell(path: Path, number: int, faces: list[tuple[et.Box, float]]) -> Im
     return cell
 
 
+def with_references(cell: Image.Image, who: str, refs: list[Image.Image]) -> Image.Image:
+    """``cell`` with a strip below it: the identity's name and its reference faces (``STRIP_FACES`` at most)."""
+    out = Image.new('RGB', (cell.width, cell.height + STRIP_HEIGHT), (0, 0, 0))
+    out.paste(cell, (0, 0))
+    draw = ImageDraw.Draw(out)
+    draw.text((4, cell.height + 2), f'excluded: {who}'[:40], fill=(255, 255, 0), font=_font(16))
+    side = STRIP_HEIGHT - STRIP_LABEL
+    for i, ref in enumerate(refs[:STRIP_FACES]):
+        out.paste(ref.resize((side, side)), (4 + i * (side + 4), cell.height + STRIP_LABEL))
+    if not refs:
+        draw.text(
+            (4, cell.height + STRIP_LABEL), 'no reference face', fill=(255, 80, 80), font=_font(16)
+        )
+    return out
+
+
 def grid(cells: list[Image.Image], columns: int, tile: int, title: str) -> Image.Image:
-    """The cells in rows of ``columns`` under a one-line ``title``."""
+    """The cells in rows of ``columns`` under a one-line ``title`` (cells may be taller than ``tile``)."""
     rows = -(-len(cells) // columns)
     head = 28
-    sheet = Image.new('RGB', (columns * tile, rows * tile + head), (0, 0, 0))
+    tile_h = max(cell.height for cell in cells)
+    sheet = Image.new('RGB', (columns * tile, rows * tile_h + head), (0, 0, 0))
     ImageDraw.Draw(sheet).text((6, 4), title, fill=(255, 255, 255), font=_font(18))
     for i, cell in enumerate(cells):
-        sheet.paste(cell, ((i % columns) * tile, head + (i // columns) * tile))
+        sheet.paste(cell, ((i % columns) * tile, head + (i // columns) * tile_h))
     return sheet
 
 
@@ -197,15 +217,21 @@ def write_pages(
     title: str,
     per_sheet: int,
     columns: int = COLUMNS,
+    strips: dict[str, tuple[str, list[Image.Image]]] | None = None,
 ) -> dict[str, tuple[str, int]]:
     """Contact sheets ``<base>_p<k>.jpg`` of ``per_sheet`` numbered photos each; where every item landed.
 
     ``items`` are ``(key, photo path, faces to draw)``; the result maps each key to its sheet name and its
-    number on that sheet. The labelling steps of the exclusion and the memories evaluations share it."""
+    number on that sheet. ``strips`` maps a key to ``(identity, reference faces)`` shown under its cell. The labelling steps of the exclusion and the memories evaluations share it."""
     placed: dict[str, tuple[str, int]] = {}
     for page, start in enumerate(range(0, len(items), per_sheet), start=1):
         chunk = items[start : start + per_sheet]
         cells = [photo_cell(path, n, faces) for n, (_, path, faces) in enumerate(chunk, start=1)]
+        if strips is not None:
+            cells = [
+                with_references(cell, *strips[key]) if key in strips else cell
+                for cell, (key, _, _) in zip(cells, chunk, strict=True)
+            ]
         name = f'{base}_p{page}'
         grid(cells, columns, CELL, f'{title} page {page}').save(out / f'{name}.jpg', quality=85)
         placed.update({key: (name, n) for n, (key, _, _) in enumerate(chunk, start=1)})

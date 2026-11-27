@@ -11,6 +11,7 @@ from PIL import Image
 
 from scripts.bench import (
     exclusion_truth as et,
+    exclusion_truth_sheets as sheets,
     library_eval_memories as mem,
     memories_placed_truth as pt,
 )
@@ -198,9 +199,13 @@ def _extraction(tmp_path: Path) -> Path:
     np.savez(
         npz,
         files=np.array(['a.jpg', 'b.jpg']),
-        face_img=np.array([0, 0], dtype=np.int64),
+        identity=np.array(['X', 'X']),
+        width=np.array([120, 120]),
+        height=np.array([80, 80]),
+        face_img=np.array([0, 1], dtype=np.int64),
         box=np.array([[0.1, 0.1, 0.5, 0.6], [0.6, 0.2, 0.9, 0.7]], dtype=np.float32),
-        score=np.array([0.95, 0.5], dtype=np.float32),
+        score=np.array([0.95, 0.9], dtype=np.float32),
+        emb=np.array([[1.0, 0.0], [0.9, 0.1]], dtype=np.float32),
     )
     return npz
 
@@ -217,8 +222,18 @@ def test_the_suspects_step_reads_the_run_and_draws_the_faces_of_the_commons_phot
         json.dumps(
             {
                 'photos': [
-                    {'file': '000000.jpg', 'path': 'a.jpg'},
-                    {'file': '000001.jpg', 'path': None},
+                    {
+                        'file': '000000.jpg',
+                        'path': 'a.jpg',
+                        'identity': 'X',
+                        'main_box': [0.1, 0.1, 0.5, 0.6],
+                    },
+                    {
+                        'file': '000001.jpg',
+                        'path': 'b.jpg',
+                        'identity': 'X',
+                        'main_box': [0.6, 0.2, 0.9, 0.7],
+                    },
                 ]
             }
         )
@@ -273,3 +288,26 @@ def test_the_validate_step_writes_the_truth_and_the_scoring_loads_it(
     bad.write_text('')
     assert mem.main(['--validate-suspects', '--work', str(work), '--filled', str(bad)]) == 1
     assert 'has no line' in capsys.readouterr().err
+
+
+def test_every_excluded_cell_shows_the_identity_and_its_reference_faces(tmp_path: Path) -> None:
+    suspects = _suspects(3, 1)
+    work = _work(tmp_path, suspects)
+    marker = (10, 250, 10)
+    refs = {
+        s.file: ('Some Person', [Image.new('RGB', (180, 180), marker)] * 2)
+        for s in suspects
+        if s.question == pt.EXCLUDED
+    }
+    plain, shown = tmp_path / 'plain', tmp_path / 'shown'
+    pt.write_sheets(suspects, work, {}, plain)
+    pt.write_sheets(suspects, work, {}, shown, references=refs)
+    with Image.open(plain / 'excluded_p1.jpg') as a, Image.open(shown / 'excluded_p1.jpg') as b:
+        assert b.height == a.height + sheets.STRIP_HEIGHT  # one row of three cells
+        y = 28 + sheets.CELL + sheets.STRIP_LABEL + 30
+        for column in range(3):
+            red, green, blue = np.asarray(b.convert('RGB'))[y, column * sheets.CELL + 20].tolist()
+            assert green > 200 > red + 100
+            assert blue < 100
+    with Image.open(shown / 'utility_p1.jpg') as u, Image.open(plain / 'utility_p1.jpg') as v:
+        assert u.height == v.height
