@@ -184,5 +184,5 @@ async def create_with_default_spaces(
             row.id, frame=frame, crop=crop, created_by=new.created_by, face=face
         ),
     )
-    await seed_default_profile(session, row.id)
+    await seed_default_profile(session, row.id, frame.model_key)
     return row
