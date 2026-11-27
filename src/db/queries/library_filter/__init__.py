@@ -38,9 +38,12 @@ from src.db.queries.library_filter import (
     time,
     visibility,
 )
-from src.db.queries.library_filter.objects import LibraryScope
+from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
+from src.db.queries.library_filter.meanings import utility_clause
+from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
 from src.domain.library_filter import set_fields
 from src.domain.library_rules import is_forgotten
+from src.domain.library_visibility import created_clauses
 
 
 if TYPE_CHECKING:
@@ -313,7 +316,33 @@ def smart_album_clause(smart_album_id: str, scope: FilterScope, b: Binder) -> st
         msg = f'smart_album: {smart_album_id!r} was not resolved for this request'
         raise ValueError(msg)
     rule = rules[smart_album_id]
-    return 'FALSE' if rule is None else compile_rule(rule, scope, b)
+    if rule is None:
+        return 'FALSE'
+    album = scope.calendar_albums.get(smart_album_id) if isinstance(scope, LibraryScope) else None
+    if album is None:
+        return compile_rule(rule, scope, b)
+    return _calendar_album_clause(rule, album, scope, b)
+
+
+def _calendar_album_clause(
+    rule: Mapping[str, Any], album: CalendarAlbumScope, scope: FilterScope, b: Binder
+) -> str:
+    """The test of an album of a calendar entry, a created output: the rules that keep a person out of
+    anything the library makes (``block`` and ``hide``, and the face test that fails closed) apply to
+    every photo; the utility test applies only to the photos the rule matched, so a photo the person
+    added is in even if it is a screenshot; a photo the person took out is out. No quality or stack test:
+    an album keeps every shot."""
+    kept = ' AND '.join([compile_rule(rule, scope, b), *utility_clause(album.meanings_on)])
+    added, removed = (
+        ('FALSE', 'FALSE')
+        if album.album_key is None
+        else (
+            collections.album_override(album.album_key, 'added', b),
+            collections.album_override(album.album_key, 'removed', b),
+        )
+    )
+    created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
+    return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
 
 
 def smart_album_page_sql(

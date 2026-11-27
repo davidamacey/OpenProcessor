@@ -9,6 +9,7 @@ secret column is written here and read only by :func:`secret_of`, so a list neve
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -38,7 +39,9 @@ from src.db.models.library_advanced import (
     CalendarSource,
 )
 from src.db.models.photos import PhotoCapture
+from src.db.repos import calendar_albums
 from src.db.repos.upserts import upsert_distinct
+from src.domain.calendar_albums import album_window, frozen_rule
 
 
 if TYPE_CHECKING:
@@ -362,7 +365,15 @@ async def drop_secret(session: AsyncSession, project: uuid.UUID, account_key: in
 
 
 async def delete_account(session: AsyncSession, project: uuid.UUID, account_key: int) -> None:
-    """The account and, through the cascading foreign keys, its calendars, entries and matches."""
+    """The account and, through the cascading foreign keys, its calendars, entries and matches. The albums
+    of its entries are frozen or deleted first (:func:`freeze_albums_of`)."""
+    await freeze_albums_of(
+        session,
+        project,
+        CalendarEvent.source_key.in_(
+            select(CalendarSource.source_key).where(CalendarSource.account_key == account_key)
+        ),
+    )
     await session.execute(
         delete(CalendarAccount).where(
             CalendarAccount.project_id == project, CalendarAccount.account_key == account_key
@@ -485,6 +496,35 @@ def _text_array(values: Sequence[str]) -> Any:
     return literal(list(values), type_=ARRAY(Text()))
 
 
+async def freeze_albums_of(
+    session: AsyncSession, project: uuid.UUID, where: ColumnElement[bool]
+) -> None:
+    """Before the entries ``where`` names (a condition on ``calendar_events``) are deleted: each saved
+    calendar album of them keeps its photos as the rule ``taken_at between`` its last window and stays a
+    calendar album (so it is still a created output, with its overrides; ``calendar_event_key`` goes null by
+    the foreign key), and the suggested and dismissed ones are deleted. Every statement below that deletes
+    entries calls this first, in the same transaction, so a caller cannot forget it."""
+    found = await calendar_albums.albums_of_entries(session, project, where)
+    frozen: dict[int, str] = {}
+    for key, state, entry in found:
+        window = album_window(entry)
+        if state == 'saved' and window is not None:
+            frozen[key] = json.dumps(frozen_rule(*window))
+    await calendar_albums.freeze_rules(session, project, frozen)
+    await calendar_albums.delete_albums(
+        session, project, [key for key, state, _ in found if state != 'saved']
+    )
+
+
+async def _delete_entries(
+    session: AsyncSession, project: uuid.UUID, *conditions: ColumnElement[bool]
+) -> int:
+    where = and_(CalendarEvent.project_id == project, *conditions)
+    await freeze_albums_of(session, project, where)
+    result = await session.execute(delete(CalendarEvent).where(where))
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
 async def delete_events(
     session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
 ) -> int:
@@ -492,17 +532,15 @@ async def delete_events(
     ``ix_calendar_events_instances``)."""
     if not external_ids:
         return 0
-    result = await session.execute(
-        delete(CalendarEvent).where(
-            CalendarEvent.project_id == project,
-            CalendarEvent.source_key == source_key,
-            or_(
-                CalendarEvent.external_id == any_(_text_array(external_ids)),
-                CalendarEvent.recurring_event_id == any_(_text_array(external_ids)),
-            ),
-        )
+    return await _delete_entries(
+        session,
+        project,
+        CalendarEvent.source_key == source_key,
+        or_(
+            CalendarEvent.external_id == any_(_text_array(external_ids)),
+            CalendarEvent.recurring_event_id == any_(_text_array(external_ids)),
+        ),
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 async def delete_events_not_in(
@@ -511,18 +549,16 @@ async def delete_events_not_in(
     """The entries of a calendar a full pass did not list (deleted at Google while no token followed).
     An occurrence stays while the recurring entry it belongs to is listed: a pass lists the recurring
     entry, and its occurrences are fetched on their own."""
-    result = await session.execute(
-        delete(CalendarEvent).where(
-            CalendarEvent.project_id == project,
-            CalendarEvent.source_key == source_key,
-            CalendarEvent.external_id != all_(_text_array(external_ids)),
-            or_(
-                CalendarEvent.recurring_event_id.is_(None),
-                CalendarEvent.recurring_event_id != all_(_text_array(external_ids)),
-            ),
-        )
+    return await _delete_entries(
+        session,
+        project,
+        CalendarEvent.source_key == source_key,
+        CalendarEvent.external_id != all_(_text_array(external_ids)),
+        or_(
+            CalendarEvent.recurring_event_id.is_(None),
+            CalendarEvent.recurring_event_id != all_(_text_array(external_ids)),
+        ),
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 async def delete_instances_not_in(
@@ -534,15 +570,13 @@ async def delete_instances_not_in(
 ) -> int:
     """The occurrences of one recurring entry that Google no longer lists, by
     ``ix_calendar_events_instances``."""
-    result = await session.execute(
-        delete(CalendarEvent).where(
-            CalendarEvent.project_id == project,
-            CalendarEvent.source_key == source_key,
-            CalendarEvent.recurring_event_id == master_id,
-            CalendarEvent.external_id != all_(_text_array(external_ids)),
-        )
+    return await _delete_entries(
+        session,
+        project,
+        CalendarEvent.source_key == source_key,
+        CalendarEvent.recurring_event_id == master_id,
+        CalendarEvent.external_id != all_(_text_array(external_ids)),
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 async def master_ids(session: AsyncSession, project: uuid.UUID, source_key: int) -> list[str]:

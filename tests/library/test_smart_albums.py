@@ -47,6 +47,10 @@ def _row(i: int, rule: dict[str, Any] | None = None) -> dict[str, Any]:
         'rule': rule or FAVOURITES,
         'pinned': False,
         'revision': 1,
+        'smart_album_key': i + 1,
+        'state': 'saved',
+        'mode': 'sync',
+        'calendar_event_key': None,
     }
 
 
@@ -74,7 +78,7 @@ async def test_a_page_of_50_smart_albums_is_one_statement(stubbed: dict[str, Any
     session = MagicMock(spec=AsyncSession)
     rows = [_row(i) for i in range(50)]
     stubbed['answer'] = [(i, 10_001 if i == 0 else i, uuid.UUID(int=i + 1)) for i in range(50)]
-    albums = await smart_albums._counted(session, PROJECT, rows)
+    albums = await smart_albums.counted(session, PROJECT, rows)
     assert len(stubbed['statements']) == 1
     sql, params, budget = stubbed['statements'][0]
     assert sql.count(' UNION ALL ') == 49
@@ -91,7 +95,7 @@ async def test_a_page_of_50_smart_albums_is_one_statement(stubbed: dict[str, Any
 @pytest.mark.asyncio
 async def test_a_timeout_answers_count_unknown_for_the_page(stubbed: dict[str, Any]) -> None:
     stubbed['answer'] = None
-    albums = await smart_albums._counted(
+    albums = await smart_albums.counted(
         MagicMock(spec=AsyncSession), PROJECT, [_row(i) for i in range(3)]
     )
     assert [(a.count, a.count_unknown, a.cover_url) for a in albums] == [(0, True, None)] * 3

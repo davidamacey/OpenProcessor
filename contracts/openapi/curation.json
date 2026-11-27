@@ -5805,6 +5805,210 @@
         "title": "CalendarAccounts",
         "type": "object"
       },
+      "CalendarAlbumCard": {
+        "additionalProperties": false,
+        "description": "The album of a calendar entry, as a suggestion or a saved one.",
+        "examples": [
+          {
+            "calendar_event": {
+              "all_day": true,
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "end": "2026-06-14",
+              "event_type": "birthday",
+              "source_title": "Family",
+              "start": "2026-06-13",
+              "summary": "Anna`s birthday"
+            },
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "mode": "sync",
+            "photo_count": 64,
+            "photo_count_capped": false,
+            "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+            "state": "suggested",
+            "title": "Lisbon weekend"
+          }
+        ],
+        "properties": {
+          "calendar_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarEventRow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The entry the album follows; null once the entry is gone."
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "photo_count": {
+            "description": "The photos in the entry's window by the album's test.",
+            "minimum": 0.0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "photo_count_capped": {
+            "description": "The album has more photos than `photo_count`.",
+            "title": "Photo Count Capped",
+            "type": "boolean"
+          },
+          "smart_album_id": {
+            "title": "Smart Album Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "smart_album_id",
+          "title",
+          "state",
+          "mode",
+          "calendar_event",
+          "photo_count",
+          "photo_count_capped",
+          "cover_url"
+        ],
+        "title": "CalendarAlbumCard",
+        "type": "object"
+      },
+      "CalendarAlbumCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/albums``: a second call for the same entry answers the album that exists.",
+        "examples": [
+          {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "mode": "sync"
+          }
+        ],
+        "properties": {
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "mode"
+        ],
+        "title": "CalendarAlbumCreate",
+        "type": "object"
+      },
+      "CalendarAlbums": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/albums``.",
+        "examples": [
+          {
+            "albums": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "mode": "sync",
+                "photo_count": 64,
+                "photo_count_capped": false,
+                "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+                "state": "suggested",
+                "title": "Lisbon weekend"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAlbumCard"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "albums"
+        ],
+        "title": "CalendarAlbums",
+        "type": "object"
+      },
       "CalendarDisconnect": {
         "additionalProperties": false,
         "examples": [
@@ -53337,6 +53541,57 @@
         "title": "SmartAlbum",
         "type": "object"
       },
+      "SmartAlbumModePatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/smart_albums/{smart_album_id}/mode``.",
+        "examples": [
+          {
+            "mode": "add_only"
+          }
+        ],
+        "properties": {
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "SmartAlbumModePatch",
+        "type": "object"
+      },
+      "SmartAlbumPhotosRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/smart_albums/{smart_album_id}/photos`` and ``.../photos/remove``.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "SmartAlbumPhotosRequest",
+        "type": "object"
+      },
       "SmartAlbumWrite": {
         "additionalProperties": false,
         "examples": [
@@ -80528,6 +80783,238 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/calendar/albums": {
+      "get": {
+        "description": "The suggested albums of calendar entries, newest first, each with its entry, its photo count now and\na cover.",
+        "operationId": "list_calendar_albums_curation_projects__project__library_calendar_albums_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAlbums"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Albums",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      },
+      "post": {
+        "description": "Make the saved album of a calendar entry at once. A second call for the same entry answers the album\nthat exists.",
+        "operationId": "post_calendar_album_curation_projects__project__library_calendar_albums_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarAlbumCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Calendar Album",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/albums/{smart_album_id}/dismiss": {
+      "post": {
+        "description": "Dismiss a suggestion for good: its entry is never suggested again.",
+        "operationId": "post_calendar_album_dismiss_curation_projects__project__library_calendar_albums__smart_album_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "smart_album_id",
+            "required": true,
+            "schema": {
+              "title": "Smart Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Calendar Album Dismiss",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/albums/{smart_album_id}/save": {
+      "post": {
+        "description": "Keep a suggested album.",
+        "operationId": "post_calendar_album_save_curation_projects__project__library_calendar_albums__smart_album_id__save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "smart_album_id",
+            "required": true,
+            "schema": {
+              "title": "Smart Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Calendar Album Save",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/calendar/events": {
       "get": {
         "description": "The entries of the switched-on calendars that start between `from` and `to` (ISO dates,\ninclusive, at most 800 days), in start order; a recurring entry is listed by its stored\noccurrences, as Google listed them at the last sync. A timed entry is at its\nown local time, an all-day one a date; a private entry's title is a served word.",
@@ -90384,6 +90871,69 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/smart_albums/{smart_album_id}/mode": {
+      "patch": {
+        "description": "Set the album's mode: `sync` follows the rule, `add_only` keeps every photo once in.",
+        "operationId": "patch_album_mode_curation_projects__project__library_smart_albums__smart_album_id__mode_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "smart_album_id",
+            "required": true,
+            "schema": {
+              "title": "Smart Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartAlbumModePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Album Mode",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/smart_albums/{smart_album_id}/photos": {
       "get": {
         "description": "One page of a bucket of the photos the smart album keeps.",
@@ -90931,6 +91481,130 @@
         "tags": [
           "Curation",
           "Library smart albums"
+        ]
+      },
+      "post": {
+        "description": "Add photos to the album of a calendar entry by hand; `.../photos/remove` is its undo.",
+        "operationId": "post_album_photos_curation_projects__project__library_smart_albums__smart_album_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "smart_album_id",
+            "required": true,
+            "schema": {
+              "title": "Smart Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartAlbumPhotosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Album Photos",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/smart_albums/{smart_album_id}/photos/remove": {
+      "post": {
+        "description": "Take photos out of the album of a calendar entry by hand; `.../photos` is its undo.",
+        "operationId": "post_album_photos_remove_curation_projects__project__library_smart_albums__smart_album_id__photos_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "smart_album_id",
+            "required": true,
+            "schema": {
+              "title": "Smart Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartAlbumPhotosRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Album Photos Remove",
+        "tags": [
+          "Curation",
+          "Library calendar albums"
         ]
       }
     },

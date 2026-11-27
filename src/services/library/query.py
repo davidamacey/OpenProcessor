@@ -47,13 +47,20 @@ from src.db.queries.library_filter.exclusions import (
     rules_of,
 )
 from src.db.queries.library_filter.meanings import meaning_clause
+from src.db.queries.library_filter.objects import CalendarAlbumScope
 from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
 from src.db.queries.totals import scalar_in_budget
-from src.db.repos import library_people_reads, near_dup as near_dup_repo, settings as settings_repo
+from src.db.repos import (
+    calendar_albums as calendar_albums_repo,
+    library_people_reads,
+    near_dup as near_dup_repo,
+    settings as settings_repo,
+)
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.photos import photo_keys_by_image_id
+from src.domain.calendar_albums import album_window, during_entries
 from src.domain.item_filter import ItemFilter
 from src.domain.library_filter import (
     UNDATED,
@@ -77,6 +84,7 @@ from src.services.curation.list_cursor import (
     split_rows,
 )
 from src.services.library import culling_profile, settings as library_settings
+from src.services.library.meanings import document as meanings_document, status as meanings_status
 
 
 if TYPE_CHECKING:
@@ -202,7 +210,7 @@ async def library_scope(
     if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     hide_low_quality = (await library_settings.read_values(session, project_id)).hide_low_quality
-    stored = await _stored_rules(session, project_id, smart_albums)
+    stored, calendar_rows = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
     named_persons = set(persons)
     for rule in (*rules, *(r for r in stored.values() if r is not None)):
@@ -224,6 +232,7 @@ async def library_scope(
         project_id=project_id,
         class_families=families,
         smart_album_rules=stored,
+        calendar_albums=await _calendar_albums(session, project_id, calendar_rows),
         person_keys=person_keys,
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
@@ -258,11 +267,12 @@ async def _person_keys(
 
 async def _stored_rules(
     session: AsyncSession, project_id: uuid.UUID, smart_albums: Sequence[str]
-) -> dict[str, Mapping[str, Any] | None]:
-    """The stored rule of each smart album id, read in one statement (a malformed id names none)."""
+) -> tuple[dict[str, Mapping[str, Any] | None], dict[str, tuple[int, Mapping[str, Any]]]]:
+    """The stored rule of each smart album id, read in one statement (a malformed id names none), and
+    for the albums of kind ``calendar_album`` among them their key with their rule."""
     wanted = sorted(set(smart_albums))
     if not wanted:
-        return {}
+        return {}, {}
     ids = {}
     for given in wanted:
         try:
@@ -270,13 +280,47 @@ async def _stored_rules(
         except ValueError:
             continue
     found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
+    calendar: dict[str, tuple[int, Mapping[str, Any]]] = {}
     if ids:
         rows = await session.execute(
             text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': sorted(ids)}
         )
-        for smart_album_id, rule in rows.all():
+        for smart_album_id, rule, kind, key in rows.all():
             found[ids[str(smart_album_id)]] = rule
-    return found
+            if kind == 'calendar_album':
+                calendar[ids[str(smart_album_id)]] = (int(key), rule)
+    return found, calendar
+
+
+async def meanings_switch(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the library's meanings are on, for a statement inside ``project_tx`` (what a created output
+    passes to ``utility_clause``); the document is read first, on the config store's own connection."""
+    loaded = await meanings_document.load_set()
+    return (await meanings_status.current(session, project_id, loaded)).on
+
+
+async def _calendar_albums(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    albums: Mapping[str, tuple[int, Mapping[str, Any]]],
+) -> dict[str, CalendarAlbumScope]:
+    """What the test of each named calendar album needs: the window of every entry its rule follows (one
+    read of the entries, ``= ANY``) and whether meanings are on (read once, and only when such an album is
+    named). An entry that no longer exists has no window."""
+    if not albums:
+        return {}
+    wanted = {e for _, rule in albums.values() for e in during_entries(rule)}
+    times = await calendar_albums_repo.entry_times(
+        session, project_id, [uuid.UUID(e) for e in sorted(wanted)]
+    )
+    windows = {str(t.calendar_event_id): w for t in times if (w := album_window(t)) is not None}
+    on = await meanings_switch(session, project_id)
+    return {
+        given: CalendarAlbumScope(
+            key, {e: windows[e] for e in during_entries(rule) if e in windows}, on
+        )
+        for given, (key, rule) in albums.items()
+    }
 
 
 def _segments(spec: ListSpec, sort: SortSpec) -> tuple[Segment, ...]:

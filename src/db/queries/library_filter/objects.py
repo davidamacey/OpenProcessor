@@ -17,6 +17,7 @@ from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Mapping
 
@@ -54,6 +55,20 @@ FACETS = {
 
 
 @dataclasses.dataclass(frozen=True)
+class CalendarAlbumScope:
+    """What the test of one calendar album needs besides its stored rule, read once per request."""
+
+    album_key: int | None
+    """The album's ``smart_album_key`` (the key its overrides hang on); ``None`` for an entry that has no
+    album yet, whose photos are counted for a suggestion."""
+    windows: Mapping[str, tuple[dt.datetime, dt.datetime]]
+    """The wall-clock ``[lo, hi)`` of each calendar entry (by ``calendar_event_id``) its rule is ``during``;
+    an entry that no longer exists has none."""
+    meanings_on: bool
+    """Whether the library's meanings are on: what the utility test of a created output depends on."""
+
+
+@dataclasses.dataclass(frozen=True)
 class LibraryScope(FilterScope):
     """The item filter's scope plus the family of each class name a library filter or rule names, and
     the stored rule of each smart album it names, the live person each person id it names stands
@@ -68,6 +83,8 @@ class LibraryScope(FilterScope):
     """The live person each person id a filter or rule names stands for, by its canonical wire id: the
     ``entity_key`` at the end of its merge chain, ``None`` for an id no person holds (deleted, forgotten
     or not a person)."""
+    calendar_albums: Mapping[str, CalendarAlbumScope] = dataclasses.field(default_factory=dict)
+    """The smart albums of kind ``calendar_album`` a filter names, by the id it names them with."""
     exclusion_rules: tuple[ActiveRule, ...] = ()
     """The library's enabled exclusion rules, each person rule bound to the live end of its person's
     merge chain: what the view and created clause sets of :mod:`src.domain.library_visibility` apply
