@@ -15,7 +15,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
   ``project_id`` and ``kind = 'memory'`` in the join (``ix_entity_state_list``), never read whole; ``entities`` and ``memory_member_details`` by their
   primary keys.
-* ``mark_seen``, ``mark_ready``: the primary key of ``memory_details``.
+* ``mark_seen``, ``mark_ready``, ``set_new_photo_count``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
   ``replace_members``: the primary keys of ``memory_chapters`` and ``memory_member_details`` (both lead
@@ -160,6 +160,21 @@ async def mark_seen(
         {'now': now, 'project': project, 'keys': sorted(set(entity_keys))},
     )
     return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def set_new_photo_count(
+    session: AsyncSession, project: uuid.UUID, entity_key: int, n: int
+) -> bool:
+    """Set ``n_new_photos`` of a saved memory (the only column the nightly build writes of it); ``False``
+    when it already held ``n``. The primary key of ``memory_details``."""
+    result = await session.execute(
+        text(
+            'UPDATE memory_details SET n_new_photos = :n WHERE project_id = :project '
+            'AND entity_key = :key AND n_new_photos IS DISTINCT FROM :n'
+        ),
+        {'n': n, 'project': project, 'key': entity_key},
+    )
+    return bool(getattr(result, 'rowcount', 0))
 
 
 async def mark_ready(

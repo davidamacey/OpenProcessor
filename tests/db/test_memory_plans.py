@@ -435,6 +435,18 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'pk_memory_details',
                 writes.mark_ready(session, project, keys[0], dt.datetime.now(dt.UTC)),
             )
+            await step(
+                'set new photo count',
+                'pk_memory_details',
+                writes.set_new_photo_count(session, project, keys[0], 3),
+            )
+            await step(
+                'photos that arrived after a build',
+                'pk_photos|ix_photos_project_photo',
+                reads.arrived_after(
+                    session, project, photos, dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+                ),
+            )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)
 
