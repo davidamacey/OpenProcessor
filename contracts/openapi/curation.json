@@ -16679,6 +16679,7 @@
         "examples": [
           {
             "rule": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "enabled": true,
               "level": "hide",
               "n_candidates": 9,
@@ -17026,6 +17027,7 @@
         "additionalProperties": false,
         "examples": [
           {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "enabled": true,
             "level": "hide",
             "n_candidates": 9,
@@ -17042,6 +17044,18 @@
           }
         ],
         "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person rule: the person's cover face, to tell look-alike rows apart; null for any other subject or a person with no face picture.",
+            "title": "Cover Url"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -17157,6 +17171,7 @@
           "subject_kind",
           "subject",
           "subject_label",
+          "cover_url",
           "level",
           "enabled",
           "note",
@@ -17347,6 +17362,7 @@
             },
             "rules": [
               {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "enabled": true,
                 "level": "hide",
                 "n_candidates": 9,

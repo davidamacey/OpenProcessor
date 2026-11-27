@@ -63,6 +63,7 @@
   let busy = $state(false);
   let grouping = $state(false);
 
+  const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
   // The empty state carries the one grouping act itself, so the status line beside the title
   // is not shown then.
@@ -134,7 +135,7 @@
   <PageHeader
     title="People"
     description={list.status === 'ready' && list.total > 0
-      ? `${total} ${list.total === 1 && !list.totalCapped ? 'person' : 'people'}`
+      ? `${total} ${list.total === 1 && !list.totalCapped ? 'person' : 'people'}${hasUnnamed ? '. Open a person and give them a name, starting with the one in the most photos.' : ''}`
       : undefined}
   >
     {#snippet actions()}

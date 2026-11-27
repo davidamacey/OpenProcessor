@@ -556,6 +556,7 @@ export interface ExclusionRule {
   subject_kind: string;
   subject: PersonSubject | ClassSubject | TextSubject | DateRangeSubject | AnnualDateSubject | PlaceSubject | AlbumSubject;
   subject_label: string;
+  cover_url: string | null;
   level: string;
   enabled: boolean;
   note: string | null;

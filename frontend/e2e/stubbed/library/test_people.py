@@ -47,6 +47,9 @@ def test_people_grid_shows_named_and_unnamed_people_with_served_counts(stub, pag
     _open(page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text('People')
     expect(page.get_by_text('14 people').first).to_be_visible()
+    expect(
+        page.get_by_text('give them a name, starting with the one in the most photos')
+    ).to_be_visible()
     names = _names(page)
     assert names[0] == 'Ana' and 'Unnamed person' in names
     ana = data.person('Ana')

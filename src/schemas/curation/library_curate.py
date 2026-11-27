@@ -266,6 +266,7 @@ class ExclusionRule(LibraryResponse):
         subject_kind='person',
         subject=sample(PersonSubject),
         subject_label='Ana',
+        cover_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
         level='hide',
         enabled=True,
         note=None,
@@ -281,6 +282,10 @@ class ExclusionRule(LibraryResponse):
     subject: ExclusionSubject
     subject_label: str = Field(
         description='Served: the person\'s name or "Unnamed person", the class name, the holiday name.'
+    )
+    cover_url: str | None = Field(
+        description="A person rule: the person's cover face, to tell look-alike rows apart; null for "
+        'any other subject or a person with no face picture.'
     )
     level: ExclusionLevel
     enabled: bool

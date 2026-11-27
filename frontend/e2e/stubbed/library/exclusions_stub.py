@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from people_stub import PeopleData, serve_people
-from stub_data import tile
+from stub_data import LIBRARY_PREFIX, tile
 from viewer_stub import Viewer, picture, serve_viewer
 
 
@@ -110,6 +110,7 @@ def rule(
         'subject_kind': kind,
         'subject': subject,
         'subject_label': label,
+        'cover_url': None,
         'level': level,
         'enabled': True,
         'note': None,
@@ -129,6 +130,7 @@ def default_rules() -> list[dict[str, Any]]:
             'person',
             {'person_id': 'person-000'},
             'Ana',
+            cover_url=f'{LIBRARY_PREFIX}/library/faces/face-0-0/thumbnail',
             n_excluded=412,
             n_candidates=3,
             revision=3,

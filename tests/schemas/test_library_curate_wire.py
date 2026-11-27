@@ -214,7 +214,14 @@ def test_a_rule_edit_keeps_expected_revision_and_changes_something() -> None:
 
 def test_a_rule_answer_serves_the_subject_label_and_the_counts() -> None:
     names = set(ExclusionRule.model_fields)
-    assert {'subject_label', 'n_excluded', 'n_candidates', 'n_waiting', 'revision'} <= names
+    assert {
+        'subject_label',
+        'cover_url',
+        'n_excluded',
+        'n_candidates',
+        'n_waiting',
+        'revision',
+    } <= names
     created = wire.ExclusionCreated.model_validate(_example(wire.ExclusionCreated))
     assert created.sweep_job_id is not None
 
