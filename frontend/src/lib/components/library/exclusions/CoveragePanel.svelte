@@ -76,6 +76,15 @@
       {coverage.waiting_note}
     </p>
   {/if}
+  {#if coverage.identity_note}
+    <p
+      class="mb-3 rounded-card border border-warn-line bg-warn-soft p-3 text-body text-warn-text"
+      role="status"
+      data-testid="coverage-identity-note"
+    >
+      {coverage.identity_note}
+    </p>
+  {/if}
   <dl class="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="coverage-facts">
     {#each FACTS as [label, n] (label)}
       <div class="surface p-3">
