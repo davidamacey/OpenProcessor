@@ -32,6 +32,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library_advanced import CalendarEvent, CalendarMatch, CalendarSource
 from src.db.repos.library_event_reads import EventRow
+from src.db.repos.library_memory_reads import OWNING
 from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
 
 
@@ -60,6 +61,8 @@ class EntryWindow:
     end_date: dt.date | None
     time_zone: str
     location_text: str | None
+    summary: str = ''
+    visibility: str = 'default'
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,8 @@ async def entries_of(
             CalendarEvent.end_date,
             CalendarEvent.time_zone,
             CalendarEvent.location_text,
+            CalendarEvent.summary,
+            CalendarEvent.visibility,
         )
         .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
         .where(
@@ -255,6 +260,79 @@ async def shares(
         },
     )
     return [Share(r.key, r.entity_key, r.inside, r.total) for r in rows]
+
+
+NAMED_PEOPLE_LIMIT = 2_000
+"""The people whose names an entry's title is read against: the ones with most photos."""
+_NAMED_PEOPLE = text(
+    'SELECT entity_key, name FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person' AND name IS NOT NULL AND merged_into IS NULL "
+    'AND NOT hidden AND entity_key <> ALL(:exclude) '
+    'ORDER BY member_count DESC, entity_key LIMIT :limit'
+).bindparams(bindparam('exclude', type_=_KEYS))
+
+
+async def named_people(
+    session: AsyncSession, project: uuid.UUID, exclude: Sequence[int]
+) -> dict[int, str]:
+    """``{person key: name}`` of the named, shown, live people that are not in ``exclude`` (the people an
+    exclusion rule names), most photos first, at most :data:`NAMED_PEOPLE_LIMIT`; by ``ix_entity_state_list``
+    ``(project_id, kind, member_count DESC, entity_key)``."""
+    rows = await session.execute(
+        _NAMED_PEOPLE,
+        {'p': project, 'exclude': sorted(set(exclude)), 'limit': NAMED_PEOPLE_LIMIT},
+    )
+    return {r.entity_key: r.name for r in rows}
+
+
+def people_present_statement(where: Sequence[str]) -> Any:
+    """The statement :func:`people_present` sends over the library filter's conjuncts ``where`` (the plan test
+    reads its plan): for each ``(entry, event, window, person)`` whether a face assigned or confirmed to the
+    person is on a visible photo of the event taken inside the window. The photos come by the primary key of
+    ``membership_state`` and ``photo_state``, the faces by ``ix_faces_photo_key``, their state by its primary key."""
+    sql = (
+        'SELECT p.k AS key, p.ev AS entity_key, p.person '  # nosec B608  constant fragments; values are bound
+        'FROM unnest(:ks, :evs, :los, :his, :persons) AS p(k, ev, lo, hi, person) WHERE EXISTS ('
+        'SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        'JOIN faces f ON f.photo_key = s.photo_key '
+        'JOIN face_state fs ON fs.face_key = f.face_key '
+        "WHERE m.entity_key = p.ev AND m.subject_kind = 'photo' "
+        'AND fs.person_entity_key = p.person AND fs.person_state = ANY(:owning) '
+        f'AND s.taken_local >= p.lo AND s.taken_local < p.hi AND {" AND ".join(where)})'
+    )
+    return text(sql).bindparams(
+        bindparam('ks', type_=_KEYS),
+        bindparam('evs', type_=_KEYS),
+        bindparam('los', type_=_TIMES),
+        bindparam('his', type_=_TIMES),
+        bindparam('persons', type_=_KEYS),
+        bindparam('owning', type_=ARRAY(Text())),
+    )
+
+
+async def people_present(
+    session: AsyncSession,
+    rows: Sequence[tuple[int, int, dt.datetime, dt.datetime, int]],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[tuple[int, int, int]]:
+    """Of these ``(key, entity_key, lo, hi, person)`` rows, the ``(key, entity_key, person)`` of the ones whose
+    person is on a photo of the event inside ``[lo, hi)``, in one read."""
+    if not rows:
+        return set()
+    found = await session.execute(
+        people_present_statement(where),
+        {
+            **params,
+            'ks': [r[0] for r in rows],
+            'evs': [r[1] for r in rows],
+            'los': [r[2] for r in rows],
+            'his': [r[3] for r in rows],
+            'persons': [r[4] for r in rows],
+            'owning': list(OWNING),
+        },
+    )
+    return {(r.key, r.entity_key, r.person) for r in found}
 
 
 @dataclass(frozen=True)

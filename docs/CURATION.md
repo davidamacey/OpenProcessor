@@ -874,8 +874,14 @@ pins.
 it touched), an entry is suggested for an event when at least 60 percent of the event's visible photos were taken
 inside the entry's window: an all-day entry's local days in its own time zone, a timed entry's start to end (an hour
 when it has no end), read as the wall clock of its zone. When a place name of the event is also a word of the entry's
-place text, the score is higher. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
-event card and the reasons (`Photos inside the entry`, `Place agrees`); `POST {L}/calendar/matches/{match_id}/accept`
+place text, the score is higher. So it is when a person named in the entry's title ("Visit Grandma Rosa" names Rosa
+and Grandma Rosa) is on a photo of the event taken inside the window: every word of a person's name (each at least 3
+characters) must be a whole word of the title, case and accents ignored, and only named, shown people no exclusion rule
+names count. A private or confidential entry never gets this reason, and the reason holds counts, never a name. Reasons
+are worked out when a pair is scored, so naming a person takes effect at the next sync of that calendar or the next
+events run over those photos. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
+event card and the reasons (`Photos inside the entry`, `Place agrees`, `Named in the title`) and who decided
+(`decided_by`: `person`, or null while suggested or decided before this was recorded); `POST {L}/calendar/matches/{match_id}/accept`
 and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
 a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
 (`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and

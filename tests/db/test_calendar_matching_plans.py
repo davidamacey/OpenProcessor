@@ -30,6 +30,7 @@ from src.db.repos import calendar_matches as repo, library_calendar
 pytestmark = pytest.mark.db
 
 ROWS = 30_000
+PEOPLE = 5_000
 ASK = 3
 """Entries or events asked for in one statement: a chunk of a sync is a few hundred, the plan is the same."""
 
@@ -123,11 +124,18 @@ CASES: tuple[tuple[str, str, str], ...] = (
             'AND event_entity_key = ANY(%(events)s)',
         ),
     ),
+    # L-K2: the named people an entry's title is read against, most photos first
+    ('ix_entity_state_list', 'entity_state', _sql(repo._NAMED_PEOPLE)),
 )  # fmt: skip
+
+PEOPLE_PRESENT = _sql(
+    repo.people_present_statement(['s.project_id = CAST(:p AS uuid)', 's.trashed_at IS NULL'])
+)
+"""Statement P-K2: a named person on a photo of an event inside an entry's window, by keys."""
 
 
 def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
-    p = {'p': project, 'base': base, 'n': ROWS, 'det': det}
+    p = {'p': project, 'base': base, 'n': ROWS, 'det': det, 'people': PEOPLE}
     for sql in (
         (
             'INSERT INTO entities (entity_key, project_id, kind) OVERRIDING SYSTEM VALUE '
@@ -172,6 +180,26 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             'FROM generate_series(1, %(n)s) g'
         ),
         (
+            'INSERT INTO entities (entity_key, project_id, kind) OVERRIDING SYSTEM VALUE '
+            "SELECT %(base)s + 40000 + g, %(p)s, 'person' FROM generate_series(1, %(people)s) g"
+        ),
+        (
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, member_count, '
+            "revision, updated_at) SELECT %(base)s + 40000 + g, %(p)s, 'person', "
+            "CASE WHEN mod(g, 3) = 0 THEN NULL ELSE 'person ' || g END, 'p' || g, 'active', mod(g, 1000), 1, now() "
+            'FROM generate_series(1, %(people)s) g'
+        ),
+        (
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
+            "SELECT %(p)s, %(base)s + g, gen_random_uuid(), %(det)s, '{0.1,0.1,0.3,0.3}', "
+            'array_fill(0.5::real, ARRAY[10]), 0.9 FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+            "SELECT face_key, project_id, %(base)s + 40000 + 1 + mod(photo_key, %(people)s), 'assigned' "
+            'FROM faces WHERE project_id = %(p)s'
+        ),
+        (
             'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, reasons, state) '
             "SELECT %(p)s, e.calendar_event_key, %(base)s + 1 + mod(e.calendar_event_key, %(n)s), 0.8, '[]', "
             "CASE WHEN mod(e.calendar_event_key, 10) = 0 THEN 'suggested' ELSE 'accepted' END "
@@ -193,7 +221,16 @@ def planner(pg):
         _load(conn, project, 0, det)
         _load(conn, other, 1_000_000, det)
         conn.execute('RESET session_replication_role')
-        analyse(conn, 'event_details', 'calendar_events', 'calendar_matches', 'calendar_sources')
+        analyse(
+            conn,
+            'event_details',
+            'calendar_events',
+            'calendar_matches',
+            'calendar_sources',
+            'entity_state',
+            'faces',
+            'face_state',
+        )
         source = _first(
             conn, 'SELECT min(source_key) FROM calendar_sources WHERE project_id = %s', project
         )
@@ -231,6 +268,10 @@ def planner(pg):
                 'evs': events,
                 'photo': base_photo + 5000,
                 'entry_ids': entry_ids,
+                'exclude': [-1],
+                'limit': repo.NAMED_PEOPLE_LIMIT,
+                'persons': [40_001 + i for i in range(ASK)],
+                'owning': ['assigned', 'confirmed'],
             },
         )  # fmt: skip
 
@@ -272,3 +313,19 @@ def test_the_calendar_event_rule_reads_the_accepted_matches_by_the_entry_id(plan
     assert 'uq_calendar_events_event_id' in found, found
     assert 'Seq Scan on calendar_events' not in found, found
     assert 'Seq Scan on calendar_matches' not in found, found
+
+
+def test_the_people_on_a_pairs_photos_are_read_by_keys_with_no_scan_of_the_large_tables(
+    planner,
+) -> None:
+    """The statement that says which named person is on a photo of the event inside the window: the event's
+    photos by the primary key of ``membership_state``, their photo rows and faces by their keys
+    (the weight index leads with the same ``entity_key`` and covers the read, as in the ``shares`` case above)."""
+    conn, params = planner
+    found = _explain(conn, PEOPLE_PRESENT, params)
+    for table in ('membership_state', 'photo_state', 'faces', 'face_state'):
+        assert f'Seq Scan on {table}' not in found, found
+        assert f'Parallel Seq Scan on {table}' not in found, found
+    members = ('membership_state_pkey', 'pk_membership_state', 'ix_membership_state_weight')
+    assert any(n in found for n in members), found
+    assert 'ix_faces_photo_key' in found, found

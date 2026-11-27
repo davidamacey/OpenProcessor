@@ -142,6 +142,10 @@ class World:
         self.asked_pairs: list[Any] = []
         self.states: dict[uuid.UUID, str] = {}
         self.known: set[uuid.UUID] = set()
+        self.people: dict[int, str] = {}
+        self.on_photos: set[tuple[int, int]] = set()
+        self.excluded_asked: list[list[int]] = []
+        self.people_asked: list[list[tuple[int, int, dt.datetime, dt.datetime, int]]] = []
 
     async def entries_of(self, session: Any, project: Any, keys: Any) -> list[repo.EntryWindow]:
         return [e for e in self.entries if e.calendar_event_key in keys]
@@ -160,6 +164,16 @@ class World:
     ) -> list[repo.Share]:
         self.asked_pairs.append((list(pairs), list(where)))
         return self.shares
+
+    async def named_people(self, session: Any, project: Any, exclude: Any) -> dict[int, str]:
+        self.excluded_asked.append(list(exclude))
+        return {k: v for k, v in self.people.items() if k not in exclude}
+
+    async def people_present(
+        self, session: Any, rows: Any, where: Any, params: Any
+    ) -> set[tuple[int, int, int]]:
+        self.people_asked.append(list(rows))
+        return {(k, ev, p) for k, ev, _lo, _hi, p in rows if (ev, p) in self.on_photos}
 
     async def upsert_suggestions(self, session: Any, project: Any, rows: Any) -> int:
         self.written.extend(rows)
@@ -201,6 +215,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'candidate_events',
         'event_spans',
         'candidate_entries',
+        'named_people',
+        'people_present',
         'upsert_suggestions',
         'drop_stale',
         'match_by_id',
@@ -299,6 +315,95 @@ def test_a_deleted_event_has_its_suggestions_dropped(world: World) -> None:
     assert world.written == []
     assert world.dropped[0]['event_keys'] == [70]
     assert world.dropped[0]['kept'] == []
+
+
+# --- a person named in the title ------------------------------------------------------------------------
+
+
+def _named_world(world: World, **entry: Any) -> None:
+    world.entries = [_entry(1, summary='Visit Grandma Rosa', **entry)]
+    world.candidates = [repo.Candidate(1, 70, None)]
+    world.shares = [repo.Share(1, 70, 10, 10)]
+    world.people = {5: 'Rosa', 6: 'Grandma Rosa', 7: 'Anna'}
+
+
+def _labels(world: World) -> list[str]:
+    (row,) = world.written
+    return [r['label'] for r in row.reasons]
+
+
+def test_a_person_named_in_the_title_who_is_on_a_photo_inside_the_window_raises_the_match(
+    world: World,
+) -> None:
+    _named_world(world)
+    world.on_photos = {(70, 5)}
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    assert _labels(world) == ['Photos inside the entry', 'Named in the title']
+    assert row.score == pytest.approx(0.95)
+    assert row.reasons[-1]['value'] == '1 of 2 named in the title are in the photos'
+
+
+def test_a_named_person_who_is_on_no_photo_inside_the_window_adds_no_reason(world: World) -> None:
+    _named_world(world)
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert _labels(world) == ['Photos inside the entry']
+    (row,) = world.written
+    assert row.score == pytest.approx(0.85)
+
+
+def test_a_private_entry_never_gets_the_people_reason(world: World) -> None:
+    for visibility in ('private', 'confidential'):
+        world.written.clear()
+        world.people_asked.clear()
+        _named_world(world, visibility=visibility)
+        world.on_photos = {(70, 5)}
+        asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+        assert _labels(world) == ['Photos inside the entry']
+        assert world.people_asked in ([], [[]])
+
+
+def test_a_person_under_an_exclusion_rule_is_never_named(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.domain.library_visibility import ActiveRule
+
+    _named_world(world)
+    world.on_photos = {(70, 5), (70, 6)}
+    rule = ActiveRule(1, 'person', 'block', {}, person_key=5)
+    monkeypatch.setattr(matching, 'rules_of', lambda scope: (rule,))
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert world.excluded_asked == [[5]]
+    asked = {person for _k, _ev, _lo, _hi, person in world.people_asked[0]}
+    assert asked == {6}
+
+
+def test_the_reason_and_the_row_hold_no_name_or_key(world: World) -> None:
+    _named_world(world)
+    world.on_photos = {(70, 5), (70, 6)}
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    stored = repr(row.reasons)
+    assert 'Rosa' not in stored
+    assert 'Grandma' not in stored
+    assert row.reasons[-1]['value'] == '2 of 2 named in the title are in the photos'
+
+
+def test_the_people_are_asked_once_for_the_pairs_that_scored(world: World) -> None:
+    _named_world(world)
+    world.candidates = [repo.Candidate(1, 70, None), repo.Candidate(1, 71, None)]
+    world.shares = [repo.Share(1, 70, 10, 10), repo.Share(1, 71, 2, 10)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert len(world.people_asked) == 1
+    assert {ev for _k, ev, *_ in world.people_asked[0]} == {70}
+
+
+def test_an_entry_that_names_nobody_asks_nothing(world: World) -> None:
+    _named_world(world)
+    world.entries = [_entry(1, summary='Dentist')]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    assert world.people_asked in ([], [[]])
+    assert _labels(world) == ['Photos inside the entry']
 
 
 # --- the decision ---------------------------------------------------------------------------------------

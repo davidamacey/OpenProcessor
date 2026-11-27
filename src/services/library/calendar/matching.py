@@ -5,18 +5,23 @@ is applied silently, and an accepted or rejected pair is never rewritten by a la
 one scorer: :func:`match_entries` for the entries a calendar sync changed, and :func:`match_events` for the events
 a build of events touched. The photos of an event are the ones the library filter keeps in view
 (``query.build``), the share inside the entry's window is read in one grouped statement, and the score is
-``domain/calendar_matching.py``'s. Work is done in chunks of :data:`CHUNK` entries so every array is bounded.
+``domain/calendar_matching.py``'s. A person named in the entry's title who is on a photo of the event inside the
+window raises it (one read of the named people, one statement for the pairs; the reason holds counts, never a
+name; a private entry and a person under an exclusion rule never take part). Work is done in chunks of :data:`CHUNK` entries so every array is bounded.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from src.db.queries.library_filter.exclusions import rules_of
 from src.db.repos import calendar_matches as repo, library_calendar as calendar_repo
 from src.db.session import project_tx
-from src.domain.calendar_matching import place_agrees, score_of, window_of
+from src.domain.calendar_matching import NameIndex, names_in, place_agrees, score_of, window_of
+from src.domain.calendar_words import PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_visibility import PERSON_RULE
 from src.schemas.curation.library_calendar import (
     CalendarMatch,
     CalendarMatches,
@@ -32,13 +37,44 @@ from src.services.rejections import rejection
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.library_filter.objects import LibraryScope
 
 CHUNK = 500
 SORT_ID = 'calendar_matches'
 TOTAL_CAP = 10_000
+
+
+async def _people_present(
+    session: AsyncSession,
+    project: uuid.UUID,
+    scope: LibraryScope,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    titles: Mapping[int, str],
+    asked: Sequence[tuple[int, int, dt.datetime, dt.datetime]],
+) -> tuple[dict[tuple[int, int], int], dict[int, int]]:
+    """For the ``(entry, event, lo, hi)`` pairs that scored: how many of the people each entry's title names are
+    on a photo of the event inside the window, and how many people each title names. The named people are the
+    shown, live ones no exclusion rule names; a private entry has no title here."""
+    if not titles:
+        return {}, {}
+    excluded = [
+        r.person_key
+        for r in rules_of(scope)
+        if r.subject_kind == PERSON_RULE and r.person_key is not None
+    ]
+    index = NameIndex(await repo.named_people(session, project, excluded))
+    named = {key: names_in(title, index) for key, title in titles.items()}
+    wanted = [(k, ev, lo, hi, person) for k, ev, lo, hi in asked for person in named.get(k, ())]
+    found = await repo.people_present(session, wanted, where, params)
+    present: dict[tuple[int, int], int] = {}
+    for key, event, _person in found:
+        present[(key, event)] = present.get((key, event), 0) + 1
+    return present, {k: len(v) for k, v in named.items()}
 
 
 async def _scored(
@@ -46,9 +82,11 @@ async def _scored(
     project: uuid.UUID,
     windows: dict[int, tuple[dt.datetime, dt.datetime]],
     places: dict[int, str | None],
+    titles: dict[int, str],
     pairs: Sequence[tuple[int, repo.Candidate]],
 ) -> list[repo.Suggestion]:
-    """The rows to store for these ``(entry key, candidate event)`` pairs: the ones with enough photos inside."""
+    """The rows to store for these ``(entry key, candidate event)`` pairs: the ones with enough photos inside.
+    ``titles`` holds the title of each entry that may name a person (never a private one)."""
     scope = await timeline.scope_for(session, project, LibraryFilterSpec())
     built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
     found = await repo.shares(
@@ -58,15 +96,40 @@ async def _scored(
         built.params,
     )
     label = {(key, c.entity_key): c.place_label for key, c in pairs}
+    kept = [
+        (s, place_agrees(places.get(s.key), label[(s.key, s.entity_key)]))
+        for s in found
+        if score_of(s.inside, s.total, None) is not None
+    ]
+    present, named = await _people_present(
+        session,
+        project,
+        scope,
+        built.where,
+        built.params,
+        titles,
+        [(s.key, s.entity_key, *windows[s.key]) for s, _ in kept],
+    )
     rows: list[repo.Suggestion] = []
-    for share in found:
-        pair = (share.key, share.entity_key)
+    for share, place in kept:
         scored = score_of(
-            share.inside, share.total, place_agrees(places.get(share.key), label[pair])
+            share.inside,
+            share.total,
+            place,
+            present.get((share.key, share.entity_key), 0),
+            named.get(share.key, 0),
         )
         if scored is not None:
             rows.append(repo.Suggestion(share.key, share.entity_key, scored.score, scored.reasons))
     return rows
+
+
+def _titles(entries: Sequence[repo.EntryWindow]) -> dict[int, str]:
+    return {
+        e.calendar_event_key: e.summary
+        for e in entries
+        if e.summary and e.visibility not in PRIVATE_VISIBILITIES
+    }
 
 
 async def match_entries(
@@ -86,7 +149,9 @@ async def match_entries(
         }
         places = {e.calendar_event_key: e.location_text for e in entries}
         candidates = await repo.candidate_events(session, project, windows)
-        rows = await _scored(session, project, windows, places, [(c.key, c) for c in candidates])
+        rows = await _scored(
+            session, project, windows, places, _titles(entries), [(c.key, c) for c in candidates]
+        )
         written += await repo.upsert_suggestions(session, project, rows)
         await repo.drop_stale(
             session,
@@ -121,7 +186,7 @@ async def match_events(session: AsyncSession, project: uuid.UUID, event_keys: Se
             for key, (lo, hi) in windows.items()
             if lo < span[1] and hi > span[0]
         ]
-        rows = await _scored(session, project, windows, places, pairs)
+        rows = await _scored(session, project, windows, places, _titles(entries), pairs)
         written += await repo.upsert_suggestions(session, project, rows)
         await repo.drop_stale(
             session,
