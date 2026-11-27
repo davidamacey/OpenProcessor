@@ -46,6 +46,7 @@ _.MilvusAdapter  # scripts/bench/vectordb/run.py imports adapters by module and 
 _.OpenSearchAdapter  # scripts/bench/vectordb/run.py imports adapters by module and class name from a table
 _.PgvectorAdapter  # scripts/bench/vectordb/run.py imports adapters by module and class name from a table
 _.QdrantAdapter  # scripts/bench/vectordb/run.py imports adapters by module and class name from a table
+_.VchordAdapter  # scripts/bench/vectordb/run.py imports adapters by module and class name from a table
 _.write_abs  # public writer API used by examples/bakeoff/*/converters.py, which are outside the scanned trees
 
 # Wire and job-file fields (dataclass or pydantic fields written in code, serialised by asdict or model_dump under the same name)

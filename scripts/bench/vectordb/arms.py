@@ -8,6 +8,9 @@ from typing import Any
 EF = [16, 32, 64, 128, 256, 512]
 # 100 is the OpenSearch default (index.knn.algo_param.ef_search), the shipped value.
 OS_GRID = [{'ef_search': e} for e in (16, 32, 64, 100, 128, 256, 512)]
+VCHORD_GRID = [{'probes': p, 'epsilon': 1.9} for p in (10, 20, 40, 80, 160, 320)] + [
+    {'probes': p, 'epsilon': 4.0} for p in (40, 160)
+]
 
 ARMS: dict[str, dict[str, Any]] = {
     # OpenSearch: the shipped index shape, then one change at a time.
@@ -76,6 +79,15 @@ ARMS: dict[str, dict[str, Any]] = {
     # pgvector.
     'pg_vector': {'store': 'pgvector', 'grid': OS_GRID},
     'pg_halfvec': {'store': 'pgvector', 'half': True, 'grid': OS_GRID},
+    # VectorChord (vchordrq on halfvec, cosine). probes is about 0.5-16 % of the lists the index
+    # gets at 957k rows (1,914); epsilon 1.9 is the default, 4.0 the top of the documented range.
+    'vchord_halfvec': {'store': 'vchord', 'half': True, 'grid': VCHORD_GRID},
+    'vchord_halfvec_prefilter': {
+        'store': 'vchord',
+        'half': True,
+        'prefilter': True,
+        'grid': VCHORD_GRID,
+    },
     # LanceDB (embedded).
     'lance_ivfpq': {
         'store': 'lancedb',

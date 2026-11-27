@@ -39,6 +39,7 @@ SERVICES = {
     'milvus': ('milvus', '127.0.0.1:4702', 'http://127.0.0.1:4705/healthz'),
     'qdrant': ('qdrant', '127.0.0.1:4703', 'http://127.0.0.1:4703/readyz'),
     'pgvector': ('pgvector', '127.0.0.1:4704', ''),
+    'vchord': ('vchord', '127.0.0.1:4707', ''),
 }
 
 

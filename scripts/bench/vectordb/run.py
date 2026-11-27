@@ -39,6 +39,7 @@ ADAPTERS = {
     'milvus': ('scripts.bench.vectordb.adapters.milvus', 'MilvusAdapter'),
     'qdrant': ('scripts.bench.vectordb.adapters.qdrant', 'QdrantAdapter'),
     'pgvector': ('scripts.bench.vectordb.adapters.pgvector', 'PgvectorAdapter'),
+    'vchord': ('scripts.bench.vectordb.adapters.vchord', 'VchordAdapter'),
     'lancedb': ('scripts.bench.vectordb.adapters.lancedb', 'LanceAdapter'),
     'faiss_flat': ('scripts.bench.vectordb.adapters.faiss_flat', 'FaissFlatAdapter'),
 }
