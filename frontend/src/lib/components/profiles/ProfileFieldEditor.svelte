@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyId from '$components/ui/CopyId.svelte';
   import Icon from '$components/ui/Icon.svelte';
   /**
    * One region-profile field, rendered from its served schema row (§7.3):
@@ -115,7 +116,7 @@
       class="inline-flex min-h-6 items-center text-body font-medium text-fg-1"
       for={id}>{field.label}</label
     >
-    <code class="text-caption text-fg-3">{field.field}</code>
+    <CopyId what="Field name" value={field.field} />
     {#if field.advanced}
       <span class="rounded border border-line-strong px-1 text-caption text-fg-2"
         >advanced</span
@@ -142,7 +143,6 @@
         disabled={readonly}
         onchange={(e) => onchange((e.currentTarget as HTMLInputElement).checked)}
       />
-      <span class="text-fg-2">{value === true ? 'on' : 'off'}</span>
     </label>
   {:else if field.type === 'enum' && (field.enum ?? choices)}
     <select

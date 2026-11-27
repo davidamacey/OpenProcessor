@@ -18,6 +18,7 @@
     listValue,
     normalizeList,
   } from '$lib/packs/packFieldValue';
+  import CopyId from '$components/ui/CopyId.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
 
   interface Props {
@@ -100,7 +101,10 @@
     <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}"
       >{field.label}</label
     >
-    <code class="text-caption text-fg-3">{field.field}</code>
+    <CopyId what="Field name" value={field.field} />
+    {#if field.used_by.length > 0}
+      <CopyId what="Steps that use this field" value={field.used_by.join(', ')} />
+    {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
 
@@ -123,7 +127,7 @@
         >
       {/each}
       {#if field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
-        <span class="ml-1 text-fg-3">reply keys:</span>
+        <span class="ml-1 text-fg-3">The reply must contain:</span>
       {/if}
       {#each field.expected_reply_keys as k (k)}
         <code
@@ -244,8 +248,5 @@
     </div>
   {/if}
 
-  {#if field.used_by.length > 0}
-    <p class="text-caption text-fg-3">used by: {field.used_by.join(', ')}</p>
-  {/if}
   <ConfigIssueList {issues} showField={isMap || isList} />
 </div>
