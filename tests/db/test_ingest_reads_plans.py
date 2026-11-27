@@ -18,6 +18,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
@@ -70,7 +71,7 @@ def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    plan = conn.execute('EXPLAIN ' + str(compiled), compiled.params)
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

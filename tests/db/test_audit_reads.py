@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import seed_plan_world
 from _storage_seed import analyser
 from test_label_writes import CARS, TRUCKS, Seeded, _label
@@ -142,7 +143,7 @@ def test_the_two_reads_are_one_statement_each_and_use_the_project_scoped_indexes
     ):
         sql = str(statement).replace(':project', f"'{project}'")
         sql = sql.replace(':import_source', "'external_label'").replace(':limit', '500')
-        plans[name] = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
+        plans[name] = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
         assert 'Seq Scan on item_state' not in plans[name], plans[name]
         assert 'Seq Scan on claims' not in plans[name], plans[name]
     # the candidates are the project's undecided machine-labelled rows: the review partial index or

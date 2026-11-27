@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, boxes, detections_and_results, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo
@@ -263,7 +264,7 @@ def test_the_worker_poll_reads_the_pending_index(
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()
+        rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
     plan = '\n'.join(r[0] for r in rows)
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'uq_region_boxes_item_box' in plan, plan

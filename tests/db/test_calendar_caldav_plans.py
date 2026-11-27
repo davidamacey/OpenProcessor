@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
@@ -54,7 +55,7 @@ def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(
         dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), compiled.params))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
 
 
 @pytest.mark.parametrize('which', ['count', 'find'])

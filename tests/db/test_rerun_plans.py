@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
@@ -79,7 +80,7 @@ def planned(pg):
 def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
     values = {**compiled.params, **params}
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), values).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), values).fetchall())
 
 
 def photo_keys(p: Planned, n: int = BATCH) -> list[int]:

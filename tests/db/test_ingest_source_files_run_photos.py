@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from fixtures.job_rows import insert_row, project_session
 
 from src.db.repos import ingest_sources as repo
@@ -156,7 +157,8 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_files_by_their_image_inde
         conn.execute('SET enable_seqscan = off')
         plan = '\n'.join(
             row[0]
-            for row in conn.execute(
+            for row in app_explain(
+                conn,
                 'EXPLAIN ' + statement,
                 {
                     'project': project,

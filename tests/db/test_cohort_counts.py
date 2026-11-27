@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import seed_plan_world, seeded_project
 
@@ -204,8 +205,8 @@ def test_the_grouped_count_by_class_reads_the_item_state_index_of_its_project(pl
     where = item_filter_sql(ItemFilter(label_validated=True), FilterScope())
     sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', grouped_statement(where.where, 'class_id'))
 
-    rows = conn.execute(
-        'EXPLAIN ' + sql, {**where.params, 'flt_project': project, 'cohort_group_limit': 5000}
+    rows = app_explain(
+        conn, 'EXPLAIN ' + sql, {**where.params, 'flt_project': project, 'cohort_group_limit': 5000}
     ).fetchall()
     plan = '\n'.join(r[0] for r in rows)
 

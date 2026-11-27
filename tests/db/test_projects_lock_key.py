@@ -6,6 +6,7 @@ import uuid
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from fixtures.job_rows import make_project
 from sqlalchemy import event
 
@@ -74,6 +75,6 @@ async def test_the_lookup_uses_the_unique_index_not_a_sequential_scan(pg_env) ->
     assert len(sent) == 1, sent
     statement, parameters = sent[0]
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, parameters))
+        plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, parameters))
     assert 'uq_projects_lock_key' in plan, plan
     assert 'Seq Scan' not in plan, plan

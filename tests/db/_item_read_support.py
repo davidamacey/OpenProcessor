@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import psycopg.errors
+from _app_plan import app_explain
 from sqlalchemy.exc import DBAPIError
 
 
@@ -185,7 +186,9 @@ class PlanSession:
         )
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
-            self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
+            self.plans.append(
+                '\n'.join(r[0] for r in app_explain(self._conn, 'EXPLAIN ' + sql, values))
+            )
         try:
             cursor = self._conn.execute(sql, values)
         except psycopg.errors.QueryCanceled as exc:

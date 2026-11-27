@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
 from sqlalchemy import select
@@ -64,7 +65,7 @@ def planner(pg):
 
 def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = conn.execute('EXPLAIN ' + str(compiled), compiled.params)
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
@@ -115,7 +116,7 @@ def test_insert_photos_arbitrates_on_the_image_id_index(planner) -> None:
 def test_the_attach_read_of_an_item_set_uses_the_primary_key(planner) -> None:
     conn, _project = planner
     plan = '\n'.join(
-        r[0] for r in conn.execute('EXPLAIN ' + str(claims._FOR_ITEMS.compile(
+        r[0] for r in app_explain(conn, 'EXPLAIN ' + str(claims._FOR_ITEMS.compile(
             dialect=postgresql.psycopg.dialect()
         )).replace('%(keys)s', 'ARRAY[1,2,3]::bigint[]')).fetchall()
     )  # fmt: skip

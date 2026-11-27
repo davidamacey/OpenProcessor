@@ -17,6 +17,7 @@ import _library_photos_seed as seed
 import _library_seed as base
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _storage_seed import analyser
 
 from src.db.repos import memory_timeline_reads as reads
@@ -148,7 +149,8 @@ def test_each_read_uses_an_index_and_never_scans_a_large_table(
 ) -> None:
     conn, params = planner
     plan = '\n'.join(
-        r[0] for r in conn.execute('EXPLAIN ' + _psycopg(getattr(reads, name)), params).fetchall()
+        r[0]
+        for r in app_explain(conn, 'EXPLAIN ' + _psycopg(getattr(reads, name)), params).fetchall()
     )
     assert re.search(rf'Index (Only )?Scan using \S+ on {table}\b', plan), plan
     for scanned in TABLES:

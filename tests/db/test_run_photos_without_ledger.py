@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from fixtures.job_rows import make_project
 
 from src.db.repos import analysers as repo
@@ -96,7 +97,8 @@ def test_its_plan_reads_the_photos_by_image_id_and_the_ledger_by_its_key(pg, wor
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         plan = '\n'.join(
             row[0]
-            for row in conn.execute(
+            for row in app_explain(
+                conn,
                 'EXPLAIN ' + statement,
                 {
                     'project': project,

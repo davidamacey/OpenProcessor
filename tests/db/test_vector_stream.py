@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _vector_world import fill_vectors, service_env
 
 from src.db.repos.embedding_spaces import list_spaces
@@ -138,7 +139,7 @@ def _item_plan(pg: PgDatabase, search_world: World, where: str) -> str:
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
     statement, values = client_side(inner, {'stream_project': search_world.project})
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
 
 
 def test_the_statement_walks_the_vector_key_and_holds_no_sort(
@@ -257,7 +258,7 @@ def test_the_frame_stream_walks_the_primary_key_with_no_join_and_no_sort(
         {'stream_project': search_world.project, 'stream_after': 0, 'stream_limit': 300},
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
     table = frame_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert 'Sort' not in plan, plan

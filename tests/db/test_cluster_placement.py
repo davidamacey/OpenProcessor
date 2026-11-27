@@ -12,6 +12,7 @@ import uuid
 import _cluster_world as cw
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import add_cluster, make_identity, make_partition, make_project
 
 from src.db.repos import state
@@ -46,7 +47,7 @@ def test_a_clusters_members_in_score_order_are_read_by_x22_at_size(pg_env) -> No
             )
             partitions.append(partition)
         conn.execute('ANALYZE cluster_memberships')
-        plan = '\n'.join(r[0] for r in conn.execute(P8, (partitions[0], uids[3])))
+        plan = '\n'.join(r[0] for r in app_explain(conn, P8, (partitions[0], uids[3])))
     assert 'ix_cluster_memberships_cluster' in plan, plan
     assert 'Seq Scan on cluster_memberships' not in plan, plan
 
@@ -121,7 +122,7 @@ def test_the_memberships_of_changed_items_are_read_by_the_primary_key_at_size(pg
             partitions.append(partition)
         conn.execute('ANALYZE cluster_memberships')
         plan = '\n'.join(
-            r[0] for r in conn.execute(MEMBERSHIPS_OF_ITEMS, (partitions[:2], [5, 77, 1234]))
+            r[0] for r in app_explain(conn, MEMBERSHIPS_OF_ITEMS, (partitions[:2], [5, 77, 1234]))
         )
     assert 'Seq Scan on cluster_memberships' not in plan, plan
     assert 'cluster_memberships_pkey' in plan or 'pk_cluster_memberships' in plan, plan

@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
 
@@ -65,7 +66,7 @@ def planner(pg: Any) -> Any:
 
 
 def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    rows = conn.execute('EXPLAIN ' + sql, params).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + sql, params).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 

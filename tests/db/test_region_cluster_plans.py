@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import seed_items
 from _research_seed import make_partition, primary_field
 from _vector_world import _seed_boxes, new_project
@@ -103,7 +104,7 @@ def _params(partition: uuid.UUID, project: uuid.UUID, uids: list[Any]) -> dict[s
 
 
 def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    rows = conn.execute('EXPLAIN ' + _psycopg_style(statement), params).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + _psycopg_style(statement), params).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 

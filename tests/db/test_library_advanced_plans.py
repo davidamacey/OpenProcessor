@@ -17,6 +17,7 @@ from typing import Any
 import _library_advanced_plan as plan
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
@@ -448,7 +449,7 @@ def _scalar(conn: Any, query: str, project: uuid.UUID) -> Any:
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    plan_rows = conn.execute('EXPLAIN ' + statement, params)
+    plan_rows = app_explain(conn, 'EXPLAIN ' + statement, params)
     return '\n'.join(r[0] for r in plan_rows.fetchall())
 
 

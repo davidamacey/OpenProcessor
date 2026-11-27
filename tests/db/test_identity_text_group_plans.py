@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import library, neighbour
 from _research_seed import make_project
 
@@ -58,7 +59,7 @@ def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
     sql = statement.text
     for name in params:
         sql = sql.replace(f':{name}', f'%({name})s')
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
 
 
 def test_the_group_page_reads_x33_in_order_and_sorts_only_within_a_group(planner: Any) -> None:

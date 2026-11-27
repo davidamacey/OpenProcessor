@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_partition, make_project, primary_field
 from sqlalchemy.dialects import postgresql
 
@@ -89,7 +90,7 @@ def seeded(pg):
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    plan = conn.execute('EXPLAIN ' + sql, params)
+    plan = app_explain(conn, 'EXPLAIN ' + sql, params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

@@ -21,6 +21,7 @@ import _cluster_world as cw
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_project, primary_field
 
 from src.db.queries.library_filter.objects import LibraryScope
@@ -104,7 +105,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'tables', 'statement'), CASES, ids=[c[0] for c in CASES])

@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import seed_plan_world, seeded_project, sorted_rows
 
 from src.db.repos.photo_reads import PageFilter, PageSegment, page_statement
@@ -52,7 +53,7 @@ def _plan(conn: Any, project: Any, *, include_test: bool) -> str:
     sql, params = page_statement(
         SEGMENT, PageFilter(), project_id=project, limit=LIMIT, include_test=include_test
     )
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _pg(sql), params))
 
 
 def test_the_counts_of_a_page_with_the_test_set_probe_the_photo_index(world: Any) -> None:

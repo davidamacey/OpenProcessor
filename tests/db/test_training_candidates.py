@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _candidate_world import PROFILE, build_world
 from _item_read_support import PLAN_ROWS, new_project, seed_items, seeded_project
 from _storage_seed import analyser
@@ -190,7 +191,7 @@ def _big_project(conn: Any) -> uuid.UUID:
 
 def _explain(conn: Any, sql: str, params: dict[str, Any], project: uuid.UUID) -> str:
     sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', sql)
-    rows = conn.execute('EXPLAIN ' + sql, {**params, 'flt_project': project}).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + sql, {**params, 'flt_project': project}).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos.vector_stream import (
     BoxVectorBlock,
@@ -149,7 +150,7 @@ def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_so
         inner, {'stream_project': search_world.project, 'stream_states': ['accepted']}
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}', values).fetchall())
     table = search_world.box_space.vector_table.split('.', 1)[1]
     assert f'Seq Scan on {table}' not in plan, plan
     lines = plan.splitlines()

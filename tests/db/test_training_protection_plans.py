@@ -19,6 +19,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_ROWS, ROWS, analyse, library, neighbour, training_exports
 from _research_seed import make_project
 from sqlalchemy import select
@@ -56,7 +57,7 @@ def _plan(conn: Any, statement: Any) -> str:
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 

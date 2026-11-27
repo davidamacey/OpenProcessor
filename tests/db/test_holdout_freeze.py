@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_items
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -388,7 +389,7 @@ def test_the_freeze_total_counts_the_items_held_out_now(cohort: Seeded) -> None:
 
 
 def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
 @pytest.fixture(scope='module')

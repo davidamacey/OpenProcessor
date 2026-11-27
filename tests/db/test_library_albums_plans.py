@@ -17,6 +17,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -71,7 +72,7 @@ def _nodes(plan: dict[str, Any]):
 def _check(
     conn: Any, name: str, index: str, statement: str, params: Any, *, sorts: bool
 ) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     used = {n.get('Index Name') for n in nodes}

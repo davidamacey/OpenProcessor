@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import fill_item_summary
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, wire
@@ -205,7 +206,7 @@ class _Recorder:
 
 def _explain(conn: Any, statement: Any, params: Any) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = conn.execute('EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

@@ -1,9 +1,9 @@
 """Plans of lane L-B3's stack reads (pending the wave run: needs PostgreSQL 18 and a library of 100,000
 photos whose current image run holds 10,000 pairs, beside two older runs of 50,000 groups each).
 
-Every statement is captured from the code that runs it, then explained as the owner role with the planner
-at its defaults: the plan must name the index of the statement (``a|b``: either) and hold no sequential
-scan of a large table (``photo_state``, ``photo_signals``, ``near_dup_members``, ``near_dup_groups``,
+Every statement is captured from the code that runs it, then explained as the application role under
+row-level security (``_app_plan``) with the planner at its defaults: the plan must name the index of the
+statement (``a|b``: either), have no JIT section and hold no sequential scan of a large table (``photo_state``, ``photo_signals``, ``near_dup_members``, ``near_dup_groups``,
 ``photos``). Covered: the collapse clause on a timeline page and its count, the quality filter, the stacks
 page and its count, the shown tops of a page, the ranking's work list, the facts of a stack's members, the
 stack of one lineage id, the picks of a stack and the ``stack_size`` of a page of tiles.
@@ -17,6 +17,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_profile
 from _storage_seed import analyser
@@ -110,8 +111,12 @@ def _nodes(plan: dict[str, Any]):
         yield from _nodes(child)
 
 
-def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+def _check(
+    conn: Any, project: Any, name: str, index: str, statement: str, params: Any
+) -> list[str]:
+    plan = app_explain(
+        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
+    ).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     used = {n.get('Index Name') for n in nodes}
@@ -301,7 +306,7 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
     ]
     for name, statement, parameters in captured:
         if name in expected:
-            problems += _check(conn, name, expected[name], statement, parameters)
+            problems += _check(conn, project, name, expected[name], statement, parameters)
     assert not problems, '\n'.join(problems)
 
 

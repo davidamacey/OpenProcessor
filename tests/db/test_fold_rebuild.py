@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project, seed_plan_world
 from _library_gf_seed import builder_for, library_photos, library_project
 from _research_seed import make_project
@@ -322,7 +323,9 @@ async def test_the_chunk_reads_items_by_key_range_and_the_families_by_item_key(
     reads = [(s, p) for s, p in statements if s.lstrip().upper().startswith('SELECT')]
     assert any('FROM items' in s and 'item_key >' in s for s, _ in reads)
     for statement, parameters in reads:
-        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, parameters).fetchall())
+        plan = '\n'.join(
+            r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, parameters).fetchall()
+        )
         # a scan of a small control table (the analyser catalog, a project's cluster activation) is
         # right; any table of more than 1,000 estimated rows is read through an index
         scans = re.findall(r'Seq Scan on (\w+)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+)', plan)

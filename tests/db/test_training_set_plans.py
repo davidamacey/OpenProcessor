@@ -15,6 +15,7 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
@@ -79,7 +80,7 @@ def planner(pg):
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
 
 
 def test_the_settings_row_is_read_by_its_primary_key(planner) -> None:

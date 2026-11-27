@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import seed_plan_world
 from _storage_seed import analyser, detection, item, photo, wire
 
@@ -255,7 +256,7 @@ async def _claim_count(seeded: Seeded, op_id: str) -> int:
 
 
 def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
 OPS = [uuid.uuid4() for _ in range(10)]

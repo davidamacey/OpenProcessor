@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy.dialects import postgresql
 
 from src.db.models.gallery import PhotoSignal
@@ -35,7 +36,7 @@ def conn(pg):
 
 def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), compiled.params))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
 
 
 def test_the_photo_signals_upsert_arbitrates_on_the_primary_key(conn) -> None:

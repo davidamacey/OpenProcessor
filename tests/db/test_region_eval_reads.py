@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
@@ -77,7 +78,7 @@ def _plan(pg: Any, statement: Any) -> str:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('ANALYZE photos')
         conn.execute('ANALYZE item_state')
-        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {sql}'))
+        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {sql}'))
 
 
 class _Counter:

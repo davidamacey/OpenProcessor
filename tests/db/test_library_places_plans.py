@@ -20,6 +20,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
@@ -145,7 +146,7 @@ def planner(pg):
 
 def explain(conn: Any, statement: Statement) -> str:
     sql, params = statement
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _psycopg(sql), params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])

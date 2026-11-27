@@ -17,6 +17,7 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import PLAN_ROWS, new_project, seed_items
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
@@ -84,7 +85,7 @@ def planner(pg):
 
 def explain(conn: Any, statement: Any, params: dict[str, Any] | None = None) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = conn.execute('EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})})
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

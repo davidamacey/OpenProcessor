@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _library_gf_seed import builder_for, library_photos, library_project
 from _storage_seed import analyser
 
@@ -50,7 +51,7 @@ def _all(pg: Any, sql: str, *args: Any) -> list[Any]:
 
 
 def _plan(conn: Any, statement: str, params: tuple[Any, ...]) -> str:
-    row = conn.execute(f'EXPLAIN (FORMAT JSON) {statement}', params).fetchone()
+    row = app_explain(conn, f'EXPLAIN (FORMAT JSON) {statement}', params).fetchone()
     assert row is not None
     return json.dumps(row[0])
 

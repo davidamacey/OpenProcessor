@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
 from _research_seed import add_cluster, make_identity, make_partition, primary_field
 from _vector_world import _seed_boxes
@@ -224,7 +225,7 @@ def test_the_box_cluster_read_walks_the_membership_key_without_a_scan(world: Any
         ]
         sql = str(reads._BOX_CLUSTERS).replace(':parts', '%(parts)s').replace(':keys', '%(keys)s')
         plan = '\n'.join(
-            r[0] for r in conn.execute('EXPLAIN ' + sql, {'parts': [serving], 'keys': keys})
+            r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'parts': [serving], 'keys': keys})
         )
     # Two keyed plans serve this read, 11% apart in cost, and the visibility map picks between them:
     # the primary key (partition, subject) with a filter on the cluster (603 buffers), or, once the
@@ -335,6 +336,8 @@ def test_the_item_cluster_read_walks_the_membership_key_without_a_scan(
         sql = (
             str(reads._ITEM_CLUSTERS).replace(':flt_project', '%(p)s').replace(':keys', '%(keys)s')
         )
-        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, {'p': project, 'keys': keys}))
+        plan = '\n'.join(
+            r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'p': project, 'keys': keys})
+        )
     assert 'Seq Scan on cluster_memberships' not in plan, plan
     assert 'pk_cluster_memberships' in plan, plan

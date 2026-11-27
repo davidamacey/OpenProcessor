@@ -19,6 +19,7 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import boxes, claims, detections_and_results, library, neighbour
 from _records_world import project_lock_key
 from _research_seed import make_project
@@ -246,7 +247,7 @@ def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
     for name in params:
         named = named.replace(f':{name}', f'%({name})s')
     named = named.replace('CAST(%(items)s AS bigint[])', '%(items)s::bigint[]')
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + named, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + named, params).fetchall())
 
 
 PLAN_SCRATCH = 'public.zz_plan_box_vectors'
@@ -317,7 +318,8 @@ def test_the_edit_s_own_reads_hold_no_scan_of_items_or_claims(planner) -> None:
     ):
         plan = '\n'.join(
             r[0]
-            for r in conn.execute(
+            for r in app_explain(
+                conn,
                 'EXPLAIN ' + sql,
                 {'p': project, 'k': [crop], 'i': [item_key], 'ph': [photo_key]},
             ).fetchall()
