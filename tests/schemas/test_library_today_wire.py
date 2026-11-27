@@ -46,11 +46,12 @@ EXPECTED = {
     'MemoryPhotosAddRequest',
     'MemoryCandidate',
     'MemoryCandidates',
+    'MemoryCandidatesQuery',
     'PhotosViewedRequest',
     'RankingStatus',
     'RankingPatch',
 }
-# The card lists 19 models, plus two added later (the take-out answer and the album candidates page); three are
+# The card lists 19 models, plus three added later (the take-out answer, the album candidates page and the paged memory candidates query); three are
 # defined beside the models that hold them (import cycle).
 ALL_MODELS: tuple[type[BaseModel], ...] = (*WIRE_MODELS, FactItem, MemoryKindCount, SourceTrust)
 BESIDE_THEIR_HOLDER = {'FactItem', 'MemoryKindCount', 'SourceTrust'}
@@ -84,7 +85,7 @@ def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
 def test_the_models_are_the_card_set() -> None:
     assert {m.__name__ for m in WIRE_MODELS} == EXPECTED
     assert not BESIDE_THEIR_HOLDER & EXPECTED
-    assert len(EXPECTED - {'MemoryCandidate'}) + len(BESIDE_THEIR_HOLDER) == 21
+    assert len(EXPECTED - {'MemoryCandidate'}) + len(BESIDE_THEIR_HOLDER) == 22
 
 
 def test_no_field_holds_an_integer_key() -> None:

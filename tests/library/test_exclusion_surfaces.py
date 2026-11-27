@@ -34,6 +34,7 @@ from src.schemas.curation.library_organise import (
     AlbumCreate,
     LibrarySelection,
     NeighboursQuery,
+    PageQuery,
     TimelineBucketsQuery,
     TimelineLocateQuery,
     TimelinePhotosQuery,
@@ -41,6 +42,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.schemas.curation.library_people import FacesQuery, PeopleMergeRequest, PeopleQuery
 from src.schemas.curation.library_search import SuggestQuery
+from src.schemas.curation.library_today import SmartAlbumPhotosRequest
 from src.services.library import (
     album_members,
     albums,
@@ -51,10 +53,14 @@ from src.services.library import (
     photo_detail,
     query,
     search,
+    settings as library_settings,
     summary,
     timeline,
+    today as today_service,
 )
+from src.services.library.calendar import albums as calendar_albums
 from src.services.library.meanings import browse, document
+from src.services.library.memories import featured
 from src.services.library.metadata import keywords, report, tracks
 from src.services.library.people import edits as people_edits, faces, listing
 from src.services.projects.records import record_from_row
@@ -63,6 +69,7 @@ from src.services.record import human
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+from _calendar_album_world import entry, image_ids, make, serve, source
 from _exclusion_worlds import (
     BUCKET,
     PHOTOS,
@@ -75,6 +82,7 @@ from _exclusion_worlds import (
     create_person_rule,
 )
 from _library_gf_seed import builder_for, library_project
+from _memories_world import bound, meanings_off
 from _route_walk import LIBRARY, list_routes
 
 
@@ -96,6 +104,8 @@ SURFACE_CASES = {
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
     'memories/{memory_id}/candidates': 'test_memory_add_photos: test_a_candidate_is_never_a_photo_a_person_could_not_add',
+    'today': 'test_a_hide_rule_leaves_the_day_and_the_album_candidates',
+    'smart_albums/{smart_album_id}/candidates': 'test_a_hide_rule_leaves_the_day_and_the_album_candidates',
     'featured': 'test_memory_featured_db: test_a_hide_rule_added_after_the_pick_removes_the_photo',
     'stacks': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
     'stacks/{group_id}': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
@@ -937,3 +947,58 @@ async def test_forgetting_a_person_deletes_its_rules(world: dict[str, Any]) -> N
     async with async_session_factory()() as session:
         with pytest.raises(exclusions.RuleNotFoundError):
             await exclusions.get_rule(session, project, rule.rule_id)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_hide_rule_leaves_the_day_and_the_album_candidates(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    meanings_off(monkeypatch)
+    keys, ids = world['keys'], world['ids']
+    ana = {ids[k] for k in keys[:2]}
+    real = library_settings.moment_of
+    june_fourth = dt.datetime(2020, 6, 4, 12, tzinfo=dt.UTC)
+
+    def moment(values: Any, now: dt.datetime | None = None) -> Any:
+        return real(values, now or june_fourth)
+
+    monkeypatch.setattr(library_settings, 'moment_of', moment)
+    async with bound(world):
+        await featured.build_day(world['project'], dt.date(2020, 6, 4))
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = %s',
+        keys[3],
+    )
+    _, entry_id = entry(world, source(world), 'Week')
+    album = await make(world, entry_id)
+    everything = SmartAlbumPhotosRequest(image_ids=image_ids(world, *range(PHOTOS)))
+    await serve(
+        world,
+        lambda s: calendar_albums.remove_photos(
+            s, world['project'], album.smart_album_id, everything
+        ),
+    )
+
+    async def read() -> tuple[set[str], set[str], dict[str, str | None]]:
+        async with bound(world), async_session_factory()() as session:
+            day = await today_service.get_today(session, world['project'])
+            page = await calendar_albums.candidates(
+                session, world['project'], album.smart_album_id, PageQuery(limit=50)
+            )
+        return (
+            {p.image_id for p in day.featured},
+            {p.image_id for p in page.photos},
+            {p.image_id: p.mark for p in page.photos},
+        )
+
+    strip, offered, marks = await read()
+    assert ana <= offered
+    assert strip
+    await create_person_rule(world, 'hide')
+    strip_after, offered_after, marks_after = await read()
+    assert not ana & (strip_after | offered_after)
+    assert strip_after <= strip
+    assert offered_after == offered - ana
+    assert marks_after[ids[keys[3]]] == marks[ids[keys[3]]] is not None

@@ -63,9 +63,7 @@ async def period_facts(
     lo, hi = midnight(start), midnight(end + dt.timedelta(days=1))
     row = await settings_repo.get_settings(session, project)
     policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
-    language = (
-        library_settings.LibraryValues() if row is None else library_settings.values_of(row.library)
-    ).language
+    language = (await library_settings.read_values(session, project)).language
     labels: dict[str, str] = load_templates(language)['facts']
     days = await reads.days_of_range(session, project, lo, hi, e.where, e.params)
     people = await reads.top_people(session, project, lo, hi, e.where, e.params)
