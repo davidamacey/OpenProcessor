@@ -11,6 +11,7 @@ Statement P1 (lanes L-P, L-M2), the birthdays of a day, is B8's.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -27,6 +28,14 @@ from src.db.repos.library_memory_writes import (
     LOCK_CLEANABLE_SQL,
 )
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
+from src.db.repos.memory_surfaced import (
+    LAST_SURFACED_SQL,
+    OPENED_SQL,
+    PHOTO_SETS_SQL,
+    PICKS_OF_DAYS_SQL,
+    RECENT_SQL,
+    candidate_sql,
+)
 from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
 
 
@@ -341,3 +350,107 @@ def test_c1_c3_the_twin_read_and_the_clean_up_probe_by_key(planner) -> None:
     for found in (twins, lock, delete):
         for table in ('membership_state', 'photo_state', 'claims', 'memory_member_details'):
             assert f'Seq Scan on {table}' not in found, found
+
+
+SURFACED_DAYS = 7_300
+"""Twenty years of three picks a day."""
+
+
+@seeded('memory_surfaced')
+def _daily_picks(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Three memories shown a day for twenty years (L-M2's reads of the picks of a day and of the last days)."""
+    conn.execute(
+        'INSERT INTO memory_surfaced (project_id, surfaced_on, entity_key, slot, reason) '
+        "SELECT %(p)s, CURRENT_DATE - g / 3, %(base)s + 1 + mod(g, %(n)s), mod(g, 3), 'new' "
+        'FROM generate_series(1, %(rows)s) g',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES, 'rows': SURFACED_DAYS * 3},
+    )
+
+
+@seeded('membership_state')
+def _memory_membership(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The folded members of the memories: the photos of ``memory_member_details``."""
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT %(base)s + g, %(p)s, 'photo', %(base)s + g * 20 + i, 'machine' "
+        'FROM generate_series(1, %(n)s) g CROSS JOIN generate_series(1, %(m)s) i',
+        {'p': project, 'base': base + MEMORY_KEYS, 'n': MEMORIES, 'm': MEMBERS},
+    )
+
+
+def _named(statement: str) -> str:
+    """The statement with psycopg's ``%(name)s`` for each ``:name`` (the statements hold no ``::``)."""
+    return re.sub(r':([a-z_]+)', r'%(\1)s', statement)
+
+
+def test_t1_t2_t3_the_picks_of_a_day_the_recent_ones_and_the_last_day_of_a_memory_use_their_indexes(
+    planner,
+) -> None:
+    """L-M2: the picks of a day (T1) and of the days after a date (T2) walk the primary key of
+    ``memory_surfaced``; when a memory was last shown (T3) probes ``ix_memory_surfaced_entity`` by key; none reads
+    the table whole."""
+    conn, base = planner
+    project = base['p']
+    t1 = explain(
+        conn,
+        _named(PICKS_OF_DAYS_SQL.text),
+        {'project': project, 'days': [str(__import__('datetime').date.today())]},
+    )
+    t2 = explain(conn, _named(RECENT_SQL.text), {'project': project, 'since': '2999-01-01'})
+    keys = list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 501))
+    t3 = explain(conn, _named(LAST_SURFACED_SQL.text), {'project': project, 'keys': keys})
+    assert 'pk_memory_surfaced' in t1, t1
+    assert 'pk_memory_surfaced' in t2, t2
+    assert 'ix_memory_surfaced_entity' in t3, t3
+    for found in (t1, t2, t3):
+        assert 'Seq Scan on memory_surfaced' not in found, found
+
+
+def test_the_candidate_page_walks_the_period_index_and_probes_the_members_by_entity(
+    planner,
+) -> None:
+    """L-M2: the pick's walk over the catalogue reads ``ix_memory_details_period`` in keyset pages and probes
+    ``membership_state`` once per memory (``LIMIT 1``); no table of the memories is read whole."""
+    conn, base = planner
+    statement = _named(candidate_sql(['NOT s.hidden']))
+    found = explain(
+        conn,
+        statement,
+        {
+            'project': base['p'],
+            'excluded': list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 91)),
+            'after_start': '2015-06-01',
+            'after_key': MEMORY_KEYS + 5_000,
+            'limit': 500,
+        },
+    )
+    assert 'ix_memory_details_period' in found, found
+    for table in ('memory_details', 'entity_state', 'membership_state'):
+        assert f'Seq Scan on {table}' not in found, found
+
+
+def test_the_photos_of_the_memories_and_the_open_use_the_primary_keys(planner) -> None:
+    """L-M2: the photo sets of the picks read ``memory_member_details`` by its primary key; the open finds the
+    memory by its wire id (``uq_entities_entity_id``) and the day's row by the primary key."""
+    conn, base = planner
+    keys = list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 25))
+    sets = explain(conn, _named(PHOTO_SETS_SQL.text), {'project': base['p'], 'keys': keys})
+    assert 'pk_memory_member_details' in sets, sets
+    assert 'Seq Scan on memory_member_details' not in sets, sets
+    memory_id = conn.execute(
+        'SELECT entity_id FROM entities WHERE project_id = %(p)s AND entity_key = %(k)s',
+        {'p': base['p'], 'k': MEMORY_KEYS + 1},
+    ).fetchone()[0]
+    opened = explain(
+        conn,
+        _named(OPENED_SQL.text),
+        {
+            'project': base['p'],
+            'memory_id': memory_id,
+            'day': '2026-06-20',
+            'now': '2026-06-20T12:00:00Z',
+        },
+    )
+    assert 'uq_entities_entity_id' in opened, opened
+    assert 'ix_memory_surfaced_entity' in opened or 'pk_memory_surfaced' in opened, opened
+    assert 'Seq Scan on memory_surfaced' not in opened, opened

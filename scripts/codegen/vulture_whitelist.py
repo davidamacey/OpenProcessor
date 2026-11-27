@@ -226,6 +226,4 @@ _.album_window  # src/domain/calendar_albums.py: the widened window of an entry'
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
 _.RANKING_STATE_LABELS  # src/domain/ranking_words.py: the word of each ranking state, served as RankingStatus.state_label: first caller lane L-M5 (chapter 8); entry removed by that lane
-_.kept_photo_sets  # src/db/repos/library_memory_writes.py: the photos of the saved and recently seen memories, for the daily pick's overlap: first caller lane L-M2 (chapter 8); entry removed by that lane
-_.pick_offers  # src/domain/memory_scoring.py: the daily pick (limit, one per kind, overlap): first caller lane L-M2 (chapter 8); entry removed by that lane
 _.may_clean  # src/domain/memory_catalogue.py: the pure form of the clean-up's deciding statement (card L-M1b, chapter 8); tests/domain/test_memory_catalogue_rules.py pins each reason to keep and tests/db/test_memory_cleanup.py compares the statement with it case by case
