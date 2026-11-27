@@ -249,7 +249,8 @@ async def count_cohort(
         await session.execute(
             text(
                 'SELECT count(*) AS total, count(*) FILTER (WHERE NOT EXISTS ('  # nosec B608
-                'SELECT 1 FROM box_state b WHERE b.item_key = s.item_key)) AS no_box '
+                'SELECT 1 FROM box_state b WHERE b.item_key = s.item_key '
+                'AND b.project_id = :flt_project)) AS no_box '
                 f'FROM item_state s WHERE s.project_id = :flt_project {_and(where.where)}'
             ),
             {**where.params, 'flt_project': project_id},
@@ -268,6 +269,7 @@ async def cohort_breakdown(
             f"SELECT coalesce(b.detector, '{NONE_BUCKET}') AS detector, "  # nosec B608
             f"coalesce(b.rejection_reason, '{NONE_BUCKET}') AS reason, count(*) AS n "
             'FROM item_state s JOIN box_state b ON b.item_key = s.item_key '
+            'AND b.project_id = :flt_project '
             f'WHERE s.project_id = :flt_project {_and(where.where)} GROUP BY 1, 2 ORDER BY 1, 2'
         ),
         {**where.params, 'flt_project': project_id},

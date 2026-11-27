@@ -86,7 +86,8 @@ SPECS: tuple[SumKind, ...] = (
         """SELECT p.source, coalesce(s.class_id, -1) AS class_id,
                coalesce(s.class_source, '') AS class_source, coalesce(s.label_source, '') AS label_source,
                s.class_validated, s.excluded, s.holdout, 1 AS v0
-            FROM item_state s JOIN photos p ON p.photo_key = s.photo_key WHERE s.project_id = :p""",
+            FROM item_state s JOIN photos p ON p.photo_key = s.photo_key AND p.project_id = :p
+            WHERE s.project_id = :p""",
         ('project_id', 'source', 'class_id', 'class_source', 'label_source', 'class_validated',
          'excluded', 'holdout'),
     ),
@@ -112,7 +113,7 @@ SPECS: tuple[SumKind, ...] = (
     SumKind(
         tallies.KIND_PHOTOS, 'sum_photos', 'sum_photos_now', ('source', 'located'), ('n',),
         """SELECT p.source, c.lat IS NOT NULL AS located, 1 AS v0
-           FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key
+           FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key AND c.project_id = :p
            WHERE p.project_id = :p""",
         ('project_id', 'source', 'located'),
     ),
@@ -126,7 +127,7 @@ SPECS: tuple[SumKind, ...] = (
                count(*) FILTER (WHERE @COUNTED@ AND s.class_validated) AS v2,
                count(*) FILTER (WHERE @COUNTED@ AND s.class_id IS NULL) AS v3,
                count(*) FILTER (WHERE NOT s.excluded AND s.holdout) AS v4
-            FROM photos p LEFT JOIN item_state s ON s.photo_key = p.photo_key
+            FROM photos p LEFT JOIN item_state s ON s.photo_key = p.photo_key AND s.project_id = :p
             WHERE p.project_id = :p GROUP BY p.photo_key""",
             COUNTED=_ITEM_COUNT,
         ),
