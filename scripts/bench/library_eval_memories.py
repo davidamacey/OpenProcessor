@@ -65,8 +65,9 @@ missed bar exits 1.
 The owner's rating (rubric of ``30_p2c_create.md`` section 12.1: selection, story, titles, polish, 1 to 5):
 ``--rating-sheet`` writes a sheet of memories to rate; ``--ratings`` counts the filled sheet against
 ``RATING_MEAN_MIN`` on at least ``RATING_MIN_MEMORIES`` memories, ``RATING_MIN_PERIOD`` of them of kind
-``period``, none below ``RATING_SELECTION_FLOOR`` on "selection". The sheet carries each memory's served
-``title_source``; a title from outside ``TITLE_SOURCES_ALLOWED`` fails the count (exit 1).
+``period``, ``RATING_MIN_REDISCOVER`` of kind ``rediscover``, ``RATING_MIN_CALENDAR`` of kind ``calendar`` or
+``tradition``, none below ``RATING_SELECTION_FLOOR`` on "selection". The sheet carries each memory's served
+``title_source``, ``stage``, ``surfaced_reason`` and ``n_added``; ``--compare`` prints an earlier sheet's mean beside it; a title from outside ``TITLE_SOURCES_ALLOWED`` fails the count (exit 1).
 """
 
 from __future__ import annotations
@@ -124,8 +125,11 @@ LEAK_UTILITY = Bar('utility_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_P
 MIN_UTILITY_PHOTOS = 100
 RATING_MEAN_MIN = 4.0
 RATING_SELECTION_FLOOR = 3
-RATING_MIN_MEMORIES = 20
+RATING_MIN_MEMORIES = 30
 RATING_MIN_PERIOD = 2
+RATING_MIN_REDISCOVER = 3
+RATING_MIN_CALENDAR = 2  # of kind ``calendar`` or ``tradition``
+RATING_CALENDAR_KINDS = frozenset({'calendar', 'tradition'})
 CRITERIA = ('selection', 'story', 'titles', 'polish')
 # Where a title may come from (the ``title_source`` of ``GET {L}/memories/{id}``): a person's edit, a calendar
 # entry, a holiday, a birthday or the template table. ``vlm`` (the opt-in hosted title) is not allowed.
@@ -581,6 +585,11 @@ def build(api: Api, timeout: float) -> None:
         wait_job(api, api.post(path, body)['id'], timeout)
 
 
+def surfaced_reason(surfaced: dict[str, Any] | None) -> str:
+    """Why a memory is shown today, as its card serves it (``label: value``), or an empty cell."""
+    return f'{surfaced["label"]}: {surfaced["value"]}' if surfaced else ''
+
+
 def memories_with_photos(api: Api) -> list[dict[str, Any]]:
     """Every memory with the image ids of its chapters' photos."""
     out = []
@@ -593,6 +602,9 @@ def memories_with_photos(api: Api) -> list[dict[str, Any]]:
                 'kind': card['kind'],
                 'title': card['title'],
                 'title_source': detail['title_source'],
+                'stage': card.get('stage', 'ready'),
+                'surfaced_reason': surfaced_reason(card.get('surfaced')),
+                'n_added': detail.get('n_added', 0),
                 'photos': photos,
             }
         )
@@ -661,7 +673,12 @@ def write_rating_sheet(path: Path, mems: list[dict[str, Any]]) -> None:
     """One row per memory; ``title_source`` is what the memory's detail serves (where the title came from)."""
     with path.open('w', newline='') as handle:
         out = csv.writer(handle)
-        out.writerow(['memory_id', 'kind', 'title_source', 'title', 'photos', *CRITERIA])
+        out.writerow(
+            [
+                'memory_id', 'kind', 'title_source', 'title', 'stage', 'surfaced_reason', 'n_added',
+                'photos', *CRITERIA,
+            ]
+        )  # fmt: skip
         for m in mems:
             out.writerow(
                 [
@@ -669,24 +686,49 @@ def write_rating_sheet(path: Path, mems: list[dict[str, Any]]) -> None:
                     m['kind'],
                     m['title_source'],
                     m['title'],
+                    m['stage'],
+                    m['surfaced_reason'],
+                    m['n_added'],
                     len(m['photos']),
                     *[''] * len(CRITERIA),
                 ]
             )
 
 
-def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
-    """The filled sheet against the registered rating bar: mean, floor on selection, sample, period memories."""
+def filled_rows(path: Path) -> list[dict[str, str]]:
+    """The rows of a rating sheet with every criterion filled in."""
     with path.open(newline='') as handle:
-        rows = [r for r in csv.DictReader(handle) if all(r[c].strip() for c in CRITERIA)]
-    n = len(rows)
+        return [r for r in csv.DictReader(handle) if all(r[c].strip() for c in CRITERIA)]
+
+
+def rating_mean(rows: list[dict[str, str]]) -> float | None:
+    """The mean over the rows of the mean of their criteria; ``None`` for no row."""
     means = [sum(int(r[c]) for c in CRITERIA) / len(CRITERIA) for r in rows]
-    mean = sum(means) / n if n else None
+    return sum(means) / len(means) if means else None
+
+
+def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
+    """The filled sheet against the registered rating bar: mean, floor on selection, sample, kinds.
+
+    The sample is ``RATING_MIN_MEMORIES`` memories with at least ``RATING_MIN_PERIOD`` of kind ``period``,
+    ``RATING_MIN_REDISCOVER`` of kind ``rediscover`` and ``RATING_MIN_CALENDAR`` of kind ``calendar`` or
+    ``tradition``.
+    """
+    rows = filled_rows(path)
+    n = len(rows)
+    mean = rating_mean(rows)
     below = sum(int(r['selection']) < RATING_SELECTION_FLOOR for r in rows)
     period = sum(r['kind'] == 'period' for r in rows)
+    rediscover = sum(r['kind'] == 'rediscover' for r in rows)
+    calendar = sum(r['kind'] in RATING_CALENDAR_KINDS for r in rows)
     sources = Counter(r.get('title_source', '').strip() for r in rows)
     outside = sum(k for src, k in sources.items() if src not in TITLE_SOURCES_ALLOWED)
-    if n < RATING_MIN_MEMORIES or period < RATING_MIN_PERIOD:
+    if (
+        n < RATING_MIN_MEMORIES
+        or period < RATING_MIN_PERIOD
+        or rediscover < RATING_MIN_REDISCOVER
+        or calendar < RATING_MIN_CALENDAR
+    ):
         verdict, code = 'too_few', 3
     elif outside:
         verdict, code = 'fail', 1
@@ -699,6 +741,8 @@ def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
         'verdict': verdict,
         'rated': n,
         'period_memories': period,
+        'rediscover_memories': rediscover,
+        'calendar_or_tradition_memories': calendar,
         'mean': mean,
         'selection_below_floor': below,
         'title_sources': dict(sources),
@@ -737,6 +781,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument('--rating-sheet', type=Path)
     ap.add_argument('--ratings', type=Path)
+    ap.add_argument(
+        '--compare',
+        type=Path,
+        help='an earlier filled sheet: both means are printed with --ratings',
+    )
     return ap
 
 
@@ -757,6 +806,8 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     args = ap.parse_args(argv)
     if args.ratings:
         result, code = score_ratings(args.ratings)
+        if args.compare:
+            result['earlier_mean'] = rating_mean(filled_rows(args.compare))
         print(json.dumps(result))
         return code
     if args.prepare:
