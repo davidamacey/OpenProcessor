@@ -55,8 +55,8 @@ async def _cards(
     """The card of each memory of ``rows`` that has an eligible photo and a cover now (by keys: one read of
     the counts, one of the covers, one of the cover photos' ids)."""
     keys = [r.entity_key for r in rows]
-    counts = await eligible_reads.eligible_counts(session, project, keys, e.where, e.params)
-    covers = await views.eligible_covers(session, project, keys, e.where, e.params)
+    counts = await eligible_reads.eligible_counts(session, project, keys, e.member_where, e.params)
+    covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
     ids = await photo_reads.pin_image_ids(session, list(covers.values()))
     return {
         r.entity_key: detail.memory_card(
@@ -122,7 +122,6 @@ async def get_today(session: AsyncSession, project: uuid.UUID) -> Today:
                 name=b.name,
                 turns=b.turns,
                 label=birthday_label(language, b.name, b.turns),
-                cover_url=None,
             )
             for b in birthdays
         ],

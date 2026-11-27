@@ -4,7 +4,7 @@
 cleans. Around early June an "on this day" memory is made each night (a new subject each day), and the
 person keeps six of them in six ways: saved, renamed, noted, rendered, surfaced recently, a photo removed;
 a seventh is renamed and the rename undone (a withdrawn claim). By the last night every untouched one is
-gone and the seven are all there. The deciding statement is compared with ``may_clean`` case by case,
+gone and the seven are all there. The deciding statement deletes exactly the memories with no reason to keep,
 a claim written after the build read its candidates keeps its memory, a person's write is held off while
 the batch holds the memory, and the job's own path cleans after its slices and not after a cancel.
 """
@@ -25,7 +25,6 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory, project_tx
-from src.domain.memory_catalogue import CleanRow, may_clean
 from src.schemas.curation.library_create import (
     MemoryPatch,
     MemoryPhotosRemoveRequest,
@@ -169,32 +168,16 @@ async def test_a_year_of_nights_cleans_every_untouched_memory_and_keeps_every_ke
     assert len(stored(world)) == len(kept) - 1
 
 
-def _facts(world: dict[str, Any], present: tuple[str, ...]) -> dict[int, CleanRow]:
+def _built_at(world: dict[str, Any]) -> dict[int, dt.datetime]:
     rows = _sql(
         world['pg'],
-        "SELECT d.entity_key, d.kind, s.state, d.reasons->>'subject', d.built_at, "
-        'EXISTS (SELECT 1 FROM claims c WHERE c.subject_entity_key = d.entity_key), '
-        'EXISTS (SELECT 1 FROM renders r WHERE r.memory_entity_key = d.entity_key), '
-        '(SELECT max(m.surfaced_on) FROM memory_surfaced m WHERE m.entity_key = d.entity_key) '
-        'FROM memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
-        'WHERE d.project_id = %s',
+        'SELECT entity_key, built_at FROM memory_details WHERE project_id = %s',
         world['project'],
     )
-    return {
-        r[0]: CleanRow(
-            kind=r[1],
-            state=r[2],
-            has_claim=r[5],
-            has_render=r[6],
-            last_surfaced=r[7],
-            built_at=r[4],
-            candidate_tonight=r[3] in present,
-        )
-        for r in rows
-    }
+    return {r[0]: r[1] for r in rows}
 
 
-async def test_the_statement_deletes_exactly_what_may_clean_lets_go(
+async def test_the_statement_deletes_exactly_the_memories_with_no_reason_to_keep(
     world: dict[str, Any],
 ) -> None:
     async with bound(world):
@@ -209,10 +192,18 @@ async def test_the_statement_deletes_exactly_what_may_clean_lets_go(
         surfaced(world, made[subjects[3]][0], now.date() - dt.timedelta(days=STALE - 1))
         surfaced(world, made[subjects[4]][0], now.date() - dt.timedelta(days=STALE))
         present = (subjects[5],)
-        facts = _facts(world, present)
-        expected = {k for k, row in facts.items() if may_clean(row, now.date(), STALE, now=now)}
+        built = _built_at(world)
+        # each memory a person or the day keeps is named; the rest go once they were built over STALE days ago
+        # (the one surfaced exactly STALE days ago goes with them)
+        protected = {made[subjects[i]][0] for i in (0, 1, 2, 3, 5)}
+        expected = {
+            k
+            for k, built_at in built.items()
+            if k not in protected and built_at < now - dt.timedelta(days=STALE)
+        }
         assert expected, 'the case has memories to clean'
-        assert expected != set(facts), 'and memories to keep'
+        assert made[subjects[4]][0] in expected
+        assert expected != set(built), 'and memories to keep'
         before = {k for k, _id in made.values()}
         await cleanup.clean_memories(world['project'], ['on_this_day'], present, now=now)
     after = {k for k, _id in stored(world).values()}

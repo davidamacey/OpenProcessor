@@ -1,0 +1,4 @@
+# Lane FX6 (chapter 8 stage fixes): the Python copy of the clean-up rule is deleted; the SQL fragment is the one rule
+tests/db/test_memory_cleanup.py::test_the_statement_deletes_exactly_what_may_clean_lets_go	python: tests/db/test_memory_cleanup.py::test_the_statement_deletes_exactly_the_memories_with_no_reason_to_keep
+tests/domain/test_memory_catalogue_rules.py::test_a_memory_with_no_reason_to_keep_it_is_cleaned	gone: may_clean was a test-only copy of the SQL rule and is deleted; tests/db/test_memory_cleanup.py::test_the_statement_deletes_exactly_the_memories_with_no_reason_to_keep names each reason to keep against the statement
+tests/domain/test_memory_catalogue_rules.py::test_each_single_reason_keeps_the_memory	gone: may_clean was a test-only copy of the SQL rule and is deleted; the database test names each reason to keep against the statement

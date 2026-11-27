@@ -215,6 +215,25 @@ async def test_a_draft_a_dismissed_memory_and_one_the_rules_hide_are_never_picke
     assert blocked not in picked
 
 
+async def test_a_memory_whose_only_photos_the_person_added_can_be_picked(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pick reads members through the one member rule: a screenshot the person added counts, a machine
+    member that is one does not."""
+    pick_profile(monkeypatch)
+    keys = world['keys']
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = ANY(%s)',
+        keys[3:5],
+    )
+    own, _id = seed_memory(world, 'trip', SIM_START, SIM_START, [], added=[keys[3]])
+    machine, _id = seed_memory(world, 'event', SIM_START, SIM_START, [keys[4]])
+    await simulate(world, dt.date(2026, 6, 20), 1)
+    assert {r[1] for r in surfaced_rows(world)} == {own}
+    assert machine not in {r[1] for r in surfaced_rows(world)}
+
+
 async def test_a_memory_that_shares_most_of_its_photos_with_a_better_one_waits(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

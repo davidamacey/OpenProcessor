@@ -2355,7 +2355,6 @@ export interface TodayBirthday {
   name: string;
   turns: number | null;
   label: string;
-  cover_url: string | null;
 }
 
 export interface TodayMemory {

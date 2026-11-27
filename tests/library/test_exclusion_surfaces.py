@@ -60,7 +60,7 @@ from src.services.library import (
 )
 from src.services.library.calendar import albums as calendar_albums
 from src.services.library.meanings import browse, document
-from src.services.library.memories import featured
+from src.services.library.memories import featured, surfacing
 from src.services.library.metadata import keywords, report, tracks
 from src.services.library.people import edits as people_edits, faces, listing
 from src.services.projects.records import record_from_row
@@ -84,6 +84,7 @@ from _exclusion_worlds import (
 from _library_gf_seed import builder_for, library_project
 from _memories_world import bound, meanings_off
 from _route_walk import LIBRARY, list_routes
+from _today_world import pick_profile, seed_memory
 
 
 # Each {L} photo list route (from the route-table walk) and the test below that proves a hide rule
@@ -955,6 +956,7 @@ async def test_a_hide_rule_leaves_the_day_and_the_album_candidates(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     meanings_off(monkeypatch)
+    pick_profile(monkeypatch)
     keys, ids = world['keys'], world['ids']
     ana = {ids[k] for k in keys[:2]}
     real = library_settings.moment_of
@@ -964,8 +966,12 @@ async def test_a_hide_rule_leaves_the_day_and_the_album_candidates(
         return real(values, now or june_fourth)
 
     monkeypatch.setattr(library_settings, 'moment_of', moment)
+    _key, ana_memory = seed_memory(
+        world, 'trip', dt.date(2019, 6, 1), dt.date(2019, 6, 2), keys[:2]
+    )  # a memory of nothing but Ana's two photos, picked for the day
     async with bound(world):
         await featured.build_day(world['project'], dt.date(2020, 6, 4))
+        assert await surfacing.pick_day(world['project'], dt.date(2020, 6, 4)) == 1
     _sql(
         world['pg'],
         'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = %s',
@@ -981,7 +987,7 @@ async def test_a_hide_rule_leaves_the_day_and_the_album_candidates(
         ),
     )
 
-    async def read() -> tuple[set[str], set[str], dict[str, str | None]]:
+    async def read() -> tuple[set[str], set[str], dict[str, str | None], set[str]]:
         async with bound(world), async_session_factory()() as session:
             day = await today_service.get_today(session, world['project'])
             page = await calendar_albums.candidates(
@@ -991,14 +997,17 @@ async def test_a_hide_rule_leaves_the_day_and_the_album_candidates(
             {p.image_id for p in day.featured},
             {p.image_id for p in page.photos},
             {p.image_id: p.mark for p in page.photos},
+            {m.memory.memory_id for m in day.memories},
         )
 
-    strip, offered, marks = await read()
+    strip, offered, marks, picked = await read()
     assert ana <= offered
     assert strip
+    assert str(uuid.UUID(ana_memory)) in picked
     await create_person_rule(world, 'hide')
-    strip_after, offered_after, marks_after = await read()
+    strip_after, offered_after, marks_after, picked_after = await read()
     assert not ana & (strip_after | offered_after)
+    assert str(uuid.UUID(ana_memory)) not in picked_after
     assert strip_after <= strip
     assert offered_after == offered - ana
     assert marks_after[ids[keys[3]]] == marks[ids[keys[3]]] is not None

@@ -61,8 +61,10 @@ def seed_memory(
     stage: str = 'ready',
     built_at: str = '2020-01-01T03:00:00+00:00',
     subject: str | None = None,
+    added: list[int] | None = None,
 ) -> tuple[int, str]:
-    """One stored memory with these member ``photos`` (photo keys); its entity key and wire id (hex)."""
+    """One stored memory with these member ``photos`` (photo keys) and these ``added`` ones (members the
+    person added, source ``human``); its entity key and wire id (hex)."""
     pg, project = world['pg'], world['project']
     analyser = _analyser(pg, 'face_grouping')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -103,6 +105,12 @@ def seed_memory(
             conn.execute(
                 'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
                 "VALUES (%s, %s, 'photo', %s, 'machine')",
+                (key, project, photo),
+            )
+        for photo in added or []:
+            conn.execute(
+                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+                "VALUES (%s, %s, 'photo', %s, 'human')",
                 (key, project, photo),
             )
     return int(key), entity_id.hex

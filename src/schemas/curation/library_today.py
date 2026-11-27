@@ -91,14 +91,12 @@ class TodayBirthday(LibraryResponse):
         name='Ana',
         turns=7,
         label='Ana turns 7',
-        cover_url=f'{_LIB}/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail',
     )
 
     person_id: str
     name: str
     turns: int | None = Field(ge=0, description='The age reached today; null without a birth year.')
     label: str = Field(description='The served sentence.')
-    cover_url: str | None
 
 
 class CalendarAlbumCard(LibraryResponse):

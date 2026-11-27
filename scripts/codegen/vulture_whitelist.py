@@ -215,11 +215,3 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
-_.MemoryPhotosAddRequest  # src/schemas/curation/library_today.py: the body of POST {L}/memories/{id}/photos: first caller lane L-M3 (chapter 8); entry removed by that lane
-_.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {L}/memories/{id}/candidates: first caller lane L-M3 (chapter 8); entry removed by that lane
-_.unseen_candidates  # src/db/repos/photo_exposure.py: the rediscover pool read, statement X2: first caller lane L-M3 (chapter 8); entry removed by that lane
-_.todays_birthdays  # src/services/library/people/birthdays.py: the named, visible people whose birthday is a day, with the age they reach: first caller lane L-M2 (chapter 8); entry removed by that lane
-_.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
-_.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
-_.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
-_.may_clean  # src/domain/memory_catalogue.py: the pure form of the clean-up's deciding statement (card L-M1b, chapter 8); tests/domain/test_memory_catalogue_rules.py pins each reason to keep and tests/db/test_memory_cleanup.py compares the statement with it case by case
