@@ -229,6 +229,7 @@ export interface CandidateEvidence {
   kind: string;
   score: number;
   face_id: string | null;
+  face_url: string | null;
 }
 
 export interface CaptureLocationWire {
@@ -468,6 +469,7 @@ export interface EventsRebuildRequest {
 export interface EvidenceWord {
   value: string;
   label: string;
+  help: string;
 }
 
 export interface ExcludedBy {

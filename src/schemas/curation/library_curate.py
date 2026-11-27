@@ -323,10 +323,13 @@ class KindWord(LibraryResponse):
 
 
 class EvidenceWord(LibraryResponse):
-    model_config = example(value='face', label='A face matches')
+    model_config = example(
+        value='face', label='A face matches', help='The percentage is how alike the faces are.'
+    )
 
     value: Evidence
     label: str
+    help: str = Field(description='What the evidence and its percentage mean, in plain words.')
 
 
 class SweepStateWord(LibraryResponse):
@@ -444,19 +447,25 @@ class ExclusionCoverage(LibraryResponse):
 
 
 class CandidateEvidence(LibraryResponse):
-    model_config = example(kind='face', score=0.47, face_id=FACE_ID)
+    model_config = example(
+        kind='face',
+        score=0.47,
+        face_id=FACE_ID,
+        face_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
+    )
 
     kind: Evidence
     score: float
     face_id: str | None = Field(description='The face, for evidence of kind `face`.')
+    face_url: str | None = Field(
+        description='The face cropped from the photo, for evidence that names a face.'
+    )
 
 
 class ExclusionCandidatePhoto(PhotoTile):
     """A photo tile with why the rule might cover it."""
 
-    model_config = example(
-        **sample(PhotoTile), evidence=[{'kind': 'face', 'score': 0.47, 'face_id': FACE_ID}]
-    )
+    model_config = example(**sample(PhotoTile), evidence=[sample(CandidateEvidence)])
 
     evidence: list[CandidateEvidence]
 

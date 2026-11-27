@@ -86,9 +86,17 @@ OPTIONS = {
         {'value': 'album', 'label': 'Album', 'help': 'Photos in one album.'},
     ],
     'evidence': [
-        {'value': 'face', 'label': 'A face matches'},
-        {'value': 'context', 'label': 'A face nearly matches, close in time to a confirmed one'},
-        {'value': 'body', 'label': 'The body matches a confirmed one nearby'},
+        {'value': 'face', 'label': 'A face matches', 'help': 'How alike the faces are.'},
+        {
+            'value': 'context',
+            'label': 'A face nearly matches, close in time to a confirmed one',
+            'help': 'Taken within minutes of a photo you confirmed.',
+        },
+        {
+            'value': 'body',
+            'label': 'The body matches a confirmed one nearby',
+            'help': 'No face is seen.',
+        },
     ],
     'sweep_states': [
         {'value': 'done', 'label': 'Finished'},
@@ -165,6 +173,9 @@ def candidate(i: int, kinds: tuple[str, ...] = ('face',)) -> dict[str, Any]:
                 'kind': kind,
                 'score': round(0.62 - 0.05 * i - 0.03 * n, 2),
                 'face_id': f'face-0-{i}' if kind == 'face' else None,
+                'face_url': f'{LIBRARY_PREFIX}/library/faces/face-0-{i}/thumbnail'
+                if kind == 'face'
+                else None,
             }
             for n, kind in enumerate(kinds)
         ],

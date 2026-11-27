@@ -325,3 +325,8 @@ def test_the_library_document_holds_every_model_of_this_phase() -> None:
 
 def test_the_curate_module_is_listed_for_the_export() -> None:
     assert 'src.schemas.curation.library_curate' in export.LIBRARY_MODEL_MODULES
+
+
+def test_the_evidence_serves_its_plain_meaning_and_the_face_picture() -> None:
+    assert 'help' in wire.EvidenceWord.model_fields
+    assert 'face_url' in wire.CandidateEvidence.model_fields

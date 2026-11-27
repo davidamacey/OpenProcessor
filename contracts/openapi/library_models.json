@@ -1679,6 +1679,7 @@
         "examples": [
           {
             "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "kind": "face",
             "score": 0.47
           }
@@ -1695,6 +1696,18 @@
             ],
             "description": "The face, for evidence of kind `face`.",
             "title": "Face Id"
+          },
+          "face_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The face cropped from the photo, for evidence that names a face.",
+            "title": "Face Url"
           },
           "kind": {
             "enum": [
@@ -1713,7 +1726,8 @@
         "required": [
           "kind",
           "score",
-          "face_id"
+          "face_id",
+          "face_url"
         ],
         "title": "CandidateEvidence",
         "type": "object"
@@ -4024,11 +4038,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "help": "The percentage is how alike the faces are.",
             "label": "A face matches",
             "value": "face"
           }
         ],
         "properties": {
+          "help": {
+            "description": "What the evidence and its percentage mean, in plain words.",
+            "title": "Help",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -4045,7 +4065,8 @@
         },
         "required": [
           "value",
-          "label"
+          "label",
+          "help"
         ],
         "title": "EvidenceWord",
         "type": "object"
@@ -4102,6 +4123,7 @@
             "evidence": [
               {
                 "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "kind": "face",
                 "score": 0.47
               }
@@ -4241,6 +4263,7 @@
                 "evidence": [
                   {
                     "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                    "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                     "kind": "face",
                     "score": 0.47
                   }
@@ -4560,6 +4583,7 @@
           {
             "evidence": [
               {
+                "help": "The percentage is how alike the faces are.",
                 "label": "A face matches",
                 "value": "face"
               }
@@ -5125,6 +5149,7 @@
             "options": {
               "evidence": [
                 {
+                  "help": "The percentage is how alike the faces are.",
                   "label": "A face matches",
                   "value": "face"
                 }

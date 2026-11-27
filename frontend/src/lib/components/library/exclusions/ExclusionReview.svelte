@@ -15,6 +15,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { ExclusionCandidatePhoto, ExclusionRule } from '$contracts/ts/libraryWire';
+  import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { getExclusion, getExclusionCandidates } from '$lib/api_libraryExclusions';
   import { CandidateQueue } from '$lib/components/library/exclusions/candidateQueue.svelte';
@@ -156,9 +157,21 @@
         </h2>
         <ul class="mb-4 flex flex-col gap-1" data-testid="review-evidence">
           {#each current.evidence as ev, i (i)}
-            <li class="flex items-baseline justify-between gap-4 text-body">
-              <span class="text-fg-1">{exclusionWords.evidence(ev.kind)}</span>
-              <span class="text-fg-2 tabular-nums">{percent.format(ev.score)}</span>
+            <li class="flex items-start gap-3 text-body">
+              {#if ev.face_url}
+                <FaceImage
+                  url={ev.face_url}
+                  size={160}
+                  class="size-16 shrink-0 rounded-control"
+                />
+              {/if}
+              <div class="min-w-0 grow">
+                <p class="flex items-baseline justify-between gap-4">
+                  <span class="text-fg-1">{exclusionWords.evidence(ev.kind)}</span>
+                  <span class="text-fg-2 tabular-nums">{percent.format(ev.score)}</span>
+                </p>
+                <p class="text-meta text-fg-2">{exclusionWords.evidenceHelp(ev.kind)}</p>
+              </div>
             </li>
           {/each}
         </ul>
