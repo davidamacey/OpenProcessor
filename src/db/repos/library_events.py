@@ -59,12 +59,12 @@ _DELETE_EDGES = text(
 WHERE e.entity_key = u.en AND e.subject_kind = 'photo' AND e.subject_key = u.ph
   AND e.analyser_id = :analyser"""
 )
-# The events and trips a person has claims on: a note (the primary key of ``entity_state``) or an accepted
-# calendar match (``ix_calendar_matches_event_entity_key``).
+# The events and trips a person has claims on: a note (the primary key of ``entity_state``) or a calendar match
+# a person accepted (``ix_calendar_matches_event_entity_key``); a match the machine accepted pins nothing.
 _PINNED = text(
     """SELECT entity_key FROM entity_state WHERE entity_key = ANY(:keys) AND note IS NOT NULL
 UNION
-SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(:keys) AND state = 'accepted'"""
+SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(:keys) AND state = 'accepted' AND decided_by IS DISTINCT FROM 'auto'"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 _DELETE_ENTITIES = text(
     'DELETE FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'

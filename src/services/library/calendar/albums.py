@@ -171,7 +171,7 @@ async def suggest_calendar_albums(
 async def _pin(
     session: AsyncSession, project: uuid.UUID, albums: Sequence[tuple[int, uuid.UUID]]
 ) -> int:
-    """An ``added`` override of each of ``albums`` for every photo its own test keeps now."""
+    """A ``pinned`` override of each of ``albums`` for every photo its own test keeps now."""
     if not albums:
         return 0
     scope = await query.library_scope(
@@ -186,9 +186,10 @@ async def _pin(
 
 
 async def pin_matches(session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]) -> int:
-    """For each saved ``add_only`` album of these entries (``calendar_event_key``), record an ``added``
-    override for every photo its test matches now, so a photo once in never leaves. A photo the person took
-    out stays out. Returns the overrides written."""
+    """For each saved ``add_only`` album of these entries (``calendar_event_key``), record a ``pinned``
+    override for every photo its test matches now, so a photo once in never leaves unless it turns out to be a
+    utility photo (a pin is the machine's, not the person's add). A photo the person took out stays out.
+    Returns the overrides written."""
     return await _pin(
         session, project, await repo.add_only_albums(session, project, list(entry_keys))
     )
@@ -229,7 +230,8 @@ async def make_album(
     session: AsyncSession, project: uuid.UUID, body: CalendarAlbumCreate
 ) -> SmartAlbum:
     """The saved album of an entry, made at once; a second call for the same entry answers the album that
-    exists (a suggested or dismissed one becomes saved, in ``body.mode``).
+    exists (a suggested or dismissed one becomes saved, in ``body.mode``). Runs under the advisory lock
+    ``LIBRARY_CALENDAR_ALBUMS``, so a sync that deletes the entry never misses the album.
 
     Raises:
         RequestRejectedError: ``404 not_found`` for an entry the library does not hold, ``422`` for an entry
@@ -240,6 +242,7 @@ async def make_album(
     except ValueError:
         raise _no_entry(body.calendar_event_id) from None
     async with project_tx(session, project):
+        await repo.lock(session, project)
         entry = await repo.entry_by_id(session, project, entry_id)
         if entry is None:
             raise _no_entry(body.calendar_event_id)
@@ -390,7 +393,7 @@ async def set_mode(
     session: AsyncSession, project: uuid.UUID, album_id: str, body: SmartAlbumModePatch
 ) -> SmartAlbum:
     """Set a calendar album's mode. Switching a saved album to ``add_only`` pins the photos it holds now;
-    switching back to ``sync`` keeps the pins (they are the person's adds).
+    switching back to ``sync`` keeps the pins.
 
     Raises:
         RequestRejectedError: ``404 not_found``; ``409 invalid_transition`` for an album that is not a

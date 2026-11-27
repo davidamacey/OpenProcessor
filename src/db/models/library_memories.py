@@ -19,7 +19,7 @@ from src.domain.claim_payloads import BIRTH_YEAR_MAX, BIRTH_YEAR_MIN
 
 
 SURFACE_REASONS = ('new', 'anniversary', 'occasion', 'rediscover', 'tradition', 'year_in_review')
-OVERRIDE_DECISIONS = ('added', 'removed')
+OVERRIDE_DECISIONS = ('added', 'removed', 'pinned')
 
 
 class PersonDetail(Base):

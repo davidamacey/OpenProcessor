@@ -9,17 +9,21 @@ albums of 10,000 overrides each, and 2,000 saved and 50 suggested albums beside 
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import _library_query_seed as seed
 import psycopg
 import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
+from sqlalchemy import ARRAY, Text, and_, func, literal
+from sqlalchemy.dialects import postgresql
 
+from src.db.models.library_advanced import CalendarEvent
 from src.db.queries.library_filter.collections import (
     SMART_ALBUM_COUNT_SQL,
     suggested_albums_page_sql,
@@ -30,6 +34,9 @@ from src.domain.calendar_albums import during_rule
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.db
 
@@ -78,6 +85,9 @@ def planner(pg):
         _albums(conn, project, 2_000)
         _albums(conn, make_project(conn, f'nb-{uuid.uuid4().hex[:6]}'), 200_000)
         analyse(conn, 'smart_albums', 'smart_album_overrides')
+        conn.execute(
+            'VACUUM smart_albums'
+        )  # sets the visibility map, so a count can be an index-only scan
         yield conn, project, keys[0]
 
 
@@ -91,15 +101,29 @@ def _albums(conn: Any, project: Any, saved: int) -> None:
     )
 
 
-def _album_statement(project: Any, album_key: int) -> tuple[str, dict[str, Any]]:
-    scope = LibraryScope(
+def _album_scope(project: Any, album_key: int) -> LibraryScope:
+    return LibraryScope(
         project_id=project,
         location_policy='store',
         smart_album_rules={ID: during_rule(ENTRY)},
         calendar_albums={ID: CalendarAlbumScope(album_key, {ENTRY: (LO, HI)}, meanings_on=False)},
     )
-    built = query.build(scope, query.ListSpec(LibraryFilterSpec(smart_album=ID)))
+
+
+def _album_statement(project: Any, album_key: int) -> tuple[str, dict[str, Any]]:
+    built = query.build(
+        _album_scope(project, album_key), query.ListSpec(LibraryFilterSpec(smart_album=ID))
+    )
     return built.statement('v', None, 201)
+
+
+def _album_where(project: Any, album_key: int) -> tuple[list[str], dict[str, Any]]:
+    built = query.build(
+        _album_scope(project, album_key),
+        query.ListSpec(LibraryFilterSpec(smart_album=ID)),
+        prefix='pin',
+    )
+    return list(built.where), dict(built.params)
 
 
 def test_the_albums_list_walks_the_capture_time_index_and_probes_overrides_by_key(planner) -> None:
@@ -155,3 +179,208 @@ def test_the_suggestions_and_their_cap_read_the_state_index(planner) -> None:
         plan = explain(conn, sql, params)
         assert 'ix_smart_albums_state' in plan, plan
         assert 'Seq Scan on smart_albums' not in plan, plan
+
+
+# --- the statements of the albums of entries that read or write by key (pending the wave run) -------------------
+# Each is the statement the function of ``src/db/repos/calendar_albums.py`` (or ``library_calendar.py``) sends,
+# taken from the function itself with a session that records it, never a copy. The calendar is 30,000 entries of
+# 200 calendars, 10,000 of them with an album, beside a neighbour of the same size and 500 albums of 200 overrides.
+
+ENTRIES = 30_000
+LINKED = 10_000
+OVERRIDDEN_ALBUMS = 500
+OVERRIDES_EACH = 200
+
+
+class _Empty:
+    def __iter__(self):
+        return iter(())
+
+    def all(self) -> list[Any]:
+        return []
+
+    def first(self) -> None:
+        return None
+
+    def scalars(self):
+        return iter(())
+
+
+class _Recorder:
+    """A session that keeps the statement it was asked to run and answers nothing."""
+
+    def __init__(self) -> None:
+        self.statement: Any = None
+        self.params: dict[str, Any] = {}
+
+    @property
+    def session(self) -> AsyncSession:
+        return cast('AsyncSession', self)
+
+    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _Empty:
+        self.statement, self.params = statement, params or {}
+        return _Empty()
+
+
+def _seed_calendar(conn: Any, project: uuid.UUID) -> None:
+    p = {'p': project, 'n': ENTRIES, 'linked': LINKED}
+    for sql in (
+        (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
+        ),
+        (
+            'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone, enabled) '
+            'SELECT %(p)s, (SELECT min(account_key) FROM calendar_accounts WHERE project_id = %(p)s) '
+            "+ mod(g, 20), 'c-' || g, 't', 'UTC', true FROM generate_series(1, 200) g"
+        ),
+        (
+            'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_at, time_zone, '
+            'event_type, status, visibility, updated_at) SELECT %(p)s, '
+            '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 200), '
+            "'e-' || g, 's', TIMESTAMPTZ '2019-01-01' + g * interval '1 hour', 'UTC', 'default', "
+            "'confirmed', 'default', now() FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, state, '
+            "mode, calendar_event_key) SELECT %(p)s, 'c' || k, 'calendar_album', "
+            '\'{"match": "all", "rules": []}\'::jsonb, 1, false, 1, '
+            "CASE mod(k, 3) WHEN 0 THEN 'suggested' WHEN 1 THEN 'saved' ELSE 'dismissed' END, "
+            "CASE WHEN mod(k, 2) = 0 THEN 'add_only' ELSE 'sync' END, k FROM "
+            '(SELECT calendar_event_key AS k FROM calendar_events WHERE project_id = %(p)s '
+            'ORDER BY 1 LIMIT %(linked)s) e'
+        ),
+    ):
+        conn.execute(sql, p)
+
+
+@pytest.fixture(scope='module')
+def calendars(planner):
+    """``(connection, project, the entry keys asked for, the calendar they belong to)``."""
+    conn, project, _ = planner
+    neighbour = make_project(conn, f'nbc-{uuid.uuid4().hex[:6]}')
+    _seed_calendar(conn, project)
+    _seed_calendar(conn, neighbour)
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
+        "SELECT a.smart_album_key, g, a.project_id, CASE WHEN g %% 5 = 0 THEN 'removed' ELSE 'pinned' END "
+        'FROM (SELECT smart_album_key, project_id FROM smart_albums WHERE project_id = %s '
+        'AND kind = %s ORDER BY smart_album_key LIMIT %s) a CROSS JOIN generate_series(1, %s) g',
+        (neighbour, 'calendar_album', OVERRIDDEN_ALBUMS, OVERRIDES_EACH),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'calendar_events', 'calendar_sources', 'smart_albums', 'smart_album_overrides')
+    ((low,),) = conn.execute(
+        'SELECT min(calendar_event_key) FROM calendar_events WHERE project_id = %s', (project,)
+    ).fetchall()
+    ((source,),) = conn.execute(
+        'SELECT source_key FROM calendar_events WHERE calendar_event_key = %s', (low + 40,)
+    ).fetchall()
+    albums = [
+        r[0]
+        for r in conn.execute(
+            'SELECT smart_album_key FROM smart_albums WHERE project_id = %s AND kind = %s '
+            'ORDER BY smart_album_key LIMIT 3',
+            (neighbour, 'calendar_album'),
+        )
+    ]
+    return conn, project, [low + 40, low + 41, low + 42], source, albums
+
+
+def _plan_of(conn: Any, recorded: _Recorder) -> str:
+    statement = recorded.statement
+    if hasattr(statement, 'compile') and not hasattr(statement, 'text'):
+        sql = str(
+            statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
+        )
+        return explain(conn, sql.replace('%', '%%'), {})
+    return explain(conn, str(statement), recorded.params)
+
+
+def _by_entry_key(plan: str) -> bool:
+    """An album is probed by its entry's key: the unique index (project, entry) or the foreign-key index (entry)."""
+    return 'uq_smart_albums_calendar_event' in plan or 'ix_smart_albums_calendar_event_key' in plan
+
+
+def _no_scan(plan: str, *tables: str) -> None:
+    for table in tables:
+        assert f'Seq Scan on {table}' not in plan, plan
+
+
+def test_the_suggestion_candidates_are_read_by_key_and_probe_the_album_by_its_unique_index(
+    calendars,
+) -> None:
+    conn, project, keys, *_ = calendars
+    recorded = _Recorder()
+    asyncio.run(repo.candidates(recorded.session, project, keys))
+    plan = _plan_of(conn, recorded)
+    assert 'calendar_events_pkey' in plan or 'pk_calendar_events' in plan, plan
+    assert _by_entry_key(plan), plan
+    _no_scan(plan, 'calendar_events', 'smart_albums')
+
+
+def test_the_freeze_read_walks_the_entries_of_a_calendar_and_their_albums_by_the_unique_index(
+    calendars,
+) -> None:
+    conn, project, _, source, _ = calendars
+    recorded = _Recorder()
+    where = and_(
+        CalendarEvent.source_key == source,
+        CalendarEvent.external_id == func.any(literal(['e-40', 'e-41'], type_=ARRAY(Text()))),
+    )
+    asyncio.run(repo.albums_of_entries(recorded.session, project, where))
+    plan = _plan_of(conn, recorded)
+    assert 'uq_calendar_events_source_external' in plan, plan
+    assert _by_entry_key(plan), plan
+    _no_scan(plan, 'calendar_events', 'smart_albums')
+
+
+def test_the_add_only_albums_of_entries_use_the_albums_unique_index(calendars) -> None:
+    conn, project, keys, *_ = calendars
+    recorded = _Recorder()
+    asyncio.run(repo.add_only_albums(recorded.session, project, keys))
+    plan = _plan_of(conn, recorded)
+    assert _by_entry_key(plan), plan
+    _no_scan(plan, 'smart_albums')
+
+
+def test_the_override_counts_of_a_page_of_albums_read_the_primary_key(calendars) -> None:
+    conn, _, _, _, albums = calendars
+    recorded = _Recorder()
+    asyncio.run(repo.override_counts(recorded.session, albums))
+    plan = _plan_of(conn, recorded)
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+    _no_scan(plan, 'smart_album_overrides')
+
+
+def test_the_override_upsert_arbitrates_on_the_primary_key(calendars) -> None:
+    conn, project, _, _, albums = calendars
+    recorded = _Recorder()
+    asyncio.run(repo.set_overrides(recorded.session, project, albums[0], [1, 2, 3], 'added'))
+    plan = _plan_of(conn, recorded)
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+
+
+def test_the_pin_statement_never_scans_photo_state_and_arbitrates_on_the_primary_key(
+    planner,
+) -> None:
+    conn, project, album = planner
+    where, params = _album_where(project, album)
+    recorded = _Recorder()
+    asyncio.run(repo.pin_photos(recorded.session, project, album, where, params))
+    plan = _plan_of(conn, recorded)
+    assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
+    _no_scan(plan, 'photo_state')
+
+
+def test_dropping_the_albums_of_hidden_entries_walks_the_entries_of_a_calendar_by_key(
+    calendars,
+) -> None:
+    conn, project, _, source, _ = calendars
+    recorded = _Recorder()
+    asyncio.run(repo.drop_hidden_albums(recorded.session, project, source, ['e-40', 'e-41']))
+    plan = _plan_of(conn, recorded)
+    assert 'uq_calendar_events_source_external' in plan, plan
+    assert _by_entry_key(plan), plan
+    _no_scan(plan, 'calendar_events', 'smart_albums')

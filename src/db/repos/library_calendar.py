@@ -42,6 +42,7 @@ from src.db.models.photos import PhotoCapture
 from src.db.repos import calendar_albums
 from src.db.repos.upserts import upsert_distinct
 from src.domain.calendar_albums import album_window, frozen_rule
+from src.domain.calendar_words import PRIVATE_VISIBILITIES
 
 
 if TYPE_CHECKING:
@@ -497,14 +498,27 @@ async def set_enabled(
 async def upsert_events(
     session: AsyncSession, project: uuid.UUID, source_key: int, rows: Sequence[dict[str, Any]]
 ) -> int:
-    """The entries of a page by ``uq_calendar_events_source_external``; an unchanged entry is not written."""
-    return await upsert_distinct(
+    """The entries of a page by ``uq_calendar_events_source_external``; an unchanged entry is not written. The
+    suggested albums of an entry the page turned private or cancelled are deleted
+    (:func:`calendar_albums.drop_hidden_albums`)."""
+    written = await upsert_distinct(
         session,
         CalendarEvent,
         [{**r, 'project_id': project, 'source_key': source_key} for r in rows],
         key=('source_key', 'external_id'),
         no_compare=('updated_at',),
     )
+    await calendar_albums.drop_hidden_albums(
+        session,
+        project,
+        source_key,
+        [
+            r['external_id']
+            for r in rows
+            if r.get('status') == 'cancelled' or r.get('visibility') in PRIVATE_VISIBILITIES
+        ],
+    )
+    return written
 
 
 def _text_array(values: Sequence[str]) -> Any:
@@ -518,16 +532,18 @@ async def freeze_albums_of(
     calendar album of them keeps its photos as the rule ``taken_at between`` its last window and stays a
     calendar album (so it is still a created output, with its overrides; ``calendar_event_key`` goes null by
     the foreign key), and the suggested and dismissed ones are deleted. Every statement below that deletes
-    entries calls this first, in the same transaction, so a caller cannot forget it."""
+    entries calls this first, in the same transaction, so a caller cannot forget it. It holds the
+    ``LIBRARY_CALENDAR_ALBUMS`` lock, so an album made meanwhile is either read here or made after the delete."""
+    await calendar_albums.lock(session, project)
     found = await calendar_albums.albums_of_entries(session, project, where)
-    frozen: dict[int, str] = {}
-    for key, state, entry in found:
-        window = album_window(entry)
-        if state == 'saved' and window is not None:
-            frozen[key] = json.dumps(frozen_rule(*window))
+    frozen: dict[int, tuple[str, bool]] = {}
+    for album in found:
+        window = album_window(album.entry)
+        if album.state == 'saved' and window is not None:
+            frozen[album.smart_album_key] = (json.dumps(frozen_rule(*window)), album.private)
     await calendar_albums.freeze_rules(session, project, frozen)
     await calendar_albums.delete_albums(
-        session, project, [key for key, state, _ in found if state != 'saved']
+        session, project, [a.smart_album_key for a in found if a.state != 'saved']
     )
 
 

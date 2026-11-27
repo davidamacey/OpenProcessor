@@ -125,7 +125,7 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
 
 
 def album_override(album_key: int, decision: str, b: Binder) -> str:
-    """The photo carries ``decision`` (``added`` or ``removed``) in the overrides of the calendar album
+    """The photo carries ``decision`` (``added``, ``removed`` or ``pinned``) in the overrides of the calendar album
     ``album_key``: a probe of the primary key of ``smart_album_overrides`` (K3)."""
     return (
         'EXISTS (SELECT 1 FROM smart_album_overrides o '  # nosec B608  constant fragments; values are bound

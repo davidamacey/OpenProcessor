@@ -329,37 +329,49 @@ def _calendar_album_clause(
 ) -> str:
     """The test of an album of a calendar entry, a created output: the rules that keep a person out of
     anything the library makes (``block`` and ``hide``, and the face test that fails closed) apply to
-    every photo; the utility test applies only to the photos the rule matched, so a photo the person
-    added is in even if it is a screenshot; a photo the person took out is out. No quality or stack test:
-    an album keeps every shot."""
-    kept = ' AND '.join([compile_rule(rule, scope, b), *utility_clause(album.meanings_on)])
-    added, removed = (
-        ('FALSE', 'FALSE')
+    every photo; the utility test applies to the photos the rule matched and to the photos matching pinned
+    (a machine decision), so only a photo the person added is in when it is a screenshot; a photo the person
+    took out is out. No quality or stack test: an album keeps every shot."""
+    added, pinned, removed = (
+        ('FALSE', 'FALSE', 'FALSE')
         if album.album_key is None
         else (
             collections.album_override(album.album_key, 'added', b),
+            collections.album_override(album.album_key, 'pinned', b),
             collections.album_override(album.album_key, 'removed', b),
         )
+    )
+    kept = ' AND '.join(
+        [f'({compile_rule(rule, scope, b)} OR {pinned})', *utility_clause(album.meanings_on)]
     )
     created = created_clauses(rules_of(scope), ExclusionSql(scope, b))
     return '(' + ' AND '.join([*created, f'(({kept}) OR {added})', f'NOT {removed}']) + ')'
 
 
 def smart_album_page_sql(
-    branches: Sequence[Sequence[str]], sort: SortSpec, *, cap_param: str
+    branches: Sequence[Sequence[str]],
+    sort: SortSpec,
+    *,
+    cap_param: str,
+    lessened: Sequence[str | None] = (),
 ) -> str:
     """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
     ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album ``i`` (its conjuncts
     ``branches[i]``), the cover being the album's first photo in the taken order (dated first, then
-    undated), each probe a walk of the timeline index."""
+    undated), each probe a walk of the timeline index. ``lessened[i]``, when it is a test, names the photos a
+    show-less rule covers: album ``i``'s cover is the first photo that test does not cover, and the first
+    photo of all only when it covers every one."""
     rows = []
     for i, where in enumerate(branches):
         cond = ' AND '.join(where)
         counted = f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
+        less = lessened[i] if i < len(lessened) else None
+        conds = [f'{cond} AND NOT {less}'] if less else []
         covers = [
             '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
-            f'WHERE {cond} AND {keyset_clause(sort, None, seg).sql} '
+            f'WHERE {picked} AND {keyset_clause(sort, None, seg).sql} '
             f'ORDER BY {index_order(sort)} LIMIT 1)'
+            for picked in [*conds, cond]
             for seg in ('v', 'n')
         ]
         rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')
