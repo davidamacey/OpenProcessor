@@ -37,7 +37,7 @@ class FakeApi:
         space: str = 'mobileclip2_s2_v2',
         same_bytes: dict[str, str] | None = None,
         status: str = 'current',
-        cut: float = 0.98,
+        cut: float = 0.965,
     ) -> None:
         self.groups = groups
         self.space = space
@@ -116,10 +116,10 @@ def test_score_recall_and_mixed() -> None:
 
 @pytest.mark.parametrize(
     ('rate_k', 'n', 'expected'),
-    [(80, 100, True), (50, 100, False), (0, 0, False)],
+    [(95, 100, True), (80, 100, False), (0, 0, False)],
 )
 def test_recall_verdict_uses_bar_minus_wilson_margin(rate_k: int, n: int, expected: bool) -> None:
-    assert ls.recall_passes(rate_k, n, 0.81) is expected
+    assert ls.recall_passes(rate_k, n, 0.90) is expected
 
 
 def test_main_passes_when_all_copies_stack(tmp_path: Path) -> None:
@@ -182,11 +182,11 @@ def test_main_with_shared_content_ids(tmp_path: Path) -> None:
 
 def test_mixed_bar_not_forced_too_few_by_empty_q60() -> None:
     report = {'per_transform': {}, 'mixed_groups': {'k': 0, 'n': 447}}
-    q60, mixed = ls.judged(report, 0.81, 'mobileclip2_s2_v2')
+    q60, mixed = ls.judged(report, 'mobileclip2_s2_v2', 0.965)
     assert q60['verdict'] == 'too_few'
     assert mixed['verdict'] == 'pass'
     only_q60 = {'per_transform': {'T-q60': {'k': 300, 'n': 300}}, 'mixed_groups': {'k': 0, 'n': 0}}
-    q60, mixed = ls.judged(only_q60, 0.81, 'mobileclip2_s2_v2')
+    q60, mixed = ls.judged(only_q60, 'mobileclip2_s2_v2', 0.965)
     assert (q60['verdict'], mixed['verdict']) == ('pass', 'too_few')
 
 
@@ -201,7 +201,9 @@ def _run_main(tmp_path: Path, api: FakeApi, out: Path) -> int:
 def test_bar_follows_run_space(tmp_path: Path) -> None:
     none_stacked = [[f'{f:05d}__{t}.jpg'] for f in (0, 1) for t in ('orig', 'T-q60', 'T-half')]
     out = tmp_path / 'pe.json'
-    assert _run_main(tmp_path, FakeApi(none_stacked, space='pe_core_l14_336_v1'), out) == 0
+    assert (
+        _run_main(tmp_path, FakeApi(none_stacked, space='pe_core_l14_336_v1', cut=0.98), out) == 0
+    )
     pe = json.loads(out.read_text())
     assert pe['verdict'] == 'info'
     assert pe['run']['space'] == 'pe_core_l14_336_v1'
@@ -212,11 +214,8 @@ def test_bar_follows_run_space(tmp_path: Path) -> None:
     mc_dir = tmp_path / 'mc'
     mc_dir.mkdir()
     out = mc_dir / 'mc.json'
-    assert _run_main(mc_dir, FakeApi(none_stacked, space='mobileclip2_s2_v2'), out) == 1
-    assert (
-        json.loads(out.read_text())['bars'][0]['bar']
-        == 'T-q60_recall_at_least_0.81_minus_wilson_margin'
-    )
+    assert _run_main(mc_dir, FakeApi(none_stacked, space='mobileclip2_s2_v2', cut=0.98), out) == 0
+    assert json.loads(out.read_text())['bars'][0]['verdict'] == 'info'
 
 
 def test_main_refuses_a_run_that_is_not_current_or_of_an_unknown_space(tmp_path: Path) -> None:
@@ -227,10 +226,10 @@ def test_main_refuses_a_run_that_is_not_current_or_of_an_unknown_space(tmp_path:
     assert _run_main(other, FakeApi(groups, space='siglip_v1'), other / 'a.json') == 3
 
 
-def test_pe_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
+def _bar_at_confirmed_cut(tmp_path: Path, space: str, cut: float) -> None:
     stacked = [[f'{f:05d}__{t}.jpg' for t in ('orig', 'T-q60', 'T-half')] for f in (0, 1)]
     out = tmp_path / 'pass.json'
-    assert _run_main(tmp_path, FakeApi(stacked, space='pe_core_l14_336_v1', cut=0.92), out) == 0
+    assert _run_main(tmp_path, FakeApi(stacked, space=space, cut=cut), out) == 0
     report = json.loads(out.read_text())
     assert report['verdict'] == 'pass'
     assert report['bars'][0]['bar'] == 'T-q60_recall_at_least_0.9_minus_wilson_margin'
@@ -238,5 +237,13 @@ def test_pe_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
     alone = [[f'{f:05d}__{t}.jpg'] for f in (0, 1) for t in ('orig', 'T-q60', 'T-half')]
     other = tmp_path / 'other'
     other.mkdir()
-    api = FakeApi(alone, space='pe_core_l14_336_v1', cut=0.92)
+    api = FakeApi(alone, space=space, cut=cut)
     assert _run_main(other, api, other / 'fail.json') == 1
+
+
+def test_pe_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
+    _bar_at_confirmed_cut(tmp_path, 'pe_core_l14_336_v1', 0.92)
+
+
+def test_mobileclip_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
+    _bar_at_confirmed_cut(tmp_path, 'mobileclip2_s2_v2', 0.965)
