@@ -224,6 +224,10 @@ def planner(pg):
                 'events': events,
                 'los': [start + dt.timedelta(days=i) for i in range(ASK)],
                 'his': [start + dt.timedelta(days=i, hours=8) for i in range(ASK)],
+                **repo.entry_bounds(
+                    [(start + dt.timedelta(days=i), start + dt.timedelta(days=i, hours=8))
+                     for i in range(ASK)]
+                ),
                 'skipped': ['focusTime', 'outOfOffice', 'workingLocation'],
                 'span': repo.MAX_EVENT_DAYS,
                 'slack': repo.SLACK_HOURS,

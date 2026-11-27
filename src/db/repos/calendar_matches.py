@@ -13,12 +13,14 @@ or one a rule keeps out of view counts for nothing.
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    Date,
     DateTime,
     Text,
     bindparam,
@@ -36,7 +38,6 @@ from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import Mapping, Sequence
 
@@ -158,19 +159,45 @@ async def candidate_events(
     return [Candidate(r.key, r.entity_key, r.place_label) for r in rows]
 
 
+# Each bound is computed in Python (:func:`entry_bounds`) so each test is a column against a value of
+# the ``unnest``: under row-level security a join qual holding ``AT TIME ZONE`` or interval arithmetic is
+# not leakproof, cannot be an index condition below the policy, and read every entry of the project
+# (https://www.postgresql.org/docs/18/ddl-rowsecurity.html).
 _CANDIDATE_ENTRIES = text(
-    'SELECT DISTINCT e.calendar_event_key FROM unnest(:los, :his) AS w(lo, hi) '
+    'SELECT DISTINCT e.calendar_event_key '
+    'FROM unnest(:at_los, :at_his, :day_los, :day_his) AS w(at_lo, at_hi, day_lo, day_hi) '
     'JOIN calendar_events e ON e.project_id = :p AND e.recurrence IS NULL '
     "AND e.status <> 'cancelled' AND e.event_type <> ALL(:skipped) AND ("
-    "(e.start_at >= (w.lo AT TIME ZONE 'UTC') - make_interval(days => :span, hours => :slack) "
-    "AND e.start_at < (w.hi AT TIME ZONE 'UTC') + make_interval(hours => :slack)) "
-    'OR (e.start_date >= (w.lo - make_interval(days => :span))::date AND e.start_date <= w.hi::date)) '
+    '(e.start_at >= w.at_lo AND e.start_at < w.at_hi) '
+    'OR (e.start_date >= w.day_lo AND e.start_date <= w.day_hi)) '
     'JOIN calendar_sources s ON s.source_key = e.source_key AND s.enabled'
 ).bindparams(
-    bindparam('los', type_=_TIMES),
-    bindparam('his', type_=_TIMES),
+    bindparam('at_los', type_=ARRAY(DateTime(timezone=True))),
+    bindparam('at_his', type_=ARRAY(DateTime(timezone=True))),
+    bindparam('day_los', type_=ARRAY(Date())),
+    bindparam('day_his', type_=ARRAY(Date())),
     bindparam('skipped', type_=ARRAY(Text())),
 )
+
+
+def _wall_utc(t: dt.datetime) -> dt.datetime:
+    """``t`` as the ``timestamp`` the statement compared: a naive time as it is, an aware one in UTC."""
+    return t if t.tzinfo is None else t.astimezone(dt.UTC).replace(tzinfo=None)
+
+
+def entry_bounds(spans: Sequence[tuple[dt.datetime, dt.datetime]]) -> dict[str, list[Any]]:
+    """The bounds of each span (wall-clock times): a timed entry starts within :data:`MAX_EVENT_DAYS`
+    before it and a time zone's slack around it, read as UTC; an all-day one on a day from
+    :data:`MAX_EVENT_DAYS` before its start to the day of its end."""
+    reach = dt.timedelta(days=MAX_EVENT_DAYS, hours=SLACK_HOURS)
+    slack = dt.timedelta(hours=SLACK_HOURS)
+    los, his = [_wall_utc(s[0]) for s in spans], [_wall_utc(s[1]) for s in spans]
+    return {
+        'at_los': [(lo - reach).replace(tzinfo=dt.UTC) for lo in los],
+        'at_his': [(hi + slack).replace(tzinfo=dt.UTC) for hi in his],
+        'day_los': [(lo - dt.timedelta(days=MAX_EVENT_DAYS)).date() for lo in los],
+        'day_his': [hi.date() for hi in his],
+    }
 
 
 async def candidate_entries(
@@ -185,14 +212,7 @@ async def candidate_entries(
         return []
     rows = await session.execute(
         _CANDIDATE_ENTRIES,
-        {
-            'los': [s[0] for s in spans],
-            'his': [s[1] for s in spans],
-            'p': project,
-            'skipped': sorted(SKIPPED_TYPES),
-            'span': MAX_EVENT_DAYS,
-            'slack': SLACK_HOURS,
-        },
+        {**entry_bounds(spans), 'p': project, 'skipped': sorted(SKIPPED_TYPES)},
     )
     return [r[0] for r in rows]
 
