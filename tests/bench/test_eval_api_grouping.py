@@ -75,3 +75,28 @@ def test_an_excluded_identity_without_a_person_refuses_with_its_own_exit_code(
     assert stopped.value.code == EXIT_PRECONDITION
     assert EXIT_PRECONDITION not in (0, 1, 2, 3, 4, 5, 6, 7)
     assert '3 excluded identities have no person' in capsys.readouterr().err
+
+
+def test_a_job_route_that_answers_busy_is_retried_until_the_running_job_ends() -> None:
+    answers = iter(
+        [httpx.Response(409, json={'detail': 'job_busy'}), httpx.Response(202, json={'id': 'ev1'})]
+    )
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        posts.append(request.url.path)
+        return next(answers)
+
+    ref = _eval_api.post_when_free(
+        _api(handler), '/library/events/rebuild', {'scope': 'full'}, 60.0
+    )
+    assert ref == {'id': 'ev1'}
+    assert posts == ['/curation/projects/p/library/events/rebuild'] * 2
+
+
+def test_a_route_still_busy_at_the_deadline_raises() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={'detail': 'job_busy'})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _eval_api.post_when_free(_api(handler), '/library/events/rebuild', {'scope': 'full'}, 0.0)
