@@ -43,7 +43,7 @@ describe('PackActivePanel', () => {
   it('shows the served active ref, source and applied runtimes', async () => {
     await render(activeFixture());
     expect(q('active-ref')?.textContent).toBe('widget_tag r1');
-    expect(target.textContent).toContain('(stored)');
+    expect(target.textContent).toContain('(chosen in the app)');
     expect(q('active-applied')?.textContent).toContain('worker-1');
     expect(q('applied-lagging')).toBeNull();
     expect(q('active-stale')).toBeNull();
