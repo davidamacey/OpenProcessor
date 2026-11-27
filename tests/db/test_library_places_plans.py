@@ -20,7 +20,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts
@@ -144,8 +144,12 @@ def planner(pg):
         yield conn, project
 
 
-def explain(conn: Any, statement: Statement) -> str:
+def explain(conn: Any, statement: Statement, project: Any = None) -> str:
+    """The plan as the application role; a statement that calls a definer function (the word search,
+    the viewport: ``schema_0024/definer_reads.py``) runs bound to ``project`` and carries the body's."""
     sql, params = statement
+    if 'public.op_' in sql:
+        return app_plan_with_bodies(conn, _psycopg(sql), params, project=project)
     return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
 
 
@@ -154,7 +158,7 @@ def test_each_read_uses_its_index_and_scans_no_large_table(
     planner, case: str, index: str, make: Any
 ) -> None:
     conn, project = planner
-    plan = explain(conn, make(project))
+    plan = explain(conn, make(project), project)
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, f'{case}: scans {table}\n{plan}'

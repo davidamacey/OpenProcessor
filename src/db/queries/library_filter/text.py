@@ -1,7 +1,9 @@
 """The text family: words in a photo's title, caption, keywords and the text read in the picture.
 
-Asked of the photo's search copy (``photo_search``, primary key ``photo_key``; its GIN index
-``ix_photo_search_doc`` serves ``@@``). The words go through ``websearch_to_tsquery('op_simple', ...)``
+Asked of the photo's search copy (``photo_search``) through ``op_photos_matching``, the definer function
+that reads its GIN index ``ix_photo_search_doc`` for the bound project (``@@`` is not leakproof, so under
+row-level security the index cannot serve it directly: ``schema_0024/definer_reads.py``). The words go
+through ``websearch_to_tsquery('op_simple', ...)``
 (https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-PARSING-QUERIES): every word
 must match, a quoted phrase must match exactly in sequence, ``or`` and ``-`` work as typed, and no
 syntax a person types can make the statement fail. The configuration is ``op_simple`` (no stemming, accents ignored:
@@ -29,8 +31,8 @@ CONFIG = SEARCH_CONFIG
 def matches(words: str, b: Binder) -> str:
     """The photos whose search copy matches ``words`` (TRUE or FALSE, never NULL)."""
     return (
-        'EXISTS (SELECT 1 FROM photo_search ps WHERE ps.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
-        f"AND ps.project_id = s.project_id AND ps.doc @@ websearch_to_tsquery('{CONFIG}', {b.bind(words)}))"
+        's.photo_key IN (SELECT public.op_photos_matching('  # nosec B608  constant fragments; values are bound
+        f"websearch_to_tsquery('{CONFIG}', {b.bind(words)})))"
     )
 
 

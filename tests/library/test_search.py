@@ -94,7 +94,7 @@ async def test_the_filter_runs_inside_the_vector_search(monkeypatch: pytest.Monk
     )
     where, kw = seen['vector']
     assert 'photo_places' in where.where  # the place filter
-    assert 'photo_search' in where.where  # the text filter
+    assert 'op_photos_matching' in where.where  # the text filter
     assert 's.project_id' in where.where
     assert 'PT' not in where.where
     assert any(v == 'PT' for v in where.params.values())
@@ -184,7 +184,8 @@ async def test_a_person_filter_narrows_the_words_and_the_meaning_lists_to_the_li
 def test_the_words_statement_is_websearch_over_the_gin_copy_and_keeps_a_quoted_phrase() -> None:
     sql = search.reads.ranked_words_sql(['s.project_id = :p'])
     assert "websearch_to_tsquery('op_simple', CAST(:search_words AS text))" in sql
-    assert 'ps.doc @@' in sql
+    # the matches come from the definer function that reads the GIN copy for the bound project
+    assert 'FROM public.op_photos_matching(websearch_to_tsquery(' in sql
     assert 'JOIN photo_search ps ON ps.photo_key = s.photo_key' in sql
     assert 'LIMIT :search_limit' in sql
     assert 'OFFSET' not in sql

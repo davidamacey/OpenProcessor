@@ -543,9 +543,9 @@ def _rule_keys(rule: ActiveRule, scope: FilterScope, project: str, b: Binder) ->
     if kind == 'text':
         return [
             (
-                'SELECT xps.photo_key FROM photo_search xps WHERE xps.project_id = '  # nosec B608  constant fragments; values are bound
-                f"{project} AND xps.doc @@ websearch_to_tsquery('{text.CONFIG}', "
-                f'{b.bind(str(subject["text"]).strip())})'
+                'SELECT xm.photo_key FROM public.op_photos_matching('  # nosec B608  constant fragments; values are bound
+                f"websearch_to_tsquery('{text.CONFIG}', {b.bind(str(subject['text']).strip())})) "
+                'AS xm(photo_key)'
             )
         ]
     if kind == 'date_range':
