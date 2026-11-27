@@ -68,17 +68,26 @@ class FrameBlock:
 def item_stream_sql(table: str, *, where: str, limit: bool) -> str:
     """The item stream over ``table``: the vector rows of the project's items that pass ``where``
     (conjuncts over ``item_state s``; empty for the whole project), in key order. ``limit`` adds
-    ``LIMIT :stream_limit``. The wire id comes from ``items`` by its primary key."""
+    ``LIMIT :stream_limit``. The wire id comes from ``items`` by its primary key.
+
+    The keys come from ``item_state`` and ``items`` in key order, and each vector is read by its
+    primary key (``LIMIT 1``, so the read stays a per-key probe the join cannot reorder). Every table
+    names the project. The row policy's ``OR`` over two ``InitPlan`` values gives the planner no
+    estimate of its own: a table with no project predicate is taken as read whole, and the join of
+    the three sorted the 2 KB vectors instead of walking the keys
+    (https://www.postgresql.org/docs/18/ddl-rowsecurity.html,
+    https://www.postgresql.org/docs/18/planner-stats.html)."""
     vec = checked_table(table)
     scope = f'AND ({where}) ' if where else ''
     cap = 'LIMIT :stream_limit' if limit else ''
     return (
-        'COPY (SELECT v.subject_key, i.crop_id, v.embedding '  # nosec B608  validated name
-        f'FROM {vec} v '
-        'JOIN item_state s ON s.item_key = v.subject_key '
-        'JOIN items i ON i.item_key = s.item_key '
-        f'WHERE s.project_id = :stream_project {scope}'
-        f'ORDER BY v.subject_key {cap}) '
+        'COPY (SELECT s.item_key, i.crop_id, v.embedding '  # nosec B608  validated name
+        'FROM item_state s JOIN items i ON i.item_key = s.item_key '
+        f'CROSS JOIN LATERAL (SELECT x.embedding FROM {vec} x '
+        'WHERE x.subject_key = s.item_key AND x.project_id = :stream_project LIMIT 1) v '
+        'WHERE s.project_id = :stream_project AND i.project_id = :stream_project '
+        f'{scope}'
+        f'ORDER BY s.item_key {cap}) '
         'TO STDOUT (FORMAT BINARY)'
     )
 

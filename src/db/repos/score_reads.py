@@ -124,7 +124,8 @@ async def count_probe_candidates(
 _PROBE_SCORED = text(
     'SELECT i.crop_id FROM probe_predictions pp JOIN item_state s ON s.item_key = pp.item_key '
     'JOIN items i ON i.item_key = pp.item_key '
-    'WHERE pp.project_id = :project AND pp.class_name IS NOT NULL '
+    'WHERE pp.project_id = :project AND s.project_id = :project AND i.project_id = :project '
+    'AND pp.class_name IS NOT NULL '
     'AND NOT s.holdout AND NOT s.excluded AND NOT s.class_validated ORDER BY pp.item_key'
 )
 
@@ -132,7 +133,12 @@ _PROBE_SCORED = text(
 async def probe_scored_crop_ids(session: AsyncSession, project_id: uuid.UUID) -> list[str]:
     """The ``probe_scored`` pool, ids only: every item the probe names a class for, minus the frozen
     holdout, the excluded items and the human-validated ones (a person owns those labels, so an
-    automated pass never audits them). The whole pool: a silent partial pool would under-audit."""
+    automated pass never audits them). The whole pool: a silent partial pool would under-audit.
+
+    A sweep by design, bounded by the project: every table names it (``items`` and ``item_state`` as
+    well as ``probe_predictions``), because under the row policy's ``OR`` of two ``InitPlan`` values
+    a table with no project predicate is read whole, every other project's rows included
+    (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)."""
     rows = await session.execute(_PROBE_SCORED, {'project': project_id})
     return [to_wire(r.crop_id) for r in rows]
 

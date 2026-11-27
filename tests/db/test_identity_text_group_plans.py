@@ -74,7 +74,8 @@ def test_the_group_page_reads_x33_in_order_and_sorts_only_within_a_group(planner
     # count(DISTINCT item_key) sorts the rows of one group, which the index already hands over in
     # text order (an incremental sort presorted on text_fold); no node sorts the project's boxes
     assert not re.search(r'->\s+Sort\b', plan), plan
-    assert 'Presorted Key: text_fold' in plan, plan
+    # the row policy's InitPlans make EXPLAIN prefix a column with its alias (``b.text_fold``)
+    assert re.search(r'Presorted Key: (b\.)?text_fold\b', plan), plan
 
 
 def test_the_total_is_bounded_and_reads_x33(planner: Any) -> None:
