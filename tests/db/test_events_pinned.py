@@ -24,13 +24,16 @@ def w(pg, bound_async_engine) -> PeopleWorld:
 
 
 _ENTRY = (
-    'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, reasons, state) '
-    "SELECT project_id, calendar_event_key, %s, 1, '{}'::jsonb, %s FROM calendar_events WHERE project_id = %s AND external_id = %s"
+    'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, reasons, state, '
+    "decided_by) SELECT project_id, calendar_event_key, %s, 1, '{}'::jsonb, %s, %s FROM calendar_events "
+    'WHERE project_id = %s AND external_id = %s'
 )
 
 
-def _match(w: PeopleWorld, event: int, entry: str, state: str) -> None:
-    w.sql(_ENTRY, event, state, w.project, entry)
+def _match(
+    w: PeopleWorld, event: int, entry: str, state: str, decided_by: str | None = None
+) -> None:
+    w.sql(_ENTRY, event, state, decided_by, w.project, entry)
 
 
 def test_pinned_among_names_the_entities_with_a_note_or_an_accepted_match(w: PeopleWorld) -> None:
@@ -47,6 +50,23 @@ def test_pinned_among_names_the_entities_with_a_note_or_an_accepted_match(w: Peo
     assert w.run(lambda s: repo.pinned_among(s, [noted, matched, plain])) == {noted, matched}
     assert w.run(lambda s: repo.pinned_among(s, [plain])) == frozenset()
     assert w.run(lambda s: repo.pinned_among(s, [])) == frozenset()
+
+
+def test_a_match_the_machine_accepted_pins_nothing_but_the_persons_does(w: PeopleWorld) -> None:
+    _burst(w, 1, 12, DAY1)
+    _burst(w, 100, 12, DAY3)
+    _burst(w, 200, 12, DAY3.replace(day=20))
+    _build(w)
+    by_machine, by_person, old = sorted(_events(w))
+    calendar = Calendar(w)
+    calendar.put(calendar.family, timed('a', 2), timed('b', 3), timed('c', 4))
+    _match(w, by_machine, 'a', 'accepted', 'auto')
+    _match(w, by_person, 'b', 'accepted', 'person')
+    _match(
+        w, old, 'c', 'accepted'
+    )  # decided before decided_by was recorded: only a person could accept
+    pinned = w.run(lambda s: repo.pinned_among(s, [by_machine, by_person, old]))
+    assert pinned == {by_person, old}
 
 
 def _window(day: dt.datetime) -> events.Window:
