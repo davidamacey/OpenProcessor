@@ -216,6 +216,8 @@ Every flag also has an environment variable (the flag wins).
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
 | `--storage-endpoint URL` | `OP_STORAGE_S3_ENDPOINT` | the S3 server address when the bucket is not AWS; a plain `http://` one needs your consent (type `http`, or `OP_ALLOW_HTTP_STORAGE=1` unattended) |
 | `--storage-access-key-id-file PATH`, `--storage-secret-key-file PATH` | | the bucket's keys as mode-600 files, both or neither (neither: an instance role); stored under `secrets/storage_s3/`, never in `.env` or argv |
+| `--upload-direct`, `--no-upload-direct` | `OP_UPLOAD_DIRECT` | the browser and the upload tool send photos straight to the bucket, not through the API; needs `--storage bucket` or `--storage local-s3` (refused with local folders). `--no-upload-direct` turns it off on a re-run |
+| `--s3-public-endpoint URL` | `OP_STORAGE_S3_PUBLIC_ENDPOINT` | with `--upload-direct`: the S3 address the browser reaches when it is not the storage endpoint. With `--storage local-s3` it defaults to `http://127.0.0.1:<S3_LOCAL_PORT>` (the bind address when you set one); a plain `http://` one needs the storage endpoint to be plain `http://` too |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
@@ -267,7 +269,10 @@ cloud bucket instead, or in the local S3 server of the compose profile `s3local`
 ./setup-openprocessor.sh --storage local-s3
 ```
 
-`./openprocessor config show` starts with one `storage:` line. The storage of an installed product cannot
+`./openprocessor config show` starts with one `storage:` line and one `upload:` line (`through the API`, or
+`direct to the bucket` with the address the browser reaches). Direct upload is a second choice on top of a
+bucket: add `--upload-direct` (and `--s3-public-endpoint URL` when the browser reaches the bucket at another
+address than the product does). The storage of an installed product cannot
 be switched: export your datasets, install fresh, import them. The bucket must be private and never
 versioned, needs a lifecycle rule for `incoming/` and for unfinished multipart uploads, and, only for
 direct upload, a CORS rule with the origin of your frontend, the methods `POST` and `PUT` and
