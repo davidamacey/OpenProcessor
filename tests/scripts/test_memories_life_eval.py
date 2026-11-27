@@ -1022,6 +1022,7 @@ def test_clean_surfaces_and_the_five_added_photos_pass_the_leak_rows(
 def test_a_utility_photo_nobody_added_in_a_memory_fails_the_utility_row_only(
     surface_stack: tuple[SurfaceStack, Path],
 ) -> None:
+    """One such photo is inside the leak tolerance; more than it allows fail the utility row and no other."""
     fake, work = surface_stack
     run = _run(fake, work)
     fake.featured = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][
@@ -1029,14 +1030,26 @@ def test_a_utility_photo_nobody_added_in_a_memory_fails_the_utility_row_only(
     ]
     life.ensure_late(run)
     fake._memory('m0')
-    stray = next(
+    strays = [
         p['image_id'] for p in run.photos
         if p['kind'] == 'utility' and p.get('image_id') and p['file'] not in run.plan['by_hand']
-    )  # fmt: skip
-    fake.memories['m0']['members'].add(stray)
+    ]  # fmt: skip
     run.truth = _truth(run, 'absent', True)
+
+    # one stray is a handful the owner accepts: the point estimate stays under the tolerance
+    fake.memories['m0']['members'].add(strays[0])
+    one = _lie(life.row_leaks(run))[life.lm.LEAK_UTILITY.name]
+    assert one['verdict'] == 'pass'
+    assert one['k'] == 1
+
+    # more strays than the point tolerance allows over the photos placed fail the utility row only
+    over = int(life.lm.LEAK_POINT_MAX * one['n']) + 2
+    assert len(strays) >= over, 'the manifest has too few utility photos to leave the tolerance'
+    fake.memories['m0']['members'].update(strays[:over])
     rows = _lie(life.row_leaks(run))
-    assert rows[life.lm.LEAK_UTILITY.name]['verdict'] == 'fail'
+    failed = rows[life.lm.LEAK_UTILITY.name]
+    assert failed['verdict'] == 'fail', failed
+    assert failed['rate'] > life.lm.LEAK_POINT_MAX
     assert rows[life.lm.LEAK_EXCLUDED.name]['verdict'] == 'pass'
     run.truth = _truth(run, 'absent', False)
     assert _lie(life.row_leaks(run))[life.lm.LEAK_UTILITY.name]['verdict'] == 'pass'
