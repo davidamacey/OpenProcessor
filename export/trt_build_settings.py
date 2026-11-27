@@ -4,14 +4,20 @@
 ``small`` implies ``small`` when the target is not set. ``OP_TRT_WORKSPACE_GB`` overrides the
 workspace of every model. Invalid values raise: a build never silently falls back.
 
+The engine max batch of each model is one table, ``scripts/lib/trt_engine_batch.tsv``, which
+``scripts/lib/trt_settings.sh`` reads too: it caps every ``config.pbtxt`` to the batch the engine
+was built with.
+
 ``scripts/lib/model_setup.sh`` keeps the same workspace table for the trtexec
 build of the PE image encoder (a test keeps the two equal).
 """
 
 from __future__ import annotations
 
+import csv
 import os
 import re
+from pathlib import Path
 
 
 TARGETS = ('default', 'small')
@@ -32,6 +38,16 @@ _DEFAULT_WORKSPACE_GB_BY_MODEL = {
 }
 
 _GB = 1 << 30
+
+ENGINE_BATCH_TABLE = (
+    Path(__file__).resolve().parents[1] / 'scripts' / 'lib' / 'trt_engine_batch.tsv'
+)
+
+
+def _default_max_batches() -> dict[str, int]:
+    with ENGINE_BATCH_TABLE.open(newline='') as handle:
+        rows = csv.reader((line for line in handle if not line.startswith('#')), delimiter='\t')
+        return {row[0]: int(row[1]) for row in rows if row}
 
 
 def build_target() -> str:
@@ -67,13 +83,17 @@ def workspace_bytes(model: str) -> int:
     return workspace_gb(model) * _GB
 
 
-def max_batch(model: str, default: int) -> int:
-    """Engine max batch: ``default``, halved on the small target but never below the floor.
+def max_batch(model: str, default: int | None = None) -> int:
+    """Engine max batch: the table's default for ``model``, halved on the small target but never below the floor.
 
-    The floor is the small profile's Triton max_batch_size; a default already below it
-    (the OCR detector's 4) is never raised.
+    ``default`` replaces the table row for a model without one (the YOLO sizes). The floor is the
+    small profile's Triton max_batch_size; a default already below it is never raised.
     """
-    del model  # one rule for all engines; kept so a per-model table can be added without a rename
+    if default is None:
+        table = _default_max_batches()
+        if model not in table:
+            raise ValueError(f'no engine max batch for {model!r} in {ENGINE_BATCH_TABLE.name}')
+        default = table[model]
     if build_target() != 'small':
         return default
     return min(default, max(default // 2, SMALL_PROFILE_MAX_BATCH))

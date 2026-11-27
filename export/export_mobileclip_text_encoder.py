@@ -358,7 +358,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--max-batch-size',
         type=int,
-        default=max_batch('mobileclip2_s2_text_encoder', 64),
+        default=max_batch('mobileclip2_s2_text_encoder'),
         help='Maximum batch size for TensorRT',
     )
     return parser.parse_args()

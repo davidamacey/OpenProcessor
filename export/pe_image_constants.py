@@ -56,7 +56,7 @@ ONNX_OPSET_VERSION = 17
 # Batch 32 at 336x336 is the profile the reference deployment ships:
 # min=1 / opt=8 / max=32. Larger batches mostly buy queueing, not
 # throughput, for a ViT-L at this resolution.
-DEFAULT_MAX_BATCH = max_batch('pe_image_encoder', 32)
+DEFAULT_MAX_BATCH = max_batch('pe_image_encoder')
 # GPU memory of one warm instance at max batch, with headroom (gpu plan and the installer read it).
 PE_GPU_MIB_PER_INSTANCE = 1536
 # The crop encoder by its input size. 224 is measured: 750 MiB of model-server device memory,

@@ -21,6 +21,8 @@ source "${_CONFIG_SH_DIR}/host_sizing.sh"
 source "${_CONFIG_SH_DIR}/env_generator.sh"
 # shellcheck source=config_models.sh
 source "${_CONFIG_SH_DIR}/config_models.sh"
+# shellcheck source=trt_settings.sh
+source "${_CONFIG_SH_DIR}/trt_settings.sh"
 # shellcheck source=uint8_config_heal.sh
 source "${_CONFIG_SH_DIR}/uint8_config_heal.sh"
 
@@ -88,6 +90,9 @@ generate_model_config() {
             return 1
             ;;
     esac
+
+    # No profile pass may leave a batch above what the engine of the active build target was built with.
+    trt_cap_config_max_batch "$config_file" "$model_name" || return 1
 
     log_debug "Generated config for $model_name (profile=$profile)"
     return 0

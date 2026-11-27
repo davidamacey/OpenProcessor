@@ -14,7 +14,7 @@ UINT8_INPUT_NAME = 'images'
 UINT8_MEAN = (0.5, 0.5, 0.5)
 UINT8_STD = (128 / 255, 128 / 255, 128 / 255)
 INPUT_SIZE = 640
-MAX_BATCH_SIZE = max_batch(TRITON_MODEL_NAME, 64)  # Must match the max profile's max_batch_size
+MAX_BATCH_SIZE = max_batch(TRITON_MODEL_NAME)  # Must match the max profile's max_batch_size
 
 # Paths
 ONNX_DIR = Path('/app/pytorch_models') if Path('/app').exists() else Path('pytorch_models')

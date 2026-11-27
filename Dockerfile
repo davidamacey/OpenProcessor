@@ -224,7 +224,8 @@ COPY --chown=appuser:appuser export/ ./export/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh ./scripts/lib/
+     scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
+     scripts/lib/trt_engine_batch.tsv ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./VERSION
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # Model-repo seed: Triton needs config.pbtxt/labels.txt/OCR dicts
@@ -369,7 +370,8 @@ COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.
     scripts/purge_identity_text.py ./scripts/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh ./scripts/lib/
+     scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
+     scripts/lib/trt_engine_batch.tsv ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./VERSION
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # docker-compose.yml is deploy-safe (no bind mount of ./examples), so the examples are baked in
