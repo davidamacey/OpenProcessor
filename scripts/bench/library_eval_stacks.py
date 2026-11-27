@@ -24,10 +24,11 @@ and ``CB-q60`` are the same bytes, so the product gives them one id). The two ba
 * no stack may hold photos of two families (mixed groups, point 0), in every encoder space;
 * ``T-q60`` recall, by the space of the run behind the stacks (``GET /near_duplicates/status``):
   MobileCLIP (``mobileclip2_s2*``) must reach ``--bar`` (0.81, the research's MobileCLIP control at the
-  shipped cut 0.98) minus the half-width of its 95 % Wilson interval. PE (``pe_core_l14_336*``) has no
-  registered bar: the research registered its bars for a candidate cut (0.925, section 1.8 of the note)
-  and did not confirm it, so at the shipped cut 0.98 the PE control recalls 0.000 of ``T-q60`` copies
-  (section 8) and the row is reported as INFO. Another space is refused.
+  shipped cut 0.98) minus the half-width of its 95 % Wilson interval. PE (``pe_core_l14_336*``) is
+  judged at the cut the research confirmed (0.92 or lower, section 10 of the note): ``T-q60`` recall at
+  least ``PE_BAR_RECALL`` (0.90, the note's section 1.8 bar) minus the same margin. At a higher cut (the
+  PE control at 0.98 recalls 0.000 of ``T-q60`` copies, section 8) no bar is registered and the row is
+  reported as INFO. Another space is refused.
 
 The report records the run's space, cut and member count; the tool refuses (exit 3) a run that is not
 ``current``, a member count that differs from the distinct ingested ids, and a transform with no scored
@@ -71,6 +72,8 @@ DEFAULT_FAMILIES = 300
 BAR_RECALL = 0.81  # the research's MobileCLIP control at T-q60 (``docs/research/near_duplicate_detection.md``)
 MOBILECLIP_SPACE_PREFIX = 'mobileclip2_s2'
 PE_SPACE_PREFIX = 'pe_core_l14_336'
+PE_BAR_RECALL = 0.90  # ``docs/research/near_duplicate_detection.md`` section 1.8, confirmed at 0.92 in section 10
+PE_CONFIRMED_CUT = 0.92
 GATE_TRANSFORM = 'T-q60'
 ORIGINAL = 'orig'
 JOB_TIMEOUT_SECONDS = 3600.0
@@ -203,24 +206,25 @@ def refusal(run: dict[str, Any] | None, photos: list[dict[str, Any]]) -> str | N
     return None
 
 
-def judged(report: dict[str, Any], bar: float, space: str) -> list[dict[str, Any]]:
+def judged(
+    report: dict[str, Any], bar: float, space: str, cut: float | None = None
+) -> list[dict[str, Any]]:
     """The two bars as verdict rows (pass, fail, too_few or info), each decided on its own sample.
 
-    The ``T-q60`` row is a bar in the MobileCLIP space only; in the PE space it is information.
+    The ``T-q60`` bar is the MobileCLIP ``bar``, or in the PE space ``PE_BAR_RECALL`` at a run cut of
+    ``PE_CONFIRMED_CUT`` or lower; a PE run at a higher cut has no registered bar and the row is info.
     """
     q60 = report['per_transform'].get(GATE_TRANSFORM, _interval(0, 0))
     mixed = report['mixed_groups']
+    is_pe = space.startswith(PE_SPACE_PREFIX)
+    if is_pe and (cut is None or cut > PE_CONFIRMED_CUT):
+        bar_name, q60_verdict = f'{GATE_TRANSFORM}_recall_info_no_pe_bar', 'info'
+    else:
+        needed = PE_BAR_RECALL if is_pe else bar
+        bar_name = f'{GATE_TRANSFORM}_recall_at_least_{needed}_minus_wilson_margin'
+        q60_verdict = 'pass' if recall_passes(q60['k'], q60['n'], needed) else 'fail'
     if q60['n'] == 0:
         q60_verdict = 'too_few'
-    elif space.startswith(PE_SPACE_PREFIX):
-        q60_verdict = 'info'
-    else:
-        q60_verdict = 'pass' if recall_passes(q60['k'], q60['n'], bar) else 'fail'
-    bar_name = (
-        f'{GATE_TRANSFORM}_recall_info_no_pe_bar'
-        if space.startswith(PE_SPACE_PREFIX)
-        else f'{GATE_TRANSFORM}_recall_at_least_{bar}_minus_wilson_margin'
-    )
     return [
         {'bar': bar_name, 'verdict': q60_verdict, **q60},
         {
@@ -285,7 +289,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if missing:
         print(f'refused: transform {", ".join(missing)} has no scored photo', file=sys.stderr)
         return exit_code([{'verdict': 'too_few'}])
-    rows = judged(report, args.bar, run['space'])
+    rows = judged(report, args.bar, run['space'], run['params'].get('dedup_cosine'))
     report |= {'families': len({p['family'] for p in photos}), 'run': run_record(run), 'bars': rows}
     report['verdict'] = overall(rows)
     for row in rows:

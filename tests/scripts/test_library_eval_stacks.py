@@ -37,6 +37,7 @@ class FakeApi:
         space: str = 'mobileclip2_s2_v2',
         same_bytes: dict[str, str] | None = None,
         status: str = 'current',
+        cut: float = 0.98,
     ) -> None:
         self.groups = groups
         self.space = space
@@ -44,6 +45,7 @@ class FakeApi:
             same_bytes or {}
         )  # file name -> the name whose id it shares (one content, one id)
         self.status = status
+        self.cut = cut
         self.ids: dict[str, str] = {}
         self.posts: list[str] = []
 
@@ -65,7 +67,7 @@ class FakeApi:
         if path == '/near_duplicates/status':
             run = {
                 'id': 'r1', 'status': self.status, 'space': self.space, 'dedup_groups': len(self.groups),
-                'params': {'dedup_cosine': 0.98}, 'members_scored': len(set(self.ids.values())),
+                'params': {'dedup_cosine': self.cut}, 'members_scored': len(set(self.ids.values())),
             }  # fmt: skip
             return {
                 'levels': [
@@ -223,3 +225,18 @@ def test_main_refuses_a_run_that_is_not_current_or_of_an_unknown_space(tmp_path:
     other = tmp_path / 'other'
     other.mkdir()
     assert _run_main(other, FakeApi(groups, space='siglip_v1'), other / 'a.json') == 3
+
+
+def test_pe_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
+    stacked = [[f'{f:05d}__{t}.jpg' for t in ('orig', 'T-q60', 'T-half')] for f in (0, 1)]
+    out = tmp_path / 'pass.json'
+    assert _run_main(tmp_path, FakeApi(stacked, space='pe_core_l14_336_v1', cut=0.92), out) == 0
+    report = json.loads(out.read_text())
+    assert report['verdict'] == 'pass'
+    assert report['bars'][0]['bar'] == 'T-q60_recall_at_least_0.9_minus_wilson_margin'
+
+    alone = [[f'{f:05d}__{t}.jpg'] for f in (0, 1) for t in ('orig', 'T-q60', 'T-half')]
+    other = tmp_path / 'other'
+    other.mkdir()
+    api = FakeApi(alone, space='pe_core_l14_336_v1', cut=0.92)
+    assert _run_main(other, api, other / 'fail.json') == 1
