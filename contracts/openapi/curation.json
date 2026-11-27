@@ -56602,6 +56602,274 @@
         "title": "TimelineTitleCard",
         "type": "object"
       },
+      "Today": {
+        "additionalProperties": false,
+        "description": "``GET {L}/today``: the person's day. Every part is checked against the rules when read.",
+        "examples": [
+          {
+            "album_suggestions": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "count_unknown": false,
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "mode": "sync",
+                "photo_count": 64,
+                "photo_count_capped": false,
+                "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+                "state": "suggested",
+                "title": "Lisbon weekend"
+              }
+            ],
+            "birthdays": [
+              {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+                "label": "Ana turns 7",
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "turns": 7
+              }
+            ],
+            "day": "2026-11-27",
+            "featured": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "years_ago": 3
+              }
+            ],
+            "memories": [
+              {
+                "memory": {
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "is_new": true,
+                  "kind": "trip",
+                  "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+                  "mood": "warm",
+                  "n_new_photos": 0,
+                  "period_end": "2026-06-14",
+                  "period_start": "2026-06-10",
+                  "photo_count": 120,
+                  "stage": "ready",
+                  "state": "suggested",
+                  "subtitle": "5 days",
+                  "title": "Lisbon, June 2026"
+                },
+                "reason": "5 years ago this week",
+                "reason_kind": "anniversary",
+                "years": 5
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "album_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAlbumCard"
+            },
+            "maxItems": 2,
+            "title": "Album Suggestions",
+            "type": "array"
+          },
+          "birthdays": {
+            "items": {
+              "$ref": "#/components/schemas/TodayBirthday"
+            },
+            "title": "Birthdays",
+            "type": "array"
+          },
+          "collecting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest draft: \"still collecting\"."
+          },
+          "day": {
+            "description": "The library's day (its time zone), not the server's.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "featured": {
+            "description": "This day in earlier years.",
+            "items": {
+              "$ref": "#/components/schemas/FeaturedPhoto"
+            },
+            "title": "Featured",
+            "type": "array"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/TodayMemory"
+            },
+            "maxItems": 20,
+            "title": "Memories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "memories",
+          "featured",
+          "birthdays",
+          "album_suggestions",
+          "collecting"
+        ],
+        "title": "Today",
+        "type": "object"
+      },
+      "TodayBirthday": {
+        "additionalProperties": false,
+        "description": "A named, visible person whose birthday is today.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+            "label": "Ana turns 7",
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "turns": 7
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "turns": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The age reached today; null without a birth year.",
+            "title": "Turns"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "turns",
+          "label",
+          "cover_url"
+        ],
+        "title": "TodayBirthday",
+        "type": "object"
+      },
+      "TodayMemory": {
+        "additionalProperties": false,
+        "description": "One pick of the day: the memory card and why it is shown.",
+        "examples": [
+          {
+            "memory": {
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "is_new": true,
+              "kind": "trip",
+              "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+              "mood": "warm",
+              "n_new_photos": 0,
+              "period_end": "2026-06-14",
+              "period_start": "2026-06-10",
+              "photo_count": 120,
+              "stage": "ready",
+              "state": "suggested",
+              "subtitle": "5 days",
+              "title": "Lisbon, June 2026"
+            },
+            "reason": "5 years ago this week",
+            "reason_kind": "anniversary",
+            "years": 5
+          }
+        ],
+        "properties": {
+          "memory": {
+            "$ref": "#/components/schemas/MemoryCard"
+          },
+          "reason": {
+            "description": "The served sentence, in the library's language.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_kind": {
+            "enum": [
+              "new",
+              "anniversary",
+              "occasion",
+              "rediscover",
+              "tradition",
+              "year_in_review"
+            ],
+            "title": "Reason Kind",
+            "type": "string"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The years back for an anniversary or a year in review; else null.",
+            "title": "Years"
+          }
+        },
+        "required": [
+          "memory",
+          "reason_kind",
+          "reason",
+          "years"
+        ],
+        "title": "TodayMemory",
+        "type": "object"
+      },
       "Track": {
         "additionalProperties": false,
         "description": "``GET {L}/tracks/{track_id}``: the card, its line, one page of points and the photos along it.",
@@ -86372,6 +86640,52 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/opened": {
+      "post": {
+        "description": "The person opened a memory shown today. Nothing is recorded for a memory that was not picked today.",
+        "operationId": "memory_opened_curation_projects__project__library_memories__memory_id__opened_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Memory Opened",
+        "tags": [
+          "Curation",
+          "Library today"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories/{memory_id}/photos/remove": {
       "post": {
         "description": "Take photos out of a memory, as one operation `memory_photos_remove` that undo takes back. A\nphoto that is not in the memory is left alone; a rebuild never puts a removed photo back.",
@@ -94500,6 +94814,50 @@
         "tags": [
           "Curation",
           "Library timeline"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/today": {
+      "get": {
+        "description": "Today's memories each with the reason it is shown, the photos of this day in earlier years, the\nbirthdays of the day, at most two albums the calendar suggests, and the newest memory still collecting.\nEvery part is checked against the library's rules when read.",
+        "operationId": "get_today_curation_projects__project__library_today_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Today"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Today",
+        "tags": [
+          "Curation",
+          "Library today"
         ]
       }
     },

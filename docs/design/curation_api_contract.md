@@ -3085,6 +3085,8 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `POST {L}/memories/{memory_id}/refresh` | none | `JobRefWire` of `library_memory_refresh` (404 unknown; `409 job_busy` while a build runs; `409 invalid_transition` when no candidate makes the memory any more) |
 | `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
 | `GET {L}/featured` | | `Featured` |
+| `GET {L}/today` | | `Today` (`day` is the library's day; `memories`: the picks of the day, else the day before's, each a `MemoryCard` with `surfaced` and the `reason_kind`, served `reason` and `years`; `featured`; `birthdays`; `album_suggestions` at most two; `collecting`, the newest draft; the read writes nothing) |
+| `POST {L}/memories/{memory_id}/opened` | none | `204`; sets `opened_at` on the row of the memory picked today, writes nothing for a memory that was not (404 `not_found` for an id that is not a memory id) |
 | `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |
 | `POST {L}/memories/{memory_id}/renders` (`202`), `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` | `RenderRequest` | `RenderStarted`, `Render` (state `stale` as the rules stand at the read), `video/mp4` with byte ranges; `409 render_not_ready`, and `410 render_stale` (a photo no longer eligible or the file swept; it queues `library_render_sweep`) in the standard `detail` body (`error`, `message`, as `RenderStaleDetail` names them) |
 | `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
@@ -3106,6 +3108,14 @@ memory, up to the cap, so a count never reveals a hidden memory) and answers `40
 state `suggested`; `memory_details.reasons` is `{"subject": <stable identity of the candidate>, "items": [{label, value}]}`, the key a
 rebuild finds the stored memory by (`on_this_day:<date>`, `trip:<entity key>`, `event:<entity key>`, `person:<person key>`,
 `period:<month|year>:<first day>`).
+
+The daily pick (`src/services/library/memories/surfacing.py`, rules in `src/domain/memory_surfacing.py`) writes `memory_surfaced`
+once per library day under the advisory lock `LIBRARY_TODAY_PICK`: the ready, not dismissed memories with an eligible photo that were not
+shown in the last `surfacing.shown_days` are walked in keyset pages of `ix_memory_details_period`, scored from `memory_details.score_terms`
+with `anniversary`, `occasion` and `recently_shown` recomputed for the day, and `pick_offers` keeps at most `surfacing.max_new_per_day`, one
+per kind, within `surfacing.max_overlap`. `GET {L}/today` (`src/services/library/today.py`) serves the picks of the library's day, else the
+day before's, builds each card by keys through the one eligibility function and leaves out a memory that is dismissed, deleted or has no
+eligible photo now.
 
 `GET {L}/memories/{memory_id}/timeline` and `PUT {L}/memories/{memory_id}/timeline` are served (`src/routers/curation/library_create.py`).
 `GET` answers the stored edit, else a timeline built on read at `revision` 0, without the shots whose photo a memory may not hold now (the

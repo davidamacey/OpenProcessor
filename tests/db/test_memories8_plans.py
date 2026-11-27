@@ -22,6 +22,7 @@ from _plan_seed import analyse
 from _research_seed import make_project
 
 from src.db.repos.library_events import PINNED_SQL
+from src.db.repos.library_memory_views import CARDS_BY_KEYS_SQL
 from src.db.repos.library_memory_writes import (
     DELETE_CLEANABLE_SQL,
     EARLIER_SETS_SQL,
@@ -454,3 +455,14 @@ def test_the_photos_of_the_memories_and_the_open_use_the_primary_keys(planner) -
     assert 'uq_entities_entity_id' in opened, opened
     assert 'ix_memory_surfaced_entity' in opened or 'pk_memory_surfaced' in opened, opened
     assert 'Seq Scan on memory_surfaced' not in opened, opened
+
+
+def test_the_cards_of_the_picks_are_read_by_their_primary_keys(planner) -> None:
+    """L-M2: the today card reads the memories it serves by key, ``= ANY(keys)``, through the primary keys of
+    ``memory_details``, ``entities`` and ``entity_state``."""
+    conn, base = planner
+    keys = list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 4))
+    found = explain(conn, _named(CARDS_BY_KEYS_SQL.text), {'project': base['p'], 'keys': keys})
+    for table in ('memory_details', 'entities', 'entity_state'):
+        assert f'Seq Scan on {table}' not in found, found
+    assert 'pk_memory_details' in found, found

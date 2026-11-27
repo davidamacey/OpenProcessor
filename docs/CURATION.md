@@ -1083,6 +1083,34 @@ another utility photo, is below the culling profile's blur limit, is not the top
 `block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
 today removes the photo from today's strip.
 
+## Today
+
+`GET {L}/today` is the card the library opens on: up to three memories, each with the reason it is shown ("New",
+"5 years ago this week", "A birthday, 5 years ago", "Your year in review"), the photos of this day in earlier years
+(the featured strip), whose birthday it is ("Ana turns 7"), at most two albums the calendar suggests, and the newest
+memory that is still collecting photos. The read writes nothing: it does not mark a memory as seen.
+
+The picks are made once a day, in the library's day (the setting `time_zone`), at the end of the nightly memories
+build, after the clean-up and before the featured photos. Every stored memory that is ready (not a draft), not
+dismissed and has a photo the rules allow now, and was not shown in the last `surfacing.shown_days` (30), is a
+candidate when it has a reason today: a birthday or a holiday within a day of its date in an earlier year, today's
+"on this day", a calendar memory that ended in the last 30 days, the anniversary of a memory (a year of
+`lifecycle.anniversary_years`, 1, 2, 5 and 10 by default, within two weeks of the date), the year in review (the full
+year just ended or ending, from `surfacing.year_in_review_from` to `surfacing.year_in_review_to`, 20 December to 6
+January), a rediscovered or traditional memory not shown yet or near its date, or a new one never shown. Each is
+scored with the terms the build stored plus the three the day changes (anniversary, occasion, the fade since it was
+last shown); then `surfacing.max_new_per_day` (3) are kept, one per kind, none that shares more than
+`surfacing.max_overlap` of its photos with a memory you saved or saw lately, one shown lately or one already picked.
+No memory is shown twice inside `surfacing.shown_days`, whatever its reason. A day is picked once: a repeat of the
+job, or two at once, changes nothing you already saw. The photos of the picks count as shown (see below), and the
+clean-up never deletes a memory that was shown in the last `lifecycle.stale_days`.
+
+Nothing on the card is trusted from when it was picked. Each memory is read again through the library's rules, so a
+person you exclude after the pick, a photo you trash, or a memory you dismiss leaves the card at once; the
+birthdays leave out people under a `block` or `hide` rule. Until the night's pick has run, the card shows the day
+before's picks; older ones are never shown. `POST {L}/memories/{memory_id}/opened` (answer 204) records that you
+opened a memory shown today; for a memory that was not picked today it writes nothing.
+
 ## What the library remembers about views
 
 For each photo the library keeps two times and two counts: when the product last showed it (as a featured photo or
