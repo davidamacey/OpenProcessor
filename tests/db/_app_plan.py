@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     import psycopg
 
 APP_ROLE = DatabaseSettings.from_env().app_user
-__all__ = ['APP_ROLE', 'TEXT_OWNER', 'app_explain', 'as_app']
+__all__ = ['APP_ROLE', 'TEXT_OWNER', 'app_explain', 'app_plan_with_bodies', 'as_app']
 _ROLE_SETTINGS = (
     'SELECT unnest(s.setconfig) FROM pg_db_role_setting s '
     'LEFT JOIN pg_database d ON d.oid = s.setdatabase AND d.datname = current_database() '
@@ -125,3 +125,51 @@ def app_explain(
         rows = cursor.fetchall() if cursor.description else []
     check_no_jit(rows, statement)
     return _Rows(rows)
+
+
+# auto_explain's settings are superuser-only, so they are set before the role changes; NOTICE reaches
+# the client (https://www.postgresql.org/docs/18/auto-explain.html).
+_NESTED_PLANS = (
+    ('auto_explain.log_min_duration', '0'),
+    ('auto_explain.log_nested_statements', 'on'),
+    ('auto_explain.log_level', 'notice'),
+    ('client_min_messages', 'notice'),
+)
+
+
+def app_plan_with_bodies(
+    conn: psycopg.Connection[Any],
+    statement: str,
+    params: Any,
+    *,
+    project: uuid.UUID | str,
+) -> str:
+    """The plan of ``statement`` as the application role bound to ``project``, followed by the plan of
+    every statement run inside a function it calls.
+
+    A ``SECURITY DEFINER`` function's body runs as the function's owner, and its plan is not part of the
+    caller's ``EXPLAIN``. ``EXPLAIN ANALYZE`` runs the statement (in the rolled-back transaction of
+    :func:`as_app`) and ``auto_explain``, loaded for this session with ``log_nested_statements``, sends the
+    plan each body really ran with to the client. Neither plan may carry a ``JIT`` section.
+    """
+    notices: list[str] = []
+
+    def collect(diagnostic: Any) -> None:
+        notices.append(str(diagnostic.message_primary or ''))
+
+    conn.add_notice_handler(collect)
+    try:
+        with conn.transaction(force_rollback=True):
+            conn.execute("LOAD 'auto_explain'")
+            for name, value in _NESTED_PLANS:
+                conn.execute('SELECT set_config(%s, %s, true)', (name, value))
+            with as_app(conn, project) as app:
+                rows = app.execute('EXPLAIN (ANALYZE, TIMING OFF) ' + statement, params).fetchall()
+    finally:
+        conn.remove_notice_handler(collect)
+    check_no_jit(rows, statement)
+    bodies = [n for n in notices if 'plan:' in n and 'EXPLAIN (ANALYZE' not in n]
+    for body in bodies:
+        if '\nJIT:' in body:
+            raise JitInPlanError(f'a function body was JIT-compiled: {body[:200]}')
+    return '\n'.join([*(r[0] for r in rows), *bodies])
