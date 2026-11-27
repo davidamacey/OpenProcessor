@@ -13,6 +13,7 @@ from src.domain.meanings import (
     PhotoFacts,
     group_matches,
     guards_hold,
+    kept_out,
     matches,
     resolve_limits,
     score_photos,
@@ -182,6 +183,21 @@ def test_a_meaning_with_its_own_entry_uses_it_and_is_measured() -> None:
     assert resolve_limits((0.31, None), floor=0.18) == Limits(0.31, None, 'measured')
 
 
+def test_a_measured_keep_out_limit_rides_with_the_meaning_and_the_phrase_floor_has_none() -> None:
+    assert resolve_limits((0.17, None), floor=0.18, keep_out=0.14) == Limits(
+        0.17, None, 'measured', 0.14
+    )
+    assert resolve_limits(None, floor=0.18, keep_out=0.14) == Limits(0.18, 0.18, 'phrase_floor')
+
+
+def test_a_photo_at_or_above_the_keep_out_limit_that_does_not_match_is_kept_out() -> None:
+    photos = np.stack([_axis(0), _mix(_axis(0), _axis(1), 0.4), _mix(_axis(0), _axis(1), 0.2)])
+    scores = score_photos(photos, np.stack([_axis(0)]))
+    listed = matches(scores, 0.5)
+    assert list(listed) == [True, False, False]
+    assert list(kept_out(scores, 0.4 - 1e-6, listed)) == [False, True, False]
+
+
 def test_a_meaning_with_no_entry_uses_the_phrase_floor_and_is_not_measured() -> None:
     assert resolve_limits(None, floor=0.18) == Limits(0.18, 0.18, 'phrase_floor')
 
@@ -324,3 +340,22 @@ def test_the_wire_serves_the_two_threshold_sources_the_rule_resolves() -> None:
 
     served = MeaningItem.model_fields['threshold'].annotation
     assert get_args(served) == get_args(ThresholdSource)
+
+
+def _utility(**threshold: float) -> dict[str, object]:
+    return _entry(name='receipt', kind='utility', thresholds={'pe_core_l14_336@1': threshold})
+
+
+def test_a_utility_meaning_may_carry_a_keep_out_limit_at_or_below_its_photo_threshold() -> None:
+    entry = MeaningEntry.model_validate(_utility(photo=0.1665, keep_out=0.1374))
+    assert entry.thresholds['pe_core_l14_336@1'].keep_out == pytest.approx(0.1374)
+    MeaningEntry.model_validate(_utility(photo=0.1665, keep_out=0.1665))
+    with pytest.raises(ValidationError, match='at most the photo threshold'):
+        MeaningEntry.model_validate(_utility(photo=0.1665, keep_out=0.17))
+
+
+def test_a_keep_out_limit_belongs_to_utility_meanings_only() -> None:
+    with pytest.raises(ValidationError, match='not a utility meaning'):
+        MeaningEntry.model_validate(
+            _entry(thresholds={'pe_core_l14_336@1': {'photo': 0.2, 'keep_out': 0.15}})
+        )

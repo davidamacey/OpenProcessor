@@ -4,6 +4,10 @@ One place for the rule that chapter 5's build (lane L-C7b) and every reader shar
 A meaning is a few plain phrases. A photo's score is the highest cosine between its frame vector and a
 phrase vector; its contrast score is the highest cosine to a contrast phrase (none when there are none).
 The photo matches when ``score >= photo threshold``, ``score > contrast score`` and every guard holds.
+A utility meaning may also have a keep-out limit, at most its photo threshold: a photo that does not
+match but scores at or above it is kept out of created outputs without being listed (:func:`kept_out`).
+The photo threshold is fitted for precision (what a list shows), the keep-out limit for recall (what a
+memory must never show); neither contrast nor guards apply to it, both only add precision.
 A guard is a fact about the photo given as an input (detector class names, the camera make, the text
 area, whether a face was found): nothing here reads a table.
 
@@ -68,6 +72,7 @@ class Limits:
     photo: float
     group: float | None
     source: ThresholdSource
+    keep_out: float | None = None
 
 
 class GroupResult(NamedTuple):
@@ -109,6 +114,12 @@ def matches(
     if guards_ok is not None:
         hit &= guards_ok
     return hit
+
+
+def kept_out(scores: PhotoScores, keep_out: float, matched: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """Which photos are kept out of created outputs without matching: at or above ``keep_out`` and not
+    in ``matched``."""
+    return (scores.score >= keep_out) & ~matched
 
 
 def guards_hold(guards: Guards, facts: Sequence[PhotoFacts]) -> NDArray[np.bool_]:
@@ -153,11 +164,17 @@ def group_matches(
     return GroupResult(score, share, matched=score >= group_threshold and share >= min_share)
 
 
-def resolve_limits(own: tuple[float, float | None] | None, *, floor: float | None) -> Limits | None:
-    """The limits of a meaning for a model: its own ``(photo, group)`` entry when it has one, else the
-    encoder's phrase floor for both, else ``None`` (the meaning is not scored)."""
+def resolve_limits(
+    own: tuple[float, float | None] | None,
+    *,
+    floor: float | None,
+    keep_out: float | None = None,
+) -> Limits | None:
+    """The limits of a meaning for a model: its own ``(photo, group)`` entry when it has one (with its
+    measured ``keep_out``), else the encoder's phrase floor for both and no keep-out, else ``None`` (the
+    meaning is not scored)."""
     if own is not None:
-        return Limits(own[0], own[1], 'measured')
+        return Limits(own[0], own[1], 'measured', keep_out)
     if floor is None:
         return None
     return Limits(floor, floor, 'phrase_floor')
@@ -173,6 +190,7 @@ __all__ = [
     'ThresholdSource',
     'group_matches',
     'guards_hold',
+    'kept_out',
     'matches',
     'resolve_limits',
     'score_photos',

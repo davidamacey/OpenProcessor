@@ -233,6 +233,15 @@ NAMED_CHECKS |= advanced.NAMED_CHECKS
 POLICIES |= advanced.POLICIES
 UNPROTECTED |= advanced.UNPROTECTED
 FOREIGN_KEYS |= advanced.FOREIGN_KEYS
+# 0020b: the photos a utility meaning keeps out of created outputs without listing them
+TABLES |= {'meaning_keep_out'}
+PLAIN_INDEXES |= {'ix_meaning_keep_out_entity_key', 'ix_meaning_keep_out_project_id'}
+POLICIES |= {('meaning_keep_out', 'p_meaning_keep_out_project')}
+FOREIGN_KEYS |= {
+    ('meaning_keep_out', 'project_id', 'projects', 'c'),
+    ('meaning_keep_out', 'photo_key', 'photos', 'c'),
+    ('meaning_keep_out', 'entity_key', 'entities', 'c'),
+}
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

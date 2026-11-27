@@ -5,7 +5,15 @@
   held-out half;
 * the threshold is the repo's rule (``scripts/research/title_model/score.py:pick_threshold``, also lane
   L-C7b's rule for R8): the lowest cosine at which the photos scoring at or above it have a precision of
-  at least ``PRECISION``;
+  at least ``PRECISION``; it decides which photos a utility meaning SHOWS;
+* the keep-out limit is a second operating point on the same scores, for the one decision whose costs are
+  uneven: keeping a photo out of a created output (a memory loses an ordinary photo: cheap; a memory shows
+  a screenshot: the product is wrong). It is the highest cosine whose hits still hold ``RECALL`` of the
+  utility photos, read off ``sklearn.metrics.precision_recall_curve`` (element ``i`` of ``recall`` is the
+  recall of the scores ``>= thresholds[i]``), the constrained operating point of scikit-learn's user guide
+  section 3.3, "Tuning the decision threshold for class prediction"
+  (https://scikit-learn.org/stable/modules/classification_threshold.html); its cost is the share of
+  negative photos at or above it (``negatives_at_or_above``);
 * every rate carries a two-sided Wilson 95 % interval (``_eval_stats.wilson``: scipy
   ``binomtest(...).proportion_ci(method='wilson')``, the score interval of Wilson 1927, see
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html).
@@ -19,6 +27,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+from sklearn.metrics import precision_recall_curve
+
 from scripts.bench import eval_split
 from scripts.bench._eval_stats import wilson
 from scripts.research.title_model.score import pick_threshold
@@ -29,6 +40,10 @@ if TYPE_CHECKING:
 
 UTILITY_CLASSES = ('screenshot', 'document', 'receipt', 'whiteboard')
 PRECISION = 0.90
+RECALL = 0.98
+"""The keep-out target: the share of the utility photos a created output must keep out."""
+UNSERVED = -2.0  # below every cosine: a photo the search does not serve (below its floor)
+RECALL_EPSILON = 1e-12
 SEED = 20261117  # the seed of plan R9
 DEPTH_EPSILON = 1e-9
 
@@ -84,6 +99,28 @@ def fit_threshold(
     return pick_threshold([scores[i] for i in served], [i in positives for i in served], PRECISION)
 
 
+def fit_recall_threshold(
+    scores: Mapping[str, float],
+    ids: Collection[str],
+    positives: Collection[str],
+    target: float = RECALL,
+) -> float | None:
+    """The highest cosine whose hits among ``ids`` hold at least ``target`` of the positives among them.
+
+    A photo of ``ids`` with no score is below the search floor: it can only be reached by a limit under
+    every served cosine, which this measurement cannot place, so ``None`` (as with no positive at all).
+    """
+    ordered = sorted(ids)
+    truth = np.array([i in positives for i in ordered], dtype=bool)
+    if not truth.any():
+        return None
+    values = np.array([scores.get(i, UNSERVED) for i in ordered], dtype=np.float64)
+    _, recall, thresholds = precision_recall_curve(truth, values)
+    holding = np.flatnonzero(recall[:-1] >= target - RECALL_EPSILON)
+    limit = float(thresholds[holding[-1]])
+    return None if limit <= UNSERVED else limit
+
+
 def _rate(k: int, n: int) -> dict[str, Any]:
     low, high = wilson(k, n)
     return {'k': k, 'n': n, 'rate': k / n if n else None, 'low95': low, 'high95': high}
@@ -120,6 +157,7 @@ def measure(
     block['hits'] = len(hits)
     block['recall'] = _rate(len(true_hits), len(pos))
     block['precision'] = _rate(len(true_hits), len(hits))
+    block['negatives_at_or_above'] = _rate(len(hits - pos), len(ids) - len(pos))
     if extra_positives is not None:
         block['precision_any_utility'] = _rate(
             len(hits & {i for i in ids if i in extra_positives}), len(hits)
@@ -161,6 +199,29 @@ def fit_report(
             t = block['threshold']
             block['at_depth_bound'] = t is not None and t <= valid_from + DEPTH_EPSILON
     return report
+
+
+def keep_out_report(
+    scores: Mapping[str, float],
+    positives: Collection[str],
+    tuning: Collection[str],
+    held: Collection[str],
+    target: float = RECALL,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """The keep-out limit fitted on the tuning half at ``target`` and measured on the held-out half.
+
+    ``heldout_at_tuning_threshold`` is the number to quote (recall, its Wilson bounds and the share of
+    negatives kept out, all out of sample); ``heldout`` is the limit the held-out half would pick itself.
+    """
+    t_tune = fit_recall_threshold(scores, tuning, positives, target)
+    t_held = fit_recall_threshold(scores, held, positives, target)
+    return {
+        'target_recall': target,
+        'tuning': measure(scores, tuning, positives, t_tune, **kwargs),
+        'heldout': measure(scores, held, positives, t_held, **kwargs),
+        'heldout_at_tuning_threshold': measure(scores, held, positives, t_tune, **kwargs),
+    }
 
 
 def phrase_contributions(

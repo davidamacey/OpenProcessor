@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from _eligibility_build import build
 
-from src.db.queries.library_filter.meanings import METADATA_SQL, UTILITY_SQL
+from src.db.queries.library_filter.meanings import KEEP_OUT_SQL, METADATA_SQL, UTILITY_SQL
 from src.domain.library_visibility import ActiveRule
 from src.services.library.memories import eligibility as elig
 
@@ -29,7 +29,12 @@ def test_a_photo_must_be_shown_dated_processed_sharp_enough_and_the_top_of_its_s
 
 
 def test_the_utility_rule_is_added_while_meanings_are_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert UTILITY_SQL in build(monkeypatch, on=True).where
+    where = build(monkeypatch, on=True).where
+    assert UTILITY_SQL in where
+    assert (
+        KEEP_OUT_SQL in where
+    )  # the photos below the listing threshold but above the keep-out limit
+    assert KEEP_OUT_SQL not in build(monkeypatch, on=False).where
 
 
 @pytest.mark.parametrize('on', [False, True])

@@ -8,7 +8,10 @@ off) a photo is kept out when its metadata marks it a capture or a scan (``METAD
 meanings are on, a photo is also kept out when it is a member of an active meaning of kind ``utility``
 (probe of ``ix_membership_state_subject``, then ``meaning_details`` by its primary key), or when it has no
 ledger row ``(photo_key, 'meanings')`` in state ``done`` (the ledger's primary key; ``analyser_id`` is
-ignored): a photo the build has not seen is not eligible. It is a created-output rule only; browsing never
+ignored): a photo the build has not seen is not eligible. A photo is also kept out when an active meaning
+holds it in ``meaning_keep_out`` (``KEEP_OUT_SQL``: a probe of that table's primary key): its score is at or
+above the meaning's keep-out limit, fitted for recall, but below the photo threshold, fitted for
+precision, so it is kept out without being listed. It is a created-output rule only; browsing never
 calls it.
 """
 
@@ -29,13 +32,18 @@ UTILITY_SQL = (
     'AND EXISTS (SELECT 1 FROM analysis_ledger ul WHERE ul.photo_key = s.photo_key '
     "AND ul.kind = 'meanings' AND ul.state = 'done')"
 )
+KEEP_OUT_SQL = (
+    'NOT EXISTS (SELECT 1 FROM meaning_keep_out uk JOIN meaning_details ukd '
+    'ON ukd.entity_key = uk.entity_key WHERE uk.photo_key = s.photo_key '
+    'AND uk.project_id = s.project_id AND ukd.active)'
+)
 METADATA_SQL = 'NOT s.utility_by_metadata'
 
 
 def utility_clause(on: bool) -> list[str]:
     """The conjuncts that keep utility photos out of a created output: the metadata rule always, and
-    while meanings are on the meanings rule and the unseen photos."""
-    return [METADATA_SQL, UTILITY_SQL] if on else [METADATA_SQL]
+    while meanings are on the meanings rule, the keep-out band and the unseen photos."""
+    return [METADATA_SQL, UTILITY_SQL, KEEP_OUT_SQL] if on else [METADATA_SQL]
 
 
 def meaning_clause(meaning_key: int, b: Binder) -> str:
@@ -49,4 +57,4 @@ def meaning_clause(meaning_key: int, b: Binder) -> str:
     )
 
 
-__all__ = ['METADATA_SQL', 'UTILITY_SQL', 'meaning_clause', 'utility_clause']
+__all__ = ['KEEP_OUT_SQL', 'METADATA_SQL', 'UTILITY_SQL', 'meaning_clause', 'utility_clause']

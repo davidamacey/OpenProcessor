@@ -93,6 +93,26 @@ def test_a_required_class_is_a_guard_and_a_photo_without_one_does_not_match() ->
     assert set(build.match_batch(keys, matrix, _scored(body), facts)) == {(100, 10)}
 
 
+def test_a_meaning_with_a_keep_out_limit_keeps_out_the_photos_between_it_and_its_threshold() -> (
+    None
+):
+    body = _body(_entry('beach', 'a beach'), _entry('snow', 'a snowy field'))
+    limits = {
+        'beach': resolve_limits((0.5, None), floor=None, keep_out=0.3),
+        'snow': resolve_limits((0.5, None), floor=None),
+    }
+    scored = build.scored_meanings(body, limits, _phrase_vectors(body), {'beach': 100, 'snow': 101})
+    keys, matrix = _photos(
+        [1, 0, 0, 0], [0.4, 0.9165, 0, 0], [0.2, 0.98, 0, 0], [0, 0.4, 0, 0.9165]
+    )
+    wanted = build.match_batch(keys, matrix, scored, None)
+    assert set(wanted) == {(100, 10), (101, 11), (101, 12)}
+    # photo 11 is 0.4 to the beach: kept out, not listed; photo 13 is 0.4 to the snow, which has no limit
+    assert build.keep_out_batch(keys, matrix, scored, wanted) == {
+        (100, 11): pytest.approx(0.4, abs=1e-4)
+    }
+
+
 def test_a_meaning_with_no_limit_is_not_scored() -> None:
     body = _body(_entry('beach', 'a beach'), _entry('snow', 'a snowy field'))
     limits = {'beach': resolve_limits((0.5, None), floor=None), 'snow': None}

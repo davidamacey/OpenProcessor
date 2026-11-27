@@ -43,6 +43,14 @@ class MeaningThreshold(_Strict):
         le=1,
         description='Group mode only: the lowest cosine of an event`s mean vector.',
     )
+    keep_out: float | None = Field(
+        default=None,
+        ge=-1,
+        le=1,
+        description='Kind utility only: the lowest cosine at which a photo is kept out of created '
+        'outputs (memories, featured photos, slideshows) without being listed under the meaning; at '
+        'most `photo`. It is fitted for recall, `photo` for precision.',
+    )
 
 
 class MeaningEntry(_Strict):
@@ -116,6 +124,7 @@ class MeaningEntry(_Strict):
     @model_validator(mode='after')
     def _consistent(self) -> MeaningEntry:
         _needs_english(self.labels, f'the labels of {self.name!r}')
+        _keep_out_fits(self)
         if ('text_area_min' in self.data_guards) != (self.text_area_min is not None):
             msg = 'the guard text_area_min and the number text_area_min go together'
             raise ValueError(msg)
@@ -134,6 +143,18 @@ class MeaningEntry(_Strict):
                 msg = f'{self.name!r} judges photos: the group number belongs to group mode'
                 raise ValueError(msg)
         return self
+
+
+def _keep_out_fits(entry: MeaningEntry) -> None:
+    for model, t in entry.thresholds.items():
+        if t.keep_out is None:
+            continue
+        if entry.kind != 'utility':
+            msg = f'{entry.name!r} is not a utility meaning: keep_out keeps utility photos out'
+            raise ValueError(msg)
+        if t.keep_out > t.photo:
+            msg = f'{entry.name!r} ({model}): keep_out must be at most the photo threshold'
+            raise ValueError(msg)
 
 
 class MeaningSetBody(_Strict):

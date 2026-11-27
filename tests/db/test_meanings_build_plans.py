@@ -121,6 +121,14 @@ def planner(pg):
                 (meaning, project),
             )
             conn.execute(
+                'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
+                'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 FROM (SELECT entity_key, '
+                'row_number() OVER (ORDER BY entity_key) AS i FROM entities WHERE project_id = %s '
+                "AND kind = 'meaning' ORDER BY entity_key LIMIT 5) m "
+                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
+                (project, project),
+            )
+            conn.execute(
                 'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
                 'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, 0.6, %s '
                 "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'event') e "
@@ -165,6 +173,7 @@ def planner(pg):
             'membership_state',
             'entity_edges',
             'event_meanings',
+            'meaning_keep_out',
             'detections',
             'text_lines',
             'faces',
@@ -241,6 +250,18 @@ def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:
             'pk_entity_edges|ix_entity_edges_subject',
             ('entity_edges',),
             _psycopg(writes._DELETE),
+        ),
+        (
+            'B4b existing keep-out rows',
+            'pk_meaning_keep_out',
+            ('meaning_keep_out',),
+            _psycopg(writes._KEEP_OUT_EXISTING),
+        ),
+        (
+            'B4b delete keep-out rows',
+            'pk_meaning_keep_out',
+            ('meaning_keep_out',),
+            _psycopg(writes._KEEP_OUT_DELETE),
         ),
         (
             'B6 events of photos',
