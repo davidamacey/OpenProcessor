@@ -149,6 +149,13 @@ def _memory_edit(params: Mapping[str, Any]) -> str:
     return _MEMORY_STATE_WORDS.get(str(params.get('state')), 'Edited a memory')
 
 
+def _person_edit(params: Mapping[str, Any]) -> str:
+    """A birth date alone is named by what was done to it (never by the date); any other edit is an edit."""
+    if 'birth_date' in params and not {'name', 'hidden', 'cover_face_id'} & set(params):
+        return 'Removed a birth date' if params['birth_date'] == 'cleared' else 'Set a birth date'
+    return 'Edited a person'
+
+
 def _exclusion_decide(params: Mapping[str, Any]) -> str:
     """Kept under the rule, or released from it, by the decision the person made."""
     if params.get('decision') == 'released':
@@ -179,7 +186,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'album_edit': _fixed('Edited an album'),
     'album_add': _fixed('Added {photos} to an album'),
     'album_remove': _fixed('Removed {photos} from an album'),
-    'person_edit': _fixed('Edited a person'),
+    'person_edit': _person_edit,
     'person_merge': _fixed('Merged people'),
     'person_split': _fixed('Split a person'),
     'face_confirm': _fixed('Confirmed faces on {photos}'),

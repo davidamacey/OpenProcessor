@@ -16,12 +16,14 @@ person first, as the reads do.
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_people_reads as reads, person_faces
 from src.db.repos.entities import create_entity, entity_id_for
 from src.db.repos.faces import face_keys_by_id, face_refs
+from src.db.repos.person_details import read_birth_dates
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_entity import (
     entity_cover_set,
@@ -31,6 +33,8 @@ from src.domain.claim_builders_entity import (
     entity_named,
 )
 from src.domain.claim_builders_face import face_confirmed, face_rejected
+from src.domain.claim_builders_library_advanced import person_birth_date_set
+from src.domain.person_age import birthday_in
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import (
     FaceActRequest,
@@ -52,6 +56,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claims import ClaimDraft
+    from src.schemas.curation.library_today import BirthDate
 
 SPLIT_SLOT = 'split'
 """The slot of the person a split creates (``create_entity``): one new person per operation."""
@@ -140,13 +145,45 @@ async def _cover(
     return found
 
 
+async def _birth_change(
+    project: uuid.UUID, person: reads.PersonRow, name: str | None, patch: PersonPatch
+) -> tuple[BirthDate | None, str] | None:
+    """What the patch asks of the person's birth date: ``(date or None, 'set' | 'cleared')``, or ``None``
+    when it asks nothing or the date is already so.
+
+    Raises:
+        RequestRejectedError: 422 for a person with no name or a date in the future.
+    """
+    if 'birth_date' not in patch.model_fields_set:
+        return None
+    asked = patch.birth_date
+    if asked is not None:
+        if not (name or person.name):
+            raise rejection(422, 'validation_failed', 'Name this person first.')
+        if (
+            asked.year is not None
+            and birthday_in(asked.year, asked.month, asked.day) > dt.datetime.now(dt.UTC).date()
+        ):
+            raise rejection(422, 'validation_failed', 'A birth date is not in the future.')
+    async with async_session_factory()() as session, project_tx(session, project):
+        held = (await read_birth_dates(session, [person.entity_key])).get(person.entity_key)
+    if (held is None and asked is None) or (
+        held is not None
+        and asked is not None
+        and (held.month, held.day, held.year) == (asked.month, asked.day, asked.year)
+    ):
+        return None
+    return asked, 'cleared' if asked is None else 'set'
+
+
 async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) -> Person:
-    """Name, hide or unhide, and set the cover of a person, in one operation checked against
+    """Name, hide or unhide, set the cover and the birth date of a person, in one operation checked against
     ``expected_revision``. A change that is already so writes nothing (no operation).
 
     Raises:
         RequestRejectedError: 404 unknown person, 409 ``revision_conflict`` or ``in_use``, 422 for a
-            cover face that is not the person's.
+            cover face that is not the person's, a birth date for a person with no name or in the future. The
+            operation's params say ``birth_date: 'set'`` or ``'cleared'``, never the date.
     """
     (person,) = await live_people(project, [person_id])
     name = None if patch.name is None else ' '.join(patch.name.split())
@@ -155,6 +192,7 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
     cover = (
         None if patch.cover_face_id is None else await _cover(project, person, patch.cover_face_id)
     )
+    birth = await _birth_change(project, person, name, patch)
 
     def drafts(op_id: str) -> list[ClaimDraft]:
         made: list[ClaimDraft] = []
@@ -169,9 +207,26 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
                     person.entity_key, photo_key=photo_key, photo_id=to_wire(image_id), op_id=op_id
                 )
             )
+        if birth is not None:
+            date = birth[0]
+            made.append(
+                person_birth_date_set(
+                    person.entity_key,
+                    entity_kind='person',
+                    month=None if date is None else date.month,
+                    day=None if date is None else date.day,
+                    year=None if date is None else date.year,
+                    op_id=op_id,
+                )
+            )
         return made
 
-    asked = {'name': name, 'hidden': patch.hidden, 'cover_face_id': patch.cover_face_id}
+    asked = {
+        'name': name,
+        'hidden': patch.hidden,
+        'cover_face_id': patch.cover_face_id,
+        'birth_date': None if birth is None else birth[1],
+    }
     await _one(
         project,
         kind='person_edit',

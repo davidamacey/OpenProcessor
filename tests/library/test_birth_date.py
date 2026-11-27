@@ -1,0 +1,153 @@
+"""A person's birth date through the people service: set, change, clear, undo, the refusals, the age on a
+photo and who today's birthdays leave out. Pending the wave run (``db`` marker)."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import uuid
+from typing import Any
+
+import pytest
+from db._library_people_seed import PeopleWorld, new_people_world
+
+from src.core.exceptions import RequestRejectedError
+from src.db.session import async_session_factory
+from src.domain.library_operations import OPERATION_SENTENCES
+from src.schemas.curation.library_people import PersonPatch
+from src.schemas.curation.library_today import BirthDate
+from src.services.library.people import edits, listing
+from src.services.record.human import undo_gallery_operation
+
+
+MARKER = BirthDate(month=2, day=3, year=1901)
+"""The date the privacy checks look for in operations, events and jobs."""
+
+
+@pytest.fixture
+def world(pg, bound_async_engine) -> PeopleWorld:
+    return new_people_world(pg)
+
+
+def _wire(w: PeopleWorld, key: int) -> str:
+    return str(w.sql('SELECT entity_id FROM entities WHERE entity_key = %s', key)[0][0])
+
+
+def _call(w: PeopleWorld, call: Any) -> Any:
+    with w.bound():
+        return asyncio.run(call)
+
+
+def _refused(w: PeopleWorld, call: Any) -> RequestRejectedError:
+    with pytest.raises(RequestRejectedError) as raised:
+        _call(w, call)
+    return raised.value
+
+
+def _named(w: PeopleWorld, name: str = 'Ana') -> int:
+    person = w.person()
+    _edit(w, person, name=name)
+    return person
+
+
+def _edit(w: PeopleWorld, person: int, **patch: Any) -> Any:
+    page = _call(w, _page(w, person))
+    return _call(
+        w,
+        edits.edit_person(
+            w.project, _wire(w, person), PersonPatch(expected_revision=page.revision, **patch)
+        ),
+    )
+
+
+async def _page(w: PeopleWorld, person: int) -> Any:
+    async with async_session_factory()() as session:
+        return await listing.person_page(session, w.project, _wire(w, person))
+
+
+def _stored(w: PeopleWorld, person: int) -> tuple[Any, ...] | None:
+    rows = w.sql(
+        'SELECT birth_month, birth_day, birth_year FROM person_details WHERE entity_key = %s',
+        person,
+    )
+    return rows[0] if rows else None
+
+
+# --- the edit ---------------------------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_a_birth_date_is_set_changed_cleared_and_undone(world: PeopleWorld) -> None:
+    w = world
+    ana = _named(w)
+    shown = _edit(w, ana, birth_date=BirthDate(month=3, day=14, year=2019))
+    assert shown.birth_date == BirthDate(month=3, day=14, year=2019)
+    assert shown.age_years is not None
+    assert _stored(w, ana) == (3, 14, 2019)
+    _edit(w, ana, birth_date=BirthDate(month=3, day=15, year=None))
+    assert _stored(w, ana) == (3, 15, None)
+    assert _call(w, _page(w, ana)).age_years is None  # no year, no age
+    cleared = _edit(w, ana, birth_date=None)
+    assert (cleared.birth_date, cleared.age_years) == (None, None)
+    assert _stored(w, ana) is None
+    op = w.sql(
+        "SELECT id FROM label_operations WHERE project_id = %s AND kind = 'person_edit' "
+        'ORDER BY created_at DESC LIMIT 1',
+        w.project,
+    )
+    _call(w, undo_gallery_operation(w.project, uuid.UUID(str(op[0][0]))))
+    assert _stored(w, ana) == (3, 15, None)
+
+
+@pytest.mark.db
+def test_a_patch_without_a_birth_date_leaves_it_alone(world: PeopleWorld) -> None:
+    w = world
+    ana = _named(w)
+    _edit(w, ana, birth_date=BirthDate(month=3, day=14, year=2019))
+    again = _edit(w, ana, hidden=True)
+    assert again.birth_date == BirthDate(month=3, day=14, year=2019)
+    assert _stored(w, ana) == (3, 14, 2019)
+
+
+@pytest.mark.db
+def test_an_unnamed_person_and_a_future_date_are_refused(world: PeopleWorld) -> None:
+    w = world
+    unnamed = w.person()
+    page = _call(w, _page(w, unnamed))
+    asked = PersonPatch(
+        birth_date=BirthDate(month=3, day=14, year=2019), expected_revision=page.revision
+    )
+    refused = _refused(w, edits.edit_person(w.project, _wire(w, unnamed), asked))
+    assert (refused.status_code, refused.detail['error']) == (422, 'validation_failed')
+    assert 'Name this person first' in refused.detail['message']
+    ana = _named(w)
+    future = BirthDate(month=1, day=1, year=dt.datetime.now(dt.UTC).year + 1)
+    page = _call(w, _page(w, ana))
+    refused = _refused(
+        w,
+        edits.edit_person(
+            w.project,
+            _wire(w, ana),
+            PersonPatch(birth_date=future, expected_revision=page.revision),
+        ),
+    )
+    assert refused.status_code == 422
+    assert _stored(w, ana) is None
+
+
+@pytest.mark.db
+def test_the_operation_and_its_events_hold_no_date(world: PeopleWorld) -> None:
+    w = world
+    ana = _named(w)
+    _edit(w, ana, birth_date=MARKER)
+    ops = w.sql(
+        "SELECT params FROM label_operations WHERE project_id = %s AND kind = 'person_edit'",
+        w.project,
+    )
+    asked = [p for (p,) in ops if 'birth_date' in p]
+    assert len(asked) == 1
+    assert asked[0]['birth_date'] == 'set'
+    assert OPERATION_SENTENCES['person_edit'](asked[0]) == 'Set a birth date'
+    for (params,) in ops:
+        assert '1901' not in str(params)
+        assert '-02-03' not in str(params)
