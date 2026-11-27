@@ -43,6 +43,12 @@ APP_ROLE_SETTINGS = {
     # waits (``src/db/engine.py`` POOL_TIMEOUT_S), and both together stay under the 6 s bar
     'lock_timeout': '2s',
     'timezone': 'UTC',
+    # Every statement of the role is a short OLTP read or write. JIT is decided on the plan's cost
+    # estimate, and "for short queries the added overhead of performing JIT compilation will often
+    # be higher than the time it can save" (https://www.postgresql.org/docs/18/jit-decision.html):
+    # a 2 ms timeline read whose estimate crossed jit_inline_above_cost spent 550-800 ms in LLVM,
+    # which a statement_timeout does not interrupt.
+    'jit': 'off',
 }
 OWNER_ROLE_SETTINGS = {
     'idle_in_transaction_session_timeout': '5min',
