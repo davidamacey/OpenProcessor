@@ -1,0 +1,2 @@
+tests/curation/test_region_text_jobs_service.py::test_a_reader_for_one_pass_is_refused_before_a_job_starts	gone: the reread request has no reader field any more; tests/schemas/test_library_identity_text_wire.py::test_a_reread_names_no_reader_the_profile_decides checks the unknown field is refused
+tests/schemas/test_library_identity_text_wire.py::test_the_reader_override_is_a_reader_mode_that_reads	gone: replaced by tests/schemas/test_library_identity_text_wire.py::test_a_reread_names_no_reader_the_profile_decides (the reader override field is removed)

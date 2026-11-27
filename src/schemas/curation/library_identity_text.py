@@ -32,7 +32,6 @@ from src.schemas.curation.library_organise import (
 
 
 IdentityTextMode = Literal['off', 'raw']
-RereadReader = Literal['vlm', 'ocr', 'vlm_then_ocr', 'both']
 RunTrigger = Literal['region_pass', 'reread', 'vote']
 OptionalItemFilter = ItemFilter | None
 
@@ -191,13 +190,10 @@ class RegionTextRereadRequest(LibraryWire):
     Answers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.
     """
 
-    model_config = example(filter={'class_names': ['car']}, reader='ocr')
+    model_config = example(filter={'class_names': ['car']})
 
     filter: OptionalItemFilter = Field(
         default=None, description='The items to read again; null reads every item.'
-    )
-    reader: RereadReader | None = Field(
-        default=None, description="A reader mode for this pass instead of the profile's own."
     )
 
 
