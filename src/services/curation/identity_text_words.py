@@ -11,10 +11,11 @@ from src.schemas.curation.library_identity_text import IdentityTextWord, Identit
 
 MODE_WORDS: Final = {
     'off': IdentityTextWord(
-        label='Off', help='No text is read, stored, shown, searched or exported.'
+        label='Do not keep text',
+        help='No text is read, stored, shown, searched or exported.',
     ),
     'raw': IdentityTextWord(
-        label='Store the text',
+        label='Keep the text',
         help='Text is read and stored as written. It can be shown, searched and grouped.',
     ),
 }

@@ -35,7 +35,7 @@
             label: words.mode(m).label,
             disabled: aboveCeiling,
             title: aboveCeiling
-              ? `This deployment allows at most: ${words.mode(served.ceiling).label}`
+              ? `This installation allows at most: ${words.mode(served.ceiling).label}`
               : undefined,
           };
         })
@@ -67,13 +67,12 @@
   <div data-testid="privacy-loading"><Skeleton block class="h-40" /></div>
 {:else}
   <Section
-    title="Privacy mode"
-    description="Choose whether the text on your objects is read and kept. Removing text that is already stored is a command-line action."
+    title="Text on objects"
+    description="Choose whether the text on your objects is read and kept. Text that is already stored stays until whoever runs this installation removes it."
   >
     <div class="flex flex-col gap-3" data-testid="privacy-mode">
       <Segmented
         label="Text on objects"
-        showLabel
         {options}
         value={policy.mode}
         onchange={(m) => (policy.mode = m)}
@@ -88,7 +87,7 @@
             >{words.mode(served.effective_mode).label}</span
           >
         </Chip>
-        <span>The deployment allows at most</span>
+        <span>This installation allows at most</span>
         <Chip
           ><span data-testid="privacy-ceiling">{words.mode(served.ceiling).label}</span
           ></Chip

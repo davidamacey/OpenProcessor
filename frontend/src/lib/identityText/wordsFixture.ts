@@ -4,8 +4,8 @@ import type { IdentityTextWords } from '$contracts/ts/libraryWire';
 
 export const WORDS_FIXTURE: IdentityTextWords = {
   modes: {
-    off: { label: 'Off', help: 'Nothing is read.' },
-    raw: { label: 'Store the text', help: 'Text is read and stored as written.' },
+    off: { label: 'Do not keep text', help: 'Nothing is read.' },
+    raw: { label: 'Keep the text', help: 'Text is read and stored as written.' },
   },
   matches: {
     exact: { label: 'Exact', help: 'The whole text is the same.' },
