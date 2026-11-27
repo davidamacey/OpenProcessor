@@ -100,6 +100,14 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     assert 'ports' not in pg
 
 
+def test_postgres_records_statement_statistics_and_the_plan_of_slow_statements() -> None:
+    cmd = _command('postgres')
+    assert 'shared_preload_libraries=pg_stat_statements,auto_explain' in cmd
+    assert 'track_io_timing=on' in cmd
+    assert re.search(r'auto_explain\.log_min_duration=\d+ms', cmd)
+    assert 'auto_explain.log_analyze' not in cmd, 'ANALYZE times every node of every statement'
+
+
 def test_valkey_is_durable_bounded_and_unpublished() -> None:
     vk = _svc('valkey')
     cmd = _command('valkey')
@@ -271,6 +279,13 @@ def test_live_harness_runs_the_control_plane_without_fixed_names_or_host_ports(n
     assert 'container_name' not in svc, 'the harness scales jobs-worker with --scale'
     assert 'ports' not in svc
     assert harness['name'] == 'op-live-verify'
+
+
+def test_live_harness_postgres_preloads_the_statistics_modules_like_production() -> None:
+    cmd = _overlay('docker/test/compose.yml')['services']['postgres']['command']
+    joined = ' '.join(cmd)
+    assert 'shared_preload_libraries=pg_stat_statements,auto_explain' in joined
+    assert 'track_io_timing=on' in joined
 
 
 def test_live_harness_api_waits_for_the_migration_and_never_mounts_the_docker_socket() -> None:

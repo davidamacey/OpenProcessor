@@ -15,7 +15,7 @@ import pytest
 from _records_world import make_project_row
 from sqlalchemy import text
 
-from src.db.repos.search_copy import refresh
+from src.db.repos.search_copy import rebuild_sql, refresh
 from src.db.repos.text_search import put_photo_text
 from src.db.session import async_session_factory, project_tx
 
@@ -145,3 +145,39 @@ def test_the_crop_lines_of_the_photos_items_are_not_touched(
         )
     )
     assert [tuple(r) for r in rows] == [('PLATE 1', crop), ('SIDE ST', None)]
+
+
+_ACCENTED = (
+    "SELECT photo_key FROM photo_search WHERE doc @@ websearch_to_tsquery('{config}', '{words}')"
+)
+
+
+def test_the_search_copy_finds_a_word_with_or_without_its_accents(
+    seeded: tuple[uuid.UUID, int, int, int, int],
+) -> None:
+    project, reader, first, second, _crop = seeded
+    asyncio.run(
+        _put(project, reader, {first: [_line('Café Zürich', 0.1)], second: [_line('cafe', 0.1)]})
+    )
+
+    def found(words: str) -> list[int]:
+        rows = asyncio.run(_read(project, _ACCENTED.format(config='op_simple', words=words)))
+        return sorted(r[0] for r in rows)
+
+    assert found('cafe zurich') == [first]
+    assert found('CAFÉ ZÜRICH') == [first]
+    assert found('café') == sorted([first, second])
+    assert found('cafe') == sorted([first, second])
+
+
+def test_rebuilding_with_the_configuration_makes_a_simple_document_accent_blind(
+    seeded: tuple[uuid.UUID, int, int, int, int], pg_env: Any
+) -> None:
+    project, reader, first, _second, _crop = seeded
+    asyncio.run(_put(project, reader, {first: [_line('Café', 0.1)]}))
+    plain = _ACCENTED.format(config='op_simple', words='cafe')
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute(rebuild_sql('simple'))
+        assert asyncio.run(_read(project, plain)) == []
+        conn.execute(rebuild_sql('op_simple'))
+    assert [r[0] for r in asyncio.run(_read(project, plain))] == [first]

@@ -12,7 +12,7 @@ the application role (not the table owner, ``NOBYPASSRLS``) and the vector role 
 login, no attribute, 15b section 8) with the owner's membership ``WITH SET`` so a migration can
 ``SET ROLE`` to it, and sets the per-role session limits.
 ``prepare_database`` runs as the superuser in the target database: the owner takes ``public``, the
-extensions ``pg_trgm``, ``btree_gin`` and ``vector`` are installed, and the schemas ``vec`` (owned by
+extensions ``pg_trgm``, ``btree_gin``, ``vector``, ``pg_stat_statements`` and ``unaccent`` are installed, and the schemas ``vec`` (owned by
 the owner role) and ``txt`` (owned by the text-search role) are created. ``apply_grants`` runs as the
 owner after the schema is at head and re-applies the application role's rights, so a table a new
 revision adds is covered without a default-privilege rule, and gives the vector role its schema and
@@ -60,13 +60,17 @@ class BootstrapError(RuntimeError):
     """A step only the superuser can take cannot be taken: the database is not usable."""
 
 
-# All installed by ``prepare_database``. ``pg_trgm`` and ``btree_gin`` ship with PostgreSQL (contrib,
-# both "trusted"); ``vector`` (pgvector) ships in the ``pgvector/pgvector`` image the compose files pin
-# (01_package_pins.md). A server that offers one fewer is not a server the record can run on.
+# All installed by ``prepare_database``. ``pg_trgm``, ``btree_gin``, ``pg_stat_statements`` and
+# ``unaccent`` ship with PostgreSQL (contrib; ``pg_trgm``, ``btree_gin`` and ``unaccent`` are "trusted";
+# ``pg_stat_statements`` collects only when the compose file preloads it); ``vector`` (pgvector) ships in
+# the ``pgvector/pgvector`` image the compose files pin (01_package_pins.md). A server that offers one
+# fewer is not a server the record can run on.
 _REQUIRED_EXTENSIONS = (
     ('pg_trgm', 'the text-search indexes'),
     ('btree_gin', 'the project-led text-search indexes'),
     ('vector', 'the per-space vector tables'),
+    ('pg_stat_statements', 'the per-statement statistics of the server'),
+    ('unaccent', 'the accent-blind word search'),
 )
 
 

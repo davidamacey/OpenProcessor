@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.search_config import SEARCH_CONFIG
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -75,8 +77,8 @@ STATS_CLASSES_SQL = text(
     'LEFT JOIN project_classes pc ON pc.project_id = si.project_id AND pc.class_id = si.class_id '
     'WHERE si.project_id = :project GROUP BY pc.name'
 )
-_FUZZY = "to_tsquery('simple', CAST(:ocr_query AS text))"
-_EXACT = "phraseto_tsquery('simple', CAST(:ocr_query AS text))"
+_FUZZY = f"to_tsquery('{SEARCH_CONFIG}', CAST(:ocr_query AS text))"
+_EXACT = f"phraseto_tsquery('{SEARCH_CONFIG}', CAST(:ocr_query AS text))"
 _VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
 
 
@@ -113,8 +115,8 @@ def _ocr_lines_sql(exact: bool) -> str:
         'SELECT DISTINCT ON (tl.photo_key) tl.photo_key, tl.text, tl.box_norm '  # nosec B608  constants
         f'FROM text_lines tl CROSS JOIN (SELECT {query} AS query) q '
         'WHERE tl.project_id = :project AND tl.photo_key = ANY(:keys) AND tl.item_key IS NULL '
-        "AND to_tsvector('simple', tl.text) @@ q.query "
-        "ORDER BY tl.photo_key, ts_rank(to_tsvector('simple', tl.text), q.query) DESC, tl.seq"
+        f"AND to_tsvector('{SEARCH_CONFIG}', tl.text) @@ q.query "
+        f"ORDER BY tl.photo_key, ts_rank(to_tsvector('{SEARCH_CONFIG}', tl.text), q.query) DESC, tl.seq"
     )
 
 

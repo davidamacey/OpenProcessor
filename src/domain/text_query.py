@@ -1,6 +1,6 @@
 """What a typed text query asks for, read the way PostgreSQL's ``websearch_to_tsquery`` reads it.
 
-An exclusion rule of kind ``text`` hands its words to ``websearch_to_tsquery('simple', ...)``. In that
+An exclusion rule of kind ``text`` hands its words to ``websearch_to_tsquery('op_simple', ...)``. In that
 syntax unquoted words are all required, ``"a phrase"`` is a phrase, ``or`` joins alternatives and a
 leading ``-`` negates the word or phrase that follows; punctuation is dropped. A query with no word
 left matches nothing, and a query of negations alone matches every photo that lacks the words:

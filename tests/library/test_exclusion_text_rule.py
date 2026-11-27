@@ -1,6 +1,6 @@
 """A text rule needs words it can match (audit I1).
 
-The words go through ``websearch_to_tsquery('simple', ...)`` over the whole search copy. A query
+The words go through ``websearch_to_tsquery('op_simple', ...)`` over the whole search copy. A query
 with no word left matches nothing and a query of negations alone (``-invoice``) covers nearly every
 photo, so a rule of either kind is refused when it is made (422 ``text_rule_invalid``).
 """
