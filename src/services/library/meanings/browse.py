@@ -23,11 +23,9 @@ from src.schemas.curation.library_create import (
     PhotoMeaning,
     PhotoMeanings,
 )
-from src.schemas.curation.library_organise import TimelinePhotos
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query
+from src.services.library import list_pages, query
 from src.services.library.meanings import document, status
-from src.services.library.tiles import tiles_for
 from src.services.rejections import rejection
 
 
@@ -39,6 +37,7 @@ if TYPE_CHECKING:
 
     from src.db.queries.item_filter.scope import FilterScope
     from src.domain.meanings import Limits
+    from src.schemas.curation.library_organise import TimelinePhotos
 
 SORT_ID: Final = 'meanings'
 DEFAULT_KINDS: Final[tuple[MeaningKind, ...]] = ('theme', 'setting', 'utility')
@@ -228,13 +227,11 @@ async def list_meaning_photos(
             raise not_found(meaning_id) from exc
         if key is None:
             raise not_found(meaning_id)
-        spec = query.ListSpec(LibraryFilterSpec(), meaning_key=key)
-        built = query.build(scope, spec)
-        total = query.carried_total(cursor, built.sort.sort_id)
-        if total is None:
-            total = await query.count(session, scope, spec)
-        page = await query.page_keys(
-            session, scope, spec, cursor=cursor, limit=limit, carry=total.as_wire()
+        return await list_pages.tile_page(
+            session,
+            scope,
+            query.ListSpec(LibraryFilterSpec(), meaning_key=key),
+            bucket='',
+            cursor=cursor,
+            limit=limit,
         )
-        photos = await tiles_for(session, scope, page.photo_keys)
-    return TimelinePhotos(bucket='', photos=photos, next_cursor=page.next_cursor, **total.as_wire())

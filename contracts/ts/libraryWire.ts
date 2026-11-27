@@ -419,6 +419,11 @@ export interface EventMeaning {
   share: number | null;
 }
 
+export interface EventPhotosQuery {
+  cursor: string | null;
+  limit: number;
+}
+
 export interface Events {
   next_cursor: string | null;
   total: number;

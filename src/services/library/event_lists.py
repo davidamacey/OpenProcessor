@@ -30,7 +30,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, settings, timeline
+from src.services.library import list_pages, query, settings, timeline
 from src.services.library.meanings import answers as meaning_answers
 from src.services.rejections import rejection
 
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.library_organise import TimelinePhotos
 
 SORT_ID = 'events'
 
@@ -158,6 +160,30 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
 
 def _not_found(event_id: str) -> Exception:
     return rejection(404, 'not_found', f'no event or trip {event_id}')
+
+
+async def list_event_photos(
+    session: AsyncSession, project: uuid.UUID, event_id: str, *, cursor: str | None, limit: int
+) -> TimelinePhotos:
+    """One page of the visible photos of one event or trip, in the timeline's order, tiles included.
+    ``bucket`` is empty: it is one list, whatever months the event spans.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for an unknown id or another library's.
+        CursorError: the cursor is garbage or belongs to another list (400).
+    """
+    try:
+        wanted = uuid.UUID(event_id)
+    except ValueError as exc:
+        raise _not_found(event_id) from exc
+    async with project_tx(session, project):
+        if await reads.event_row(session, project, wanted) is None:
+            raise _not_found(event_id)
+        asked = LibraryFilterSpec(event=(event_id,))
+        scope = await timeline.scope_for(session, project, asked)
+        return await list_pages.tile_page(
+            session, scope, query.ListSpec(asked), bucket='', cursor=cursor, limit=limit
+        )
 
 
 async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) -> Event:

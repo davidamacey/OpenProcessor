@@ -171,6 +171,12 @@ class EventsQuery(LibraryFilter, PageQuery):
     kind: EventKind | None = Field(default=None, description='Events and trips when left out.')
 
 
+class EventPhotosQuery(PageQuery):
+    """``GET {L}/events/{event_id}/photos``: answers `TimelinePhotos` with `bucket=''`."""
+
+    model_config = example(limit=100)
+
+
 class Events(CountedPage):
     model_config = page_example(events=[sample(EventCard)])
 

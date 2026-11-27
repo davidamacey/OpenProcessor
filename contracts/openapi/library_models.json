@@ -3506,6 +3506,39 @@
         "title": "EventMeaning",
         "type": "object"
       },
+      "EventPhotosQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/events/{event_id}/photos``: answers `TimelinePhotos` with `bucket=''`.",
+        "examples": [
+          {
+            "limit": 100
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "EventPhotosQuery",
+        "type": "object"
+      },
       "Events": {
         "additionalProperties": false,
         "examples": [

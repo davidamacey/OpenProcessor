@@ -24,7 +24,7 @@ from fixtures.contract import job
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from encoder_stub import serve_encoder
 from fixtures.wire import library_model
-from stub_data import LIBRARY_PREFIX, serve_library
+from stub_data import LIBRARY_PREFIX, serve_library, tile
 from stub_places_search import suggestions
 
 
@@ -368,7 +368,20 @@ def _serve_events(stub: Any, data: CalendarData) -> None:
         card = next(e for e in data.events if e['event_id'] == match['id'])
         return event_detail(card)
 
+    def event_photos(_request: Any, match: Any) -> Any:
+        card = next(e for e in data.events if e['event_id'] == match['id'])
+        return library_model(
+            'TimelinePhotos',
+            bucket='',
+            photos=[tile('2026-06', i, 'June') for i in range(card['photo_count'])],
+            total=card['photo_count'],
+            total_capped=False,
+            total_unknown=False,
+            next_cursor=None,
+        )
+
     stub.on('GET', r'/library/events$', listing)
+    stub.on('GET', r'/library/events/(?P<id>[^/]+)/photos$', event_photos)
     stub.on('GET', r'/library/events/(?P<id>[^/]+)$', detail)
     stub.on(
         'POST',

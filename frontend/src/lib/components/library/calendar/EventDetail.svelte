@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths';
   import Badge from '$components/ui/Badge.svelte';
   import Card from '$components/ui/Card.svelte';
+  import EventPhotos from '$components/library/calendar/EventPhotos.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -89,9 +90,12 @@
         data-testid="event-cover"
       />
     {/if}
-    <p class="mb-6 text-body text-fg-2 tabular-nums">
-      {plural(event.photo_count, 'photo')}
-    </p>
+    <Section
+      title="Photos"
+      description={`${plural(event.photo_count, 'photo')} you can see in this event. Open one to look at it.`}
+    >
+      <EventPhotos {eventId} />
+    </Section>
 
     {#if event.calendar_match}
       <Section
