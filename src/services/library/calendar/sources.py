@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from src.db.repos import calendar_matches as matches_repo, library_calendar as repo
 from src.db.repos.library_calendar import LIMIT_COLUMNS
 from src.db.session import project_tx
+from src.domain.calendar_albums import DEFAULT_AUTO_ALBUM_PHOTOS
 from src.domain.calendar_matching import DEFAULT_AUTO_ACCEPT_SCORE, trust_offer
 from src.domain.calendar_words import TRUST_OFFER_SENTENCES
 from src.schemas.curation.config_common import JobRefWire
@@ -81,6 +82,8 @@ def _wire(row: repo.SourceRow, counts: tuple[int, int] | None) -> CalendarSource
         else row.full_synced_at.isoformat().replace('+00:00', 'Z'),
         auto_album_min_photos=row.auto_album_min_photos,
         auto_accept_min_score=row.auto_accept_min_score,
+        default_auto_album_min_photos=DEFAULT_AUTO_ALBUM_PHOTOS,
+        default_auto_accept_min_score=DEFAULT_AUTO_ACCEPT_SCORE,
         trust=_trust(row, counts),
     )
 

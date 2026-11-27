@@ -231,6 +231,8 @@ export interface CalendarSource {
   last_synced_at: string | null;
   auto_album_min_photos: number | null;
   auto_accept_min_score: number | null;
+  default_auto_album_min_photos: number;
+  default_auto_accept_min_score: number;
   trust: SourceTrust | null;
 }
 

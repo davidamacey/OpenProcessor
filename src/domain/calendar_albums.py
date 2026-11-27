@@ -31,6 +31,8 @@ ALL_DAY_TAIL: Final = dt.timedelta(hours=4)
 """How far into the day after an all-day entry's last day its album reaches."""
 MIN_ALBUM_PHOTOS: Final = 8
 """The photos an entry's window must hold before the entry is suggested as an album."""
+DEFAULT_AUTO_ALBUM_PHOTOS: Final = 20
+"""The photos the "save albums for me" switch of a calendar starts at; the screen pre-fills it."""
 MAX_SUGGESTED: Final = 50
 """The most suggested albums that exist at once."""
 MAX_TITLE_CHARS: Final = 80

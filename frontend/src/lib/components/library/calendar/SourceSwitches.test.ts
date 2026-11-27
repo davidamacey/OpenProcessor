@@ -11,6 +11,8 @@ const source = (over: Record<string, unknown> = {}) => ({
   last_synced_at: null,
   auto_album_min_photos: null,
   auto_accept_min_score: null,
+  default_auto_album_min_photos: 20,
+  default_auto_accept_min_score: 0.85,
   trust: null,
   ...over,
 });
@@ -40,19 +42,31 @@ describe('SourceSwitches', () => {
     expect(el.textContent).toContain('without asking');
   });
 
-  it('turning a switch on shows its field and writes nothing until a limit is saved', async () => {
-    const { el, onsave } = render(source());
+  it('turning a switch on shows its field at the served default and writes nothing until it is saved', async () => {
+    const { el, onsave } = render(source({ default_auto_album_min_photos: 25 }));
     q(el, 'switch-auto_album_min_photos')!.click();
     await settle();
     expect(onsave).not.toHaveBeenCalled();
     const field = q(el, 'limit-auto_album_min_photos')!;
-    expect(q(el, 'limit-save-auto_album_min_photos')!.disabled).toBe(true);
-    field.value = '20';
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
+    expect(field.value).toBe('25');
+    expect(q(el, 'limit-save-auto_album_min_photos')!.disabled).toBe(false);
     q(el, 'limit-save-auto_album_min_photos')!.click();
     await settle();
-    expect(onsave).toHaveBeenCalledExactlyOnceWith({ auto_album_min_photos: 20 });
+    expect(onsave).toHaveBeenCalledExactlyOnceWith({ auto_album_min_photos: 25 });
+  });
+
+  it('the accept limit starts at its served default and a typed number replaces it', async () => {
+    const { el, onsave } = render(source());
+    q(el, 'switch-auto_accept_min_score')!.click();
+    await settle();
+    const field = q(el, 'limit-auto_accept_min_score')!;
+    expect(field.value).toBe('0.85');
+    field.value = '0.9';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    q(el, 'limit-save-auto_accept_min_score')!.click();
+    await settle();
+    expect(onsave).toHaveBeenCalledExactlyOnceWith({ auto_accept_min_score: 0.9 });
   });
 
   it('refuses a score outside 0.5 to 1 and a part of a photo before writing', async () => {

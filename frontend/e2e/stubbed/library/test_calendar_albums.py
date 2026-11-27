@@ -132,12 +132,12 @@ def test_the_switches_are_off_and_a_limit_is_written_only_when_saved(stub, page,
     albums.check()
     field = page.get_by_test_id('limit-auto_album_min_photos').first
     expect(field).to_be_focused()
-    expect(page.get_by_test_id('limit-save-auto_album_min_photos').first).to_be_disabled()
+    expect(field).to_have_value('20')
     assert _writes(stub, 'PATCH') == []
-    field.fill('20')
+    field.fill('30')
     page.get_by_test_id('limit-save-auto_album_min_photos').first.click()
-    expect(page.get_by_text('Albums are saved automatically from 20 photos')).to_be_visible()
-    assert data.sources['acct-google'][0]['auto_album_min_photos'] == 20
+    expect(page.get_by_text('Albums are saved automatically from 30 photos')).to_be_visible()
+    assert data.sources['acct-google'][0]['auto_album_min_photos'] == 30
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_test_id('switch-auto_album_min_photos').first).not_to_be_checked(
         timeout=ACTION_TIMEOUT_MS

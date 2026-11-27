@@ -18,7 +18,8 @@ from pydantic import ValidationError
 
 from src.db.repos import calendar_matches as matches_repo
 from src.domain import calendar_matching as cm
-from src.schemas.curation.library_calendar import CalendarSourcesPatch
+from src.domain.calendar_albums import DEFAULT_AUTO_ALBUM_PHOTOS, MIN_ALBUM_PHOTOS
+from src.schemas.curation.library_calendar import CalendarSourcesPatch, CalendarSourceToggle
 from src.services.library.calendar import sources
 
 
@@ -234,4 +235,22 @@ def test_an_answer_that_is_not_an_offer_is_refused() -> None:
                     {'source_id': str(uuid.uuid4()), 'enabled': True, 'trust_offer_dismissed': 'x'}
                 ]
             }
+        )
+
+
+def test_every_calendar_serves_the_limits_its_switches_start_at_and_the_switch_takes_them(
+    world: SourcesRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.add()
+    world.add(album=30, accept=0.95)
+    _counts(monkeypatch, {})
+    for served in _listed(world):
+        assert served.default_auto_album_min_photos == DEFAULT_AUTO_ALBUM_PHOTOS
+        assert served.default_auto_accept_min_score == cm.DEFAULT_AUTO_ACCEPT_SCORE
+        assert DEFAULT_AUTO_ALBUM_PHOTOS >= MIN_ALBUM_PHOTOS
+        CalendarSourceToggle(
+            source_id=str(uuid.uuid4()),
+            enabled=True,
+            auto_album_min_photos=served.default_auto_album_min_photos,
+            auto_accept_min_score=served.default_auto_accept_min_score,
         )

@@ -3,7 +3,8 @@
    * The two things a calendar can do without asking: save an album for an entry with enough
    * photos, and accept a match that scores high enough. Both are off until the person turns
    * them on, and each says what will happen. Turning one on shows its limit; nothing is written
-   * until the person gives a limit and saves it. The limits are the server's to refuse.
+   * until the person saves a limit; the field starts at the limit the server serves as the default.
+   * The limits are the server's to refuse.
    */
   import { tick } from 'svelte';
   import Button from '$components/ui/Button.svelte';
@@ -77,8 +78,17 @@
     return row.step === 1 && !Number.isInteger(n) ? null : n;
   };
 
+  const DEFAULTS: Record<
+    Field,
+    'default_auto_album_min_photos' | 'default_auto_accept_min_score'
+  > = {
+    auto_album_min_photos: 'default_auto_album_min_photos',
+    auto_accept_min_score: 'default_auto_accept_min_score',
+  };
+
   async function open(f: Field): Promise<void> {
     opened[f] = true;
+    if (typed[f] === null && saved(f) === null) typed[f] = String(source[DEFAULTS[f]]);
     await tick();
     inputs[f]?.focus();
   }

@@ -790,7 +790,9 @@ off until you pick.
 switches per calendar, both off (null) until you turn them on: `auto_album_min_photos` (1 or more) saves an album
 suggestion that holds at least that many photos, and `auto_accept_min_score` (0.5 to 1) accepts a match that scores at
 least that, recorded as decided automatically (`decided_by: auto`). A field left out of a row is unchanged, an explicit
-null turns the switch off, and a value out of range is `422`. The machine accepts only a match that is still
+null turns the switch off, and a value out of range is `422`. Each calendar also serves `default_auto_album_min_photos`
+(20) and `default_auto_accept_min_score` (0.85): the limits a switch starts at when you turn it on, which the screen
+puts in the field. The machine accepts only a match that is still
 suggested: one you accepted or rejected is never touched. Both run whenever matching runs, after a sync of the calendar
 and after the events job, so an entry added before the trip gets its album suggestion when the photos arrive.
 Each calendar in the answer also carries `trust` once you have decided any of its matches: the matches you accepted and

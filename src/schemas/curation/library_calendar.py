@@ -189,6 +189,8 @@ class CalendarSource(LibraryResponse):
         last_synced_at='2026-11-24T06:00:00Z',
         auto_album_min_photos=None,
         auto_accept_min_score=None,
+        default_auto_album_min_photos=20,
+        default_auto_accept_min_score=0.85,
         trust=None,
     )
 
@@ -204,6 +206,12 @@ class CalendarSource(LibraryResponse):
     )
     auto_accept_min_score: float | None = Field(
         default=None, ge=0.5, le=1, description='Accept a match at this score or more; null is off.'
+    )
+    default_auto_album_min_photos: int = Field(
+        ge=1, description='What the album limit starts at when the person turns the switch on.'
+    )
+    default_auto_accept_min_score: float = Field(
+        ge=0.5, le=1, description='What the accept limit starts at when the person turns it on.'
     )
     trust: SourceTrust | None = Field(
         default=None, description='Null until the person has decided.'

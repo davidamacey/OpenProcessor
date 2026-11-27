@@ -1698,6 +1698,8 @@
           {
             "auto_accept_min_score": null,
             "auto_album_min_photos": null,
+            "default_auto_accept_min_score": 0.85,
+            "default_auto_album_min_photos": 20,
             "enabled": true,
             "last_synced_at": "2026-11-24T06:00:00Z",
             "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
@@ -1735,6 +1737,19 @@
             "default": null,
             "description": "Save an album suggestion with this many photos; null is off.",
             "title": "Auto Album Min Photos"
+          },
+          "default_auto_accept_min_score": {
+            "description": "What the accept limit starts at when the person turns it on.",
+            "maximum": 1,
+            "minimum": 0.5,
+            "title": "Default Auto Accept Min Score",
+            "type": "number"
+          },
+          "default_auto_album_min_photos": {
+            "description": "What the album limit starts at when the person turns the switch on.",
+            "minimum": 1,
+            "title": "Default Auto Album Min Photos",
+            "type": "integer"
           },
           "enabled": {
             "title": "Enabled",
@@ -1784,6 +1799,8 @@
           "last_synced_at",
           "auto_album_min_photos",
           "auto_accept_min_score",
+          "default_auto_album_min_photos",
+          "default_auto_accept_min_score",
           "trust"
         ],
         "title": "CalendarSource",
@@ -1869,6 +1886,8 @@
               {
                 "auto_accept_min_score": null,
                 "auto_album_min_photos": null,
+                "default_auto_accept_min_score": 0.85,
+                "default_auto_album_min_photos": 20,
                 "enabled": true,
                 "last_synced_at": "2026-11-24T06:00:00Z",
                 "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
