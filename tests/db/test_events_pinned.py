@@ -94,23 +94,42 @@ def _window(day: dt.datetime) -> events.Window:
     return events.Window(day - events.WINDOW, day + events.WINDOW)
 
 
-def _memory_of(w: PeopleWorld, subject: int) -> int:
-    """A memory entity whose generator facts name ``subject`` (an event or trip key)."""
+def _memory_of(w: PeopleWorld, subject: int, state: str = 'suggested') -> int:
+    """A memory entity in ``state`` whose generator facts name ``subject`` (an event or trip key), by the
+    subject text and by the typed reference."""
     key = w.sql(
         "INSERT INTO entities (project_id, kind) VALUES (%s, 'memory') RETURNING entity_key",
         w.project,
     )[0][0]
     w.sql(
         'INSERT INTO memory_details (entity_key, project_id, kind, period_start, period_end, score, '
-        "title_source, reasons, generator_version, analyser_id) SELECT %s, %s, 'event', %s, %s, 1, "
-        "'template', jsonb_build_object('subject', %s::text), 'v', analyser_id FROM analysers LIMIT 1",
+        'title_source, reasons, generator_version, analyser_id, event_entity_key) '
+        "SELECT %s, %s, 'event', %s, %s, 1, 'template', jsonb_build_object('subject', %s::text), 'v', "
+        'analyser_id, %s FROM analysers LIMIT 1',
         key,
         w.project,
         DAY1.date(),
         DAY1.date(),
         subject,
+        subject,
+    )
+    w.sql(
+        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+        "VALUES (%s, %s, 'memory', %s, 0, now())",
+        key,
+        w.project,
+        state,
     )
     return key
+
+
+def _claim_on(w: PeopleWorld, entity: int) -> None:
+    w.sql(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, subject_entity_key) '
+        "VALUES (%s, 'human', 'p', 'entity_named', 'entity', %s)",
+        w.project,
+        entity,
+    )
 
 
 def _held(w: PeopleWorld, entity: int) -> set[int]:
@@ -243,3 +262,44 @@ def test_an_event_whose_note_was_cleared_keeps_its_claims_and_so_its_identity(
     assert counts['pinned_kept'] == 0
     assert _held(w, event) >= set(late)
     _no_photo_in_two_events_or_trips(w)
+
+
+def test_the_event_a_saved_memory_or_a_memory_with_a_claim_names_is_pinned(w: PeopleWorld) -> None:
+    for n, day in enumerate((DAY1, DAY3, DAY3.replace(day=20), DAY3.replace(day=25))):
+        _burst(w, 100 * n + 1, 12, day)
+    _build(w)
+    saved, claimed, suggested, bare = sorted(_events(w))
+    _memory_of(w, saved, 'saved')
+    _claim_on(w, _memory_of(w, claimed, 'suggested'))
+    _memory_of(w, suggested, 'suggested')
+    assert w.run(lambda s: repo.pinned_among(s, [saved, claimed, suggested, bare])) == {
+        saved,
+        claimed,
+    }
+
+
+def test_an_events_re_key_does_not_orphan_a_saved_event_memory(w: PeopleWorld) -> None:
+    """Without the pin, 20 of the 41 photos an event holds after late photos are under half, so the event is
+    deleted and made again under a new key, and the saved memory would name an event that is gone."""
+    first_burst, second_burst = _burst(w, 1, 20, DAY1), _burst(w, 100, 20, DAY3)
+    _build(w)
+    by_photo = {
+        p: k
+        for k, p in w.sql(
+            "SELECT entity_key, min(subject_key) FROM entity_edges WHERE subject_kind = 'photo' "
+            'AND entity_key = ANY(%s) GROUP BY entity_key',
+            list(_events(w)),
+        )
+    }
+    named, other = by_photo[min(second_burst)], by_photo[min(first_burst)]
+    memory = _memory_of(w, named, 'saved')
+    late = _burst(w, 200, 21, DAY1 + dt.timedelta(minutes=20)) + _burst(
+        w, 300, 21, DAY3 + dt.timedelta(minutes=20)
+    )
+    _build(w, events.Window(DAY1 - events.WINDOW, DAY3 + events.WINDOW), extra=tuple(late))
+    after = _events(w)
+    assert named in after
+    assert other not in after  # the unpinned one is re-keyed as before
+    assert w.sql('SELECT event_entity_key FROM memory_details WHERE entity_key = %s', memory) == [
+        (named,)
+    ]

@@ -15,6 +15,7 @@ from functools import cache
 from pathlib import Path
 
 import _memories8_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+import _memory_event_plan as event_plan
 import pytest
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
@@ -65,7 +66,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0026_memory_ready_claim'
+    assert code_head() == '0027_memory_event_key'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -81,7 +82,11 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
         assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
     for table, added in plan.ADDED_COLUMNS.items():
-        names = [c.name for c in Base.metadata.tables[table].columns]
+        names = [
+            c.name
+            for c in Base.metadata.tables[table].columns
+            if c.name not in event_plan.ADDED_COLUMNS.get(table, ())  # revision 0027's
+        ]
         assert names[-len(added) :] == list(added), table
 
 

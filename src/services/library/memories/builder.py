@@ -45,7 +45,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
-from src.services.library.memories.candidate_types import MAX_POOL
+from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
@@ -78,7 +78,6 @@ MAX_NEW_PER_BUILD = 1_000
 """The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 PROFILE_KIND = 'memories_profile'
 PROFILE_DOCUMENT = 'default'
-ENTITY_KINDS = ('trip', 'event')
 MEANING_KINDS = ('event_kind', 'theme')
 
 

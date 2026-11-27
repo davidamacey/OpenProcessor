@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
+import _memory_event_plan as memory_event
 import _near_dup_plan as near_dup
 import _region_text_plan as region_text
 import _research_plan as research
@@ -253,6 +254,9 @@ NAMED_CHECKS |= memories8.NAMED_CHECKS
 POLICIES |= memories8.POLICIES
 UNPROTECTED |= memories8.UNPROTECTED
 FOREIGN_KEYS |= memories8.FOREIGN_KEYS
+# 0027: the event reference of a memory
+PARTIAL_INDEXES |= memory_event.PARTIAL_INDEXES
+FOREIGN_KEYS |= memory_event.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

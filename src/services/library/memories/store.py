@@ -25,6 +25,7 @@ from src.db.repos.gallery_state import (
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
+from src.services.library.memories.candidate_types import ENTITY_KINDS
 
 
 if TYPE_CHECKING:
@@ -68,7 +69,9 @@ def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
     return [{'label': label, 'value': value} for label, value in pairs]
 
 
-def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict[str, Any]:
+def _details(
+    plan: MemoryPlan, key: int, analyser_id: int, version: str, event_key: int | None
+) -> dict[str, Any]:
     c = plan.candidate
     lifecycle: dict[str, Any] = {'stage': plan.stage, 'n_new_photos': 0}
     if plan.ready_at is not None:
@@ -88,6 +91,7 @@ def _details(plan: MemoryPlan, key: int, analyser_id: int, version: str) -> dict
         'title_source': plan.title_source,
         'subtitle': plan.subtitle,
         'reasons': {'subject': c.subject, 'items': _items(plan.reasons)},
+        'event_entity_key': event_key,
         'generator_version': version,
         'analyser_id': analyser_id,
     }
@@ -170,10 +174,16 @@ async def write_memory(
             key = ref.entity_key
         else:
             key = existing
-        await lock_entities(session, [key])
+        cand = plan.candidate
+        named = cand.entity_key if cand.kind in ENTITY_KINDS else None
+        locked = await lock_entities(session, [key] if named is None else [key, named])
         held = set(await lock_photos(session, [p.shot.photo_key for p in plan.selection.picks]))
         picks = [p for p in plan.selection.picks if p.shot.photo_key in held]
-        await writes.write_details(session, project, [_details(plan, key, analyser_id, version)])
+        await writes.write_details(
+            session,
+            project,
+            [_details(plan, key, analyser_id, version, named if named in locked else None)],
+        )
         await writes.replace_chapters(
             session,
             project,

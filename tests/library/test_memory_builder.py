@@ -157,7 +157,8 @@ def test_a_memory_is_stored_with_its_subject_as_the_key_a_rebuild_finds_it_by() 
         candidate('trip'), 'Trip', 'template', '5 days', 'upbeat', 1.5, chosen, ('Trip',),
         (('Photos', '40'),),
     )  # fmt: skip
-    row = store._details(plan, 9, 3, 'memories/1')
+    row = store._details(plan, 9, 3, 'memories/1', 7)
+    assert row['event_entity_key'] == 7
     assert row['reasons'] == {'subject': 'trip:7', 'items': [{'label': 'Photos', 'value': '40'}]}
     assert (row['entity_key'], row['analyser_id'], row['title_source']) == (9, 3, 'template')
     member = store._member_row(9, chosen.picks[0])
@@ -176,6 +177,6 @@ def test_a_memory_stores_the_terms_of_its_score_with_the_profiles_anniversary_ye
         candidate('trip'), 'Trip', 'template', None, 'upbeat', 1.5, chosen, ('Trip',), (),
         score_terms=terms,
     )  # fmt: skip
-    assert store._details(plan, 9, 3, 'memories/1')['score_terms'] == terms
+    assert store._details(plan, 9, 3, 'memories/1', None)['score_terms'] == terms
     words = replace(plan, score_terms=None)  # a memory of words has no score of the build
-    assert 'score_terms' not in store._details(words, 9, 3, 'memories/1')
+    assert 'score_terms' not in store._details(words, 9, 3, 'memories/1', None)
