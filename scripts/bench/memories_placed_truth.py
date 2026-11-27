@@ -27,6 +27,8 @@ import json
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from scripts.bench import exclusion_truth as et, exclusion_truth_sheets as sheets
 from scripts.bench._eval_api import judge
 
@@ -85,6 +87,30 @@ def _template_row(s: Suspect, sheet: str, number: int) -> dict[str, Any]:
     return row | ({'status': None, 'pick': None} if s.question == EXCLUDED else {'utility': None})
 
 
+def _faces_of_photos(
+    faces_file: Path, photos: list[dict[str, Any]]
+) -> tuple[et.Candidates, dict[str, np.ndarray]]:
+    """The detected faces and the unit main-face embedding of each manifest photo, found by its commons ``path``.
+
+    A manifest of the held-out half holds only some images of an identity, so the extraction is read by path,
+    not by the identity's image order."""
+    z = np.load(faces_file)
+    box, score, emb = z['box'], z['score'], z['emb'].astype(np.float32)
+    files = [str(f) for f in z['files']]
+    rows_of: dict[str, list[int]] = {}
+    for row, image in enumerate(z['face_img']):
+        rows_of.setdefault(files[int(image)], []).append(row)
+    candidates: et.Candidates = {}
+    vectors: dict[str, np.ndarray] = {}
+    for p in photos:
+        rows = rows_of.get(p.get('path') or '', [])
+        candidates[p['file']] = [(tuple(float(v) for v in box[r]), float(score[r])) for r in rows]  # type: ignore[misc]
+        if p.get('main_box') is not None and rows:
+            best = max(rows, key=lambda r: et.iou(box[r], p['main_box']))
+            vectors[p['file']] = emb[best] / (np.linalg.norm(emb[best]) or 1.0)
+    return candidates, vectors
+
+
 def reference_faces(
     suspects: list[Suspect], photos: list[dict[str, Any]], work: Path, faces_file: Path
 ) -> dict[str, tuple[str, list[Image.Image]]]:
@@ -96,8 +122,7 @@ def reference_faces(
     wanted = [s for s in suspects if s.question == EXCLUDED and s.file in by_file]
     if not wanted:
         return {}
-    candidates = sheets.candidate_faces(faces_file, photos)
-    vectors = sheets.main_vectors(faces_file, photos)
+    candidates, vectors = _faces_of_photos(faces_file, photos)
     out: dict[str, tuple[str, list[Image.Image]]] = {}
     for s in wanted:
         who = by_file[s.file]['identity']
