@@ -97,27 +97,33 @@ def photo_rows(path: Path, photos: list[dict[str, Any]]) -> dict[str, list[int]]
     return out
 
 
-def candidate_faces(path: Path, photos: list[dict[str, Any]]) -> et.Candidates:
-    """Every detected face of each manifest photo (box, detector score), from the stored extraction."""
+def candidate_faces(
+    path: Path, photos: list[dict[str, Any]], rows: dict[str, list[int]] | None = None
+) -> et.Candidates:
+    """Every detected face of each manifest photo (box, detector score), from the stored extraction.
+
+    ``rows`` is ``photo_rows`` when the caller already has it (reading the extraction is slow)."""
     z = np.load(path)
     box, score = z['box'], z['score']
     return {
-        f: [(tuple(float(v) for v in box[r]), float(score[r])) for r in rows]  # type: ignore[misc]
-        for f, rows in photo_rows(path, photos).items()
+        f: [(tuple(float(v) for v in box[r]), float(score[r])) for r in found]  # type: ignore[misc]
+        for f, found in (rows or photo_rows(path, photos)).items()
     }
 
 
-def main_vectors(path: Path, photos: list[dict[str, Any]]) -> dict[str, np.ndarray]:
+def main_vectors(
+    path: Path, photos: list[dict[str, Any]], rows: dict[str, list[int]] | None = None
+) -> dict[str, np.ndarray]:
     """The unit embedding of each photo's recorded main face (photos with no face are left out)."""
     z = np.load(path)
     box, emb = z['box'], z['emb'].astype(np.float32)
     out = {}
-    rows_of = photo_rows(path, photos)
+    rows_of = rows or photo_rows(path, photos)
     for p in photos:
-        rows = rows_of[p['file']]
-        if p.get('main_box') is None or not rows:
+        found = rows_of[p['file']]
+        if p.get('main_box') is None or not found:
             continue
-        best = max(rows, key=lambda r: et.iou(box[r], p['main_box']))
+        best = max(found, key=lambda r: et.iou(box[r], p['main_box']))
         out[p['file']] = emb[best] / (np.linalg.norm(emb[best]) or 1.0)
     return out
 
@@ -370,7 +376,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     manifest = json.loads((args.work / 'manifest.json').read_text())
-    candidates = candidate_faces(args.stored[1], manifest['photos'])
+    rows = photo_rows(args.stored[1], manifest['photos'])
+    candidates = candidate_faces(args.stored[1], manifest['photos'], rows)
     if args.command == 'validate':
         try:
             return validate(manifest, args.work, candidates, args.filled, args.out)
@@ -391,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.out,
                 args.per_sheet,
                 kept_from,
-                main_vectors(args.stored[1], manifest['photos']),
+                main_vectors(args.stored[1], manifest['photos'], rows),
             )
         )
     )
