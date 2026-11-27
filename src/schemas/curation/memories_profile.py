@@ -7,7 +7,21 @@ is refitted. ``extra='forbid'``: a misspelt key is a 422, never ignored.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+import calendar
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+
+def _month_day(value: str) -> str:
+    month, day = int(value[:2]), int(value[3:])
+    if not 1 <= month <= 12 or not 1 <= day <= calendar.monthrange(2024, month)[1]:
+        raise ValueError(f'{value} is not a day of the year')
+    return value
+
+
+MonthDay = Annotated[str, Field(pattern=r'^\d{2}-\d{2}$'), AfterValidator(_month_day)]
+AnniversaryYear = Annotated[int, Field(ge=1, le=50)]
 
 
 class _Strict(BaseModel):
@@ -90,6 +104,49 @@ class Surfacing(_Strict):
     shown_days: int = Field(
         default=30, ge=1, description='A memory seen this recently counts as recently shown.'
     )
+    year_in_review_from: MonthDay = Field(
+        default='12-20', description='The year in review is offered from this day (`MM-DD`) ...'
+    )
+    year_in_review_to: MonthDay = Field(
+        default='01-06', description='... to this day of the next year (`MM-DD`).'
+    )
+
+
+class Lifecycle(_Strict):
+    """When a memory is still collecting, when it is stale, and which years it comes back."""
+
+    quiet_days: int = Field(
+        default=7, ge=1, description='An event or trip is a draft until its last photo is this old.'
+    )
+    stale_days: int = Field(
+        default=14,
+        ge=1,
+        description='A suggested memory no night makes any more is deleted after this many days.',
+    )
+    anniversary_years: list[AnniversaryYear] = Field(
+        default=[1, 2, 5, 10],
+        min_length=1,
+        max_length=8,
+        description='A memory comes back this many years after its period.',
+    )
+
+    @field_validator('anniversary_years')
+    @classmethod
+    def _distinct(cls, years: list[int]) -> list[int]:
+        if len(set(years)) != len(years):
+            raise ValueError('the years must be distinct')
+        return years
+
+
+class Rediscover(_Strict):
+    """The memory of photos nobody has looked at for a long time."""
+
+    min_age_years: int = Field(default=2, ge=1, description='Only photos at least this old.')
+    unseen_days: int = Field(
+        default=365, ge=1, description='Not shown or opened for this many days.'
+    )
+    min_photos: int = Field(default=12, ge=1, description='The fewest photos a memory needs.')
+    per_year: int = Field(default=60, ge=1, description='The most photos taken from one year.')
 
 
 class MemoriesProfileBody(_Strict):
@@ -106,3 +163,5 @@ class MemoriesProfileBody(_Strict):
     weights: ScoreWeights = Field(default_factory=ScoreWeights)
     selection: SelectionNumbers = Field(default_factory=SelectionNumbers)
     surfacing: Surfacing = Field(default_factory=Surfacing)
+    lifecycle: Lifecycle = Field(default_factory=Lifecycle)
+    rediscover: Rediscover = Field(default_factory=Rediscover)

@@ -35,3 +35,52 @@ def test_the_empty_body_holds_the_numbers_of_the_plan() -> None:
 def test_a_wrong_body_is_refused(body: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         MemoriesProfileBody.model_validate(body)
+
+
+def test_the_new_blocks_have_the_interface_defaults() -> None:
+    body = MemoriesProfileBody.model_validate({})
+    assert (body.lifecycle.quiet_days, body.lifecycle.stale_days) == (7, 14)
+    assert body.lifecycle.anniversary_years == [1, 2, 5, 10]
+    assert (body.rediscover.min_age_years, body.rediscover.unseen_days) == (2, 365)
+    assert (body.rediscover.min_photos, body.rediscover.per_year) == (12, 60)
+    assert (body.surfacing.year_in_review_from, body.surfacing.year_in_review_to) == (
+        '12-20',
+        '01-06',
+    )
+
+
+def test_a_profile_saved_by_chapter_5_still_loads() -> None:
+    saved = {
+        'period_min_photos_month': 90,
+        'minimums': {'trip': 20},
+        'surfacing': {'max_new_per_day': 2, 'max_overlap': 0.4, 'shown_days': 30},
+    }
+    body = MemoriesProfileBody.model_validate(saved)
+    assert body.surfacing.max_new_per_day == 2
+    assert body.lifecycle.quiet_days == 7
+    assert body.surfacing.year_in_review_from == '12-20'
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        {'lifecycle': {'anniversary_years': []}},
+        {'lifecycle': {'anniversary_years': [1, 1]}},
+        {'lifecycle': {'anniversary_years': [0]}},
+        {'lifecycle': {'anniversary_years': [51]}},
+        {'lifecycle': {'anniversary_years': list(range(1, 10))}},
+        {'lifecycle': {'quiet_days': 0}},
+        {'lifecycle': {'stale_days': 0}},
+        {'rediscover': {'min_age_years': 0}},
+        {'rediscover': {'min_photos': 0}},
+        {'rediscover': {'per_year': 0}},
+        {'rediscover': {'speed': 1}},
+        {'surfacing': {'year_in_review_from': '12-32'}},
+        {'surfacing': {'year_in_review_from': '13-01'}},
+        {'surfacing': {'year_in_review_to': '1-6'}},
+        {'surfacing': {'year_in_review_to': '02-30'}},
+    ],
+)
+def test_a_wrong_new_block_is_refused(body: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        MemoriesProfileBody.model_validate(body)

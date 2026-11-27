@@ -14,6 +14,12 @@ from typing import Literal
 
 from pydantic import Field
 
+from src.schemas.curation.library_calendar import (
+    CALENDAR_EVENT_ID,
+    CalendarAlbumMode,
+    CalendarAlbumState,
+    CalendarEventRow,
+)
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     CountedPage,
@@ -22,12 +28,14 @@ from src.schemas.curation.library_organise import (
     PhotoTile,
     collect_wire_models,
     example,
+    examples,
     page_example,
     sample,
 )
 
 
 SmartAlbumKind = Literal['smart_album', 'saved_search']
+SmartAlbumServedKind = Literal['smart_album', 'saved_search', 'calendar_album']
 RuleMatch = Literal['all', 'any', 'none']
 
 RuleValue = bool | int | float | str | list[bool | int | float | str] | list[list[float]]
@@ -122,22 +130,51 @@ class SmartAlbumWrite(LibraryWire):
 
 
 class SmartAlbum(LibraryResponse):
-    model_config = example(
-        smart_album_id='7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
-        title='Summer favourites',
-        kind='smart_album',
-        rule=sample(LibraryRule),
-        pinned=False,
-        count=52,
-        count_capped=False,
-        count_unknown=False,
-        cover_url=None,
-        revision=1,
+    model_config = examples(
+        {
+            'smart_album_id': '7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
+            'title': 'Summer favourites',
+            'kind': 'smart_album',
+            'rule': sample(LibraryRule),
+            'pinned': False,
+            'count': 52,
+            'count_capped': False,
+            'count_unknown': False,
+            'cover_url': None,
+            'revision': 1,
+            'state': 'saved',
+            'mode': 'sync',
+            'calendar_event': None,
+            'n_added': 0,
+            'n_removed': 0,
+        },
+        {
+            'smart_album_id': '9d3e4c0a-2b8c-4d1e-8f60-5c5cb1f8d243',
+            'title': 'Lisbon weekend',
+            'kind': 'calendar_album',
+            'rule': {
+                'match': 'all',
+                'rules': [
+                    {'field': 'calendar_event', 'op': 'during', 'value': [CALENDAR_EVENT_ID]}
+                ],
+            },
+            'pinned': False,
+            'count': 64,
+            'count_capped': False,
+            'count_unknown': False,
+            'cover_url': None,
+            'revision': 1,
+            'state': 'suggested',
+            'mode': 'add_only',
+            'calendar_event': sample(CalendarEventRow),
+            'n_added': 3,
+            'n_removed': 1,
+        },
     )
 
     smart_album_id: str
     title: str
-    kind: SmartAlbumKind
+    kind: SmartAlbumServedKind
     rule: LibraryRule
     pinned: bool
     count: int
@@ -147,6 +184,17 @@ class SmartAlbum(LibraryResponse):
     )
     cover_url: str | None
     revision: int
+    state: CalendarAlbumState = Field(
+        default='saved', description='`suggested` and `dismissed` are calendar albums.'
+    )
+    mode: CalendarAlbumMode = Field(
+        default='sync', description='Only a calendar album has a mode that matters.'
+    )
+    calendar_event: CalendarEventRow | None = Field(
+        default=None, description='The entry a calendar album follows; null for any other album.'
+    )
+    n_added: int = Field(default=0, ge=0, description='Photos the person added by hand.')
+    n_removed: int = Field(default=0, ge=0, description='Photos the person took out by hand.')
 
 
 class SmartAlbums(CountedPage):

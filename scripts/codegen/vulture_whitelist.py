@@ -215,3 +215,14 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
+_.Today  # src/schemas/curation/library_today.py: the answer of GET {L}/today: first caller lane L-M2 (chapter 8); entry removed by that lane
+_.CalendarAlbums  # src/schemas/curation/library_today.py: the answer of GET {L}/calendar/albums: first caller lane L-K1 (chapter 8); entry removed by that lane
+_.CalendarAlbumCreate  # src/schemas/curation/library_today.py: the body of POST {L}/calendar/albums: first caller lane L-K1 (chapter 8); entry removed by that lane
+_.SmartAlbumPhotosRequest  # src/schemas/curation/library_today.py: the body of the album add and remove routes: first caller lane L-K1 (chapter 8); entry removed by that lane
+_.SmartAlbumModePatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/smart_albums/{id}/mode: first caller lane L-K1 (chapter 8); entry removed by that lane
+_.EventPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/events/{id}: first caller lane L-N (chapter 8); entry removed by that lane
+_.MemoryPhotosAddRequest  # src/schemas/curation/library_today.py: the body of POST {L}/memories/{id}/photos: first caller lane L-M3 (chapter 8); entry removed by that lane
+_.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {L}/memories/{id}/candidates: first caller lane L-M3 (chapter 8); entry removed by that lane
+_.PhotosViewedRequest  # src/schemas/curation/library_today.py: the body of the view beacon: first caller lane L-X (chapter 8); entry removed by that lane
+_.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
+_.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane

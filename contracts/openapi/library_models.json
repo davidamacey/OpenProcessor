@@ -605,6 +605,51 @@
         "title": "AuditRow",
         "type": "object"
       },
+      "BirthDate": {
+        "additionalProperties": false,
+        "description": "A birth date, with or without the year. The answer and the request share this shape.\n\n29 February is allowed with or without a year. The year bounds are the stored check\n(1850 to 2200); a date in the future is refused by the service, which knows today.",
+        "examples": [
+          {
+            "day": 14,
+            "month": 3,
+            "year": 2019
+          }
+        ],
+        "properties": {
+          "day": {
+            "maximum": 31,
+            "minimum": 1,
+            "title": "Day",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12,
+            "minimum": 1,
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "maximum": 2200,
+                "minimum": 1850,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "month",
+          "day",
+          "year"
+        ],
+        "title": "BirthDate",
+        "type": "object"
+      },
       "BirthdayLink": {
         "additionalProperties": false,
         "examples": [
@@ -872,6 +917,211 @@
           "labels"
         ],
         "title": "CalendarAccounts",
+        "type": "object"
+      },
+      "CalendarAlbumCard": {
+        "additionalProperties": false,
+        "description": "The album of a calendar entry, as a suggestion or a saved one.",
+        "examples": [
+          {
+            "calendar_event": {
+              "all_day": true,
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "end": "2026-06-14",
+              "event_type": "birthday",
+              "source_title": "Family",
+              "start": "2026-06-13",
+              "summary": "Anna`s birthday"
+            },
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "mode": "sync",
+            "photo_count": 64,
+            "photo_count_capped": false,
+            "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+            "state": "suggested",
+            "title": "Lisbon weekend"
+          }
+        ],
+        "properties": {
+          "calendar_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarEventRow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The entry the album follows; null once the entry is gone."
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "photo_count": {
+            "description": "The photos in the entry's window by the album's test.",
+            "minimum": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "photo_count_capped": {
+            "description": "The album has more photos than `photo_count`.",
+            "title": "Photo Count Capped",
+            "type": "boolean"
+          },
+          "smart_album_id": {
+            "title": "Smart Album Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "smart_album_id",
+          "title",
+          "state",
+          "mode",
+          "calendar_event",
+          "photo_count",
+          "photo_count_capped",
+          "cover_url"
+        ],
+        "title": "CalendarAlbumCard",
+        "type": "object"
+      },
+      "CalendarAlbumCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/albums``: a second call for the same entry answers the album that exists.",
+        "examples": [
+          {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "mode": "sync"
+          }
+        ],
+        "properties": {
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "mode"
+        ],
+        "title": "CalendarAlbumCreate",
+        "type": "object"
+      },
+      "CalendarAlbums": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/albums``.",
+        "examples": [
+          {
+            "albums": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "mode": "sync",
+                "photo_count": 64,
+                "photo_count_capped": false,
+                "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+                "state": "suggested",
+                "title": "Lisbon weekend"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAlbumCard"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "albums"
+        ],
+        "title": "CalendarAlbums",
         "type": "object"
       },
       "CalendarDisconnect": {
@@ -1173,6 +1423,7 @@
               "start": "2026-06-13",
               "summary": "Anna`s birthday"
             },
+            "decided_by": null,
             "library_event": {
               "calendar_match": {
                 "state": "accepted",
@@ -1201,6 +1452,23 @@
           "calendar_event": {
             "$ref": "#/components/schemas/CalendarEventRow"
           },
+          "decided_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Who accepted or rejected it; null while suggested.",
+            "title": "Decided By"
+          },
           "library_event": {
             "$ref": "#/components/schemas/EventCard"
           },
@@ -1225,7 +1493,8 @@
           "calendar_event",
           "library_event",
           "score",
-          "reasons"
+          "reasons",
+          "decided_by"
         ],
         "title": "CalendarMatch",
         "type": "object"
@@ -1301,6 +1570,7 @@
                   "start": "2026-06-13",
                   "summary": "Anna`s birthday"
                 },
+                "decided_by": null,
                 "library_event": {
                   "calendar_match": {
                     "state": "accepted",
@@ -1426,14 +1696,46 @@
         "additionalProperties": false,
         "examples": [
           {
+            "auto_accept_min_score": null,
+            "auto_album_min_photos": null,
             "enabled": true,
             "last_synced_at": "2026-11-24T06:00:00Z",
             "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
             "time_zone": "Europe/Lisbon",
-            "title": "Family"
+            "title": "Family",
+            "trust": null
           }
         ],
         "properties": {
+          "auto_accept_min_score": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Accept a match at this score or more; null is off.",
+            "title": "Auto Accept Min Score"
+          },
+          "auto_album_min_photos": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Save an album suggestion with this many photos; null is off.",
+            "title": "Auto Album Min Photos"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -1460,6 +1762,18 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "trust": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTrust"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null until the person has decided."
           }
         },
         "required": [
@@ -1467,7 +1781,10 @@
           "title",
           "enabled",
           "time_zone",
-          "last_synced_at"
+          "last_synced_at",
+          "auto_album_min_photos",
+          "auto_accept_min_score",
+          "trust"
         ],
         "title": "CalendarSource",
         "type": "object"
@@ -1476,11 +1793,41 @@
         "additionalProperties": false,
         "examples": [
           {
+            "auto_album_min_photos": 20,
             "enabled": false,
             "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
           }
         ],
         "properties": {
+          "auto_accept_min_score": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Left out: unchanged. Null: off.",
+            "title": "Auto Accept Min Score"
+          },
+          "auto_album_min_photos": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Left out: unchanged. Null: off.",
+            "title": "Auto Album Min Photos"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -1503,11 +1850,14 @@
           {
             "sources": [
               {
+                "auto_accept_min_score": null,
+                "auto_album_min_photos": null,
                 "enabled": true,
                 "last_synced_at": "2026-11-24T06:00:00Z",
                 "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
                 "time_zone": "Europe/Lisbon",
-                "title": "Family"
+                "title": "Family",
+                "trust": null
               }
             ]
           }
@@ -1534,6 +1884,7 @@
           {
             "sources": [
               {
+                "auto_album_min_photos": 20,
                 "enabled": false,
                 "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
               }
@@ -2252,6 +2603,86 @@
           "class_name"
         ],
         "title": "ClassSubject",
+        "type": "object"
+      },
+      "CollectionHit": {
+        "additionalProperties": false,
+        "description": "A collection (event, trip, album or memory) found by the words of its title or note.",
+        "examples": [
+          {
+            "collection_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "kind": "trip",
+            "kind_label": "Trip",
+            "photo_count": 120,
+            "snippet": "We stayed an extra night.",
+            "title": "Lisbon, June 2026"
+          }
+        ],
+        "properties": {
+          "collection_id": {
+            "description": "The wire id of the event, trip, album or memory.",
+            "title": "Collection Id",
+            "type": "string"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip",
+              "album",
+              "memory"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "description": "The kind in the library's language.",
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "photo_count": {
+            "minimum": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The matching line of the note; null for a title match.",
+            "title": "Snippet"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "collection_id",
+          "title",
+          "snippet",
+          "photo_count",
+          "cover_url"
+        ],
+        "title": "CollectionHit",
         "type": "object"
       },
       "CoverageCount": {
@@ -3211,8 +3642,11 @@
                 "share": 0.8
               }
             ],
+            "note": null,
+            "note_suggestion": null,
             "photo_count": 84,
             "place_label": "Sintra, Portugal",
+            "revision": 2,
             "start_local": "2026-06-13T10:02:00",
             "title": "Saturday in Sintra"
           }
@@ -3271,6 +3705,32 @@
             "title": "Meanings",
             "type": "array"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The person's note; null when none.",
+            "title": "Note"
+          },
+          "note_suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The entry's description, only with `calendar_store_descriptions` on, a public entry and no note yet.",
+            "title": "Note Suggestion"
+          },
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
@@ -3286,6 +3746,13 @@
             ],
             "description": "Null under the location policy `drop`.",
             "title": "Place Label"
+          },
+          "revision": {
+            "default": 0,
+            "description": "Send as `expected_revision` with a change.",
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
           },
           "start_local": {
             "title": "Start Local",
@@ -3307,7 +3774,10 @@
           "place_label",
           "calendar_match",
           "chapters",
-          "meanings"
+          "meanings",
+          "note",
+          "note_suggestion",
+          "revision"
         ],
         "title": "Event",
         "type": "object"
@@ -3504,6 +3974,44 @@
           "share"
         ],
         "title": "EventMeaning",
+        "type": "object"
+      },
+      "EventPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/events/{event_id}``: a stale `expected_revision` answers 409; `note: null` clears.",
+        "examples": [
+          {
+            "expected_revision": 2,
+            "note": "We stayed an extra night."
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` of the event edited.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "1 to 2,000 characters, or null to clear.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "EventPatch",
         "type": "object"
       },
       "Events": {
@@ -5819,6 +6327,91 @@
           "fields"
         ],
         "title": "FacetsQuery",
+        "type": "object"
+      },
+      "FactItem": {
+        "additionalProperties": false,
+        "description": "One fact of a period memory: a served label and a value (a number or ISO date is formatted\nby the screen); a person or place carries its wire id so the screen can link.",
+        "examples": [
+          {
+            "count": 41,
+            "key": "facts.people",
+            "label": "Most photographed",
+            "ref_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "ref_kind": "person",
+            "value": "Ana"
+          }
+        ],
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photos behind a person or place fact.",
+            "title": "Count"
+          },
+          "key": {
+            "description": "The label key in the title file, `facts.<name>`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ref_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Id"
+          },
+          "ref_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "place"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Kind"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "count",
+          "ref_kind",
+          "ref_id"
+        ],
+        "title": "FactItem",
         "type": "object"
       },
       "Featured": {
@@ -8559,6 +9152,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "collections": [
+              {
+                "collection_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "kind": "trip",
+                "kind_label": "Trip",
+                "photo_count": 120,
+                "snippet": "We stayed an extra night.",
+                "title": "Lisbon, June 2026"
+              }
+            ],
             "next_cursor": null,
             "photos": [
               {
@@ -8585,6 +9189,14 @@
           }
         ],
         "properties": {
+          "collections": {
+            "description": "Events, trips, albums and memories the words found.",
+            "items": {
+              "$ref": "#/components/schemas/CollectionHit"
+            },
+            "title": "Collections",
+            "type": "array"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -8633,7 +9245,8 @@
           "total_capped",
           "total_unknown",
           "photos",
-          "query_echo"
+          "query_echo",
+          "collections"
         ],
         "title": "LibrarySearch",
         "type": "object"
@@ -8718,6 +9331,11 @@
             ],
             "memories_enabled": true,
             "revision": 3,
+            "time_zone": "Europe/Lisbon",
+            "time_zone_options": [
+              "Europe/Lisbon",
+              "UTC"
+            ],
             "vlm_titles": "off"
           }
         ],
@@ -8799,6 +9417,27 @@
             "title": "Revision",
             "type": "integer"
           },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An IANA name; null means UTC. Decides when a day starts.",
+            "title": "Time Zone"
+          },
+          "time_zone_options": {
+            "description": "The names `time_zone` accepts; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Time Zone Options",
+            "type": "array"
+          },
           "vlm_titles": {
             "enum": [
               "off",
@@ -8820,6 +9459,8 @@
           "calendar_store_descriptions",
           "hide_low_quality",
           "body_link",
+          "time_zone",
+          "time_zone_options",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -8941,6 +9582,20 @@
             ],
             "default": null,
             "title": "Memories Enabled"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An IANA name; null clears it (UTC).",
+            "title": "Time Zone"
           },
           "vlm_titles": {
             "anyOf": [
@@ -9841,6 +10496,13 @@
         "additionalProperties": false,
         "examples": [
           {
+            "kinds": [
+              {
+                "count": 12,
+                "kind": "trip",
+                "label": "Trips"
+              }
+            ],
             "memories": [
               {
                 "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
@@ -9848,11 +10510,14 @@
                 "kind": "trip",
                 "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
                 "mood": "warm",
+                "n_new_photos": 0,
                 "period_end": "2026-06-14",
                 "period_start": "2026-06-10",
                 "photo_count": 120,
+                "stage": "ready",
                 "state": "suggested",
                 "subtitle": "5 days",
+                "surfaced": null,
                 "title": "Lisbon, June 2026"
               }
             ],
@@ -9863,6 +10528,14 @@
           }
         ],
         "properties": {
+          "kinds": {
+            "description": "Every kind the person has, with its count.",
+            "items": {
+              "$ref": "#/components/schemas/MemoryKindCount"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "memories": {
             "items": {
               "$ref": "#/components/schemas/MemoryCard"
@@ -9905,7 +10578,8 @@
           "total",
           "total_capped",
           "total_unknown",
-          "memories"
+          "memories",
+          "kinds"
         ],
         "title": "Memories",
         "type": "object"
@@ -9935,7 +10609,9 @@
                     "calendar",
                     "theme",
                     "prompt",
-                    "period"
+                    "period",
+                    "rediscover",
+                    "tradition"
                   ],
                   "type": "string"
                 },
@@ -9959,6 +10635,7 @@
           {
             "kind": "period",
             "limit": 50,
+            "stage": "ready",
             "state": "suggested"
           }
         ],
@@ -9989,7 +10666,9 @@
                   "calendar",
                   "theme",
                   "prompt",
-                  "period"
+                  "period",
+                  "rediscover",
+                  "tradition"
                 ],
                 "type": "string"
               },
@@ -10006,6 +10685,23 @@
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Left out means `ready`; `draft` lists what still collects.",
+            "title": "Stage"
           },
           "state": {
             "anyOf": [
@@ -10066,6 +10762,7 @@
               }
             ],
             "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "facts": [],
             "is_new": true,
             "kind": "trip",
             "meanings": [
@@ -10080,6 +10777,9 @@
             ],
             "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
             "mood": "warm",
+            "n_added": 0,
+            "n_new_photos": 0,
+            "note": null,
             "period_end": "2026-06-14",
             "period_start": "2026-06-10",
             "photo_count": 120,
@@ -10090,8 +10790,10 @@
               }
             ],
             "revision": 4,
+            "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
+            "surfaced": null,
             "title": "Lisbon, June 2026",
             "title_source": "template"
           }
@@ -10107,6 +10809,14 @@
           "cover_url": {
             "title": "Cover Url",
             "type": "string"
+          },
+          "facts": {
+            "description": "What the period holds; `[]` for any other kind.",
+            "items": {
+              "$ref": "#/components/schemas/FactItem"
+            },
+            "title": "Facts",
+            "type": "array"
           },
           "is_new": {
             "description": "Not seen yet: the list route sets it as seen.",
@@ -10124,7 +10834,9 @@
               "calendar",
               "theme",
               "prompt",
-              "period"
+              "period",
+              "rediscover",
+              "tradition"
             ],
             "title": "Kind",
             "type": "string"
@@ -10159,6 +10871,33 @@
             "description": "Picks the default music; null when none applies.",
             "title": "Mood"
           },
+          "n_added": {
+            "default": 0,
+            "description": "Photos the person added by hand.",
+            "minimum": 0,
+            "title": "N Added",
+            "type": "integer"
+          },
+          "n_new_photos": {
+            "default": 0,
+            "description": "Photos of a saved memory that arrived since it was built.",
+            "minimum": 0,
+            "title": "N New Photos",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The person's note; null when none.",
+            "title": "Note"
+          },
           "period_end": {
             "title": "Period End",
             "type": "string"
@@ -10183,6 +10922,16 @@
             "title": "Revision",
             "type": "integer"
           },
+          "stage": {
+            "default": "ready",
+            "description": "`draft` while the period is still collecting photos.",
+            "enum": [
+              "draft",
+              "ready"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "suggested",
@@ -10202,6 +10951,18 @@
               }
             ],
             "title": "Subtitle"
+          },
+          "surfaced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why it is shown today; null when it is not."
           },
           "title": {
             "title": "Title",
@@ -10232,13 +10993,201 @@
           "state",
           "is_new",
           "mood",
+          "stage",
+          "n_new_photos",
+          "surfaced",
           "chapters",
           "title_source",
           "reasons",
           "meanings",
-          "revision"
+          "revision",
+          "note",
+          "facts",
+          "n_added"
         ],
         "title": "Memory",
+        "type": "object"
+      },
+      "MemoryCandidate": {
+        "additionalProperties": false,
+        "description": "A photo of a memory's period that is not in it, with a served mark for a utility photo.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "mark": null,
+            "pick": "none",
+            "stack_size": null,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served word when it is a utility photo (a receipt, a screenshot); else null.",
+            "title": "Mark"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "mark"
+        ],
+        "title": "MemoryCandidate",
+        "type": "object"
+      },
+      "MemoryCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/candidates``: at most 200, not paged.",
+        "examples": [
+          {
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "mark": null,
+                "pick": "none",
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCandidate"
+            },
+            "maxItems": 200,
+            "title": "Photos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "memory_id",
+          "photos"
+        ],
+        "title": "MemoryCandidates",
         "type": "object"
       },
       "MemoryCard": {
@@ -10251,11 +11200,14 @@
             "kind": "trip",
             "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
             "mood": "warm",
+            "n_new_photos": 0,
             "period_end": "2026-06-14",
             "period_start": "2026-06-10",
             "photo_count": 120,
+            "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
+            "surfaced": null,
             "title": "Lisbon, June 2026"
           }
         ],
@@ -10280,7 +11232,9 @@
               "calendar",
               "theme",
               "prompt",
-              "period"
+              "period",
+              "rediscover",
+              "tradition"
             ],
             "title": "Kind",
             "type": "string"
@@ -10306,6 +11260,13 @@
             "description": "Picks the default music; null when none applies.",
             "title": "Mood"
           },
+          "n_new_photos": {
+            "default": 0,
+            "description": "Photos of a saved memory that arrived since it was built.",
+            "minimum": 0,
+            "title": "N New Photos",
+            "type": "integer"
+          },
           "period_end": {
             "title": "Period End",
             "type": "string"
@@ -10317,6 +11278,16 @@
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
+          },
+          "stage": {
+            "default": "ready",
+            "description": "`draft` while the period is still collecting photos.",
+            "enum": [
+              "draft",
+              "ready"
+            ],
+            "title": "Stage",
+            "type": "string"
           },
           "state": {
             "enum": [
@@ -10338,6 +11309,18 @@
             ],
             "title": "Subtitle"
           },
+          "surfaced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why it is shown today; null when it is not."
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -10354,7 +11337,10 @@
           "photo_count",
           "state",
           "is_new",
-          "mood"
+          "mood",
+          "stage",
+          "n_new_photos",
+          "surfaced"
         ],
         "title": "MemoryCard",
         "type": "object"
@@ -10463,6 +11449,53 @@
         "title": "MemoryFromPromptRequest",
         "type": "object"
       },
+      "MemoryKindCount": {
+        "additionalProperties": false,
+        "description": "One kind of the memories list with its served label and how many the person has.",
+        "examples": [
+          {
+            "count": 12,
+            "kind": "trip",
+            "label": "Trips"
+          }
+        ],
+        "properties": {
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period",
+              "rediscover",
+              "tradition"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "count"
+        ],
+        "title": "MemoryKindCount",
+        "type": "object"
+      },
       "MemoryPatch": {
         "additionalProperties": false,
         "description": "``PATCH {L}/memories/{memory_id}``: a stale `expected_revision` answers 409.",
@@ -10477,6 +11510,21 @@
             "minimum": 0,
             "title": "Expected Revision",
             "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "1 to 2,000 characters, or null to clear.",
+            "title": "Note"
           },
           "state": {
             "anyOf": [
@@ -10686,6 +11734,33 @@
           "reasons"
         ],
         "title": "MemoryPhoto",
+        "type": "object"
+      },
+      "MemoryPhotosAddRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/photos``: answers the `Memory`.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "MemoryPhotosAddRequest",
         "type": "object"
       },
       "MemoryPhotosRemoveRequest": {
@@ -12268,6 +13343,12 @@
         "description": "``GET {L}/people/{person_id}``: the card with the counts and the revision to edit against.",
         "examples": [
           {
+            "age_years": 7,
+            "birth_date": {
+              "day": 14,
+              "month": 3,
+              "year": 2019
+            },
             "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "face_count": 455,
             "hidden": false,
@@ -12280,6 +13361,32 @@
           }
         ],
         "properties": {
+          "age_years": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Today, from the birth date; null without a birth year.",
+            "title": "Age Years"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BirthDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null until the person sets it."
+          },
           "cover_url": {
             "anyOf": [
               {
@@ -12343,7 +13450,9 @@
           "face_count",
           "suggested_count",
           "state",
-          "revision"
+          "revision",
+          "birth_date",
+          "age_years"
         ],
         "title": "Person",
         "type": "object"
@@ -12415,6 +13524,18 @@
           }
         ],
         "properties": {
+          "birth_date": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BirthDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A date sets it; an explicit null clears it."
+          },
           "cover_face_id": {
             "anyOf": [
               {
@@ -13049,6 +14170,7 @@
             ],
             "people": [
               {
+                "age_years": 7,
                 "name": "Ana",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
               }
@@ -13598,11 +14720,26 @@
         "additionalProperties": false,
         "examples": [
           {
+            "age_years": 7,
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
           }
         ],
         "properties": {
+          "age_years": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Their age when the photo was taken; null without a birth year or a date.",
+            "title": "Age Years"
+          },
           "name": {
             "anyOf": [
               {
@@ -13622,7 +14759,8 @@
         },
         "required": [
           "person_id",
-          "name"
+          "name",
+          "age_years"
         ],
         "title": "PhotoPersonWire",
         "type": "object"
@@ -13812,6 +14950,33 @@
           "stack_size"
         ],
         "title": "PhotoTile",
+        "type": "object"
+      },
+      "PhotosViewedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/viewed``: answers 204.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "PhotosViewedRequest",
         "type": "object"
       },
       "PlaceEntry": {
@@ -14873,6 +16038,199 @@
           "transfer_function"
         ],
         "title": "ProbeVideo",
+        "type": "object"
+      },
+      "RankingPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/memories_ranking``: `on` only from `offered`; `reset` is `off` and forgets the fit.",
+        "examples": [
+          {
+            "reset": false,
+            "state": "on"
+          }
+        ],
+        "properties": {
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "RankingPatch",
+        "type": "object"
+      },
+      "RankingStatus": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories_ranking``: where the learned ranking stands and what it would change.",
+        "examples": [
+          {
+            "auc_default": 0.69,
+            "auc_fitted": 0.78,
+            "default_weights": {
+              "novelty": 0.6,
+              "people": 1.0,
+              "size": 1.0
+            },
+            "fitted_at": "2026-11-26T03:10:00Z",
+            "fitted_weights": {
+              "novelty": 0.5,
+              "people": 1.4,
+              "size": 1.1
+            },
+            "kind_sentences": [
+              "You saved 12 of 14 trip memories"
+            ],
+            "n_decisions": 64,
+            "n_dismissed": 24,
+            "n_saved": 40,
+            "reason": null,
+            "state": "offered",
+            "weights": {
+              "novelty": 0.5,
+              "people": 1.4,
+              "size": 1.1
+            }
+          }
+        ],
+        "properties": {
+          "auc_default": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The default weights on the same choices.",
+            "title": "Auc Default"
+          },
+          "auc_fitted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On the held-out choices.",
+            "title": "Auc Fitted"
+          },
+          "default_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Default Weights",
+            "type": "object"
+          },
+          "fitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitted At"
+          },
+          "fitted_weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until a fit is stored.",
+            "title": "Fitted Weights"
+          },
+          "kind_sentences": {
+            "description": "One served sentence per kind with 5 decisions.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kind Sentences",
+            "type": "array"
+          },
+          "n_decisions": {
+            "minimum": 0,
+            "title": "N Decisions",
+            "type": "integer"
+          },
+          "n_dismissed": {
+            "minimum": 0,
+            "title": "N Dismissed",
+            "type": "integer"
+          },
+          "n_saved": {
+            "minimum": 0,
+            "title": "N Saved",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served sentence for `not_enough` and `no_gain`; null otherwise.",
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "not_enough",
+              "no_gain",
+              "offered",
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The weights the build and the pick use now.",
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "n_decisions",
+          "n_saved",
+          "n_dismissed",
+          "fitted_at",
+          "auc_fitted",
+          "auc_default",
+          "weights",
+          "default_weights",
+          "fitted_weights",
+          "kind_sentences"
+        ],
+        "title": "RankingStatus",
         "type": "object"
       },
       "ReasonItem": {
@@ -16537,11 +17895,15 @@
         "additionalProperties": false,
         "examples": [
           {
+            "calendar_event": null,
             "count": 52,
             "count_capped": false,
             "count_unknown": false,
             "cover_url": null,
             "kind": "smart_album",
+            "mode": "sync",
+            "n_added": 0,
+            "n_removed": 0,
             "pinned": false,
             "revision": 1,
             "rule": {
@@ -16563,10 +17925,59 @@
               ]
             },
             "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+            "state": "saved",
             "title": "Summer favourites"
+          },
+          {
+            "calendar_event": {
+              "all_day": true,
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "end": "2026-06-14",
+              "event_type": "birthday",
+              "source_title": "Family",
+              "start": "2026-06-13",
+              "summary": "Anna`s birthday"
+            },
+            "count": 64,
+            "count_capped": false,
+            "count_unknown": false,
+            "cover_url": null,
+            "kind": "calendar_album",
+            "mode": "add_only",
+            "n_added": 3,
+            "n_removed": 1,
+            "pinned": false,
+            "revision": 1,
+            "rule": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "calendar_event",
+                  "op": "during",
+                  "value": [
+                    "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87"
+                  ]
+                }
+              ]
+            },
+            "smart_album_id": "9d3e4c0a-2b8c-4d1e-8f60-5c5cb1f8d243",
+            "state": "suggested",
+            "title": "Lisbon weekend"
           }
         ],
         "properties": {
+          "calendar_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarEventRow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The entry a calendar album follows; null for any other album."
+          },
           "count": {
             "title": "Count",
             "type": "integer"
@@ -16596,10 +18007,35 @@
           "kind": {
             "enum": [
               "smart_album",
-              "saved_search"
+              "saved_search",
+              "calendar_album"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "mode": {
+            "default": "sync",
+            "description": "Only a calendar album has a mode that matters.",
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "n_added": {
+            "default": 0,
+            "description": "Photos the person added by hand.",
+            "minimum": 0,
+            "title": "N Added",
+            "type": "integer"
+          },
+          "n_removed": {
+            "default": 0,
+            "description": "Photos the person took out by hand.",
+            "minimum": 0,
+            "title": "N Removed",
+            "type": "integer"
           },
           "pinned": {
             "title": "Pinned",
@@ -16614,6 +18050,17 @@
           },
           "smart_album_id": {
             "title": "Smart Album Id",
+            "type": "string"
+          },
+          "state": {
+            "default": "saved",
+            "description": "`suggested` and `dismissed` are calendar albums.",
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
             "type": "string"
           },
           "title": {
@@ -16631,9 +18078,65 @@
           "count_capped",
           "count_unknown",
           "cover_url",
-          "revision"
+          "revision",
+          "state",
+          "mode",
+          "calendar_event",
+          "n_added",
+          "n_removed"
         ],
         "title": "SmartAlbum",
+        "type": "object"
+      },
+      "SmartAlbumModePatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/smart_albums/{smart_album_id}/mode``.",
+        "examples": [
+          {
+            "mode": "add_only"
+          }
+        ],
+        "properties": {
+          "mode": {
+            "enum": [
+              "sync",
+              "add_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "SmartAlbumModePatch",
+        "type": "object"
+      },
+      "SmartAlbumPhotosRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/smart_albums/{smart_album_id}/photos`` and ``.../photos/remove``.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "SmartAlbumPhotosRequest",
         "type": "object"
       },
       "SmartAlbumWrite": {
@@ -16702,11 +18205,15 @@
             "next_cursor": null,
             "smart_albums": [
               {
+                "calendar_event": null,
                 "count": 52,
                 "count_capped": false,
                 "count_unknown": false,
                 "cover_url": null,
                 "kind": "smart_album",
+                "mode": "sync",
+                "n_added": 0,
+                "n_removed": 0,
                 "pinned": false,
                 "revision": 1,
                 "rule": {
@@ -16728,6 +18235,7 @@
                   ]
                 },
                 "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+                "state": "saved",
                 "title": "Summer favourites"
               }
             ],
@@ -16784,6 +18292,84 @@
         "title": "SmartAlbums",
         "type": "object"
       },
+      "SourceTrust": {
+        "additionalProperties": false,
+        "description": "How the person judged the matches of one calendar, and the offer that follows.",
+        "examples": [
+          {
+            "n_accepted": 1,
+            "n_rejected": 9,
+            "offer": "disable",
+            "rate": 0.1,
+            "sentence": "You rejected 9 of 10 matches from this calendar. Turn it off?"
+          }
+        ],
+        "properties": {
+          "n_accepted": {
+            "description": "Matches the person accepted (not the machine's).",
+            "minimum": 0,
+            "title": "N Accepted",
+            "type": "integer"
+          },
+          "n_rejected": {
+            "description": "Matches the person rejected.",
+            "minimum": 0,
+            "title": "N Rejected",
+            "type": "integer"
+          },
+          "offer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "disable",
+                  "auto_accept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when nothing is offered.",
+            "title": "Offer"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted over decided; null with none.",
+            "title": "Rate"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served offer sentence; null without an offer.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "n_accepted",
+          "n_rejected",
+          "rate",
+          "offer",
+          "sentence"
+        ],
+        "title": "SourceTrust",
+        "type": "object"
+      },
       "SplitRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/split``.",
@@ -16831,6 +18417,12 @@
         "examples": [
           {
             "new_person": {
+              "age_years": 7,
+              "birth_date": {
+                "day": 14,
+                "month": 3,
+                "year": 2019
+              },
               "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "face_count": 455,
               "hidden": false,
@@ -16842,6 +18434,12 @@
               "suggested_count": 7
             },
             "person": {
+              "age_years": 7,
+              "birth_date": {
+                "day": 14,
+                "month": 3,
+                "year": 2019
+              },
               "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "face_count": 455,
               "hidden": false,
@@ -19585,6 +21183,277 @@
           "duration_s"
         ],
         "title": "TimelineTitleCard",
+        "type": "object"
+      },
+      "Today": {
+        "additionalProperties": false,
+        "description": "``GET {L}/today``: the person's day. Every part is checked against the rules when read.",
+        "examples": [
+          {
+            "album_suggestions": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "mode": "sync",
+                "photo_count": 64,
+                "photo_count_capped": false,
+                "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+                "state": "suggested",
+                "title": "Lisbon weekend"
+              }
+            ],
+            "birthdays": [
+              {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+                "label": "Ana turns 7",
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "turns": 7
+              }
+            ],
+            "collecting": null,
+            "day": "2026-11-27",
+            "featured": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "years_ago": 3
+              }
+            ],
+            "memories": [
+              {
+                "memory": {
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "is_new": true,
+                  "kind": "trip",
+                  "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+                  "mood": "warm",
+                  "n_new_photos": 0,
+                  "period_end": "2026-06-14",
+                  "period_start": "2026-06-10",
+                  "photo_count": 120,
+                  "stage": "ready",
+                  "state": "suggested",
+                  "subtitle": "5 days",
+                  "surfaced": null,
+                  "title": "Lisbon, June 2026"
+                },
+                "reason": "5 years ago this week",
+                "reason_kind": "anniversary",
+                "years": 5
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "album_suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAlbumCard"
+            },
+            "maxItems": 2,
+            "title": "Album Suggestions",
+            "type": "array"
+          },
+          "birthdays": {
+            "items": {
+              "$ref": "#/components/schemas/TodayBirthday"
+            },
+            "title": "Birthdays",
+            "type": "array"
+          },
+          "collecting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest draft: \"still collecting\"."
+          },
+          "day": {
+            "description": "The library's day (its time zone), not the server's.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "featured": {
+            "description": "This day in earlier years.",
+            "items": {
+              "$ref": "#/components/schemas/FeaturedPhoto"
+            },
+            "title": "Featured",
+            "type": "array"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/TodayMemory"
+            },
+            "maxItems": 20,
+            "title": "Memories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "memories",
+          "featured",
+          "birthdays",
+          "album_suggestions",
+          "collecting"
+        ],
+        "title": "Today",
+        "type": "object"
+      },
+      "TodayBirthday": {
+        "additionalProperties": false,
+        "description": "A named, visible person whose birthday is today.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+            "label": "Ana turns 7",
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "turns": 7
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "turns": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The age reached today; null without a birth year.",
+            "title": "Turns"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "turns",
+          "label",
+          "cover_url"
+        ],
+        "title": "TodayBirthday",
+        "type": "object"
+      },
+      "TodayMemory": {
+        "additionalProperties": false,
+        "description": "One pick of the day: the memory card and why it is shown.",
+        "examples": [
+          {
+            "memory": {
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "is_new": true,
+              "kind": "trip",
+              "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+              "mood": "warm",
+              "n_new_photos": 0,
+              "period_end": "2026-06-14",
+              "period_start": "2026-06-10",
+              "photo_count": 120,
+              "stage": "ready",
+              "state": "suggested",
+              "subtitle": "5 days",
+              "surfaced": null,
+              "title": "Lisbon, June 2026"
+            },
+            "reason": "5 years ago this week",
+            "reason_kind": "anniversary",
+            "years": 5
+          }
+        ],
+        "properties": {
+          "memory": {
+            "$ref": "#/components/schemas/MemoryCard"
+          },
+          "reason": {
+            "description": "The served sentence, in the library's language.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_kind": {
+            "enum": [
+              "new",
+              "anniversary",
+              "occasion",
+              "rediscover",
+              "tradition",
+              "year_in_review"
+            ],
+            "title": "Reason Kind",
+            "type": "string"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The years back for an anniversary or a year in review; else null.",
+            "title": "Years"
+          }
+        },
+        "required": [
+          "memory",
+          "reason_kind",
+          "reason",
+          "years"
+        ],
+        "title": "TodayMemory",
         "type": "object"
       },
       "Track": {

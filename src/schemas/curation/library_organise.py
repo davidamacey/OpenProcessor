@@ -397,10 +397,15 @@ class PhotoFileWire(LibraryResponse):
 
 
 class PhotoPersonWire(LibraryResponse):
-    model_config = example(person_id=PERSON_ID, name='Ana')
+    model_config = example(person_id=PERSON_ID, name='Ana', age_years=7)
 
     person_id: str
     name: str | None = Field(description='Null while the person is unnamed.')
+    age_years: int | None = Field(
+        default=None,
+        ge=0,
+        description='Their age when the photo was taken; null without a birth year or a date.',
+    )
 
 
 class PhotoFaceWire(LibraryResponse):

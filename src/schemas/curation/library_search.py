@@ -23,6 +23,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.library_today import CollectionHit
 
 
 SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
@@ -39,10 +40,15 @@ class SearchTile(PhotoTile):
 
 
 class LibrarySearch(CountedPage):
-    model_config = page_example(photos=[sample(SearchTile)], query_echo='beach')
+    model_config = page_example(
+        photos=[sample(SearchTile)], query_echo='beach', collections=[sample(CollectionHit)]
+    )
 
     photos: list[SearchTile]
     query_echo: str = Field(description='The query as it was understood.')
+    collections: list[CollectionHit] = Field(
+        default_factory=list, description='Events, trips, albums and memories the words found.'
+    )
 
 
 class SuggestQuery(LibraryWire):

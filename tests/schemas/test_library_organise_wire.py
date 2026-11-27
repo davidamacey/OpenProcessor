@@ -272,3 +272,38 @@ def test_answers_are_exported_with_every_field_required_and_requests_with_defaul
     assert 'total_capped' in schemas['TimelinePhotos']['required']
     assert 'visibility' not in schemas['LibraryFilter'].get('required', [])
     assert schemas['AnnotationsRequest']['required'] == ['selection', 'set']
+
+
+# --- chapter 8: smart albums of calendar entries, the age beside a person, collections ------------
+
+
+def test_a_chapter_5_smart_album_answer_validates_with_the_new_fields_at_their_defaults() -> None:
+    row = {
+        k: v
+        for k, v in sample(library_rules.SmartAlbum).items()
+        if k not in {'state', 'mode', 'calendar_event', 'n_added', 'n_removed'}
+    }
+    album = library_rules.SmartAlbum.model_validate(row)
+    assert (album.state, album.mode, album.calendar_event) == ('saved', 'sync', None)
+    assert (album.n_added, album.n_removed) == (0, 0)
+
+
+def test_a_calendar_album_is_served_but_never_written_by_hand() -> None:
+    row = {**sample(library_rules.SmartAlbum), 'kind': 'calendar_album'}
+    assert library_rules.SmartAlbum.model_validate(row).kind == 'calendar_album'
+    body = {**sample(library_rules.SmartAlbumWrite), 'kind': 'calendar_album'}
+    with pytest.raises(ValidationError):
+        library_rules.SmartAlbumWrite.model_validate(body)
+    assert library_rules.SmartAlbumWrite.model_validate({**body, 'kind': 'saved_search'})
+
+
+def test_the_photo_person_has_an_age_that_defaults_to_none() -> None:
+    row = {k: v for k, v in sample(wire.PhotoPersonWire).items() if k != 'age_years'}
+    assert wire.PhotoPersonWire.model_validate(row).age_years is None
+    assert 'age_years' in sample(wire.PhotoPersonWire)
+
+
+def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> None:
+    row = {k: v for k, v in sample(library_search.LibrarySearch).items() if k != 'collections'}
+    assert library_search.LibrarySearch.model_validate(row).collections == []
+    assert sample(library_search.LibrarySearch)['collections']
