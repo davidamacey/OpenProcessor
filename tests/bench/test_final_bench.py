@@ -470,6 +470,23 @@ def test_the_command_line_defaults_and_refusals() -> None:
         holds.parse_args(
             ['hold', '--project', 'p', '--label', 'l', '--out-dir', 'o', '--stack-prefix', 'x']
         )
+    # the product ingests a folder source only (POST .../ingest/sources needs a folder): no list option
+    with pytest.raises(SystemExit):
+        holds.parse_args(
+            [
+                'hold',
+                '--project',
+                'p',
+                '--manifest',
+                '/l.txt',
+                '--label',
+                'l',
+                '--out-dir',
+                'o',
+                '--stack-prefix',
+                'x',
+            ]
+        )
 
 
 def test_time_route_counts_errors_and_times_the_rest() -> None:

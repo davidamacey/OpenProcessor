@@ -336,7 +336,7 @@ def run_hold_command(args: argparse.Namespace) -> int:
     if row['status'] != 'active':
         raise HoldError(f'project {args.project!r} is {row["status"]!r}, not active')
     prefix = row['prefix']
-    name = args.name or Path(args.folder or args.manifest).name
+    name = args.name or Path(args.folder).name
     source = ensure_source(api, prefix, name, args.folder, args.extensions)
     folder = Path(args.out_dir) / args.label
     folder.mkdir(parents=True, exist_ok=True)
@@ -474,10 +474,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     sub = parser.add_subparsers(dest='command', required=True)
     hold = sub.add_parser('hold', help='run one hold of the ingest of a folder and record it')
     hold.add_argument('--project', required=True)
-    where = hold.add_mutually_exclusive_group(required=True)
-    where.add_argument('--folder', help='a folder as the API container sees it')
-    where.add_argument('--manifest', help='a list of paths as the API container sees them')
-    hold.add_argument('--name', help='the source name (default: the folder or list name)')
+    hold.add_argument('--folder', required=True, help='a folder as the API container sees it')
+    hold.add_argument('--name', help='the source name (default: the folder name)')
     hold.add_argument('--extensions', type=_csv, default=None)
     hold.add_argument('--label', required=True, help='the row: names the output folder')
     hold.add_argument('--out-dir', required=True)
