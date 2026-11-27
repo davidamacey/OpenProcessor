@@ -34,6 +34,7 @@
   import type { Snippet } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import type { ConfigActive } from '$lib/config/configActive.svelte';
+  import { humanizeId } from '$lib/humanizeId';
   import { formatTimestamp } from '$lib/format/date';
   import type { ActiveConfigResponse, ActiveRef } from '$lib/types_config';
 
@@ -61,6 +62,14 @@
   }: Props = $props();
 
   let confirming = $state<'rollback' | 'deactivate' | null>(null);
+
+  /** The words for the served `source` of an active ref. */
+  function sourceWords(source: string): string {
+    if (source === 'env') return 'default for this installation';
+    if (source === 'stored') return 'chosen in the app';
+    if (source === 'off') return 'turned off';
+    return humanizeId(source).toLowerCase();
+  }
 
   function noneText(source: string | null | undefined): string {
     return source === 'env' && copy.noneEnvText ? copy.noneEnvText : copy.noneText;
@@ -113,7 +122,7 @@
         >
       {/if}
       {#if a.source}<span class="text-meta text-fg-3" data-testid="active-source"
-          >({sourceLabels?.[a.source] ?? a.source})</span
+          >({sourceLabels?.[a.source] ?? sourceWords(a.source)})</span
         >{/if}
       {#if a.activated_at}
         <span class="text-meta text-fg-3" title={a.activated_at}

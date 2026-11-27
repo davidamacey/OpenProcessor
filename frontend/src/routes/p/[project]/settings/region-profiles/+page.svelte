@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { humanizeId } from '$lib/humanizeId';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/region-profiles` — the project's region profiles
@@ -194,12 +195,12 @@
           <ul class="space-y-1 text-body" data-testid="profile-templates">
             {#each l.templates ?? [] as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <code>{t.name}</code>
-                {#if t.display_name}<span class="text-fg-2">{t.display_name}</span>{/if}
+                <span class="font-medium text-fg-1" title={t.name}
+                  >{t.display_name ?? humanizeId(t.name)}</span
+                >
                 <span class="text-meta text-fg-3"
                   >{t.reads_text ? 'reads text' : 'no text'}</span
                 >
-                <code class="text-meta text-fg-3">{t.path}</code>
                 <button
                   type="button"
                   class="btn btn-sm"

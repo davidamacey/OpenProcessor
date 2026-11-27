@@ -164,7 +164,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
       }),
     );
     expect(q('active-ref')?.textContent).toBe('widget_tag');
-    expect(q('active-source')?.textContent).toBe('(env)');
+    expect(q('active-source')?.textContent).toBe('(default for this installation)');
   });
 
   it('no deactivate copy (a pack) means no Turn off', async () => {

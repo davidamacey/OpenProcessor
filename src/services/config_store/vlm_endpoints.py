@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from src.services.labeling.vlm_endpoint_body import VlmEndpointBody, VlmProbeRecord
 
-ENV_DESCRIPTION = 'From OP_VLM_URL / OP_VLM_MODEL'
+ENV_DESCRIPTION = 'The endpoint this installation was set up with'
 _SETTING_ATTEMPTS = 3
 
 

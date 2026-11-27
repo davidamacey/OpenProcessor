@@ -180,7 +180,7 @@ def test_an_active_ingest_profile_makes_the_ingest_rows_project_scoped(
     for role in ('item_detector', 'secondary_classifier'):
         assert rows[role]['scope'] == 'config_store', role
         assert rows[role]['settable'] is True, role
-        assert 'ingest_profiles' in rows[role]['settable_via'], role
+        assert 'ingest profile' in rows[role]['settable_via'], role
     assert 'house_profile' in rows['item_detector']['reason']
 
 
