@@ -1,0 +1,105 @@
+"""``person_details``: the writer the entity fold calls and the read by keys.
+
+:func:`store_person_details` is called only by :func:`src.db.repos.gallery_state.store_entity_states` with the
+claims it loaded, so a birth date is written in the transaction of its claim and an undo or a withdraw (routed
+by subject kind to that writer) reaches it. A person with no ``person_birth_date_set`` claim has no row to
+write or delete, so the writer costs nothing for it. PostgreSQL 18 INSERT, "ON CONFLICT Clause", for the upsert
+(https://www.postgresql.org/docs/18/sql-insert.html).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
+from sqlalchemy.dialects.postgresql import UUID
+
+from src.db.models.library_memories import PersonDetail
+from src.db.repos.upserts import any_of, upsert_distinct
+from src.domain.claim_kinds import ClaimKind
+from src.domain.fold_entity import fold_birth_date
+from src.domain.fold_gallery_state import BirthDateRow
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Collection, Iterable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.claims import Claim
+    from src.domain.fold_gallery_state import EntityView
+
+_KEYS = ARRAY(BigInteger())
+# The rows of the touched persons that no longer hold a date (the primary key is the person).
+_DELETE_STALE = text(
+    """DELETE FROM person_details
+WHERE project_id = :p AND entity_key = ANY(:persons) AND entity_key <> ALL(:keep)"""
+).bindparams(
+    bindparam('p', type_=UUID(as_uuid=True)),
+    bindparam('persons', type_=_KEYS),
+    bindparam('keep', type_=_KEYS),
+)
+
+
+async def store_person_details(
+    session: AsyncSession,
+    project: uuid.UUID,
+    views: Mapping[int, EntityView],
+    claims: Mapping[int, Sequence[Claim]],
+    merged: Collection[int],
+) -> int:
+    """Refold the birth dates of the persons in ``views`` (their field claims, withdraws included, as
+    :func:`src.db.repos.claims.load_entity_claims` loads them) and make ``person_details`` match: the newest
+    live date is written where it differs, and the row of a person whose date claims are all withdrawn or
+    cleared is deleted. A person in ``merged`` (given to another person) keeps no row: the survivor's own
+    newest claim decides and nothing is copied. Only persons holding a ``person_birth_date_set`` claim can
+    have a row, so the others are skipped. The rows written and deleted."""
+    touched = sorted(
+        k
+        for k, v in views.items()
+        if v.kind == 'person'
+        and any(c.kind is ClaimKind.PERSON_BIRTH_DATE_SET for c in claims.get(k, ()))
+    )
+    if not touched:
+        return 0
+    folded = {k: None if k in merged else fold_birth_date(views[k], claims[k]) for k in touched}
+    rows = [
+        {
+            'entity_key': k,
+            'project_id': project,
+            'birth_month': d.month,
+            'birth_day': d.day,
+            'birth_year': d.year,
+        }
+        for k, d in folded.items()
+        if d is not None
+    ]
+    deleted = await session.execute(
+        _DELETE_STALE, {'p': project, 'persons': touched, 'keep': [r['entity_key'] for r in rows]}
+    )
+    written = await upsert_distinct(session, PersonDetail, rows, key=('entity_key',))
+    return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def read_birth_dates(
+    session: AsyncSession, person_keys: Iterable[int]
+) -> dict[int, BirthDateRow]:
+    """The stored birth date of each person that has one, by set (the primary key). A person with none is
+    absent."""
+    wanted = sorted(set(person_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(
+            PersonDetail.entity_key,
+            PersonDetail.birth_month,
+            PersonDetail.birth_day,
+            PersonDetail.birth_year,
+        ).where(any_of(PersonDetail.entity_key, wanted))
+    )
+    return {
+        r.entity_key: BirthDateRow(r.birth_month, r.birth_day, r.birth_year)
+        for r in rows
+        if r.birth_month is not None and r.birth_day is not None
+    }

@@ -11,6 +11,9 @@ as the base that human claims override. A memory a machine made takes the state 
 its generator chose (``generator_cover``: the ``memory_member_details`` row of role ``cover``) as its base: the
 person's ``memory_state_set`` and ``entity_cover_set`` claims win over it and withdrawing them brings it back,
 which holds because the base is never read from the folded row itself.
+An event, trip or memory's ``note`` is the person's newest live ``entity_note_set`` (null when cleared or
+withdrawn with none before it). A person's birth date is no field of ``entity_state``: :func:`fold_birth_date`
+folds it to the row the writer keeps in ``person_details``.
 
 A claim names another entity by its wire id (a parent, a merge target); the writer turns the ids
 into keys once, by set, and hands them in (``entity_keys``). :func:`fold_membership` is the fold of
@@ -31,11 +34,13 @@ from src.domain.claim_payloads import (
     EntityHidden,
     EntityMerged,
     EntityNamed,
+    EntityNoteSet,
     EntitySortSet,
     MemberChange,
     MemoryStateSet,
+    PersonBirthDateSet,
 )
-from src.domain.fold_gallery_state import EntityStateRow, MembershipRow
+from src.domain.fold_gallery_state import BirthDateRow, EntityStateRow, MembershipRow
 
 
 if TYPE_CHECKING:
@@ -46,6 +51,8 @@ if TYPE_CHECKING:
     from src.domain.fold_gallery_state import EdgeView, EntityView
 
 KEYWORD = 'keyword'
+PERSON = 'person'
+NOTE_KINDS = ('event', 'trip', 'memory')
 ACTIVE, MERGED = 'active', 'merged'
 MEMORY, SUGGESTED = 'memory', 'suggested'
 HUMAN, MACHINE = 'human', 'machine'
@@ -112,6 +119,31 @@ def _memory_state(entity: EntityView, live: Sequence[Claim], base: str) -> str:
     return base
 
 
+def _note(entity: EntityView, live: Sequence[Claim]) -> str | None:
+    """The newest live ``entity_note_set`` of an event, trip or memory; a cleared note, a withdrawn claim
+    with none before it, and any other kind of entity give ``None``."""
+    chosen = _newest(live, ClaimKind.ENTITY_NOTE_SET) if entity.kind in NOTE_KINDS else None
+    if chosen is not None and isinstance(chosen.payload, EntityNoteSet):
+        return chosen.payload.note
+    return None
+
+
+def fold_birth_date(entity: EntityView, claims: Sequence[Claim]) -> BirthDateRow | None:
+    """A person's birth date from its claims (withdraws included): the newest live
+    ``person_birth_date_set``; a withdrawn claim brings back the one before it. ``None``: no date (no live
+    claim, a cleared date, or an entity that is not a person). Whether the person was merged into
+    another is the writer's to say: a merged person keeps no row."""
+    if entity.kind != PERSON:
+        return None
+    chosen = _newest(split_claims(claims).live, ClaimKind.PERSON_BIRTH_DATE_SET)
+    if chosen is None or not isinstance(chosen.payload, PersonBirthDateSet):
+        return None
+    p = chosen.payload
+    if p.month is None or p.day is None:
+        return None
+    return BirthDateRow(p.month, p.day, p.year)
+
+
 def fold_entity(
     entity: EntityView,
     claims: Sequence[Claim],
@@ -151,6 +183,7 @@ def fold_entity(
         merged_into=merged_into,
         state=MERGED if merged_into is not None else _memory_state(entity, live, row.state),
         revision=len(claims),
+        note=_note(entity, live),
     )
 
 
