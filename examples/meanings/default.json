@@ -385,10 +385,16 @@
         "a screenshot of a chat conversation",
         "a screenshot of a computer screen with windows and menus",
         "a screenshot of a web page",
-        "a photo of a computer monitor showing software"
+        "a screenshot of a video game"
+      ],
+      "contrast_phrases": [
+        "a photo of a desk with a computer",
+        "a photo of a room with a TV",
+        "a hand holding a phone"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "mobileclip2_s2@2": {"photo": 0.25, "keep_out": 0.178}
       }
     },
     {
@@ -401,7 +407,8 @@
         "a long till receipt held in a hand"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "mobileclip2_s2@2": {"photo": 0.2447, "keep_out": 0.229}
       }
     },
     {
@@ -416,7 +423,8 @@
         "a scanned page of a book or newspaper"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "mobileclip2_s2@2": {"photo": 0.29, "keep_out": 0.167}
       }
     },
     {
@@ -428,7 +436,8 @@
         "a whiteboard covered in diagrams and notes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374},
+        "mobileclip2_s2@2": {"photo": 0.33}
       }
     },
     {
