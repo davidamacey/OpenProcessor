@@ -57,6 +57,12 @@ def _install(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]:
     async def rows(_s: Any, _p: Any, _v: Any, given: list[Any]) -> list[Any]:
         return given
 
+    async def no_birth_dates(_s: Any, _keys: Any) -> dict:
+        return {}
+
+    monkeypatch.setattr(
+        listing, 'read_birth_dates', no_birth_dates
+    )  # the page reads it since 9685fedff
     monkeypatch.setattr(listing, 'project_tx', no_tx)
     monkeypatch.setattr(listing, 'require_person', person)
     monkeypatch.setattr(listing, 'view_filter', the_view)
