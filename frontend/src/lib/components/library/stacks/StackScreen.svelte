@@ -80,7 +80,7 @@
     {#snippet actions()}
       {#if store.status === 'ready'}
         <Button
-          variant="primary"
+          variant="danger"
           icon="trash"
           loading={busy === 'keep'}
           disabled={busy !== null}
@@ -91,7 +91,7 @@
               'keep',
               store.keepTop,
               (photos) => `${photos} moved to trash, the top photo kept`,
-            )}>Keep the top, trash the rest</Button
+            )}>Keep the top, trash {plural(members.length - 1, 'other photo')}</Button
         >
         <Button
           icon="pencil"
@@ -187,10 +187,7 @@
           <div class="flex flex-wrap items-center gap-2">
             {#if top}<Chip tone="accent">Top</Chip>{/if}
             <span class="text-body font-medium text-fg-1 tabular-nums"
-              >Place {m.rank}</span
-            >
-            <span class="text-meta text-fg-2 tabular-nums"
-              >Score {m.score.toFixed(2)}</span
+              >No. {m.rank} of {members.length}</span
             >
           </div>
           {#if m.reasons.length > 0}

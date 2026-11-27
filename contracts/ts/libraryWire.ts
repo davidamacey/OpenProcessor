@@ -313,6 +313,7 @@ export interface CullingProfilePut {
 
 export interface CullingReason {
   label: string;
+  text: string;
   value: number | null;
   threshold: number | null;
 }

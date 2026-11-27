@@ -11625,6 +11625,7 @@
         "examples": [
           {
             "label": "Blurry",
+            "text": "Blurry: it is less sharp than your culling limit allows",
             "threshold": 0.3,
             "value": 0.12
           }
@@ -11633,6 +11634,11 @@
           "label": {
             "description": "Served.",
             "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "The reason in plain words, without the numbers; show this.",
+            "title": "Text",
             "type": "string"
           },
           "threshold": {
@@ -11662,6 +11668,7 @@
         },
         "required": [
           "label",
+          "text",
           "value",
           "threshold"
         ],
@@ -11685,6 +11692,7 @@
             "reasons": [
               {
                 "label": "Blurry",
+                "text": "Blurry: it is less sharp than your culling limit allows",
                 "threshold": 0.3,
                 "value": 0.12
               }
@@ -11836,6 +11844,7 @@
                 "reasons": [
                   {
                     "label": "Blurry",
+                    "text": "Blurry: it is less sharp than your culling limit allows",
                     "threshold": 0.3,
                     "value": 0.12
                   }

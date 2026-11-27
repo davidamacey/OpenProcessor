@@ -295,7 +295,7 @@ def test_a_suggestion_is_pick_reject_or_none_with_served_reasons_and_counts() ->
     suggestions = wire.CullingSuggestions.model_validate(_example(wire.CullingSuggestions))
     assert suggestions.photos[0].suggest in {'pick', 'reject', 'none'}
     assert set(wire.CullingCounts.model_fields) == {'pick', 'reject', 'none'}
-    assert {'label', 'value', 'threshold'} == set(wire.CullingReason.model_fields)
+    assert {'label', 'text', 'value', 'threshold'} == set(wire.CullingReason.model_fields)
     with pytest.raises(ValidationError):
         wire.CullingSuggestion.model_validate({**_example(wire.CullingSuggestion), 'suggest': 'x'})
 

@@ -638,9 +638,15 @@ class CullingSuggestionsQuery(LibraryFilter, PageQuery):
 
 
 class CullingReason(LibraryResponse):
-    model_config = example(label='Blurry', value=0.12, threshold=0.3)
+    model_config = example(
+        label='Blurry',
+        text='Blurry: it is less sharp than your culling limit allows',
+        value=0.12,
+        threshold=0.3,
+    )
 
     label: str = Field(description='Served.')
+    text: str = Field(description='The reason in plain words, without the numbers; show this.')
     value: float | None = Field(description='The measured value; null when none was measured.')
     threshold: float | None = Field(description='The limit it was compared with.')
 
