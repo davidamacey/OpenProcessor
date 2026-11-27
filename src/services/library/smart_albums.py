@@ -34,6 +34,7 @@ from src.db.queries.library_filter.collections import (
 from src.db.queries.totals import rows_in_budget
 from src.db.repos import calendar_albums as calendar_albums_repo, library_calendar as calendar_repo
 from src.db.session import project_tx
+from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RULE_VERSION, validate_rule
 from src.domain.list_totals import TOTAL_CAP
@@ -147,7 +148,7 @@ async def counted(
     sql = smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap_plus')
     found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
     by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
-    events = await _entries_of(session, project_id, rows)
+    events, private = await _entries_of(session, project_id, rows)
     overrides = await calendar_albums_repo.override_counts(
         session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
     )
@@ -159,7 +160,7 @@ async def counted(
         out.append(
             SmartAlbum(
                 smart_album_id=str(row['smart_album_id']),
-                title=row['title'],
+                title=PRIVATE_SUMMARY if row['calendar_event_key'] in private else row['title'],
                 kind=row['kind'],
                 rule=LibraryRule.model_validate(row['rule']),
                 pinned=row['pinned'],
@@ -180,12 +181,14 @@ async def counted(
 
 async def _entries_of(
     session: AsyncSession, project_id: uuid.UUID, rows: Sequence[Mapping[str, Any]]
-) -> dict[int, CalendarEventRow]:
+) -> tuple[dict[int, CalendarEventRow], set[int]]:
     """The entry each calendar album of ``rows`` follows, as the calendar's list serves it, in one read
-    (an entry of a calendar that is switched off, or one that is gone, is left out)."""
+    (an entry of a calendar that is switched off, or one that is gone, is left out), and the keys of those
+    entries that are private now: their albums are served under the private title."""
     keys = [int(r['calendar_event_key']) for r in rows if r['calendar_event_key'] is not None]
     found = await calendar_repo.entries_by_keys(session, project_id, keys)
-    return {key: entry_row(entry) for key, entry in found.items()}
+    private = {key for key, entry in found.items() if entry.visibility in PRIVATE_VISIBILITIES}
+    return {key: entry_row(entry) for key, entry in found.items()}, private
 
 
 def _after(cursor: str | None) -> str | None:

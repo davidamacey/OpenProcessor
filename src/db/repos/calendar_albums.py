@@ -13,14 +13,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, delete, func, select, text
+from sqlalchemy import ARRAY, BigInteger, Boolean, Text, bindparam, delete, func, select, text
 
 from src.config.advisory_locks import LIBRARY_CALENDAR_ALBUMS
 from src.db.models.library import SmartAlbum
 from src.db.models.library_advanced import CalendarEvent, CalendarSource
 from src.db.models.library_memories import SmartAlbumOverride
 from src.domain.calendar_matching import SKIPPED_TYPES
-from src.domain.calendar_words import PRIVATE_VISIBILITIES
+from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 
 
 if TYPE_CHECKING:
@@ -407,15 +407,27 @@ async def override_counts(
     return out
 
 
+@dataclass(frozen=True)
+class AlbumOfEntry:
+    """A calendar album with the entry it follows: its state, whether the entry is private now, and the
+    fields of the entry's window."""
+
+    smart_album_key: int
+    state: str
+    private: bool
+    entry: EntryTimes
+
+
 async def albums_of_entries(
     session: AsyncSession, project: uuid.UUID, where: ColumnElement[bool]
-) -> list[tuple[int, str, EntryTimes]]:
-    """The calendar albums (key, state) of the entries ``where`` names (a condition on ``calendar_events``),
-    each with its entry's window fields: one statement over ``uq_smart_albums_calendar_event``."""
+) -> list[AlbumOfEntry]:
+    """The calendar albums of the entries ``where`` names (a condition on ``calendar_events``), each with its
+    entry's window fields: one statement over ``uq_smart_albums_calendar_event``."""
     rows = await session.execute(
         select(
             SmartAlbum.smart_album_key,
             SmartAlbum.state,
+            CalendarEvent.visibility,
             CalendarEvent.calendar_event_id,
             CalendarEvent.start_at,
             CalendarEvent.end_at,
@@ -426,21 +438,41 @@ async def albums_of_entries(
         .join(CalendarEvent, CalendarEvent.calendar_event_key == SmartAlbum.calendar_event_key)
         .where(SmartAlbum.project_id == project, where)
     )
-    return [(int(r[0]), r[1], EntryTimes(*r[2:])) for r in rows]
+    return [
+        AlbumOfEntry(int(r[0]), r[1], r[2] in PRIVATE_VISIBILITIES, EntryTimes(*r[3:]))
+        for r in rows
+    ]
 
 
 FREEZE_RULES = text(
-    'UPDATE smart_albums a SET rule = CAST(t.rule AS jsonb), revision = a.revision + 1, updated_at = now() '
-    'FROM unnest(CAST(:keys AS bigint[]), CAST(:rules AS text[])) AS t(key, rule) '
+    'UPDATE smart_albums a SET rule = CAST(t.rule AS jsonb), '
+    'title = CASE WHEN t.private THEN :private_title ELSE a.title END, '
+    'revision = a.revision + 1, updated_at = now() '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:rules AS text[]), CAST(:privates AS boolean[])) '
+    'AS t(key, rule, private) '
     'WHERE a.project_id = :project AND a.smart_album_key = t.key'
-).bindparams(bindparam('keys', type_=_KEYS), bindparam('rules', type_=_TEXTS))
+).bindparams(
+    bindparam('keys', type_=_KEYS),
+    bindparam('rules', type_=_TEXTS),
+    bindparam('privates', type_=ARRAY(Boolean())),
+)
 
 
-async def freeze_rules(session: AsyncSession, project: uuid.UUID, rules: Mapping[int, str]) -> None:
-    """Replace the rule of each album (by key) with its JSON text, in one statement."""
+async def freeze_rules(
+    session: AsyncSession, project: uuid.UUID, rules: Mapping[int, tuple[str, bool]]
+) -> None:
+    """Replace the rule of each album (by key) with its JSON text, in one statement; an album whose entry is
+    private (the flag) takes the private title, so the entry's words are not kept once the entry is gone."""
     if rules:
         await session.execute(
-            FREEZE_RULES, {'project': project, 'keys': list(rules), 'rules': list(rules.values())}
+            FREEZE_RULES,
+            {
+                'project': project,
+                'private_title': PRIVATE_SUMMARY,
+                'keys': list(rules),
+                'rules': [rule for rule, _ in rules.values()],
+                'privates': [private for _, private in rules.values()],
+            },
         )
 
 
@@ -452,3 +484,32 @@ async def delete_albums(session: AsyncSession, project: uuid.UUID, keys: Sequenc
                 SmartAlbum.project_id == project, SmartAlbum.smart_album_key.in_(list(keys))
             )
         )
+
+
+_DROP_HIDDEN = text(
+    'DELETE FROM smart_albums a USING calendar_events e '
+    "WHERE a.project_id = :project AND a.state <> 'saved' AND e.calendar_event_key = a.calendar_event_key "
+    'AND e.project_id = :project AND e.source_key = :source AND e.external_id = ANY(:ids) '
+    "AND (e.status = 'cancelled' OR e.visibility = ANY(:private))"
+).bindparams(bindparam('ids', type_=_TEXTS), bindparam('private', type_=_TEXTS))
+
+
+async def drop_hidden_albums(
+    session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
+) -> None:
+    """Delete the suggested and dismissed albums of those entries of a calendar (``external_ids``) that are now
+    private or cancelled, so such an entry never shows its title; a saved album stays, the person kept it. Runs
+    under the album lock, so a suggestion made meanwhile is deleted too; the entries by
+    ``uq_calendar_events_source_external``, their albums by ``uq_smart_albums_calendar_event``."""
+    if not external_ids:
+        return
+    await lock(session, project)
+    await session.execute(
+        _DROP_HIDDEN,
+        {
+            'project': project,
+            'source': source_key,
+            'ids': list(external_ids),
+            'private': sorted(PRIVATE_VISIBILITIES),
+        },
+    )
