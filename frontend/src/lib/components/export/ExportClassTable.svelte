@@ -181,15 +181,23 @@
             'Validated crops, including any frozen as test holdout',
           )}
           {@render header('trainable', 'Trainable', 'text-right', TRAINABLE_COLUMN_TITLE)}
-          {@render header('aug_target', 'Aug target', 'text-right')}
+          {@render header(
+            'aug_target',
+            'Aug target',
+            'text-right',
+            'How many examples the class should have once augmentation has added copies',
+          )}
           {@render header('trainable_gap', 'Gap', 'text-right', GAP_COLUMN_TITLE)}
           {@render header(
             'test_count',
             'Test (held out)',
             'text-right',
-            'Frozen test holdout crops',
+            'Crops kept back for testing; training never sees them',
           )}
-          <th class="px-3 py-2 text-right font-medium">Adequacy</th>
+          <th
+            class="px-3 py-2 text-right font-medium"
+            title="Whether the class has enough checked examples to train on">Adequacy</th
+          >
         </tr>
       </thead>
       <tbody>

@@ -40,7 +40,7 @@ async function mountPage(): Promise<void> {
   instance = mount(ExportPage, { target } as never);
   await vi.waitFor(() => {
     flushSync();
-    expect(target.textContent).toContain('Last status');
+    expect(target.textContent).toContain('Last export');
   });
 }
 
