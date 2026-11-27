@@ -35,6 +35,7 @@ from src.services.library import settings as library_settings
 from src.services.library.memories import builder
 from src.services.library.memories.candidate_types import anniversary_years
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.ranking import effective_weights
 
 
 if TYPE_CHECKING:
@@ -146,7 +147,10 @@ async def pick_day(project: uuid.UUID, day: dt.date) -> int:
         await repo.lock_day(session, project)
         if await repo.picks_of_days(session, project, [day]):
             return 0
-        profile = await builder.load_profile(session, project)
+        stored = await builder.load_profile(session, project)
+        profile = stored.model_copy(
+            update={'weights': await effective_weights(session, project, stored)}
+        )
         surfacing = profile.surfacing
         if surfacing.max_new_per_day == 0:
             return 0

@@ -61,7 +61,11 @@ def test_the_deployment_wide_serving_profile_has_no_axis(client: TestClient) -> 
     assert _axes(client, 'serving_profile') == []
 
 
-@pytest.mark.parametrize('kind', sorted(RESEARCH_KINDS))
+OWN_ROUTES = {'memories_ranking'}
+"""Kinds with no generic document routes: the library's own routes serve them, and no `PUT` can write them."""
+
+
+@pytest.mark.parametrize('kind', sorted(set(RESEARCH_KINDS) - OWN_ROUTES))
 def test_the_served_axes_are_exactly_the_axes_the_activation_accepts(
     client: TestClient, kind: str
 ) -> None:

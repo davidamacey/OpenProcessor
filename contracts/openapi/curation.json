@@ -31714,6 +31714,11 @@
               }
             ],
             "revision": 4,
+            "score_terms": {
+              "people": 1.1,
+              "quality": 0.6,
+              "size": 2.7
+            },
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -31844,6 +31849,21 @@
             "title": "Revision",
             "type": "integer"
           },
+          "score_terms": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The named terms of the memory`s score as the build stored them (numbers only); null for a memory built before the terms were stored.",
+            "title": "Score Terms"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -31924,7 +31944,8 @@
           "revision",
           "note",
           "facts",
-          "n_added"
+          "n_added",
+          "score_terms"
         ],
         "title": "Memory",
         "type": "object"
@@ -42044,6 +42065,205 @@
           "run_id"
         ],
         "title": "QuantizeRequest",
+        "type": "object"
+      },
+      "RankingPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/memories_ranking``: `on` only from `offered`; `reset` is `off` and forgets the fit.",
+        "examples": [
+          {
+            "reset": false,
+            "state": "on"
+          }
+        ],
+        "properties": {
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "RankingPatch",
+        "type": "object"
+      },
+      "RankingStatus": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories_ranking``: where the learned ranking stands and what it would change.",
+        "examples": [
+          {
+            "auc_default": 0.69,
+            "auc_fitted": 0.78,
+            "default_weights": {
+              "novelty": 0.6,
+              "people": 1.0,
+              "size": 1.0
+            },
+            "fitted_at": "2026-11-26T03:10:00Z",
+            "fitted_weights": {
+              "novelty": 0.5,
+              "people": 1.4,
+              "size": 1.1
+            },
+            "kind_sentences": [
+              "You saved 12 of 14 trip memories"
+            ],
+            "n_decisions": 64,
+            "n_dismissed": 24,
+            "n_saved": 40,
+            "state": "offered",
+            "state_label": "Ready",
+            "weights": {
+              "novelty": 0.5,
+              "people": 1.4,
+              "size": 1.1
+            }
+          }
+        ],
+        "properties": {
+          "auc_default": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The default weights on the same choices.",
+            "title": "Auc Default"
+          },
+          "auc_fitted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On the held-out choices.",
+            "title": "Auc Fitted"
+          },
+          "default_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Default Weights",
+            "type": "object"
+          },
+          "fitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitted At"
+          },
+          "fitted_weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until a fit is stored.",
+            "title": "Fitted Weights"
+          },
+          "kind_sentences": {
+            "description": "One served sentence per kind with 5 decisions.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kind Sentences",
+            "type": "array"
+          },
+          "n_decisions": {
+            "minimum": 0.0,
+            "title": "N Decisions",
+            "type": "integer"
+          },
+          "n_dismissed": {
+            "minimum": 0.0,
+            "title": "N Dismissed",
+            "type": "integer"
+          },
+          "n_saved": {
+            "minimum": 0.0,
+            "title": "N Saved",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served sentence for `not_enough` and `no_gain`; null otherwise.",
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "not_enough",
+              "no_gain",
+              "offered",
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "The served word for `state`.",
+            "title": "State Label",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The weights the build and the pick use now.",
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "state",
+          "state_label",
+          "reason",
+          "n_decisions",
+          "n_saved",
+          "n_dismissed",
+          "fitted_at",
+          "auc_fitted",
+          "auc_default",
+          "weights",
+          "default_weights",
+          "fitted_weights",
+          "kind_sentences"
+        ],
+        "title": "RankingStatus",
         "type": "object"
       },
       "ReadinessCheck": {
@@ -87259,6 +87479,146 @@
         "tags": [
           "Curation",
           "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories_ranking": {
+      "get": {
+        "description": "Where the learned ranking stands: its state, the numbers of the last fit, the weights in force and one\nsentence for each kind of memory the person has decided five of. The ranking only changes which memories\nare shown first; it is off until the person turns it on.",
+        "operationId": "get_memories_ranking_curation_projects__project__library_memories_ranking_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memories Ranking",
+        "tags": [
+          "Curation",
+          "Library today"
+        ]
+      },
+      "patch": {
+        "description": "Turn the learned ranking on (only while a fit is offered) or off; `reset` is off and forgets the fit.\n409 `validation_failed` with the served sentence when `on` is asked and no fit is offered.",
+        "operationId": "patch_memories_ranking_curation_projects__project__library_memories_ranking_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Memories Ranking",
+        "tags": [
+          "Curation",
+          "Library today"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories_ranking/fit": {
+      "post": {
+        "description": "Fit the weights of the memory score to the memories the person saved and dismissed. 409 `job_busy`\nwhile a fit runs.",
+        "operationId": "start_memories_ranking_fit_curation_projects__project__library_memories_ranking_fit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Memories Ranking Fit",
+        "tags": [
+          "Curation",
+          "Library today"
         ]
       }
     },

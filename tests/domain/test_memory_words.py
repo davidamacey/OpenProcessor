@@ -8,6 +8,7 @@ import pytest
 
 from src.db.models.library_memories import SURFACE_REASONS
 from src.domain import memory_words
+from src.schemas.curation.library_create import MemoryKind
 from src.schemas.curation.library_today import SurfacedReason
 
 
@@ -61,3 +62,17 @@ def test_a_tradition_without_years_has_its_plain_sentence() -> None:
 def test_a_birthday_names_the_age_when_it_is_known() -> None:
     assert memory_words.birthday_label('en', 'Ana', 7) == 'Ana turns 7'
     assert memory_words.birthday_label('en', 'Ana', None) == "Ana's birthday"
+
+
+def test_every_kind_of_the_wire_has_a_noun_for_the_ranking_sentence() -> None:
+    assert set(memory_words.RANKING_KIND_NOUNS['en']) == set(typing.get_args(MemoryKind))
+    got = memory_words.ranking_kind_sentence('en', 'trip', 12, 14)
+    assert got == 'You saved 12 of 14 trip memories'
+
+
+def test_only_not_enough_and_no_gain_carry_a_reason_and_the_refusal_names_the_state() -> None:
+    for state in ('offered', 'on', 'off'):
+        assert memory_words.ranking_reason('en', state) is None
+    for state in ('not_enough', 'no_gain'):
+        assert memory_words.ranking_refusal('en', state) == memory_words.ranking_reason('en', state)
+    assert memory_words.ranking_refusal('en', 'off') == memory_words.RANKING_REASONS['en']['no_fit']

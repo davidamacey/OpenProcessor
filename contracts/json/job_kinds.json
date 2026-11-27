@@ -17,6 +17,7 @@
     "LIBRARY_ORIGINAL_HASH": 33,
     "LIBRARY_PERSON_ASSIGN": 31,
     "LIBRARY_PLACES": 35,
+    "LIBRARY_RANKING_FIT": 81,
     "LIBRARY_RENDER_SWEEP": 65,
     "LIBRARY_SOURCE_SCAN": 32,
     "LIBRARY_TODAY_PICK": 80,
@@ -716,6 +717,24 @@
       "slice_s": null,
       "soft_limit_s": 1200,
       "task_name": "op.library_memory_from_prompt.run"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_ranking",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 900,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_memory_ranking_fit",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 600,
+      "task_name": "op.library_memory_ranking_fit.run"
     },
     {
       "auto_resume": true,

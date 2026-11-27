@@ -9,5 +9,6 @@ ROUTES: dict[str, str] = {
     'op.library_memories.run': TaskQueues.LIBRARY,
     'op.library_memory_refresh.run': TaskQueues.LIBRARY,
     'op.library_featured.run': TaskQueues.LIBRARY,
+    'op.library_memory_ranking_fit.run': TaskQueues.LIBRARY,
     'op.library_memory_from_prompt.run': TaskQueues.LIBRARY,
 }

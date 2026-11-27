@@ -56,3 +56,6 @@ LIBRARY_CALENDAR_ALBUMS = 82
 # pg_advisory_xact_lock(80, hashtext(<project id>)): the daily pick of one library, so two pickers never
 # choose the same day at once.
 LIBRARY_TODAY_PICK = 80
+# pg_advisory_xact_lock(81, hashtext(<project id>)): every write of one library's learned-ranking document (a fit and
+# the person's switch), so the second writer reads the first's result.
+LIBRARY_RANKING_FIT = 81

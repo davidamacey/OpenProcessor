@@ -1164,6 +1164,35 @@ not serve yet stops with exit 8 and names it, a sample below its minimum exits 3
 `--ratings <sheet>` counts the owner's rating of 30 memories and `--compare <earlier sheet>` prints the earlier mean
 beside it.
 
+## Memories that learn
+
+After you have saved or dismissed about fifty memories, the library can learn from them which memories to show
+first. It adjusts six of the seven weights of its memory score (the size, the people, the novelty, the occasion, the
+quality and the anniversary terms; the fade of a memory you saw lately is never changed) and nothing else. It only
+changes the order in which memories are surfaced. It never decides what is left out: the people and photos you
+excluded stay out, with the ranking on or off.
+
+How it works, in plain words:
+
+- The fit uses the terms the build stored with each memory. Your oldest 80 percent of choices teach it; your newest
+  20 percent check it. The fit is offered only when it orders those newest choices better than the standard weights
+  by at least 0.03 AUC (a score of how often a saved memory is ranked above a dismissed one).
+- Each fitted weight stays between half and twice its standard value, so a few odd choices cannot turn the order upside
+  down. With fewer than 50 choices, or fewer than 10 of either kind in the part it learns from, nothing is offered.
+- It is off until you turn it on. `GET /curation/projects/{project}/library/memories_ranking` shows the state, both AUCs, the weights in
+  force and a sentence for each kind you have decided five of ("You saved 12 of 14 trip memories").
+  `PATCH` with `{"state": "on"}` turns it on, only while a fit is offered; `{"state": "off"}` turns it off and keeps the fit;
+  `{"state": "off", "reset": true}` forgets the fit and gives back the standard weights at once.
+- A fit runs after the nightly pick when you made ten more choices, and on demand with
+  `POST .../memories_ranking/fit`. A new fit that no longer shows a gain turns the ranking off and says why.
+- The stored document is the config kind `memories_ranking`. It has no generic document routes, so no write can turn it
+  on or set weights past the check; a document that no longer fits its bounds is ignored and the profile's weights are
+  used.
+
+`scripts/bench/library_eval_ranking.py` checks it on the memories test library: four scripted tastes (trips and
+people, occasions, quality, and a coin toss) decide 120 memories each through the product's routes; the first three must be
+offered with a held-out gain of at least 0.05, the coin must not be offered.
+
 ## Memories from your words
 
 `POST {L}/memories/from_prompt` (`prompt`, up to 500 characters, and `length`: `short`, `standard` or `long`) starts

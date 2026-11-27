@@ -86,7 +86,8 @@ def _bare_fields(schema: dict, node: dict, path: str = '') -> list[str]:
     return bare
 
 
-@pytest.mark.parametrize('kind', sorted(PATHS))
+# `memories_ranking` has no generic routes (the library's own routes serve it), so only its model is checked
+@pytest.mark.parametrize('kind', sorted([*PATHS, 'memories_ranking']))
 def test_every_field_at_every_depth_has_help_text(kind: str) -> None:
     schema = RESEARCH_BODY_MODELS[kind].model_json_schema()
     assert _bare_fields(schema, schema) == []

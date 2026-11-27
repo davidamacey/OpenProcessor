@@ -46,7 +46,7 @@ TOTAL_CAP = 10_000
 _CARD = (
     'SELECT d.entity_key, e.entity_id, d.kind, es.name, d.subtitle, es.description, d.period_start, '
     'd.period_end, d.mood, d.title_source, d.reasons, es.state, d.seen_at, es.cover_photo_key, '
-    'es.revision, d.stage, d.n_new_photos FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+    'es.revision, d.stage, d.n_new_photos, d.score_terms FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
     'JOIN entity_state es ON es.entity_key = d.entity_key '
 )
 
@@ -70,6 +70,7 @@ class MemoryRow:
     revision: int
     stage: str
     n_new_photos: int
+    score_terms: Mapping[str, float] | None
 
 
 @dataclass(frozen=True)
