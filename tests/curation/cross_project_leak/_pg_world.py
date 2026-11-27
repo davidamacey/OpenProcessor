@@ -16,6 +16,8 @@ from psycopg.types.json import Jsonb
 
 from curation.cross_project_leak._constants import crop_wire_id
 from src.domain.storage_keys import make_key
+from src.domain.training_keys import run_object_key, run_prefix
+from src.services.training.jobs import run_store
 
 
 if TYPE_CHECKING:
@@ -124,6 +126,7 @@ def _source(conn: Any, project: uuid.UUID, slug: str, path: str) -> uuid.UUID:
 def _train(conn: Any, project: uuid.UUID, slug: str) -> tuple[uuid.UUID, uuid.UUID]:
     """A finished training run (with a manifest) and the promote job that failed on it."""
     job = finished_job(conn, project, 'train', queue='gpu_train')
+    [(project_key,)] = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,))
     conn.execute(
         'INSERT INTO training_runs (project_id, job_id, spec, class_names, family, base_model, '
         'artifact_prefix, manifest) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)',
@@ -134,7 +137,7 @@ def _train(conn: Any, project: uuid.UUID, slug: str) -> tuple[uuid.UUID, uuid.UU
             [f'{slug}_class'],
             'yolo',
             'b',
-            f'projects/{slug}/training/{job}',
+            run_prefix(project_key, str(job)),  # a run's files are in the store root
             Jsonb({'results': {}}),
         ),
     )
@@ -286,10 +289,12 @@ def seed_world_files(
     from src.services.training.run_retention import bakeoff_out_dir
 
     slug = record.slug
-    run_dir = tmp_path / 'projects' / slug / 'training' / run_job_id
-    run_dir.mkdir(parents=True)
-    (run_dir / 'run.log').write_text(f'{slug}-epoch 1\n{slug}-epoch 2\n', encoding='utf-8')
-    (run_dir / 'results.csv').write_text(f'epoch\n1\n# {slug}\n', encoding='utf-8')
+    store = run_store()
+    prefix = run_prefix(record.lock_key, run_job_id)
+    store.write_atomic(
+        run_object_key(prefix, 'run.log'), f'{slug}-epoch 1\n{slug}-epoch 2\n'.encode()
+    )
+    store.write_atomic(run_object_key(prefix, 'results.csv'), f'epoch\n1\n# {slug}\n'.encode())
 
     with bind_project(record):
         if loop_id is not None:
