@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * Photos: the library's timeline, newest month first (`LibraryPhotoList`). The URL may
-   * narrow it to object classes (`?class=`), shown as chips in the filter bar.
+   * Photos: today's card, then the library's timeline, newest month first (`LibraryPhotoList`).
+   * The URL may narrow the timeline to object classes (`?class=`), shown as chips in the filter
+   * bar.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -9,12 +10,15 @@
   import ClassChip from '$components/library/ClassChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import TodayCard from '$components/library/today/TodayCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import { filterOf, libraryHref, withoutClass } from '$lib/library/libraryUrl';
   import { projectHref } from '$lib/projectPaths';
 
   const filter = $derived(filterOf(page.url));
 </script>
+
+<div class="px-4 pt-4 md:px-gutter"><TodayCard /></div>
 
 <LibraryPhotoList title="Photos" {filter} failedTitle="Your photos did not load">
   {#snippet chips()}

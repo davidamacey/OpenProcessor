@@ -15,6 +15,15 @@ export const STATE_WORDS: Record<string, string> = {
 /** The states the memories list can be narrowed to, in the order the tabs show them. */
 export const STATE_TABS = ['suggested', 'saved', 'dismissed'] as const;
 
+/** A memory's stage; the wire serves the value and the person's word lives here. */
+export const STAGE_WORDS: Record<string, string> = {
+  draft: 'Still collecting',
+  ready: 'Ready',
+};
+
+/** The stage whose memories are still waiting for photos (`GET {L}/memories?stage=`). */
+export const STAGE_DRAFT = 'draft';
+
 export const MOOD_WORDS: Record<string, string> = {
   calm: 'Calm',
   warm: 'Warm',
