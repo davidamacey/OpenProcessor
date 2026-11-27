@@ -1,0 +1,2 @@
+# Lane bk-vchord (chapter 6): the vchord bench service builds from the maintained fork, not the TensorChord image.
+tests/compose/test_bench_vectordb_stack.py::test_vchord_image_is_the_pg18_release_pinned_by_tag_and_digest	gone: the TensorChord image is unmaintained and not used; test_vchord_image_starts_from_the_products_pinned_pgvector_image and test_vchord_package_is_the_fork_release_for_pg18_checked_by_sha256 pin the build inputs

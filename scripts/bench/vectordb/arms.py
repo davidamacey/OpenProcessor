@@ -8,6 +8,27 @@ from typing import Any
 EF = [16, 32, 64, 128, 256, 512]
 # 100 is the OpenSearch default (index.knn.algo_param.ef_search), the shipped value.
 OS_GRID = [{'ef_search': e} for e in (16, 32, 64, 100, 128, 256, 512)]
+# VectorChord probes: Immich searches ceil(lists / 8) (128 of the 1,024 lists at 957k rows).
+IMMICH_GRID = [{'probes': p} for p in (16, 32, 64, 128, 256, 512)]
+# The docs' lists at 957k rows are 1,914; epsilon 1.9 is the default, 4.0 the top of its range.
+DOCS_GRID = [{'probes': p, 'epsilon': 1.9} for p in (10, 20, 40, 80, 160, 320)] + [
+    {'probes': p, 'epsilon': 4.0} for p in (40, 160)
+]
+VCHORD_IMMICH = {
+    'store': 'vchord',
+    'half': True,
+    'lists_rule': 'immich',
+    'residual_quantization': False,
+    'sampling_factor': 1024,
+    'grid': IMMICH_GRID,
+}
+VCHORD_DOCS = {
+    'store': 'vchord',
+    'half': True,
+    'lists_rule': 'docs',
+    'residual_quantization': True,
+    'grid': DOCS_GRID,
+}
 
 ARMS: dict[str, dict[str, Any]] = {
     # OpenSearch: the shipped index shape, then one change at a time.
@@ -76,6 +97,12 @@ ARMS: dict[str, dict[str, Any]] = {
     # pgvector.
     'pg_vector': {'store': 'pgvector', 'grid': OS_GRID},
     'pg_halfvec': {'store': 'pgvector', 'half': True, 'grid': OS_GRID},
+    # VectorChord (vchordrq on halfvec, cosine): Immich's index settings, then the docs' advice;
+    # each with the post-filter default and with vchordrq.prefilter on.
+    'vchord_immich': VCHORD_IMMICH,
+    'vchord_immich_prefilter': {**VCHORD_IMMICH, 'prefilter': True},
+    'vchord_docs': VCHORD_DOCS,
+    'vchord_docs_prefilter': {**VCHORD_DOCS, 'prefilter': True},
     # LanceDB (embedded).
     'lance_ivfpq': {
         'store': 'lancedb',
