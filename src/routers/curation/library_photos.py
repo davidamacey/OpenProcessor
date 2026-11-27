@@ -21,7 +21,6 @@ from fastapi.responses import FileResponse
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
-from src.db.queries.item_filter.scope import FilterScope
 from src.db.session import async_session_factory, project_tx
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
@@ -34,6 +33,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
+from src.services.library import query
 from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
 from src.services.library.query import library_scope
@@ -54,7 +54,8 @@ async def get_library_summary(session: DbSessionDep) -> LibrarySummary:
     and people signals have got (pending and failed photos; a skipped one counts as done)."""
     project = current_project_id()
     async with project_tx(session, project):
-        return await library_summary(session, FilterScope(project_id=project))
+        scope = await query.library_scope(session, project, positions=False)
+        return await library_summary(session, scope)
 
 
 @router.get(
