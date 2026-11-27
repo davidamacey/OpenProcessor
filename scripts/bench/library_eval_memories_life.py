@@ -36,10 +36,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import random
+import re
 import shutil
 import sys
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -604,11 +606,133 @@ def row_twins(run: Run) -> list[dict[str, Any]]:
     return [judge(TWIN_MEMORIES, twin_memories(memories), len(memories), 0), tradition_row(run)]
 
 
+# ------------------------------------------------------------------ rows rediscover and leaks
+
+VIEW_BATCH = 200  # the beacon takes at most 200 ids
+URL_ID = re.compile(r'/photos/([^/]+)/')
+
+
+def today() -> datetime:
+    return datetime.now(UTC)
+
+
+def image_ids_in(doc: Any) -> set[str]:
+    """Every image id an answer carries: values of an ``image_id`` key and ids inside ``/photos/<id>/`` addresses.
+
+    The surfaces of this chapter (today card, album suggestions) are read without knowing their field names, so
+    a cover or a tile counts wherever it sits.
+    """
+    if isinstance(doc, dict):
+        own = {v for k, v in doc.items() if k == 'image_id' and isinstance(v, str)}
+        return own.union(*(image_ids_in(v) for k, v in doc.items() if k != 'image_id'))
+    if isinstance(doc, list):
+        return set().union(*(image_ids_in(v) for v in doc))
+    return set(URL_ID.findall(doc)) if isinstance(doc, str) else set()
+
+
+def placed_in(memories: list[dict[str, Any]]) -> list[str]:
+    return [i for m in memories for i in m['photos']]
+
+
+def row_rediscover(run: Run) -> list[dict[str, Any]]:
+    ensure_late(run)
+    api, by_id = run.api, run.by_id()
+    cutoff = today() - timedelta(days=365 * REDISCOVER_MIN_AGE_YEARS)
+    old = sorted(i for i, p in by_id.items() if data.parse_taken(p['taken']) < cutoff)
+    viewed = set(random.Random(run.plan['seed'] + 9).sample(old, len(old) // 2))
+    ordered = sorted(viewed)
+    for start in range(0, len(ordered), VIEW_BATCH):
+        body = {'image_ids': ordered[start : start + VIEW_BATCH]}
+        routed('POST photos/viewed', partial(api.post, '/library/photos/viewed', body))
+    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    memories = [m for m in lm.memories_with_photos(api) if m['kind'] == 'rediscover']
+    placed = placed_in(memories)
+    known = [by_id[i] for i in placed if i in by_id]
+    leaked = sum(lm.is_leak(api, p['image_id'], p['excluded'], run.persons) for p in known)
+    n, groups = len(placed), len(memories)
+    rows = [
+        judge(REDISCOVER_VIEWED, sum(i in viewed for i in placed), n, groups),
+        judge(
+            REDISCOVER_YOUNG, sum(data.parse_taken(p['taken']) >= cutoff for p in known), n, groups
+        ),
+        judge(REDISCOVER_EXCLUDED, leaked, n, groups),
+        judge(REDISCOVER_UTILITY, sum(p['kind'] == 'utility' for p in known), n, groups),
+    ]
+    years = {data.parse_taken(p['taken']).year for p in run.photos}
+    if len(years) < REDISCOVER_LIBRARY_YEARS:
+        return [
+            *rows,
+            {
+                'bar': REDISCOVER_YEARS.name,
+                'verdict': 'not_measured',
+                'reason': 'library spans fewer years',
+            },
+        ]
+    wide = sum(
+        len({data.parse_taken(by_id[i]['taken']).year for i in m['photos'] if i in by_id})
+        >= REDISCOVER_MIN_YEARS
+        for m in memories
+    )
+    return [*rows, judge(REDISCOVER_YEARS, wide, groups, groups)]
+
+
+def surface_rows(run: Run, by_hand: set[str]) -> list[dict[str, Any]]:
+    """Featured photos, today's card and the album suggestions: no excluded identity, no utility photo."""
+    api, by_id = run.api, run.by_id()
+    answers = [
+        api.get('/library/featured'),
+        routed('GET today', partial(api.get, '/library/today')),
+        routed('GET calendar/albums', partial(listing, api, '/library/calendar/albums')),
+    ]
+    ids = {i for a in answers for i in image_ids_in(a) if i in by_id}
+    excluded = sum(lm.is_leak(api, i, by_id[i]['excluded'], run.persons) for i in ids)
+    rows = [judge(SURFACE_EXCLUDED, excluded, len(ids), 0)]
+    if run.meanings_on:
+        utility = sum(by_id[i]['kind'] == 'utility' and i not in by_hand for i in ids)
+        return [*rows, judge(SURFACE_UTILITY, utility, len(ids), 0)]
+    return [
+        *rows,
+        {'bar': SURFACE_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'},
+    ]
+
+
+def row_leaks(run: Run) -> list[dict[str, Any]]:
+    """Memories (chapter 5's rows), the five photos a person adds by hand, and every other surface."""
+    ensure_late(run)
+    api = run.api
+    by_hand = {
+        p['image_id'] for p in run.photos if p['file'] in run.plan['by_hand'] and p.get('image_id')
+    }
+    target = listing(api, '/library/memories')[0]['memory_id']
+    body = {'image_ids': sorted(by_hand)}
+    routed('POST memories/photos', partial(api.post, f'/library/memories/{target}/photos', body))
+    photos = [
+        {**p, 'kind': 'hand'} if p['image_id'] in by_hand else p
+        for p in run.photos
+        if p.get('image_id')
+    ]
+    rows = lm.score(api, photos, run.persons)[0]['bars']
+    present = len(by_hand & set(placed_in(lm.memories_with_photos(api))))
+    exact = len(by_hand) == BY_HAND_PHOTOS and present == BY_HAND_PHOTOS
+    return [
+        *rows,
+        {
+            'bar': 'by_hand_photos_present',
+            'verdict': 'pass' if exact else 'fail',
+            'present': present,
+            'expected': BY_HAND_PHOTOS,
+        },
+        *surface_rows(run, by_hand),
+    ]
+
+
 ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
     'albums': row_albums,
     'late': row_late,
     'named': row_named,
     'twins': row_twins,
+    'rediscover': row_rediscover,
+    'leaks': row_leaks,
 }
 
 

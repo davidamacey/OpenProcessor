@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -751,3 +751,240 @@ def test_a_build_that_ignores_the_kind_filter_is_exit_8(
     with pytest.raises(SystemExit) as exit_info:
         life.row_twins(_run(fake, work))
     assert exit_info.value.code == 8
+
+
+# ------------------------------------------------------------------ rows rediscover and leaks
+
+
+class SurfaceStack(NamedStack):
+    """The named stack with view counters, rediscover memories, by-hand adds and the other surfaces."""
+
+    def __init__(self, work: Path) -> None:
+        super().__init__(work)
+        self.viewed: set[str] = set()
+        self.unseen_failure: str | None = (
+            None  # an id placed in a rediscover memory although it is viewed
+        )
+        self.rediscover_extra: set[str] = set()
+        self.featured: list[str] = []
+        self.today_missing = False
+        self.by_hand_works = True
+        self.include_viewed = False
+
+    def _old(self) -> list[dict[str, Any]]:
+        rows = [
+            p for p in self.photos
+            if p['group'] in ('base', 'tradition') and data.eligible(p) and self._id(p['file']) in self.ingested
+        ]  # fmt: skip
+        return sorted(rows, key=lambda p: p['taken'])
+
+    def _rediscover(self) -> None:
+        pool = [self._id(p['file']) for p in self._old() if self._id(p['file']) not in self.viewed]
+        stride = max(1, len(pool) // 60)
+        for i in range(3):
+            members = set(pool[i::stride][:60]) | self.rediscover_extra
+            if self.include_viewed and self.viewed:
+                members.add(sorted(self.viewed)[0])
+            self.memories[f'r{i}'] = {
+                'k': 0, 'kind': 'rediscover', 'state': 'suggested', 'title': f'Week {i}',
+                'members': members, 'removed': set(), 'n_new': 0,
+            }  # fmt: skip
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/featured':
+            return {'photos': [{'image_id': i} for i in self.featured]}
+        if path == '/library/today':
+            if self.today_missing:
+                request = httpx.Request('GET', 'http://stack' + path)
+                response = httpx.Response(404, json={'detail': 'Not Found'}, request=request)
+                raise httpx.HTTPStatusError('x', request=request, response=response)
+            return {
+                'memories': [],
+                'featured': [
+                    {'thumbnail_url': f'/curation/x/photos/{i}/thumbnail'} for i in self.featured
+                ],
+            }
+        if path.startswith('/library/photos/'):
+            return {'faces': [], 'excluded_by': []}
+        return super().get(path, **params)
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/library/photos/viewed':
+            self.viewed |= set(body['image_ids'])
+            return {}
+        if path == '/library/memories/build':
+            out = super().post(path, body)
+            self._rediscover()
+            return out
+        if path.endswith('/photos') and not self.by_hand_works:
+            return {}
+        return super().post(path, body)
+
+
+@pytest.fixture
+def surface_stack(
+    named_stack: tuple[NamedStack, Path],
+) -> tuple[SurfaceStack, Path]:
+    return SurfaceStack(named_stack[1]), named_stack[1]
+
+
+def _lie(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return _by_bar(rows)
+
+
+def test_a_rediscover_week_of_old_unseen_photos_in_many_years_passes(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    rows = _lie(life.row_rediscover(_run(fake, work)))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert fake.viewed
+    assert rows[life.REDISCOVER_VIEWED.name]['n'] >= life.REDISCOVER_VIEWED.min_photos
+
+
+@pytest.mark.parametrize('breaker', ['viewed', 'excluded', 'utility'])
+def test_a_viewed_excluded_or_utility_photo_in_a_rediscover_memory_fails_its_row(
+    surface_stack: tuple[SurfaceStack, Path], breaker: str
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    by_kind = {
+        'excluded': lambda p: p['excluded'],
+        'utility': lambda p: p['kind'] == 'utility',
+    }
+    if breaker == 'viewed':
+        fake.include_viewed = True
+        bar = life.REDISCOVER_VIEWED
+    else:
+        pick = by_kind[breaker]
+        fake.rediscover_extra = {
+            next(p['image_id'] for p in run.photos if pick(p) and p.get('image_id'))
+        }
+        bar = life.REDISCOVER_EXCLUDED if breaker == 'excluded' else life.REDISCOVER_UTILITY
+    assert _lie(life.row_rediscover(run))[bar.name]['verdict'] == 'fail'
+
+
+def test_photos_under_two_years_old_fail_the_age_row(
+    surface_stack: tuple[SurfaceStack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    monkeypatch.setattr(life, 'today', lambda: datetime(2021, 6, 1, tzinfo=UTC))
+    assert _lie(life.row_rediscover(run))[life.REDISCOVER_YOUNG.name]['verdict'] == 'fail'
+
+
+def test_a_missing_beacon_route_is_exit_8(surface_stack: tuple[SurfaceStack, Path]) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    life.ensure_late(run)
+    served = fake.post
+
+    def gone(path: str, body: dict[str, Any]) -> Any:
+        if path != '/library/photos/viewed':
+            return served(path, body)
+        request = httpx.Request('POST', 'http://stack' + path)
+        response = httpx.Response(404, json={'detail': 'Not Found'}, request=request)
+        raise httpx.HTTPStatusError('x', request=request, response=response)
+
+    fake.post = gone  # type: ignore[method-assign]
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_rediscover(run)
+    assert exit_info.value.code == 8
+
+
+def test_clean_surfaces_and_the_five_added_photos_pass_the_leak_rows(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.featured = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][
+        :6
+    ]
+    rows = _lie(life.row_leaks(run))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert rows['by_hand_photos_present']['present'] == data.BY_HAND
+
+
+def test_a_utility_photo_nobody_added_in_a_memory_fails_the_utility_row_only(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.featured = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][
+        :6
+    ]
+    life.ensure_late(run)
+    fake._memory('m0')
+    stray = next(
+        p['image_id'] for p in run.photos
+        if p['kind'] == 'utility' and p.get('image_id') and p['file'] not in run.plan['by_hand']
+    )  # fmt: skip
+    fake.memories['m0']['members'].add(stray)
+    rows = _lie(life.row_leaks(run))
+    assert rows[life.lm.LEAK_UTILITY.name]['verdict'] == 'fail'
+    assert rows[life.lm.LEAK_EXCLUDED.name]['verdict'] == 'pass'
+
+
+def test_an_add_that_does_not_reach_the_memory_fails_the_by_hand_row(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.featured = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][
+        :6
+    ]
+    fake.by_hand_works = False
+    assert _lie(life.row_leaks(run))['by_hand_photos_present']['verdict'] == 'fail'
+
+
+def test_an_excluded_or_utility_photo_on_a_surface_fails_the_surface_rows(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    bad = [p['image_id'] for p in run.photos if p.get('image_id') and p['excluded']][:1]
+    stray = [
+        p['image_id']
+        for p in run.photos
+        if p.get('image_id') and p['kind'] == 'utility' and p['file'] not in run.plan['by_hand']
+    ][:1]
+    ok = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][:6]
+    fake.featured = ok + bad + stray
+    rows = _lie(life.surface_rows(run, set()))
+    assert rows[life.SURFACE_EXCLUDED.name]['verdict'] == 'fail'
+    assert rows[life.SURFACE_UTILITY.name]['verdict'] == 'fail'
+
+
+def test_a_build_without_the_today_route_is_exit_8(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.today_missing = True
+    with pytest.raises(SystemExit) as exit_info:
+        life.surface_rows(run, set())
+    assert exit_info.value.code == 8
+
+
+def test_image_ids_are_found_in_keys_and_addresses_wherever_they_sit() -> None:
+    doc = {
+        'a': [{'image_id': 'x', 'cover_url': '/curation/p/library/photos/y/thumbnail'}],
+        'b': {'c': 'no'},
+    }
+    assert life.image_ids_in(doc) == {'x', 'y'}
+
+
+def test_main_runs_one_row_prints_every_verdict_and_exits_with_the_worst(
+    stack: tuple[Stack, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, work = stack
+    code = life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
+    out = capsys.readouterr().out
+    assert code == 0
+    assert all(bar.name in out for bar in life.ROW_BARS['albums'])
+    assert 'rate 1.0000' in out
+
+
+def test_chapter_5s_parser_never_sees_this_scripts_own_options() -> None:
+    argv = ['--prepare', '--row', 'late', '--work', 'w', '--window', 'plain', '--bars']
+    assert life.strip_own_flags(argv) == ['--prepare', '--work', 'w']
