@@ -20,7 +20,7 @@
 #   MODEL_SETUP_STATE     state.json path (default $OP_DIR/.install/state.json)
 #   MODEL_SETUP_GROUPS_FILE  per-group results, TSV name<TAB>status<TAB>seconds
 #   MODEL_SETUP_TRITON_DIGEST  the Triton image digest engines are built with
-#   GPU_PROFILE           minimal|small|standard|full (preflight's config pass); small builds
+#   GPU_PROFILE           minimal|small|standard|full (preflight's config pass); minimal and small build
 #                         engines with the small target (scripts/lib/trt_settings.sh)
 #   OP_TRT_BUILD_TARGET / OP_TRT_WORKSPACE_GB   optional overrides of the build target / workspace
 #   PE_CROP_SIZE                                crop encoder input, 224 (default) or 336
@@ -289,7 +289,7 @@ _ms_triton() { dc run --rm --no-deps -T triton-server "$@" </dev/null; }
 
 # _ms_trt_env: the build target, workspace and crop encoder size the one-shot export containers must see.
 # `dc run` does not inherit this shell's environment, so they are passed with -e; the
-# target is always explicit (GPU_PROFILE=small resolves to small here, once).
+# target is always explicit (GPU_PROFILE=minimal or small resolves to small here, once).
 _ms_trt_env() {
     local target
     target="$(trt_target)" || return 1

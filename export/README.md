@@ -425,7 +425,7 @@ Workspace and engine max batch come from one place, `export/trt_build_settings.p
 
 | Setting | Effect |
 |---|---|
-| `OP_TRT_BUILD_TARGET=small` (implied by `GPU_PROFILE=small`) | 2 GB workspace for every engine; engine max batch halved, never below 16 and never raised |
+| `OP_TRT_BUILD_TARGET=small` (implied by `GPU_PROFILE=minimal` or `small`) | 2 GB workspace for every engine; engine max batch halved, never below 16 and never raised |
 | `OP_TRT_WORKSPACE_GB=N` | workspace of every engine, whole GB, wins over the target |
 
 An invalid value fails the build. The values are recorded in the engine stamp, so a change

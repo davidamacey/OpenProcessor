@@ -66,7 +66,7 @@ sizes. The API runs 32 uvicorn workers and every service that sets
 |---|---|---|
 | `GPU_PROFILE` | `standard` | `minimal` (under 12 GB), `small` (12-15 GB), `standard` (16-39 GB), `full` (40 GB+). Read by `./openprocessor gpu plan` and the model setup, not by compose |
 | `GPU_ID` | `0` | GPU the setup scripts measure for the profile |
-| `OP_TRT_BUILD_TARGET` / `OP_TRT_WORKSPACE_GB` | unset (`small` is implied by `GPU_PROFILE=small`) | TensorRT engine build target and workspace; see [12 GB cards](../deployment/gpu-sizing.mdx#12-gb-cards) |
+| `OP_TRT_BUILD_TARGET` / `OP_TRT_WORKSPACE_GB` | unset (`small` is implied by `GPU_PROFILE=minimal` or `small`) | TensorRT engine build target and workspace; see [12 GB cards](../deployment/gpu-sizing.mdx#12-gb-cards) |
 
 Choose the profile at install time: pass `--profile NAME` to the installer,
 or run `scripts/setup.sh --profile=NAME --force` in a checkout (`--force`

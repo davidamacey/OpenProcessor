@@ -256,7 +256,7 @@ def test_gpu_plan_override_and_its_validation() -> None:
 
 
 def test_explicit_triton_on_a_small_card_is_refused_unless_forced() -> None:
-    gpus = [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)]
+    gpus = [(0, 49140, 0), (1, gb(12), gb(3)), (2, 49140, 0)]
     rc, kv, _ = plan(gpus, 'core curation', 'gpu_plan=triton=1')
     assert rc == 1
     assert 'out-of-GPU-memory' in kv['refuse']
@@ -278,15 +278,14 @@ def test_the_library_only_plan_builds_on_a_12gb_card_without_force() -> None:
 
 
 def test_a_plan_that_builds_pe_on_a_12gb_card_is_refused_naming_pe() -> None:
-    gpus = [(0, 49140, 0), (1, 12288, 577), (2, 49140, 0)]
-    for tiers, encoder in (
-        ('core cropwright render', 'encoder=pe'),
-        ('core curation', 'encoder=mobileclip'),
-    ):
+    gpus = [(0, 49140, 0), (1, gb(12), gb(3)), (2, 49140, 0)]
+    # the PE build floor is 10 GB on this card (2 GB small-target workspace plus the 8 GB the
+    # L/14-336 tower holds); `encoder=pe` on 9 GB free is refused earlier, for the encoder's fit
+    for tiers, encoder in (('core curation', 'encoder=mobileclip'),):
         rc, kv, _ = plan(gpus, tiers, 'gpu_plan=triton=1', encoder)
         assert rc == 1, (tiers, kv)
         assert 'PE encoders' in kv['refuse']
-        assert 'needs about 16 GB' in kv['refuse']
+        assert 'needs about 10 GB' in kv['refuse']
         assert '--force' in kv['refuse']
 
 
@@ -317,6 +316,85 @@ def test_the_export_floor_of_each_group_is_its_workspace_plus_builder_overhead()
     }
 
 
+def _floor(profile: str, group: str) -> str:
+    return subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {EXPORT_LIBS} export_need_gb {group} {profile}',
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={k: v for k, v in os.environ.items() if k != 'OP_TRT_BUILD_TARGET'},
+    ).stdout.strip()
+
+
+def test_the_export_floor_follows_the_workspace_of_the_profile() -> None:
+    """The build workspace is a memory-pool limit chosen by the profile (small and minimal build
+    with the small target's 2 GB); the floor is that workspace plus the builder's own overhead."""
+    groups = ('yolo', 'faces', 'mobileclip', 'ocr', 'pe')
+    assert {g: _floor('standard', g) for g in groups} == {
+        'yolo': '6', 'faces': '6', 'mobileclip': '6', 'ocr': '10', 'pe': '16'
+    }  # fmt: skip
+    for profile in ('minimal', 'small'):
+        assert {g: _floor(profile, g) for g in groups} == {
+            'yolo': '4', 'faces': '4', 'mobileclip': '4', 'ocr': '4', 'pe': '10'
+        }, profile  # fmt: skip
+
+
+def test_the_gate_card_builds_ocr_on_the_minimal_profile_without_force() -> None:
+    """12 GB card with 9 GB free, `--profile minimal --gpu-plan triton=1 --encoder mobileclip`: the
+    OCR group is still built and the plan is accepted (it was refused for OCR's 10 GB floor)."""
+    rc, kv, warns = plan(
+        [(1, gb(12), gb(3))],
+        'core cropwright render',
+        'gpu_plan=triton=1',
+        'profile=minimal',
+        'encoder=mobileclip',
+    )
+    assert rc == 0, kv
+    assert (kv['GPU_PROFILE'], kv['TRITON_GPU_ID']) == ('minimal', '1')
+    assert not any('engine exports' in w for w in warns)
+    groups = subprocess.run(
+        [
+            'bash',
+            '-c',
+            (
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {EXPORT_LIBS} '
+                'OP_CORE_ENCODER=mobileclip GPU_PROFILE=minimal model_setup_groups_for_tiers core'
+            ),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout.split()
+    assert 'ocr' in groups
+
+
+def test_a_refused_plan_still_prints_the_profile_and_the_card() -> None:
+    """A plan refused after the placement names the card and profile it refused, not empty keys."""
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            (
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; {EXPORT_LIBS} '
+                f'p="$(recommend_plan "0 {gb(12)} {gb(3)}" "core curation" gpu_plan=triton=0 '
+                'profile=standard encoder=pe)" || true; print_gpu_plan "$p" 2>&1'
+            ),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert re.search(r'^  GPU_PROFILE +standard$', done.stdout, re.MULTILINE), done.stdout
+    assert re.search(r'^  TRITON_GPU_ID +0$', done.stdout, re.MULTILINE), done.stdout
+
+
 def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
     rc, _kv, warns = plan(
         [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)], 'core curation', 'gpu_plan=triton=2'
@@ -326,7 +404,7 @@ def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
 
 
 def test_automatic_plan_on_a_small_triton_card_only_warns() -> None:
-    rc, kv, warns = plan([(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)], 'core curation')
+    rc, kv, warns = plan([(0, 49140, 0), (1, gb(12), gb(3)), (2, 49140, 0)], 'core curation')
     assert rc == 0
     assert kv['TRITON_GPU_ID'] == '1'
     assert any('engine exports' in w and '--gpu-plan' in w for w in warns)
