@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.library.memories import featured, from_prompt, job, refresh
+from src.services.library.memories import featured, from_prompt, job, refresh, surfacing
 from src.tasks.runtime.register import register_job
 
 
@@ -13,8 +13,12 @@ if TYPE_CHECKING:
 
 
 async def build_then_feature(ctx: JobContext) -> dict[str, Any]:
-    """The memories build; at its end, today's featured photos are queued."""
+    """The memories build; at its end (after the clean-up) today's memories are picked, then today's featured
+    photos are queued."""
     result = await job.run_memories_job(ctx)
+    surfaced = await surfacing.pick_after_build(ctx, result)
+    if surfaced is not None:
+        result['surfaced'] = surfaced
     await featured.start_after_build(ctx, result)
     return result
 

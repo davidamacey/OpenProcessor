@@ -14,7 +14,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   ``photo_state``); ``entity_state`` is joined, bounded by project and kind, only when the list is narrowed
   by state. ``kind_counts``: the statement of ``total`` with no kind, grouped by kind.
 * ``memory_row``: ``uq_entities_entity_id`` (project, wire id), then the primary keys of ``memory_details``
-  and ``entity_state``.
+  and ``entity_state``. ``rows_by_keys``: the same card by the primary keys, ``= ANY(keys)``.
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
 * ``member_page``, ``members_among``, ``eligible_covers``: ``membership_state`` by ``entity_key`` (its
   primary key, or a partial index that leads with it), the primary keys of ``photo_state`` and ``memory_member_details``.
@@ -209,6 +209,24 @@ async def memory_row(
         )
     ).one_or_none()
     return None if row is None else MemoryRow(**dict(row._mapping))
+
+
+CARDS_BY_KEYS_SQL = text(
+    f'{_CARD}WHERE e.project_id = :project AND d.entity_key = ANY(CAST(:keys AS bigint[]))'  # nosec B608  constant fragments; values are bound
+)
+
+
+async def rows_by_keys(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
+) -> list[MemoryRow]:
+    """The memories with these keys, in one statement (the primary keys of ``memory_details``, ``entities`` and
+    ``entity_state``); a key that is not a memory of the project is absent."""
+    if not entity_keys:
+        return []
+    rows = await session.execute(
+        CARDS_BY_KEYS_SQL, {'project': project, 'keys': sorted(set(entity_keys))}
+    )
+    return [MemoryRow(**dict(r._mapping)) for r in rows]
 
 
 async def chapters(session: AsyncSession, entity_key: int) -> list[ChapterRow]:

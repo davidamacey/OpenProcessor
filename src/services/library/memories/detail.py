@@ -70,7 +70,10 @@ def _items(raw: Any) -> list[ReasonItem]:
     return [ReasonItem(label=str(i['label']), value=str(i['value'])) for i in items]
 
 
-def _card(row: views.MemoryRow, n: int, cover_image_id: str) -> MemoryCard:
+def memory_card(
+    row: views.MemoryRow, n: int, cover_image_id: str, surfaced: ReasonItem | None = None
+) -> MemoryCard:
+    """The card of a memory with its eligible photo count and cover; ``surfaced`` is why it is shown today."""
     return MemoryCard.model_validate(
         {
             'memory_id': str(row.entity_id),
@@ -86,6 +89,7 @@ def _card(row: views.MemoryRow, n: int, cover_image_id: str) -> MemoryCard:
             'mood': row.mood,
             'stage': row.stage,
             'n_new_photos': row.n_new_photos,
+            'surfaced': None if surfaced is None else surfaced.model_dump(),
         }
     )
 
@@ -158,7 +162,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         )
         language = (await library_settings.read_values(session, project)).language
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
-        cards = [_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
+        cards = [memory_card(r, counts[r.entity_key], ids[covers[r.entity_key]]) for r in shown]
         await writes.mark_seen(
             session, project, [r.entity_key for r in shown], dt.datetime.now(dt.UTC)
         )
@@ -239,7 +243,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         for idx, photos in sorted(by_chapter.items())
         if photos
     ]
-    card = _card(row, counts[row.entity_key], cover_ids[covers[row.entity_key]])
+    card = memory_card(row, counts[row.entity_key], cover_ids[covers[row.entity_key]])
     return Memory.model_validate(
         {
             **card.model_dump(),
