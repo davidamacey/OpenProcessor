@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The generated library wire types (`contracts/ts/libraryWire.ts`) gain the chapter 8 models (today, calendar albums, notes, birth dates, ranking) and the new fields of events, memories, settings, calendar sources, people and smart albums. No screen uses them yet.
 - Calendars lists Album suggestions (`GET {L}/calendar/albums`): each with its calendar entry, dates, photo count and cover, "Make album", "Not now" and "Show more". It has a loading skeleton, an empty state and a failed state with Retry.
 - Each calendar that is on has two switches with their limits, "Save albums for me" (photos at least) and "Accept matches for me" (score at least), each with one line saying what will happen without asking; a limit field appears when a switch is on and nothing is written until the limit is saved. A trust offer shows as a banner with the served sentence and "Turn this calendar off" or "Accept its matches for me". The offer has no "Not now" yet: the wire carries no route for it.
+- A calendar match row says who decided it ("Accepted automatically" or "Decided by you") and has "Make an album", which makes the album of its calendar entry (`POST {L}/calendar/albums`). The matching reasons, including the new "Named in the title", are shown as served.
 
 ### Fixed
 

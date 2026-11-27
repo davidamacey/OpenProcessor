@@ -9,6 +9,7 @@ import { apiFetch, qs, scoped } from '$lib/api';
 import { projectPrefix } from '$lib/api_projects';
 import type {
   CalendarAccount,
+  CalendarAlbumCreate,
   CalendarAlbums,
   CalendarAccounts,
   CalendarDisconnect,
@@ -26,6 +27,7 @@ import type {
   IcsUrlRequest,
   JobRefWire,
   OAuthStart,
+  SmartAlbum,
 } from '$contracts/ts/libraryWire';
 
 /** One page of events is at most this many. */
@@ -210,4 +212,14 @@ export function getCalendarAlbums(
     {},
     signal,
   );
+}
+
+/** `POST {L}/calendar/albums`: makes the album of one calendar entry; saved and dismissed
+ *  suggestions are answered by `saveCalendarAlbum` and `dismissCalendarAlbum` of
+ *  `$lib/api_libraryToday`. */
+export function createCalendarAlbum(body: CalendarAlbumCreate): Promise<SmartAlbum> {
+  return apiFetch<SmartAlbum>(`${scoped()}/library/calendar/albums`, {
+    method: 'POST',
+    ...json(body),
+  });
 }

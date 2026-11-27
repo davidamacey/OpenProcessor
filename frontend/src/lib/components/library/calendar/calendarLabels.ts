@@ -39,6 +39,12 @@ export const MATCH_STATE_LABELS: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+/** Who decided a match; null (undecided) has no word. */
+export const DECIDED_BY_LABELS: Record<string, string> = {
+  person: 'Decided by you',
+  auto: 'Accepted automatically',
+};
+
 export const EVENT_KIND_LABELS: Record<string, string> = {
   event: 'Event',
   trip: 'Trip',
