@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/api_libraryPeople', () => ({ getPerson: vi.fn(), patchPerson: vi.fn() }));
 import { getPerson, patchPerson } from '$lib/api_libraryPeople';
-import { PersonStore } from '$lib/components/library/people/personStore.svelte';
+import {
+  NO_BIRTH_DATE,
+  PersonStore,
+} from '$lib/components/library/people/personStore.svelte';
 import { toastStore } from '$stores/toast.svelte';
 
 const person = (revision: number, over: object = {}) => ({
@@ -64,5 +67,39 @@ describe('PersonStore', () => {
     expect(await store.change({ hidden: true })).toBe(false);
     expect(error).toHaveBeenCalledWith('This person changed. Try again.');
     await vi.waitFor(() => expect(store.person?.revision).toBe(6));
+  });
+
+  it('sets the birth date against the revision, and clears it with all-null fields', async () => {
+    vi.mocked(getPerson).mockResolvedValue(person(4));
+    const store = new PersonStore('p1');
+    await store.load();
+    vi.mocked(patchPerson).mockResolvedValue(person(5));
+    const date = { day: 12, month: 3, year: null };
+    expect(await store.setBirthDate(date)).toEqual({ ok: true });
+    expect(patchPerson).toHaveBeenCalledWith('p1', {
+      name: null,
+      hidden: null,
+      cover_face_id: null,
+      birth_date: date,
+      expected_revision: 4,
+    });
+    vi.mocked(patchPerson).mockResolvedValue(person(6));
+    await store.setBirthDate(NO_BIRTH_DATE);
+    expect(vi.mocked(patchPerson).mock.calls[1]?.[1].birth_date).toEqual({
+      day: null,
+      month: null,
+      year: null,
+    });
+  });
+
+  it('returns the served sentence when a birth date is refused', async () => {
+    vi.mocked(getPerson).mockResolvedValue(person(4));
+    const store = new PersonStore('p1');
+    await store.load();
+    vi.mocked(patchPerson).mockRejectedValue(new Error('April has 30 days.'));
+    expect(await store.setBirthDate({ day: 31, month: 4, year: null })).toEqual({
+      ok: false,
+      error: 'April has 30 days.',
+    });
   });
 });

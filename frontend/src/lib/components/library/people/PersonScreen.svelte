@@ -18,6 +18,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
+  import BirthDateDialog from '$lib/components/library/people/BirthDateDialog.svelte';
   import ForgetPersonDialog from '$lib/components/library/people/ForgetPersonDialog.svelte';
   import PersonFaces from '$lib/components/library/people/PersonFaces.svelte';
   import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
@@ -25,6 +26,7 @@
   import RenamePersonDialog from '$lib/components/library/people/RenamePersonDialog.svelte';
   import { PersonStore } from '$lib/components/library/people/personStore.svelte';
   import { plural } from '$lib/format/plural';
+  import { birthText } from '$lib/components/library/people/birthText';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
@@ -49,6 +51,7 @@
     `/library/people/${encodeURIComponent(personId)}`,
   );
   let renaming = $state(false);
+  let editingBirth = $state(false);
   let forgetting = $state(false);
   /** The shown tab is empty: its card carries the one primary act, the header acts are plain. */
   let tabEmpty = $state(false);
@@ -59,6 +62,7 @@
    *  gone, so the dialog has nothing of its own to return the focus to. */
   async function closeDialog(): Promise<void> {
     renaming = false;
+    editingBirth = false;
     forgetting = false;
     await tick();
     document.querySelector<HTMLElement>('[data-testid="person-menu"]')?.focus();
@@ -141,6 +145,18 @@
               onclick={() => (renaming = true)}>Name this person</Button
             >
           {/if}
+          {#if person.name}
+            <Button
+              variant="secondary"
+              icon="calendar"
+              class="max-md:min-h-11"
+              data-testid="person-birth"
+              onclick={() => (editingBirth = true)}
+              >{person.birth_date
+                ? birthText(person.birth_date, person.age_years)
+                : 'Add birth date'}</Button
+            >
+          {/if}
           {#if person.suggested_count > 0}
             <a
               class="btn max-md:min-h-11 {person.name && !tabEmpty ? 'btn-primary' : ''}"
@@ -210,6 +226,13 @@
     name={person.name}
     onsave={rename}
     onclose={() => (renaming = false)}
+  />
+{/if}
+{#if editingBirth && person}
+  <BirthDateDialog
+    birth={person.birth_date ?? null}
+    onsave={(b) => store.setBirthDate(b)}
+    onclose={() => void closeDialog()}
   />
 {/if}
 {#if forgetting && person}
