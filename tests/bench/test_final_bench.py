@@ -759,3 +759,19 @@ def test_peak_memory_keeps_the_highest_value_of_each_field() -> None:
     sampler.start()
     assert done.wait(10)
     assert sampler.stop() == {'current': 9, 'anon': 4}
+
+
+def test_the_data_size_leaves_out_the_private_database_folder(tmp_path: Path) -> None:
+    # PostgreSQL keeps its data folder readable by its own user only; the database is measured
+    # inside its container (database_bytes), so the folder size leaves that folder out.
+    (tmp_path / 'store').mkdir()
+    (tmp_path / 'store' / 'a.bin').write_bytes(b'x' * 5000)
+    private = tmp_path / 'postgres' / '18' / 'docker'
+    private.mkdir(parents=True)
+    (private / 'pg.bin').write_bytes(b'y' * 9000)
+    private.chmod(0o000)
+    try:
+        size = holds.data_dir_bytes(tmp_path)
+    finally:
+        private.chmod(0o700)
+    assert 5000 <= size < 9000
