@@ -350,6 +350,26 @@ def test_review_shows_one_face_beside_the_confirmed_ones_and_keys_drive_it(stub,
     assert states[:2] == ['confirmed', 'unassigned']
 
 
+def test_review_without_confirmed_faces_shows_the_faces_grouped_for_the_person(stub, page, app_url):
+    data = serve_people(stub)
+    for face in data.person('Ana').faces:
+        if face.state == 'confirmed':
+            face.state = 'assigned'
+    _review(page, app_url, data)
+    expect(page.get_by_role('heading', name='Faces grouped as Ana')).to_be_visible()
+    expect(page.get_by_test_id('review-known').locator('li')).to_have_count(6)
+    expect(page.get_by_test_id('review-yes')).to_be_visible()
+    assert 'btn-primary' in page.get_by_test_id('review-yes').get_attribute('class')
+
+
+def test_review_with_no_face_to_compare_does_not_offer_a_filled_yes(stub, page, app_url):
+    data = serve_people(stub)
+    data.person('Ana').faces[:] = [f for f in data.person('Ana').faces if f.state == 'suggested']
+    _review(page, app_url, data)
+    expect(page.get_by_test_id('review-no-reference')).to_be_visible()
+    assert 'btn-primary' not in page.get_by_test_id('review-yes').get_attribute('class')
+
+
 def test_review_undo_brings_the_face_back(stub, page, app_url):
     data = serve_people(stub)
     _review(page, app_url, data)
