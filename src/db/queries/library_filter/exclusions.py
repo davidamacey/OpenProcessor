@@ -124,10 +124,12 @@ not leakproof; then ``uq_claims_withdraws`` per claim): what an undo of a delete
 delete's own list holds."""
 RULE_TALLIES_SQL = (
     'SELECT r.rule_key, '
-    '(SELECT count(*) FROM photo_exclusions d WHERE d.rule_key = r.rule_key) AS n_reviewed, '
+    '(SELECT count(*) FROM photo_exclusions d WHERE d.rule_key = r.rule_key '
+    'AND d.project_id = r.project_id) AS n_reviewed, '
     '(SELECT count(DISTINCT c.photo_key) FROM exclusion_candidates c WHERE c.rule_key = r.rule_key '
+    'AND c.project_id = r.project_id '
     'AND NOT EXISTS (SELECT 1 FROM photo_exclusions d WHERE d.photo_key = c.photo_key '
-    'AND d.rule_key = c.rule_key)) AS n_candidates '
+    'AND d.rule_key = c.rule_key AND d.project_id = c.project_id)) AS n_candidates '
     'FROM exclusion_rules r WHERE r.project_id = :project AND r.rule_key = ANY(CAST(:keys AS bigint[]))'
 )
 """Per rule, the photos a person decided (``ix_photo_exclusions_rule``) and the candidate photos
@@ -517,7 +519,7 @@ def _class_keys(name: str, scope: FilterScope, project: str, b: Binder) -> list[
     return [
         (
             'SELECT xi.photo_key FROM item_state xst JOIN items xi ON xi.item_key = xst.item_key '  # nosec B608  constant fragments; values are bound
-            f'WHERE xst.project_id = {project} '
+            f'WHERE xst.project_id = {project} AND xi.project_id = {project} '
             f'AND xst.class_id = ANY({b.bind(list(families[name]), cast="integer[]")})'
         )
     ]
