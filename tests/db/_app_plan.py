@@ -1,0 +1,127 @@
+"""Plans read the way the application runs a statement: as the application role, under row-level security.
+
+A plan explained as the superuser or the owner role (both bypass row-level security) carries no policy
+quals, so it cannot show what the policies cost: a qual the planner holds to be leaky may not run below
+a policy qual nor serve as an index condition, and becomes a filter over a sequential scan instead
+(https://www.postgresql.org/docs/18/ddl-rowsecurity.html; ``LEAKPROOF`` in
+https://www.postgresql.org/docs/18/sql-createfunction.html).
+
+``as_app`` takes a test's superuser connection into a transaction that becomes the application role
+(``SET LOCAL ROLE``: row-level security keys on the current user), takes the settings that role's
+login session gets from ``ALTER ROLE ... SET`` (read from ``pg_db_role_setting``: ``SET ROLE`` alone
+does not apply them, https://www.postgresql.org/docs/18/sql-alterrole.html), and binds the scope with
+the same transaction-local ``set_config('op.scope'/'op.project_id', ..., true)`` as ``project_tx``
+(``deployment_tx`` when ``project`` is ``None``; the policy quals, so the plan, are the same, only
+which rows pass differs). The transaction is always rolled back, so an ``EXPLAIN ANALYZE`` of a write
+leaves nothing behind and the connection is the superuser again afterwards.
+
+A statement the application runs inside one of the ``SECURITY DEFINER`` functions of schema ``txt``
+runs as that function's owner: ``role=TEXT_OWNER`` takes that role instead, with the application
+role's session settings (a definer function changes the current user, not the session's settings).
+
+``app_explain`` runs one statement that way and refuses a plan with a ``JIT`` section: a request-path
+statement is short, and the application role runs with ``jit = off``
+(https://www.postgresql.org/docs/18/jit-decision.html).
+"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
+from psycopg import sql
+
+from src.config.database import DatabaseSettings
+from src.db.roles import TEXT_OWNER
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    import psycopg
+
+APP_ROLE = DatabaseSettings.from_env().app_user
+__all__ = ['APP_ROLE', 'TEXT_OWNER', 'app_explain', 'as_app']
+_ROLE_SETTINGS = (
+    'SELECT unnest(s.setconfig) FROM pg_db_role_setting s '
+    'LEFT JOIN pg_database d ON d.oid = s.setdatabase AND d.datname = current_database() '
+    'WHERE s.setrole IN (0, %s::regrole) AND (s.setdatabase = 0 OR d.oid IS NOT NULL) '
+    # login order: the role's own settings override the database-wide ones
+    'ORDER BY s.setrole = 0 DESC, s.setdatabase = 0 DESC'
+)
+_BIND = "SELECT set_config('op.scope', %s, true), set_config('op.project_id', %s, true)"
+
+
+class JitInPlanError(AssertionError):
+    """The plan carries a ``JIT`` section: the statement was planned with JIT compilation on."""
+
+
+def _has_jit(rows: list[Any]) -> bool:
+    """A text plan's ``JIT:`` line, or the ``JIT`` key of a ``FORMAT JSON`` plan."""
+    for row in rows:
+        value = row[0] if row else None
+        if isinstance(value, str) and value.lstrip().startswith('JIT:'):
+            return True
+        if isinstance(value, list) and value and isinstance(value[0], dict) and 'JIT' in value[0]:
+            return True
+    return False
+
+
+class _Rows:
+    """The rows of one finished statement, read like a psycopg cursor."""
+
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def fetchone(self) -> Any:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[Any]:
+        return list(self._rows)
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._rows)
+
+
+@contextmanager
+def as_app(
+    conn: psycopg.Connection[Any],
+    project: uuid.UUID | str | None = None,
+    *,
+    role: str = APP_ROLE,
+) -> Iterator[psycopg.Connection[Any]]:
+    """``conn`` (a superuser) as the application role in a scope-bound, rolled-back transaction."""
+    with conn.transaction(force_rollback=True):
+        settings = [r[0] for r in conn.execute(_ROLE_SETTINGS, (APP_ROLE,)).fetchall()]
+        conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(role)))
+        for setting in settings:
+            name, _, value = setting.partition('=')
+            conn.execute('SELECT set_config(%s, %s, true)', (name, value))
+        scope = ('deployment', '') if project is None else ('project', str(uuid.UUID(str(project))))
+        conn.execute(_BIND, scope)
+        yield conn
+
+
+def check_no_jit(rows: list[Any], statement: Any) -> None:
+    """Refuse a plan (the rows of an ``EXPLAIN``) that has a ``JIT`` section."""
+    if _has_jit(rows):
+        head = ' '.join(str(statement).split())[:200]
+        raise JitInPlanError(f'the plan was JIT-compiled: {head}')
+
+
+def app_explain(
+    conn: psycopg.Connection[Any],
+    statement: Any,
+    params: Any = None,
+    *,
+    project: uuid.UUID | str | None = None,
+    role: str = APP_ROLE,
+) -> _Rows:
+    """``conn.execute(statement, params)`` as the application role (see the module docstring); the
+    statement is an ``EXPLAIN``, and its plan must have no ``JIT`` section."""
+    with as_app(conn, project, role=role) as app:
+        cursor = app.execute(statement, params)
+        rows = cursor.fetchall() if cursor.description else []
+    check_no_jit(rows, statement)
+    return _Rows(rows)

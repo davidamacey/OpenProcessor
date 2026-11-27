@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import (
     NEIGHBOUR_PHOTOS,
     captures,
@@ -66,7 +67,7 @@ def planner(pg):
 
 def _explain(conn: Any, statement: Any) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = conn.execute('EXPLAIN ' + str(compiled), compiled.params)
+    plan = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

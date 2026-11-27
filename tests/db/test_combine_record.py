@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project, seed_item_rows, seed_photos
 from _storage_seed import analyser
 from fixtures.job_rows import sql
@@ -350,7 +351,7 @@ def _plan(conn: Any, statement: Any) -> str:
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()
+    rows = app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params).fetchall()
     return '\n'.join(r[0] for r in rows)
 
 

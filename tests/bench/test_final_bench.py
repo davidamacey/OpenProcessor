@@ -539,8 +539,9 @@ def test_the_bars_are_chapter_fours_budgets_and_events_has_none() -> None:
 class LibraryApi:
     def get(self, path: str) -> dict[str, Any]:
         assert path.endswith('granularity=month')
+        # ``total`` is the sum of the bucket counts, the undated list's included (timeline.py)
         return {
-            'total': 900,
+            'total': 1000,
             'undated_count': 100,
             'buckets': [
                 {
@@ -556,14 +557,21 @@ class LibraryApi:
                     'last_taken_local': '2020-01-31T00:00:00',
                 },
                 {'key': '2021-01', 'count': 0, 'first_taken_local': None, 'last_taken_local': None},
+                {
+                    'key': 'undated',
+                    'count': 100,
+                    'first_taken_local': None,
+                    'last_taken_local': None,
+                },
             ],
         }
 
 
 def test_the_rows_are_asked_with_the_busiest_month_and_three_search_filters() -> None:
     ctx = reads.discover(LibraryApi(), '/p')
-    assert ctx['rows'] == 1000
+    assert ctx['rows'] == 1000, 'the undated photos are in the total once, not added again'
     assert ctx['month'] == '2020-01'
+    assert ctx['month_count'] == 600
     assert (ctx['taken_from'], ctx['taken_to']) == ('2019-06-01T00:00:00', '2020-01-31T00:00:00')
     paths = reads.row_paths(ctx, 'a person', 8)
     assert paths['timeline_photos'] == '/library/timeline/photos?bucket=2020-01&limit=200'
@@ -798,8 +806,49 @@ def test_an_undated_library_times_its_undated_list_and_a_search_with_no_date_ran
     # a COCO group has no capture dates: the "No date" bucket is the list a person scrolls, and a date
     # filter would be asked with the text None (the API answers 400)
     ctx = reads.discover(UndatedLibraryApi(), '/p')
+    assert ctx['rows'] == 2000
     assert ctx['month'] == 'undated'
     paths = reads.row_paths(ctx, 'a person', 8)
     assert 'None' not in paths['search']
     assert 'taken_' not in paths['search']
     assert paths['timeline_photos'] == '/library/timeline/photos?bucket=undated&limit=200'
+
+
+class MostlyUndatedLibraryApi:
+    """A library like the minimal install's: a few dated months and a large undated list."""
+
+    def get(self, path: str) -> dict[str, Any]:
+        return {
+            'total': 2386,
+            'undated_count': 2067,
+            'buckets': [
+                {
+                    'key': '2007-08',
+                    'count': 63,
+                    'first_taken_local': '2007-08-01T00:00:00',
+                    'last_taken_local': '2007-08-30T00:00:00',
+                },
+                {
+                    'key': '2007-07',
+                    'count': 256,
+                    'first_taken_local': '2007-07-01T00:00:00',
+                    'last_taken_local': '2007-07-30T00:00:00',
+                },
+                {
+                    'key': 'undated',
+                    'count': 2067,
+                    'first_taken_local': None,
+                    'last_taken_local': None,
+                },
+            ],
+        }
+
+
+def test_every_install_times_its_largest_bucket_whether_dated_or_not() -> None:
+    # one rule on every install, so two installs time the same kind of list: an undated library and a
+    # mostly undated one both time their undated list, not one the "No date" list and the other a month
+    # of 63 photos; the search keeps the dated range
+    ctx = reads.discover(MostlyUndatedLibraryApi(), '/p')
+    assert ctx['rows'] == 2386
+    assert (ctx['month'], ctx['month_count']) == ('undated', 2067)
+    assert (ctx['taken_from'], ctx['taken_to']) == ('2007-07-01T00:00:00', '2007-08-30T00:00:00')

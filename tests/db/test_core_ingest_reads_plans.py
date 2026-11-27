@@ -15,6 +15,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos import core_ingest_reads as reads
 
@@ -67,7 +68,7 @@ def test_each_read_uses_an_index_and_scans_no_large_table(
     conn, project = planner
     sql = _psycopg(str(statement))
     plan = '\n'.join(
-        r[0] for r in conn.execute('EXPLAIN ' + sql, {'project': project, **params}).fetchall()
+        r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, {'project': project, **params}).fetchall()
     )
     assert index in plan, f'{case}: {index} is not used:\n{plan}'
     for table in LARGE:

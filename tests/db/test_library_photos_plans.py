@@ -16,6 +16,7 @@ from typing import Any
 import _library_photos_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.repos import library_photo_reads as reads
 from src.domain.tallies import UNDATED_BUCKET
@@ -95,7 +96,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    plan = conn.execute('EXPLAIN ' + _psycopg(statement), params)
+    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(statement), params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

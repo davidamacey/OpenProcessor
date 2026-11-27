@@ -12,6 +12,7 @@ import uuid
 import _cluster_world as cw
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import add_cluster, make_identity, make_partition, make_project
 
 from src.db.session import async_session_factory, project_tx
@@ -137,7 +138,8 @@ def test_the_fill_reads_one_partition_by_an_index_at_size(pg_env) -> None:
         conn.execute('ANALYZE cluster_memberships')
         plan = '\n'.join(
             r[0]
-            for r in conn.execute(
+            for r in app_explain(
+                conn,
                 'EXPLAIN SELECT m.subject_key FROM cluster_memberships m WHERE m.partition_id = %s '
                 'AND m.cluster_uid IS NOT NULL',
                 (target,),

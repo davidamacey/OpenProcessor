@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project
 
 from src.db.repos import dataset_exports as repo
@@ -153,7 +154,7 @@ async def test_deleting_an_export_takes_its_members_and_no_others(world: Any) ->
 
 def _plan(pg: Any, sql: str, *params: Any) -> str:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {sql}', params))
+        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {sql}', params))
 
 
 def test_the_member_insert_arbitrates_on_the_primary_key(world: Any) -> None:

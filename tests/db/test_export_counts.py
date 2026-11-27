@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_items
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
@@ -74,7 +75,7 @@ def _plan(pg: Any, statement: Any, *, analyze: bool = False) -> str:
     ) as conn:
         # no planner option: 200,000 photos is the size where the planner's own choice counts
         conn.execute('ANALYZE item_state')
-        return '\n'.join(r[0] for r in conn.execute(f'{explain} {compiled}', compiled.params))
+        return '\n'.join(r[0] for r in app_explain(conn, f'{explain} {compiled}', compiled.params))
 
 
 def _rows_read(plan: str) -> int:

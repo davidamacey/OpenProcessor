@@ -18,6 +18,7 @@ from typing import Any
 import _library_gf_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _library_seed import unchecked_loading
 
 from src.db.repos import erasure, erasure_purges
@@ -181,7 +182,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'table', 'statement'), CASES, ids=[c[0] for c in CASES])

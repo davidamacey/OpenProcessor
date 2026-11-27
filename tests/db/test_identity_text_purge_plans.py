@@ -15,6 +15,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import analyse, boxes, claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
@@ -143,7 +144,7 @@ def _plan(conn: Any, statement: Any, params: dict[str, Any]) -> str:
     sql = statement.text
     for name in params:
         sql = sql.replace(f':{name}', f'%({name})s')
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
 
 
 def _no_seq_scan_of_big_tables(plan: str) -> None:

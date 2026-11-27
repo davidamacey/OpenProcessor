@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _rls_seed import PROJECT_COLUMN, ids, seed_project, statements
 from psycopg import errors
 from sqlalchemy import create_engine, text
@@ -266,7 +267,9 @@ def test_a_scoped_select_with_the_explicit_project_filter_uses_the_project_index
         _scope(conn, big)
         plan = '\n'.join(
             r[0]
-            for r in conn.execute(f'EXPLAIN SELECT * FROM {table} WHERE project_id = %s', (big,))
+            for r in app_explain(
+                conn, f'EXPLAIN SELECT * FROM {table} WHERE project_id = %s', (big,)
+            )
         )
     assert 'Index' in plan, plan
     assert 'project_id' in plan

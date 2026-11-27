@@ -14,6 +14,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import sorted_rows
 
 from src.db.repos import photo_reads
@@ -152,7 +153,7 @@ def world(pg):
 
 
 def _plan(conn, sql: str, params) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _pg(sql), params))
 
 
 @pytest.mark.parametrize('name', sorted(SEGMENTS))
@@ -210,7 +211,8 @@ def test_the_analyser_names_read_the_primary_key(world) -> None:
     conn, _ = world
     plan = '\n'.join(
         r[0]
-        for r in conn.execute(
+        for r in app_explain(
+            conn,
             'EXPLAIN SELECT analyser_id, name, version FROM analysers '
             'WHERE analyser_id = ANY(%(ids)s)',
             {'ids': [1, 2, 3]},

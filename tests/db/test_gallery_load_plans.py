@@ -17,6 +17,7 @@ from typing import Any
 import _library_gf_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 
 from src.db.repos import claims as claim_repo, entities, gallery_state, photo_state
@@ -137,7 +138,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(

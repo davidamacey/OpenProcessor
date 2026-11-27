@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import NEIGHBOUR_PHOTOS, library, neighbour, photos_only
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
@@ -63,7 +64,7 @@ def _compiled(statement: Any) -> Any:
 def test_the_recent_photo_read_uses_the_time_index_and_no_sequential_scan(planner: Any) -> None:
     conn, project = planner
     compiled = _compiled(photo_added_since_statement(project, SETTLE_S))
-    plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), compiled.params))
+    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), compiled.params))
     assert 'ix_photos_created_brin' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 

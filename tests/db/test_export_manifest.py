@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import new_project, seed_items
 from sqlalchemy.dialects import postgresql
 
@@ -282,7 +283,7 @@ def _explain(pg: Any, statement: Any) -> str:
         # the planner's own choice
         conn.execute('ANALYZE item_state')
         conn.execute('ANALYZE photos')
-        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {compiled}', compiled.params))
+        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {compiled}', compiled.params))
 
 
 @pytest.mark.asyncio
@@ -331,7 +332,7 @@ def test_the_last_item_change_reads_the_head_of_the_updated_index(world: Any) ->
         dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}'))
+        plan = '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN {statement}'))
     assert 'ix_item_state_updated' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'Sort' not in plan, plan

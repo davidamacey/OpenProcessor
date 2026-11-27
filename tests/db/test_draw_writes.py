@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _plan_seed import claims, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, wire
@@ -239,7 +240,7 @@ def test_an_item_drawn_on_a_photo_whose_items_are_held_out_is_held_out_too(
 
 
 def _plan(conn: Any, sql: str) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql))
 
 
 @pytest.fixture(scope='module')

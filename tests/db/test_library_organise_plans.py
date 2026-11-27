@@ -18,6 +18,7 @@ from typing import Any
 import _library_organise_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import LibraryScope
@@ -128,7 +129,7 @@ def planner(pg):
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])

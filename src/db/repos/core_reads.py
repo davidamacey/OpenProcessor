@@ -38,13 +38,20 @@ PHOTOS_SQL = text(
     'created_at, imohash, storage_key FROM photos '
     'WHERE project_id = :project AND photo_key = ANY(:keys)'
 )
+# A merged person is followed one step: the person the face names (``p0``) and the one it was merged into
+# (``pm``) are joined by plain key equalities and the CASE picks one. Under row-level security a join
+# qual of ``entity_key = coalesce(merged_into, entity_key)`` is not leakproof, cannot be an index
+# condition below the policy, and read all of ``entity_state``
+# (https://www.postgresql.org/docs/18/ddl-rowsecurity.html).
 FACES_SQL = text(
-    'SELECT f.face_key, f.face_id, f.photo_key, f.bbox, f.det_score, e.entity_id AS person_id, '
-    'pe.name AS person_name FROM faces f '
+    'SELECT f.face_key, f.face_id, f.photo_key, f.bbox, f.det_score, '
+    'CASE WHEN p0.merged_into IS NULL THEN e0.entity_id ELSE em.entity_id END AS person_id, '
+    'CASE WHEN p0.merged_into IS NULL THEN p0.name ELSE pm.name END AS person_name FROM faces f '
     'LEFT JOIN face_state fs ON fs.face_key = f.face_key '
     'LEFT JOIN entity_state p0 ON p0.entity_key = fs.person_entity_key '
-    'LEFT JOIN entity_state pe ON pe.entity_key = coalesce(p0.merged_into, p0.entity_key) '
-    'LEFT JOIN entities e ON e.entity_key = pe.entity_key '
+    'LEFT JOIN entity_state pm ON pm.entity_key = p0.merged_into '
+    'LEFT JOIN entities e0 ON e0.entity_key = p0.entity_key '
+    'LEFT JOIN entities em ON em.entity_key = pm.entity_key '
     'WHERE f.project_id = :project AND f.face_key = ANY(:keys)'
 )
 ITEMS_SQL = text(

@@ -16,6 +16,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -66,7 +67,7 @@ def _nodes(plan: dict[str, Any]):
 
 
 def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     problems = []
@@ -222,7 +223,9 @@ async def test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_bi
     problems = _check(
         conn, 'tracks of the library map', 'ix_media_tracks_start', statement, {'project': project}
     )
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[
+        0
+    ]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     used = {n.get('Index Name') for n in _nodes(plan[0]['Plan'])}
     # the unique (project_id, track_id) index also leads with the project: either reaches its rows

@@ -18,6 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 from src.db.queries.keyset import before_clause, before_segments
 from src.db.queries.library_filter import (
@@ -233,7 +234,7 @@ def planner(pg):
 
 def explain(conn: Any, statement: Statement) -> str:
     sql, params = statement
-    plan = conn.execute('EXPLAIN ' + _psycopg(sql), params)
+    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

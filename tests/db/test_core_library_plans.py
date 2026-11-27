@@ -19,6 +19,7 @@ from typing import Any, cast
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _research_seed import make_project
 
 from src.db.repos import core_reads, project_sizes, vector_search
@@ -176,7 +177,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(

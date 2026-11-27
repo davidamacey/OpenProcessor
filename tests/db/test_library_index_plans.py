@@ -16,6 +16,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 
 
 pytestmark = pytest.mark.db
@@ -208,7 +209,7 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    plan = conn.execute('EXPLAIN ' + statement, params)
+    plan = app_explain(conn, 'EXPLAIN ' + statement, params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
 

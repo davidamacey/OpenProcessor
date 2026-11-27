@@ -24,6 +24,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _library_people_seed import text_world
 from _research_seed import make_profile
 from _vector_world import _plan_run
@@ -237,7 +238,7 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
     conn, base = planner
     statement, bound = built
     params = {**base, **_rebound(bound, base['p'], base['k']), 'limit': 101}
-    plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    plan = '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in (*_PROBED, 'photo_state'):
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
@@ -246,8 +247,10 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
 def _plan(conn: Any, base: dict[str, Any], built: tuple[str, dict[str, Any]]) -> tuple[str, float]:
     statement, bound = built
     params = {**base, **_rebound(bound, base['p'], base['k']), 'limit': 101}
-    text_plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
-    (top,) = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()
+    text_plan = '\n'.join(
+        r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall()
+    )
+    (top,) = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()
     return text_plan, float(top[0]['Plan']['Total Cost'])
 
 

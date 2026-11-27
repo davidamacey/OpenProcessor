@@ -14,6 +14,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _app_plan import app_explain
 from _item_read_support import seed_plan_world, seeded_project
 from sqlalchemy.dialects import postgresql
 
@@ -78,7 +79,7 @@ def _plan(conn: Any, statement: Any, project: uuid.UUID) -> str:
     compiled = statement.compile(dialect=postgresql.psycopg.dialect())
     params = {'ids': [project], 'statuses': repo.QUEUE_STATUSES}
     wanted = {k: v for k, v in params.items() if f'%({k})s' in str(compiled)}
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + str(compiled), wanted).fetchall())
+    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + str(compiled), wanted).fetchall())
 
 
 @pytest.mark.parametrize(

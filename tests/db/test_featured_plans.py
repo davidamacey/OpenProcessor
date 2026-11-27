@@ -18,6 +18,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _app_plan import app_explain
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from test_memory_plans import LARGE, _check
@@ -58,7 +59,7 @@ def library(pg):
 
 
 def _insert_arbiters(conn: Any, statement: str, params: Any) -> list[str]:
-    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     return list(plan[0]['Plan'].get('Conflict Arbiter Indexes', []))
 
