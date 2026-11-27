@@ -21,7 +21,7 @@ import _cluster_world as cw
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, as_app
 from _research_seed import make_project, primary_field
 
 from src.db.queries.library_filter.objects import LibraryScope
@@ -354,3 +354,32 @@ def test_the_cluster_sizes_in_view_cost_what_the_rule_hides(cluster_planner) -> 
         assert 'ix_photo_state_taken' in plan, f'{case}:\n{plan}'
         for table in ('cluster_memberships', 'item_state', 'photo_state', 'sum_cluster_class'):
             assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
+
+
+def test_a_face_of_a_merged_person_names_the_person_it_was_merged_into(planner) -> None:
+    """``FACES_SQL`` follows a merge one step, read as the application; the merge is rolled back."""
+    conn, params = planner
+    faces = conn.execute(
+        'SELECT DISTINCT ON (fs.person_entity_key) fs.face_key, fs.person_entity_key '
+        'FROM face_state fs WHERE fs.project_id = %(p)s AND fs.person_entity_key IS NOT NULL '
+        'ORDER BY fs.person_entity_key, fs.face_key LIMIT 2',
+        params,
+    ).fetchall()
+    (merged_face, merged), (kept_face, kept) = faces
+    want = conn.execute(
+        'SELECT e.entity_id, s.name FROM entities e JOIN entity_state s USING (entity_key) '
+        'WHERE e.entity_key = %(k)s',
+        {'k': kept},
+    ).fetchone()
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            'UPDATE entity_state SET merged_into = %(into)s WHERE entity_key = %(k)s',
+            {'into': kept, 'k': merged},
+        )
+        with as_app(conn, params['p']) as app:
+            rows = app.execute(
+                _psycopg(core_reads.FACES_SQL),
+                {'project': params['p'], 'keys': [merged_face, kept_face]},
+            ).fetchall()
+    named = {r[0]: (r[5], r[6]) for r in rows}
+    assert named[merged_face] == named[kept_face] == tuple(want)
