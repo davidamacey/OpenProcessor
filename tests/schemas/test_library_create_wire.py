@@ -115,6 +115,10 @@ EXPECTED = {
     'PhotoMeanings',
     'MeaningPhotosQuery',
     'MeaningsBuildRequest',
+    # chapter 8 leaves that sit beside the models that hold them
+    'FactItem',
+    'MemoryKindCount',
+    'SourceTrust',
 }
 SECRET_WORDS = re.compile(r'secret|token|password|ciphertext|credential|key_id', re.IGNORECASE)
 
@@ -434,3 +438,109 @@ def test_the_typescript_has_every_create_model() -> None:
     text = export.render_library_wire_ts()
     for name in EXPECTED:
         assert f'export interface {name} {{' in text, name
+
+
+# --- chapter 8: the fields added to the models of chapter 5 -----------------------------------
+
+
+def _without(model: type[BaseModel], *names: str) -> dict[str, Any]:
+    return {k: v for k, v in _example(model).items() if k not in names}
+
+
+def test_a_chapter_5_event_answer_still_validates_with_the_new_fields_at_their_defaults() -> None:
+    row = Event.model_validate(_without(Event, 'note', 'note_suggestion', 'revision'))
+    assert (row.note, row.note_suggestion, row.revision) == (None, None, 0)
+    assert set(_example(Event)) >= {'note', 'note_suggestion', 'revision'}
+
+
+def test_a_chapter_5_memory_answer_still_validates_with_the_new_fields_at_their_defaults() -> None:
+    card = wire.MemoryCard.model_validate(
+        _without(wire.MemoryCard, 'stage', 'n_new_photos', 'surfaced')
+    )
+    assert (card.stage, card.n_new_photos, card.surfaced) == ('ready', 0, None)
+    memory = Memory.model_validate(
+        _without(Memory, 'stage', 'n_new_photos', 'surfaced', 'note', 'facts', 'n_added')
+    )
+    assert (memory.note, memory.facts, memory.n_added) == (None, [], 0)
+
+
+def test_the_two_new_memory_kinds_and_the_lifecycle_stage() -> None:
+    card = _example(wire.MemoryCard)
+    for kind in ('rediscover', 'tradition'):
+        assert wire.MemoryCard.model_validate({**card, 'kind': kind}).kind == kind
+    for stage in ('draft', 'ready'):
+        assert wire.MemoryCard.model_validate({**card, 'stage': stage}).stage == stage
+    with pytest.raises(ValidationError):
+        wire.MemoryCard.model_validate({**card, 'stage': 'done'})
+    assert wire.MemoriesQuery.model_validate({}).stage is None
+    assert wire.MemoriesQuery.model_validate({'stage': 'draft'}).stage == 'draft'
+    assert not hasattr(wire, 'MemoryStage')
+
+
+def test_the_memory_list_serves_the_kinds_and_defaults_to_none() -> None:
+    page = _without(wire.Memories, 'kinds')
+    assert wire.Memories.model_validate(page).kinds == []
+    assert _example(wire.Memories)['kinds']
+
+
+def test_a_memory_patch_can_set_or_clear_a_note() -> None:
+    assert MemoryPatch.model_validate({'note': 'x', 'expected_revision': 1}).note == 'x'
+    cleared = MemoryPatch.model_validate({'note': None, 'expected_revision': 1})
+    assert 'note' in cleared.model_fields_set
+    with pytest.raises(ValidationError):
+        MemoryPatch.model_validate({'note': 'x' * 2001, 'expected_revision': 1})
+    with pytest.raises(ValidationError):
+        MemoryPatch.model_validate({'expected_revision': 1})
+
+
+def test_the_settings_serve_a_time_zone_and_its_options() -> None:
+    row = LibrarySettings.model_validate(
+        _without(LibrarySettings, 'time_zone', 'time_zone_options')
+    )
+    assert (row.time_zone, row.time_zone_options) == (None, [])
+    assert 'time_zone_options' not in LibrarySettingsPatch.model_fields
+    cleared = LibrarySettingsPatch.model_validate({'time_zone': None, 'expected_revision': 1})
+    assert 'time_zone' in cleared.model_fields_set
+
+
+def test_a_calendar_source_serves_its_switches_and_trust() -> None:
+    row = calendar_wire.CalendarSource.model_validate(
+        _without(
+            calendar_wire.CalendarSource, 'auto_album_min_photos', 'auto_accept_min_score', 'trust'
+        )
+    )
+    assert (row.auto_album_min_photos, row.auto_accept_min_score, row.trust) == (None, None, None)
+    assert 'trust' not in calendar_wire.CalendarSourceToggle.model_fields
+
+
+def test_a_toggle_leaving_a_switch_out_means_unchanged_and_null_means_off() -> None:
+    toggle = calendar_wire.CalendarSourceToggle
+    left_out = toggle.model_validate({'source_id': 's', 'enabled': True})
+    assert not {'auto_album_min_photos', 'auto_accept_min_score'} & left_out.model_fields_set
+    off = toggle.model_validate(
+        {
+            'source_id': 's',
+            'enabled': True,
+            'auto_album_min_photos': None,
+            'auto_accept_min_score': None,
+        }
+    )
+    assert {'auto_album_min_photos', 'auto_accept_min_score'} <= off.model_fields_set
+    for bad in (
+        {'auto_album_min_photos': 0},
+        {'auto_accept_min_score': 0.4},
+        {'auto_accept_min_score': 1.1},
+    ):
+        with pytest.raises(ValidationError):
+            toggle.model_validate({'source_id': 's', 'enabled': True, **bad})
+
+
+def test_a_match_says_who_decided_it() -> None:
+    row = _without(calendar_wire.CalendarMatch, 'decided_by')
+    assert calendar_wire.CalendarMatch.model_validate(row).decided_by is None
+    for who in ('person', 'auto'):
+        assert (
+            calendar_wire.CalendarMatch.model_validate({**row, 'decided_by': who}).decided_by == who
+        )
+    with pytest.raises(ValidationError):
+        calendar_wire.CalendarMatch.model_validate({**row, 'decided_by': 'machine'})

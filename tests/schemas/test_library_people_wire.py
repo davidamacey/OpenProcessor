@@ -21,6 +21,7 @@ from src.schemas.curation.library_people import (
     ForgetResponse,
     GroupingRunRequest,
     PeopleMergeRequest,
+    Person,
     PersonPatch,
     SendToProjectJobResult,
     SendToProjectRequest,
@@ -187,3 +188,25 @@ def test_the_library_document_holds_every_model_of_this_phase() -> None:
     assert schemas['ForgetResponse']['properties']['kept_for_models'] == {
         '$ref': '#/components/schemas/KeptForModels'
     }
+
+
+# --- chapter 8: the birth date and the age ------------------------------------------------------
+
+
+def test_a_person_answer_without_a_birth_date_still_validates() -> None:
+    row = {k: v for k, v in _example(Person).items() if k not in {'birth_date', 'age_years'}}
+    person = Person.model_validate(row)
+    assert (person.birth_date, person.age_years) == (None, None)
+    assert {'birth_date', 'age_years'} <= set(_example(Person))
+    assert 'age_years' not in PersonPatch.model_fields
+
+
+def test_a_person_edit_can_set_or_clear_the_birth_date_alone() -> None:
+    date = {'month': 2, 'day': 29, 'year': None}
+    assert PersonPatch.model_validate({'birth_date': date, 'expected_revision': 1}).birth_date
+    cleared = PersonPatch.model_validate({'birth_date': None, 'expected_revision': 1})
+    assert 'birth_date' in cleared.model_fields_set
+    with pytest.raises(ValidationError):
+        PersonPatch.model_validate({'birth_date': {**date, 'day': 30}, 'expected_revision': 1})
+    with pytest.raises(ValidationError):
+        PersonPatch.model_validate({'name': None, 'expected_revision': 1})

@@ -31,6 +31,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.library_today import BirthDate
 from src.schemas.curation.library_trash import KeptForModels
 
 
@@ -86,13 +87,23 @@ class Person(PersonCard):
     """``GET {L}/people/{person_id}``: the card with the counts and the revision to edit against."""
 
     model_config = example(
-        **sample(PersonCard), face_count=455, suggested_count=7, state='named', revision=4
+        **sample(PersonCard),
+        face_count=455,
+        suggested_count=7,
+        state='named',
+        revision=4,
+        birth_date=sample(BirthDate),
+        age_years=7,
     )
 
     face_count: int
     suggested_count: int = Field(description='Faces in the review band, waiting for a yes or a no.')
     state: str = Field(description='The grouping state of the person, as the backend names it.')
     revision: int
+    birth_date: BirthDate | None = Field(default=None, description='Null until the person sets it.')
+    age_years: int | None = Field(
+        default=None, ge=0, description='Today, from the birth date; null without a birth year.'
+    )
 
 
 class PersonPatch(LibraryWire):
@@ -101,12 +112,16 @@ class PersonPatch(LibraryWire):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     hidden: bool | None = None
     cover_face_id: str | None = None
+    birth_date: BirthDate | None = Field(
+        default=None, description='A date sets it; an explicit null clears it.'
+    )
     expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')
 
     @model_validator(mode='after')
     def _changes_something(self) -> Self:
-        if self.name is None and self.hidden is None and self.cover_face_id is None:
-            raise ValueError('give name, hidden or cover_face_id')
+        unset = self.name is None and self.hidden is None and self.cover_face_id is None
+        if unset and 'birth_date' not in self.model_fields_set:
+            raise ValueError('give name, hidden, cover_face_id or birth_date')
         return self
 
 

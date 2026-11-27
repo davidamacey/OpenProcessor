@@ -197,6 +197,7 @@ export interface CalendarMatch {
   library_event: EventCard;
   score: number;
   reasons: ReasonItem[];
+  decided_by: string | null;
 }
 
 export interface CalendarMatchRef {
@@ -228,11 +229,16 @@ export interface CalendarSource {
   enabled: boolean;
   time_zone: string;
   last_synced_at: string | null;
+  auto_album_min_photos: number | null;
+  auto_accept_min_score: number | null;
+  trust: SourceTrust | null;
 }
 
 export interface CalendarSourceToggle {
   source_id: string;
   enabled: boolean;
+  auto_album_min_photos: number | null;
+  auto_accept_min_score: number | null;
 }
 
 export interface CalendarSources {
@@ -430,6 +436,9 @@ export interface Event {
   calendar_match: CalendarMatchRef | null;
   chapters: EventChapter[];
   meanings: EventMeaning[];
+  note: string | null;
+  note_suggestion: string | null;
+  revision: number;
 }
 
 export interface EventCard {
@@ -1029,6 +1038,7 @@ export interface LibrarySearch {
   total_unknown: boolean;
   photos: SearchTile[];
   query_echo: string;
+  collections: CollectionHit[];
 }
 
 export interface LibrarySelection {
@@ -1049,6 +1059,8 @@ export interface LibrarySettings {
   calendar_store_descriptions: boolean;
   hide_low_quality: boolean;
   body_link: boolean;
+  time_zone: string | null;
+  time_zone_options: string[];
   revision: number;
 }
 
@@ -1062,6 +1074,7 @@ export interface LibrarySettingsPatch {
   calendar_store_descriptions: boolean | null;
   hide_low_quality: boolean | null;
   body_link: boolean | null;
+  time_zone: string | null;
   expected_revision: number;
 }
 
@@ -1173,6 +1186,7 @@ export interface Memories {
   total_capped: boolean;
   total_unknown: boolean;
   memories: MemoryCard[];
+  kinds: MemoryKindCount[];
 }
 
 export interface MemoriesBuildRequest {
@@ -1184,6 +1198,7 @@ export interface MemoriesQuery {
   limit: number;
   state: string | null;
   kind: string | null;
+  stage: string | null;
 }
 
 export interface Memory {
@@ -1198,11 +1213,17 @@ export interface Memory {
   state: string;
   is_new: boolean;
   mood: string | null;
+  stage: string;
+  n_new_photos: number;
+  surfaced: ReasonItem | null;
   chapters: MemoryChapter[];
   title_source: string;
   reasons: ReasonItem[];
   meanings: EventMeaning[];
   revision: number;
+  note: string | null;
+  facts: FactItem[];
+  n_added: number;
 }
 
 export interface MemoryCandidate {
@@ -1236,6 +1257,9 @@ export interface MemoryCard {
   state: string;
   is_new: boolean;
   mood: string | null;
+  stage: string;
+  n_new_photos: number;
+  surfaced: ReasonItem | null;
 }
 
 export interface MemoryChapter {
@@ -1260,6 +1284,7 @@ export interface MemoryPatch {
   title: string | null;
   subtitle: string | null;
   state: string | null;
+  note: string | null;
   expected_revision: number;
 }
 
@@ -1470,6 +1495,8 @@ export interface Person {
   suggested_count: number;
   state: string;
   revision: number;
+  birth_date: BirthDate | null;
+  age_years: number | null;
 }
 
 export interface PersonCard {
@@ -1484,6 +1511,7 @@ export interface PersonPatch {
   name: string | null;
   hidden: boolean | null;
   cover_face_id: string | null;
+  birth_date: BirthDate | null;
   expected_revision: number;
 }
 
@@ -1606,6 +1634,7 @@ export interface PhotoNeighbours {
 export interface PhotoPersonWire {
   person_id: string;
   name: string | null;
+  age_years: number | null;
 }
 
 export interface PhotoSignalWire {
@@ -1968,6 +1997,11 @@ export interface SmartAlbum {
   count_unknown: boolean;
   cover_url: string | null;
   revision: number;
+  state: string;
+  mode: string;
+  calendar_event: CalendarEventRow | null;
+  n_added: number;
+  n_removed: number;
 }
 
 export interface SmartAlbumModePatch {

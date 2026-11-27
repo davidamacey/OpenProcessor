@@ -50,8 +50,11 @@ MemoryKind = Literal[
     'theme',
     'prompt',
     'period',
+    'rediscover',
+    'tradition',
 ]
 MemoryState = Literal['suggested', 'saved', 'dismissed']
+MemoryLifecycleStage = Literal['draft', 'ready']
 TitleSource = Literal['calendar', 'holiday', 'birthday', 'vlm', 'template', 'user']
 Mood = Literal['calm', 'warm', 'upbeat']
 MemoryRole = Literal['cover', 'key', 'member']
@@ -158,13 +161,25 @@ class Event(EventCard):
     """``GET {L}/events/{event_id}``."""
 
     model_config = example(
-        **sample(EventCard), chapters=[sample(EventChapter)], meanings=[sample(EventMeaning)]
+        **sample(EventCard),
+        chapters=[sample(EventChapter)],
+        meanings=[sample(EventMeaning)],
+        note=None,
+        note_suggestion=None,
+        revision=2,
     )
 
     chapters: list[EventChapter]
     meanings: list[EventMeaning] = Field(
         max_length=MAX_DETAIL_MEANINGS, description='Best score first; `[]` while meanings are off.'
     )
+    note: str | None = Field(default=None, description="The person's note; null when none.")
+    note_suggestion: str | None = Field(
+        default=None,
+        description="The entry's description, only with `calendar_store_descriptions` on, a "
+        'public entry and no note yet.',
+    )
+    revision: int = Field(default=0, ge=0, description='Send as `expected_revision` with a change.')
 
 
 class EventsQuery(LibraryFilter, PageQuery):
@@ -205,6 +220,8 @@ class LibrarySettings(LibraryResponse):
         calendar_store_descriptions=False,
         hide_low_quality=False,
         body_link=False,
+        time_zone='Europe/Lisbon',
+        time_zone_options=['Europe/Lisbon', 'UTC'],
         revision=3,
     )
 
@@ -223,6 +240,12 @@ class LibrarySettings(LibraryResponse):
     calendar_store_descriptions: bool
     hide_low_quality: bool
     body_link: bool
+    time_zone: str | None = Field(
+        default=None, description='An IANA name; null means UTC. Decides when a day starts.'
+    )
+    time_zone_options: list[str] = Field(
+        default_factory=list, description='The names `time_zone` accepts; read only.'
+    )
     revision: int
 
 
@@ -241,6 +264,9 @@ class LibrarySettingsPatch(LibraryWire):
     calendar_store_descriptions: bool | None = None
     hide_low_quality: bool | None = None
     body_link: bool | None = None
+    time_zone: str | None = Field(
+        default=None, max_length=64, description='An IANA name; null clears it (UTC).'
+    )
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')
@@ -277,6 +303,9 @@ class MemoryCard(LibraryResponse):
         state='suggested',
         is_new=True,
         mood='warm',
+        stage='ready',
+        n_new_photos=0,
+        surfaced=None,
     )
 
     memory_id: str
@@ -290,6 +319,15 @@ class MemoryCard(LibraryResponse):
     state: MemoryState
     is_new: bool = Field(description='Not seen yet: the list route sets it as seen.')
     mood: Mood | None = Field(description='Picks the default music; null when none applies.')
+    stage: MemoryLifecycleStage = Field(
+        default='ready', description='`draft` while the period is still collecting photos.'
+    )
+    n_new_photos: int = Field(
+        default=0, ge=0, description='Photos of a saved memory that arrived since it was built.'
+    )
+    surfaced: ReasonItem | None = Field(
+        default=None, description='Why it is shown today; null when it is not.'
+    )
 
 
 class FactItem(LibraryResponse):
@@ -354,6 +392,9 @@ class Memory(MemoryCard):
         reasons=[sample(ReasonItem)],
         meanings=[sample(EventMeaning) | {'share': None}],
         revision=4,
+        note=None,
+        facts=[],
+        n_added=0,
     )
 
     chapters: list[MemoryChapter]
@@ -364,19 +405,30 @@ class Memory(MemoryCard):
         description='What its first 200 photos match, best score first; `[]` while meanings are off.',
     )
     revision: int = Field(description='Send as `expected_revision` with a change.')
+    note: str | None = Field(default=None, description="The person's note; null when none.")
+    facts: list[FactItem] = Field(
+        default_factory=list, description='What the period holds; `[]` for any other kind.'
+    )
+    n_added: int = Field(default=0, ge=0, description='Photos the person added by hand.')
 
 
 class MemoriesQuery(PageQuery):
-    model_config = example(state='suggested', kind='period', limit=50)
+    model_config = example(state='suggested', kind='period', stage='ready', limit=50)
 
     state: MemoryState | None = None
     kind: MemoryKind | None = None
+    stage: MemoryLifecycleStage | None = Field(
+        default=None, description='Left out means `ready`; `draft` lists what still collects.'
+    )
 
 
 class Memories(CountedPage):
-    model_config = page_example(memories=[sample(MemoryCard)])
+    model_config = page_example(memories=[sample(MemoryCard)], kinds=[sample(MemoryKindCount)])
 
     memories: list[MemoryCard]
+    kinds: list[MemoryKindCount] = Field(
+        default_factory=list, description='Every kind the person has, with its count.'
+    )
 
 
 class MemoryPatch(LibraryWire):
@@ -387,12 +439,13 @@ class MemoryPatch(LibraryWire):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     subtitle: str | None = Field(default=None, max_length=200)
     state: MemoryState | None = None
+    note: Note | None = Field(default=None, description='1 to 2,000 characters, or null to clear.')
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')
     def _one_change(self) -> Self:
         if not self.model_fields_set - {'expected_revision'}:
-            raise ValueError('give a title, a subtitle or a state')
+            raise ValueError('give a title, a subtitle, a state or a note')
         return self
 
 

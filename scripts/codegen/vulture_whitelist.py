@@ -221,13 +221,8 @@ _.CalendarAlbumCreate  # src/schemas/curation/library_today.py: the body of POST
 _.SmartAlbumPhotosRequest  # src/schemas/curation/library_today.py: the body of the album add and remove routes: first caller lane L-K1 (chapter 8); entry removed by that lane
 _.SmartAlbumModePatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/smart_albums/{id}/mode: first caller lane L-K1 (chapter 8); entry removed by that lane
 _.EventPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/events/{id}: first caller lane L-N (chapter 8); entry removed by that lane
-_.CollectionHit  # src/schemas/curation/library_today.py: a collection found by words, row of the search answer: first caller lane L-N (chapter 8); entry removed by that lane
-_.BirthDate  # src/schemas/curation/library_today.py: a birth date, field of the person models: first caller lane L-P (chapter 8); entry removed by that lane
 _.MemoryPhotosAddRequest  # src/schemas/curation/library_today.py: the body of POST {L}/memories/{id}/photos: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {L}/memories/{id}/candidates: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.PhotosViewedRequest  # src/schemas/curation/library_today.py: the body of the view beacon: first caller lane L-X (chapter 8); entry removed by that lane
 _.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
-_.SourceTrust  # src/schemas/curation/library_calendar.py: the trust of a calendar source, field of CalendarSource: first caller lane L-K2 (chapter 8); entry removed by that lane
-_.FactItem  # src/schemas/curation/library_create.py: a fact of a period memory, field of Memory: first caller lane L-M4 (chapter 8); entry removed by that lane
-_.MemoryKindCount  # src/schemas/curation/library_create.py: a kind and its count, field of Memories: first caller lane L-M1b (chapter 8); entry removed by that lane

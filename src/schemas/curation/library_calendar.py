@@ -34,6 +34,7 @@ CalendarStatus = Literal['active', 'needs_reauth', 'disabled']
 CalendarAlbumState = Literal['suggested', 'saved', 'dismissed']
 CalendarAlbumMode = Literal['sync', 'add_only']
 TrustOffer = Literal['disable', 'auto_accept']
+MatchDecider = Literal['person', 'auto']
 
 ACCOUNT_ID = '9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54'
 SOURCE_ID = 'a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65'
@@ -186,6 +187,9 @@ class CalendarSource(LibraryResponse):
         enabled=True,
         time_zone='Europe/Lisbon',
         last_synced_at='2026-11-24T06:00:00Z',
+        auto_album_min_photos=None,
+        auto_accept_min_score=None,
+        trust=None,
     )
 
     source_id: str
@@ -193,6 +197,17 @@ class CalendarSource(LibraryResponse):
     enabled: bool
     time_zone: str
     last_synced_at: str | None
+    auto_album_min_photos: int | None = Field(
+        default=None,
+        ge=1,
+        description='Save an album suggestion with this many photos; null is off.',
+    )
+    auto_accept_min_score: float | None = Field(
+        default=None, ge=0.5, le=1, description='Accept a match at this score or more; null is off.'
+    )
+    trust: SourceTrust | None = Field(
+        default=None, description='Null until the person has decided.'
+    )
 
 
 class CalendarSources(LibraryResponse):
@@ -202,10 +217,16 @@ class CalendarSources(LibraryResponse):
 
 
 class CalendarSourceToggle(LibraryWire):
-    model_config = example(source_id=SOURCE_ID, enabled=False)
+    model_config = example(source_id=SOURCE_ID, enabled=False, auto_album_min_photos=20)
 
     source_id: str
     enabled: bool
+    auto_album_min_photos: int | None = Field(
+        default=None, ge=1, description='Left out: unchanged. Null: off.'
+    )
+    auto_accept_min_score: float | None = Field(
+        default=None, ge=0.5, le=1, description='Left out: unchanged. Null: off.'
+    )
 
 
 class CalendarSourcesPatch(LibraryWire):
@@ -267,6 +288,7 @@ class CalendarMatch(LibraryResponse):
         library_event=sample(EventCard),
         score=0.87,
         reasons=[sample(ReasonItem)],
+        decided_by=None,
     )
 
     match_id: str
@@ -274,6 +296,9 @@ class CalendarMatch(LibraryResponse):
     library_event: EventCard
     score: float
     reasons: list[ReasonItem]
+    decided_by: MatchDecider | None = Field(
+        default=None, description='Who accepted or rejected it; null while suggested.'
+    )
 
 
 class CalendarMatches(CountedPage):
