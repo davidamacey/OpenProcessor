@@ -63,6 +63,8 @@ def route_params(slug: str) -> dict[str, str]:
         'node_path': 'r10000',
         'source_id': 'src_unknown00',
         'op_id': 'lop_20260101T000000000000_abcdef',
+        # a direct upload's id is 32 lowercase hex digits (UPLOAD_ID_PATTERN)
+        'upload_id': uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-upload').hex,
         # a library file role ({L} routes; the library world maps its own rows, _library_world.py)
         'role': 'edited',
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
