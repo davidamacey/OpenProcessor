@@ -30,12 +30,10 @@ from src.services.projects.store import get_row
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
-LARGE = {'photos', 'photo_state', 'faces', 'photo_places', 'event_details'}
-# face_state is not listed: the seed holds 20,000 of its rows, a table the planner rightly hash-joins whole
-# after the range has chosen the photos; the statement reaches it by the faces of those photos
+LARGE = {'photos', 'photo_state', 'faces', 'face_state', 'photo_places', 'event_details'}
 PEOPLE = 60
 TRIPS = 60_000
-FACE_EVERY = 5
+FACE_EVERY = 1
 
 
 @pytest.fixture(scope='module')

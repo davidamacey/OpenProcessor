@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 TOP = 3
+MAX_FACES = 1_000
 """The people and the places a period names."""
 _RANGE = 's.project_id = :project AND s.taken_local >= :lo AND s.taken_local < :hi'
 
@@ -99,22 +100,26 @@ async def top_people(
 ) -> list[PersonCount]:
     """The named, live, visible people on the most eligible photos of the range (a photo counts once for
     a person however many of their faces it holds), most photos first, at most :data:`TOP`."""
-    # the photos of the range are read first (MATERIALIZED, PostgreSQL 18 "WITH Queries"), so the plan
-    # starts from ix_photo_state_taken and never from the whole of face_state
+    # The photos of the range are read first (MATERIALIZED, PostgreSQL 18 "WITH Queries"), then each photo's
+    # faces are probed by ix_faces_photo_key and the primary key of face_state in a LATERAL subquery. The
+    # LIMIT keeps the planner from pulling the subquery up into a join it would run as a pass over the whole of
+    # face_state (a month holds a small part of a library's faces); no photo holds MAX_FACES faces.
     sql = (
         'WITH p AS MATERIALIZED (SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
         f'WHERE {_RANGE}{and_conjuncts(where)}) '
         'SELECT en.entity_id, es.name, count(DISTINCT p.photo_key) AS n '
-        'FROM p JOIN faces f ON f.photo_key = p.photo_key '
+        'FROM p CROSS JOIN LATERAL (SELECT fs.person_entity_key FROM faces f '
         'JOIN face_state fs ON fs.face_key = f.face_key AND fs.person_state = ANY(:owning) '
-        'JOIN entity_state es ON es.entity_key = fs.person_entity_key '
+        'WHERE f.photo_key = p.photo_key LIMIT :max_faces) pf '
+        'JOIN entity_state es ON es.entity_key = pf.person_entity_key '
         'JOIN entities en ON en.entity_key = es.entity_key '
         "WHERE es.kind = 'person' AND es.name IS NOT NULL AND es.merged_into IS NULL AND NOT es.hidden "
         'GROUP BY en.entity_id, es.name, es.entity_key '
         'ORDER BY n DESC, es.name, es.entity_key LIMIT :top'
     )
     rows = await session.execute(
-        text(sql), _bound(project, lo, hi, params, owning=list(OWNING), top=TOP)
+        text(sql),
+        _bound(project, lo, hi, params, owning=list(OWNING), top=TOP, max_faces=MAX_FACES),
     )
     return [PersonCount(r.entity_id, r.name, int(r.n)) for r in rows]
 
