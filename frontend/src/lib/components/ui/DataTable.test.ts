@@ -67,9 +67,13 @@ describe('DataTable', () => {
       h.textContent?.includes('Items'),
     )!;
     expect(th.className).toContain('tabular-nums');
+    expect(th.className).toContain('text-right');
     const cells = el.querySelectorAll('tbody tr td:nth-child(2)');
     expect(cells.length).toBe(3);
-    for (const c of cells) expect(c.className).toContain('tabular-nums');
+    for (const c of cells) {
+      expect(c.className).toContain('tabular-nums');
+      expect(c.className).toContain('text-right');
+    }
     expect(el.querySelector('tbody tr td:nth-child(1)')!.className).not.toContain(
       'tabular-nums',
     );

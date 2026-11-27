@@ -12,7 +12,7 @@
   ];
   const columns: Column<Row>[] = [
     { id: 'name', label: 'Class', value: (r) => r.name },
-    { id: 'n', label: 'Items', value: (r) => r.n, align: 'right' },
+    { id: 'n', label: 'Items', value: (r) => r.n, numeric: true },
     { id: 'note', label: 'Note' },
   ];
 </script>

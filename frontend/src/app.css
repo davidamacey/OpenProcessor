@@ -472,10 +472,11 @@ button {
   .link-cell {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     min-width: 1.5rem;
     min-height: 1.5rem;
     color: var(--color-accent-text);
+    font-variant-numeric: tabular-nums;
   }
   .link-cell:hover {
     text-decoration: underline;

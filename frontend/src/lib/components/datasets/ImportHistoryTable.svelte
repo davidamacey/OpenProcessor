@@ -58,7 +58,7 @@
       id: 'images',
       label: 'Images',
       value: (j) => j.progress.images_done,
-      align: 'right',
+      numeric: true,
     },
     { id: 'status', label: 'Status', value: (j) => j.status },
     { id: 'started', label: 'Started', value: (j) => j.started_at ?? '' },
