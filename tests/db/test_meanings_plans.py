@@ -21,7 +21,7 @@ from _storage_seed import analyser
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
-from src.db.queries.library_filter.meanings import utility_clause
+from src.db.queries.library_filter.meanings import KEEP_OUT_SQL, utility_clause
 from src.db.repos import meaning_reads as reads
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -85,6 +85,14 @@ def library(pg):
                 (project, project),
             )
             conn.execute(
+                'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
+                'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 '
+                'FROM (SELECT d.entity_key, row_number() OVER (ORDER BY d.entity_key) AS i '
+                "FROM meaning_details d WHERE d.project_id = %s AND d.meaning_kind = 'utility') m "
+                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
+                (project, project),
+            )
+            conn.execute(
                 'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
                 "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
                 (det, project),
@@ -115,6 +123,7 @@ def library(pg):
             'membership_state',
             'analysis_ledger',
             'event_meanings',
+            'meaning_keep_out',
         )
         yield conn, project
 
@@ -298,6 +307,18 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                         'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
                         'AND s.photo_key BETWEEN :lo AND :hi AND '
                         + ' AND '.join(utility_clause(True))
+                    ),
+                    {'project': project, 'lo': 1_000, 'hi': 1_500},
+                ),
+            )
+            await step(
+                'keep-out clause',
+                # the probe of the keep-out band leads with the photo
+                'pk_meaning_keep_out',
+                session.execute(
+                    text(
+                        'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+                        'AND s.photo_key BETWEEN :lo AND :hi AND ' + KEEP_OUT_SQL
                     ),
                     {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),

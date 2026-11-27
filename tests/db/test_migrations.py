@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0020a_utility_by_metadata'
+HEAD = '0020b_meaning_keep_out'
 
 
 def test_there_is_exactly_one_head() -> None:

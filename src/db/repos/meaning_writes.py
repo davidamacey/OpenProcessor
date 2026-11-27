@@ -4,6 +4,9 @@ Every function takes a session inside ``project_tx`` and never commits. A write 
 that already holds what the build computed is not written, so a re-run after one phrase edit changes only
 the rows of that meaning (each function returns what it wrote, and the tests count it).
 
+B4b, :func:`write_keep_out_difference`, keeps the ``meaning_keep_out`` rows of the batch's photos (the
+photos a utility meaning keeps out of created outputs without listing them) equal to the build's.
+
 B5, the ledger rows of a batch, is :func:`src.db.repos.analysers.record_ledger`; the refold of
 ``membership_state`` for the pairs an edge change touched is
 :func:`src.db.repos.gallery_state.store_memberships`, called by the build once per batch.
@@ -17,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 from sqlalchemy import ARRAY, BigInteger, bindparam, func, text
 
-from src.db.models.library_advanced import EventMeaning, MeaningDetail
+from src.db.models.library_advanced import EventMeaning, MeaningDetail, MeaningKeepOut
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.upserts import upsert_distinct
 
@@ -58,6 +61,20 @@ _EVENT_DELETE = text(
 USING unnest(CAST(:events AS bigint[]), CAST(:meanings AS bigint[])) AS d(entity_key, meaning_entity_key)
 WHERE e.entity_key = d.entity_key AND e.meaning_entity_key = d.meaning_entity_key
   AND e.project_id = :project"""
+)
+
+# B4b read: the keep-out rows of a batch of photos (pk_meaning_keep_out, led by the photo)
+_KEEP_OUT_EXISTING = text(
+    """SELECT photo_key, entity_key, score FROM meaning_keep_out
+WHERE project_id = :project AND photo_key = ANY(:photos)"""
+).bindparams(bindparam('photos', type_=_KEYS))
+# B4b delete: whole primary keys; the photo list leads the probe of pk_meaning_keep_out (an unnest join
+# alone is estimated at 1,000 rows and hashed against the whole table)
+_KEEP_OUT_DELETE = text(
+    """DELETE FROM meaning_keep_out k
+WHERE k.project_id = :project AND k.photo_key = ANY(CAST(:photos AS bigint[]))
+  AND (k.photo_key, k.entity_key) IN (
+    SELECT * FROM unnest(CAST(:photos AS bigint[]), CAST(:entities AS bigint[])))"""
 )
 
 _TOUCH: Final = text('UPDATE meaning_details SET updated_at = now() WHERE project_id = :project')
@@ -200,6 +217,45 @@ async def write_edge_difference(
         removed=len({(e, p) for e, p, _a in plan.delete} - {(e, p) for e, p, _w in plan.upsert}),
         pairs=sorted(plan.changed),
     )
+
+
+async def write_keep_out_difference(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    photo_keys: Sequence[int],
+    wanted: Mapping[Pair, float],
+) -> int:
+    """B4b: bring the ``meaning_keep_out`` rows of ``photo_keys`` to ``wanted`` (``(meaning entity key,
+    photo key)`` to the score), writing only the rows that differ; the rows written or deleted.
+
+    Every row of these photos that is not wanted goes, whichever meaning it names (a meaning the
+    document dropped, or a limit that moved above the photo's score). The caller holds the photos."""
+    if not photo_keys:
+        return 0
+    stored = {
+        (int(r.entity_key), int(r.photo_key)): float(r.score)
+        for r in await session.execute(
+            _KEEP_OUT_EXISTING, {'project': project, 'photos': sorted(set(photo_keys))}
+        )
+    }
+    gone = sorted(pair for pair in stored if pair not in wanted)
+    if gone:
+        await session.execute(
+            _KEEP_OUT_DELETE,
+            {
+                'project': project,
+                'photos': [p for _e, p in gone],
+                'entities': [e for e, _p in gone],
+            },
+        )
+    rows: list[dict[str, Any]] = [
+        {'photo_key': p, 'entity_key': e, 'project_id': project, 'score': _real(score)}
+        for (e, p), score in sorted(wanted.items())
+        if stored.get((e, p)) != _real(score)
+    ]
+    await upsert_distinct(session, MeaningKeepOut, rows, key=('photo_key', 'entity_key'))
+    return len(rows) + len(gone)
 
 
 @dataclass(frozen=True)

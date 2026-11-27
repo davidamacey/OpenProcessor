@@ -103,6 +103,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'memory_member_details',
         'featured_log',
         'render_members',
+        'meaning_keep_out',
     ),
     Entry('exclusion_candidates', 'face_key', 'cascade', 'faces'),
     # chapter 5: what hangs on an entity (an event, a memory, a meaning); the photos stay
@@ -117,6 +118,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'memory_timelines',
         'meaning_details',
         'event_meanings',
+        'meaning_keep_out',
     ),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
