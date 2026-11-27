@@ -29,7 +29,7 @@ judges it one (``face`` for an excluded person, ``utility`` true). A photo the p
 face of an excluded person) outside the manifest stays a direct leak. A run writes its suspects to ``<work>/placed_suspects.json``;
 ``--suspects --faces <npz> --out <dir>`` makes the contact sheets and ``--validate-suspects --filled <template> --out <truth>``
 checks the filled template, both exactly as in ``library_eval_memories.py``. A row with suspects and no truth for
-them prints "not measured (no verified truth ...)" and the run exits 8. The ``albums`` rows still count by the manifest's labels.
+them prints "not measured (no verified truth ...)" and the run exits 8. The ``albums`` rows follow the same rule.
 
 ``--window plain`` scores the albums against the entry's own window, with no lead or tail hours: the expected set is
 worked out from the manifest, not from the product, so the two runs are the chapter's measurement of the window.
@@ -63,6 +63,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench import (
     _eval_life_data as data,
     exclusion_truth as et,
+    exclusion_truth_sheets as sheets,
     library_eval_memories as lm,
     memories_placed_truth as pt,
 )
@@ -205,6 +206,7 @@ def life_photos(photos: list[dict[str, Any]], late: set[str]) -> list[dict[str, 
     return [
         {
             **{k: p[k] for k in ('series', 'kind', 'identity', 'excluded', 'main_box')},
+            'path': p.get('path'),
             'file': f'{LATE_DIR}/{p["file"]}' if p['file'] in late else p['file'],
             'taken': times[p['file']],
             'group': 'late' if p['file'] in late else 'base',
@@ -312,7 +314,8 @@ class AlbumCount:
 
     def __init__(self) -> None:
         self.expected = self.hit = self.foreign = self.present = 0
-        self.excluded_n = self.excluded_hits = self.utility_n = self.utility_hits = 0
+        self.excluded_n = self.utility_n = self.direct = 0
+        self.suspects: list[pt.Suspect] = []
 
     def add(self, run: Run, series: int, present: set[str]) -> None:
         by_id = run.by_id()
@@ -323,13 +326,14 @@ class AlbumCount:
         self.utility_n += sum(p['kind'] == 'utility' for p in in_series)
         self.expected += len(exp_ids)
         self.present += len(present)
-        for image_id in present:
-            photo = by_id.get(image_id)
-            if photo is not None and photo['excluded']:
-                self.excluded_hits += 1
-            elif photo is not None and photo['kind'] == 'utility':
-                self.utility_hits += run.meanings_on
-            elif image_id in exp_ids:
+        found, direct = lm.placed_suspects(
+            run.api, list(by_id.values()), run.persons, Counter(present)
+        )
+        self.suspects += found
+        self.direct += direct
+        suspect_ids = {s.image_id for s in found}
+        for image_id in present - suspect_ids:
+            if image_id in exp_ids:
                 self.hit += 1
             else:
                 self.foreign += 1
@@ -352,10 +356,12 @@ def row_albums(run: Run) -> list[dict[str, Any]]:
     rows = [
         judge(ALBUM_RECALL, count.hit, count.expected, n),
         judge(ALBUM_FOREIGN, count.foreign, count.present, n),
-        judge(ALBUM_EXCLUDED, count.excluded_hits, count.excluded_n, n),
+        verified(
+            run, ALBUM_EXCLUDED, pt.EXCLUDED, count.suspects, count.direct, count.excluded_n, n
+        ),
     ]
     rows.append(
-        judge(ALBUM_UTILITY, count.utility_hits, count.utility_n, n)
+        verified(run, ALBUM_UTILITY, pt.UTILITY, count.suspects, 0, count.utility_n, n)
         if run.meanings_on
         else {'bar': ALBUM_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
     )
@@ -820,6 +826,29 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     return code
 
 
+def suspects_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """``lm``'s sheets step for this library: late and extra photos get their face boxes from the stored extraction.
+
+    A photo's boxes come from the extraction by the source ``path`` that ``life_manifest.json`` keeps; a photo with no
+    entry there (a fill photo, or a library prepared before the path was kept) is drawn without boxes, and the sheet
+    note (``rules.txt``) says how many excluded suspects those are."""
+    if not (args.work and args.faces and args.out):
+        ap.error('--suspects needs --work, --faces (the stored face extraction) and --out')
+    found = sheets.faces_by_file(args.faces)
+    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
+    faces = {p['file']: found[p['path']] for p in photos if p.get('path') in found}
+    suspects = pt.read_suspects(args.work)
+    count = pt.write_sheets(suspects, args.work, faces, args.out, args.per_sheet)
+    bare = sum(s.question == pt.EXCLUDED and s.file not in faces for s in suspects)
+    with (args.out / 'rules.txt').open('a') as note:
+        note.write(
+            f'face boxes are absent for {bare} of the excluded suspects (not in the stored extraction): '
+            'look at the whole photo\n'
+        )
+    print(json.dumps({**count, 'excluded_without_boxes': bare}))
+    return 0
+
+
 def load_truth(path: Path | None) -> pt.Truth | None:
     if path is None:
         return None
@@ -852,7 +881,9 @@ def main(argv: list[str] | None = None, api: Any | None = None) -> int:
     if args.bars:
         print(json.dumps(registered()))
         return 0
-    if args.ratings or args.suspects or args.validate_suspects:
+    if args.suspects:
+        return suspects_step(build_parser(), args)
+    if args.ratings or args.validate_suspects:
         return lm.main(strip_own_flags(argv))
     if args.prepare:
         code = lm.main(strip_own_flags(argv))

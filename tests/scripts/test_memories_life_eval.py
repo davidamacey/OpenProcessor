@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 from icalendar import Calendar
 
@@ -228,6 +229,7 @@ class Stack:
         self.drop: set[str] = set()
         self.entries = {k: f'entry{k}' for k in range(SERIES)}
         self.missing_route = False
+        self.flagged: set[str] = set()  # ids whose photo detail says a rule excludes them
         self.root = str(work)
 
     def _id(self, file: str) -> str:
@@ -246,6 +248,9 @@ class Stack:
             return {'status': 'completed'}
         if path == '/library/meanings/status':
             return {'state': 'on'}
+        if path.startswith('/library/photos/'):
+            flagged = path.rsplit('/', maxsplit=1)[-1] in self.flagged
+            return {'faces': [], 'excluded_by': ['rule'] if flagged else []}
         if path == '/library/calendar/accounts':
             return {'accounts': []}
         if path.endswith('/sources'):
@@ -309,9 +314,18 @@ def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]
     return Stack(work), work
 
 
-def _albums(stack: Stack, work: Path, plain: bool = False) -> list[dict[str, Any]]:
+def _albums(
+    stack: Stack, work: Path, plain: bool = False, truth: pt.Truth | None = None
+) -> list[dict[str, Any]]:
     run = life.prepare_run(stack, work, str(work), (0, 0) if plain else (2, 4))
+    run.truth = truth
     return life.row_albums(run)
+
+
+def _album_truth(fake: Stack, status: str, utility: bool) -> pt.Truth:
+    return {(p['file'], pt.EXCLUDED): status for p in fake.photos if p['excluded']} | {
+        (p['file'], pt.UTILITY): utility for p in fake.photos if p['kind'] == 'utility'
+    }
 
 
 def _by_bar(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -340,9 +354,13 @@ def test_a_utility_photo_in_an_album_fails_the_utility_row_only(stack: tuple[Sta
         if p['kind'] == 'utility' and p['series'] == 0 and p['group'] == 'base'
     )
     fake.extra[0] = {fake._id(utility['file'])}
-    rows = _by_bar(_albums(fake, work))
+    rows = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', True)))
     assert rows[life.ALBUM_UTILITY.name]['verdict'] == 'fail'
     assert rows[life.ALBUM_FOREIGN.name]['verdict'] == 'pass'
+    judged_clean = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'absent', False)))
+    assert judged_clean[life.ALBUM_UTILITY.name]['verdict'] == 'pass'
+    unjudged = _by_bar(_albums(fake, work))
+    assert unjudged[life.ALBUM_UTILITY.name]['verdict'] == 'unverified'
 
 
 def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
@@ -353,8 +371,28 @@ def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
         p for p in fake.photos if p['excluded'] and p['series'] == 0 and p['group'] == 'base'
     )
     fake.extra[0] = {fake._id(hidden['file'])}
-    rows = _by_bar(_albums(fake, work))
+    rows = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'face', True)))
     assert rows[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+    judged_clean = _by_bar(_albums(fake, work, truth=_album_truth(fake, 'present_no_face', True)))
+    assert judged_clean[life.ALBUM_EXCLUDED.name]['verdict'] == 'pass'
+    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
+
+
+def test_a_photo_the_product_flags_in_an_album_is_a_direct_leak_only_outside_the_manifest(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    fake.extra[0] = {'id-not-in-the-manifest'}
+    fake.flagged = {'id-not-in-the-manifest'}
+    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+    fake.flagged = set()
+    plain = next(
+        p for p in fake.photos if p['series'] == 0 and p['group'] == 'base' and data.eligible(p)
+    )
+    fake.flagged = {fake._id(plain['file'])}
+    assert _by_bar(_albums(fake, work))[life.ALBUM_EXCLUDED.name]['verdict'] == 'unverified'
+    truth: pt.Truth = {(plain['file'], pt.EXCLUDED): 'face'}
+    assert _by_bar(_albums(fake, work, truth=truth))[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
 
 
 def test_missing_and_foreign_photos_miss_recall_and_the_foreign_bar(
@@ -771,7 +809,6 @@ class SurfaceStack(NamedStack):
         self.today_missing = False
         self.by_hand_works = True
         self.include_viewed = False
-        self.flagged: set[str] = set()  # ids whose photo detail says a rule excludes them
 
     def _old(self) -> list[dict[str, Any]]:
         rows = [
@@ -806,9 +843,6 @@ class SurfaceStack(NamedStack):
                     {'thumbnail_url': f'/curation/x/photos/{i}/thumbnail'} for i in self.featured
                 ],
             }
-        if path.startswith('/library/photos/'):
-            flagged = path.rsplit('/', maxsplit=1)[-1] in self.flagged
-            return {'faces': [], 'excluded_by': ['rule'] if flagged else []}
         return super().get(path, **params)
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -1162,6 +1196,47 @@ def test_a_truth_file_that_is_not_valid_is_refused_with_exit_8(
     with pytest.raises(SystemExit) as exit_info:
         life.main(['--project', 'p', '--work', str(work), '--placed-truth', str(bad)], api=fake)
     assert exit_info.value.code == 8
+
+
+def test_the_sheets_draw_the_face_boxes_of_late_photos_and_say_where_they_are_absent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image
+
+    work, out = tmp_path / 'work', tmp_path / 'sheets'
+    for folder in ('late', 'extra'):
+        (work / folder).mkdir(parents=True)
+    names = ['late/a.jpg', 'extra/0000.jpg']
+    for name in names:
+        Image.new('RGB', (60, 40)).save(work / name)
+    rows = [{'file': names[0], 'path': 'c/a.jpg'}, {'file': names[1], 'path': None}]
+    (work / life.LIFE_MANIFEST).write_text(json.dumps({'plan': {}, 'photos': rows}))
+    pt.write_suspects(work, [pt.Suspect(f'id{i}', n, pt.EXCLUDED, 1) for i, n in enumerate(names)])
+    npz = tmp_path / 'faces.npz'
+    np.savez(
+        npz,
+        files=np.array(['c/a.jpg']),
+        face_img=np.array([0]),
+        box=np.array([[0.1, 0.1, 0.5, 0.6]], dtype=np.float32),
+        score=np.array([0.9], dtype=np.float32),
+    )
+    drawn: dict[str, Any] = {}
+    real = pt.write_sheets
+    monkeypatch.setattr(
+        pt,
+        'write_sheets',
+        lambda sus, w, faces, o, per: drawn.update(faces) or real(sus, w, faces, o, per),
+    )
+    code = life.main(['--suspects', '--work', str(work), '--faces', str(npz), '--out', str(out)])
+    assert code == 0
+    assert list(drawn) == [names[0]]
+    assert json.loads(capsys.readouterr().out)['excluded_without_boxes'] == 1
+    assert 'absent for 1 of the excluded suspects' in (out / 'rules.txt').read_text()
+
+
+def test_a_prepared_late_photo_keeps_the_source_path_of_its_face_boxes() -> None:
+    photo = {**_manifest()[0], 'path': 'c/a.jpg'}
+    assert life.life_photos([photo], {photo['file']})[0]['path'] == 'c/a.jpg'
 
 
 def test_chapter_5s_parser_never_sees_this_scripts_own_options() -> None:
