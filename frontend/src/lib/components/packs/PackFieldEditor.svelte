@@ -147,32 +147,38 @@
 
   {#if isList}
     <div class="space-y-1" data-testid="pack-list">
-      {#each rows as p, idx (idx)}
-        <div class="flex items-center gap-1">
-          <input
-            class="input input-sm min-w-0 flex-1 font-mono"
-            aria-label="{field.label}: pattern {idx + 1}"
-            value={p}
-            {readonly}
-            maxlength={LIST_MAX_ENTRY_CHARS}
-            spellcheck="false"
-            oninput={(e) => setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
-          />
-          {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
-              aria-label="Remove {p || 'pattern'}"
-              onclick={() => removePattern(idx)}>Remove</button
-            >
-          {/if}
-          {#if dups.has(idx)}
-            <span class="text-caption text-warn-text">Duplicate, ignored</span>
-          {/if}
-        </div>
-      {:else}
-        <p class="text-meta text-fg-3">No patterns.</p>
-      {/each}
+      <p class="text-meta text-fg-3" data-testid="pack-list-count">
+        {rows.length.toLocaleString()} pattern{rows.length === 1 ? '' : 's'}
+      </p>
+      <div class="max-h-80 space-y-1 overflow-y-auto pr-1" data-testid="pack-list-rows">
+        {#each rows as p, idx (idx)}
+          <div class="flex items-center gap-1">
+            <input
+              class="input input-sm min-w-0 flex-1 font-mono"
+              aria-label="{field.label}: pattern {idx + 1}"
+              value={p}
+              {readonly}
+              maxlength={LIST_MAX_ENTRY_CHARS}
+              spellcheck="false"
+              oninput={(e) =>
+                setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
+            />
+            {#if !readonly}
+              <button
+                type="button"
+                class="btn btn-sm"
+                aria-label="Remove {p || 'pattern'}"
+                onclick={() => removePattern(idx)}>Remove</button
+              >
+            {/if}
+            {#if dups.has(idx)}
+              <span class="text-caption text-warn-text">Duplicate, ignored</span>
+            {/if}
+          </div>
+        {:else}
+          <p class="text-meta text-fg-3">No patterns.</p>
+        {/each}
+      </div>
       {#if !readonly}
         <button
           type="button"
