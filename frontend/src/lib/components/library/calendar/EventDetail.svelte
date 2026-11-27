@@ -2,10 +2,13 @@
   /**
    * One event or trip: its cover, when and where, the calendar entry that names it, its chapters
    * (the stretches it is made of) and the things its photos show. Everything on it is read from
-   * the event the server answers.
+   * the event the server answers. A person's note sits under the calendar entry; when the entry
+   * has a description the server offers it as the note, and using it is one click with Undo.
    */
   import { resolve } from '$app/paths';
+  import NoteBox from '$components/library/notes/NoteBox.svelte';
   import Badge from '$components/ui/Badge.svelte';
+  import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -15,7 +18,9 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { Event } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { getEvent } from '$lib/api_libraryCalendar';
+  import { apiErrorText } from '$lib/api_errors';
+  import { getEvent, patchEvent } from '$lib/api_libraryCalendar';
+  import { toastStore } from '$stores/toast.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import {
@@ -34,6 +39,44 @@
   let error = $state<unknown>(null);
   let event = $state.raw<Event | null>(null);
   let attempt = $state(0);
+
+  /** Writes the note against the revision read; the answer is the event as it is now. */
+  async function saveNote(text: string): Promise<boolean> {
+    const before = event;
+    if (!before) return false;
+    event = await patchEvent(before.event_id, {
+      note: text,
+      expected_revision: before.revision,
+    });
+    return true;
+  }
+
+  let using = $state(false);
+
+  async function useSuggestion(suggestion: string): Promise<void> {
+    if (using) return;
+    using = true;
+    const previous = event?.note ?? '';
+    try {
+      await saveNote(suggestion);
+      toastStore.push({
+        kind: 'success',
+        text: 'Note saved',
+        ttl_ms: 8000,
+        action: {
+          label: 'Undo',
+          run: () =>
+            void saveNote(previous)
+              .then(() => toastStore.success('Undone'))
+              .catch((e) => toastStore.error(apiErrorText(e))),
+        },
+      });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      using = false;
+    }
+  }
 
   $effect(() => {
     void attempt;
@@ -114,6 +157,31 @@
         </Card>
       </Section>
     {/if}
+
+    <Section
+      title="Your note"
+      description="Only you see this. It is found when you search for its words."
+    >
+      <div class="flex flex-col gap-3" data-testid="event-note">
+        {#if event.note_suggestion && event.note_suggestion !== event.note}
+          <div
+            class="flex flex-wrap items-start justify-between gap-2 rounded-card bg-surface-2 p-3"
+            data-testid="note-suggestion"
+          >
+            <p class="min-w-0 break-words text-body text-fg-2">{event.note_suggestion}</p>
+            <Button
+              size="sm"
+              class="max-md:min-h-11"
+              loading={using}
+              data-testid="note-use-suggestion"
+              onclick={() => void useSuggestion(event!.note_suggestion!)}
+              >Use the entry's description</Button
+            >
+          </div>
+        {/if}
+        <NoteBox value={event.note ?? ''} onsave={saveNote} />
+      </div>
+    </Section>
 
     <Section title="Chapters" description="The stretches of time this event is made of.">
       <ul class="flex flex-col gap-2" data-testid="event-chapters">

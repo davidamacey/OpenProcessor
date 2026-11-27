@@ -20,6 +20,7 @@ import type {
   CalendarSourcesPatch,
   Event,
   Events,
+  EventPatch,
   EventsQuery,
   EventsRebuildRequest,
   GoogleCompleteRequest,
@@ -220,6 +221,15 @@ export function getCalendarAlbums(
 export function createCalendarAlbum(body: CalendarAlbumCreate): Promise<SmartAlbum> {
   return apiFetch<SmartAlbum>(`${scoped()}/library/calendar/albums`, {
     method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `PATCH {L}/events/{event_id}`: writes the person's note (empty or null clears it); 409 when
+ *  `expected_revision` is behind. */
+export function patchEvent(eventId: string, body: EventPatch): Promise<Event> {
+  return apiFetch<Event>(`${scoped()}/library/events/${encodeURIComponent(eventId)}`, {
+    method: 'PATCH',
     ...json(body),
   });
 }

@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { setScopedPrefix } from '$lib/api';
+import { mountUi } from '$lib/test/mountUi';
+import { toastStore } from '$stores/toast.svelte';
+import EventDetail from './EventDetail.svelte';
+
+const getEvent = vi.fn();
+const patchEvent = vi.fn();
+vi.mock('$lib/api_libraryCalendar', () => ({
+  getEvent: (...a: unknown[]) => getEvent(...a),
+  patchEvent: (...a: unknown[]) => patchEvent(...a),
+}));
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+
+const event = (over: Record<string, unknown> = {}) => ({
+  event_id: 'ev1',
+  kind: 'event',
+  title: 'Easter',
+  start_local: '2026-04-03T10:00:00',
+  end_local: '2026-04-05T18:00:00',
+  photo_count: 40,
+  cover_url: null,
+  place_label: null,
+  calendar_match: null,
+  chapters: [],
+  meanings: [],
+  note: null,
+  note_suggestion: null,
+  revision: 4,
+  ...over,
+});
+
+beforeEach(() => {
+  getEvent.mockReset();
+  patchEvent.mockReset();
+  toastStore.toasts = [];
+  setScopedPrefix('/curation/projects/holiday');
+});
+
+describe('EventDetail note', () => {
+  it('shows the stored note and writes an edit against the revision it read', async () => {
+    getEvent.mockResolvedValue(event({ note: 'Grandma came' }));
+    patchEvent.mockResolvedValue(event({ note: 'Grandma came, and Ana', revision: 5 }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    const area = el.querySelector<HTMLTextAreaElement>('[data-testid="note-text"]')!;
+    expect(area.value).toBe('Grandma came');
+    area.value = 'Grandma came, and Ana';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(patchEvent).toHaveBeenCalledExactlyOnceWith('ev1', {
+      note: 'Grandma came, and Ana',
+      expected_revision: 4,
+    });
+  });
+
+  it('offers the served description only when there is one, and Use writes it with Undo', async () => {
+    getEvent.mockResolvedValue(event({ note_suggestion: 'Dinner at six' }));
+    patchEvent.mockResolvedValue(event({ note: 'Dinner at six', revision: 5 }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(el.querySelector('[data-testid="note-suggestion"]')!.textContent).toContain(
+      'Dinner at six',
+    );
+    el.querySelector<HTMLButtonElement>('[data-testid="note-use-suggestion"]')!.click();
+    await settle();
+    expect(patchEvent).toHaveBeenCalledExactlyOnceWith('ev1', {
+      note: 'Dinner at six',
+      expected_revision: 4,
+    });
+    expect(el.querySelector('[data-testid="note-suggestion"]')).toBeNull();
+    expect(toastStore.toasts[0]!.action!.label).toBe('Undo');
+    toastStore.toasts[0]!.action!.run();
+    await settle();
+    expect(patchEvent.mock.calls[1]![1]).toEqual({ note: '', expected_revision: 5 });
+  });
+
+  it('shows no suggestion when the server serves none', async () => {
+    getEvent.mockResolvedValue(event());
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(el.querySelector('[data-testid="note-suggestion"]')).toBeNull();
+    expect(el.querySelector('[data-testid="note-box"]')).not.toBeNull();
+  });
+});
