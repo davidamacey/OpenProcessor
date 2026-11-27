@@ -23,7 +23,7 @@ import psycopg
 import pytest
 
 from src.db.repos import library_memory_writes as writes
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.memory_catalogue import CleanRow, may_clean
 from src.schemas.curation.library_create import MemoryPatch, MemoryPhotosRemoveRequest
 from src.services.library import operations
@@ -323,3 +323,27 @@ async def test_deleting_a_memory_leaves_no_row_that_names_it(world: dict[str, An
     ):
         ((n,),) = _sql(world['pg'], f'SELECT count(*) FROM {table} WHERE {column} = %s', key)
         assert n == 0, table
+
+
+async def test_the_delete_decides_again_on_the_keys_it_is_handed(world: dict[str, Any]) -> None:
+    """C3 alone, on keys a stale C2 might have locked: a memory with a claim or a render stays."""
+    async with bound(world):
+        for day in (3, 4, 5):
+            await night(world, dt.date(2020, 6, day))
+        (claimed, rendered, free) = (k for k, _id in sorted(stored(world).values()))
+        memory_ids = dict(stored(world).values())
+        await patch(world, memory_ids[claimed], title='Mine')
+        render(world, rendered)
+        now = at(dt.date(2020, 7, 4))
+        terms = writes.CleanTerms(
+            kinds=('on_this_day',),
+            present=(),
+            built_before=now - dt.timedelta(days=STALE),
+            surfaced_after=now.date() - dt.timedelta(days=STALE),
+        )
+        gone: dict[int, list[tuple[int, str]]] = {}
+        for key in (claimed, rendered, free):
+            async with async_session_factory()() as session, project_tx(session, world['project']):
+                gone[key] = await writes.delete_cleanable(session, world['project'], terms, [key])
+    assert gone == {claimed: [], rendered: [], free: [(free, 'on_this_day')]}
+    assert {k for k, _id in stored(world).values()} == {claimed, rendered}
