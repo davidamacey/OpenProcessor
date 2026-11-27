@@ -83,6 +83,11 @@ _FACES_OF_PHOTOS = text(
     'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
     'WHERE project_id = :p AND photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=_KEYS))
+# Some faces by key (pk_faces).
+_FACES_BY_KEY = text(
+    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
+    'WHERE project_id = :p AND face_key = ANY(:faces)'
+).bindparams(bindparam('faces', type_=_KEYS))
 # The faces that have a person (ix_face_state_person_entity_key, partial on a person).
 _FACE_PEOPLE = text(
     'SELECT face_key, person_entity_key, person_state FROM face_state '
@@ -227,6 +232,16 @@ async def faces_of_photos(
         return []
     rows = await session.execute(_FACES_OF_PHOTOS, {'p': project, 'photos': sorted(photo_keys)})
     return _face_rows(rows)
+
+
+async def faces_by_key(
+    session: AsyncSession, project: uuid.UUID, face_keys: Iterable[int]
+) -> list[FaceRow]:
+    """The faces that exist among ``face_keys``, by key."""
+    wanted = sorted(set(face_keys))
+    if not wanted:
+        return []
+    return _face_rows(await session.execute(_FACES_BY_KEY, {'p': project, 'faces': wanted}))
 
 
 async def face_people(session: AsyncSession, project: uuid.UUID) -> list[FacePerson]:

@@ -169,7 +169,9 @@ counts-only audit row that the coverage answer lists.
 Counts are measured inside a 2 second budget. When one runs over, `n_excluded`, `n_waiting`,
 `n_waiting_faces` and the numbers of a preview are `null` (unknown), never 0, and the screen says "Too many
 to count quickly". A person rule's coverage carries `waiting_note` while face detection is off in the
-deployment: the photos wait for faces that will not come until it is turned on.
+deployment: the photos wait for faces that will not come until it is turned on. A person rule whose person has
+faces that are hard to recognise (masked, blurred) carries a served sentence, `identity_note`, in the answer of
+`POST .../library/exclusions` and in its coverage: the rule may bring up more photos than usual to review.
 
 A place rule needs the location policy to store places. Switching the policy to `drop` is refused (409
 `place_rules_enabled`) while an enabled place rule exists, and a place rule cannot be made or turned on
