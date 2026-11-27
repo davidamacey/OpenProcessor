@@ -57,8 +57,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_state_location',
         'photo_state',
-        ('SELECT photo_key FROM photo_state WHERE project_id = %(p)s AND lat IS NOT NULL '
-        'AND point(lon, lat) <@ box(point(-5, 31), point(-4.5, 31.5))'),
+        'SELECT * FROM public.op_state_photos_in_box(box(point(-5, 31), point(-4.5, 31.5)))',
     ),
     (
         'ix_geo_places_point',

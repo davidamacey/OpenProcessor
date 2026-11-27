@@ -42,7 +42,9 @@ def test_a_photo_field_gives_bound_clauses(name: str) -> None:
 def test_a_box_across_the_antimeridian_is_two_boxes() -> None:
     f = ItemFilter(geo_bbox={'west': 170.0, 'south': 0.0, 'east': -170.0, 'north': 5.0})
     where = ' '.join(photo_clauses(f, Binder(), key='p.photo_key'))
-    assert where.count('<@ box(') == 2
+    # two boxes of the one keys subquery (the definer function of the position index, twice)
+    assert where.count('public.op_capture_photos_in_box(box(') == 2
+    assert 'UNION ALL' in where
     assert 'cap.lat IS NOT NULL' in where
 
 
@@ -86,7 +88,7 @@ def test_with_the_callers_capture_row_the_position_is_a_plain_comparison() -> No
     where = ' AND '.join(photo_clauses(f, PhotoBinder(), key='c.photo_key', capture='c'))
     assert 'EXISTS' not in where
     assert 'c.lat IS NOT NULL' in where
-    assert 'point(c.lon, c.lat) <@ box(' in where
+    assert 'c.photo_key IN (SELECT public.op_capture_photos_in_box(box(' in where
     assert 'c.taken_utc >=' in where
 
 

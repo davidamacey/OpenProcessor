@@ -96,7 +96,7 @@ def _map(project: Any) -> Statement:
     binder = Binder(prefix='mbx')
     from src.db.queries.item_filter.photos import in_box
 
-    box = in_box(GeoBox(west=5.0, south=40.0, east=12.0, north=48.0), binder, 's')
+    box = in_box(GeoBox(west=5.0, south=40.0, east=12.0, north=48.0), binder, 's', 'photo_state')
     sql = library_map_reads.cells_sql([*built.where, box], coarse=False, with_pin=True)
     return sql, {**built.params, **binder.params, 'project': project, 'z': 12, 'cells': 5_001}
 

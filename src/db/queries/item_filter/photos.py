@@ -9,14 +9,16 @@ matches). A predicate that needs another table is an ``EXISTS`` on it by the pho
 A position is asked of ``point(lon, lat)`` of the capture row with ``lat IS NOT NULL``, the expression and the
 predicate of the GiST index X14, so the planner can prove the partial index
 (https://www.postgresql.org/docs/18/gist.html,
-https://www.postgresql.org/docs/18/indexes-expressional.html). The location policy is applied by the
+https://www.postgresql.org/docs/18/indexes-expressional.html). The containment operators are not
+leakproof, so the test runs inside a definer function that returns the bound project's photo keys
+(PostgreSQL 18, "Row Security Policies"; :func:`in_box`). The location policy is applied by the
 caller that knows it (``policy`` below); stored positions are already written under it.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from src.db.queries.item_filter.scope import Binder
 from src.domain.location_policy import snap_box, snap_polygon
@@ -46,6 +48,15 @@ FIELDS: Final = frozenset(
 
 _NEVER = 'FALSE'
 _CAP = 'cap'
+
+PositionTable = Literal['photo_state', 'photo_capture']
+# ``point <@ box`` and ``point <@ polygon`` are not leakproof, so under row-level security neither GiST
+# index can serve them in the caller's statement; each table's definer function reads its own index for
+# the bound project (``src/db/migrations/schema_0024/definer_reads.py``).
+_BOX_FUNCTIONS: Final[dict[str, str]] = {
+    'photo_state': 'op_state_photos_in_box',
+    'photo_capture': 'op_capture_photos_in_box',
+}
 
 
 class PhotoBinder(Binder):
@@ -89,22 +100,27 @@ def _taken(f: ItemFilter, b: Binder, a: str) -> str | None:
     return f'(({out[0]}) OR ({a}.taken_utc IS NULL AND {out[1]}))'
 
 
-def in_box(box: GeoBox, b: Binder, a: str) -> str:
-    """The photos of capture rows ``a`` inside ``box`` (index X14's expression)."""
+def in_box(box: GeoBox, b: Binder, a: str, table: PositionTable) -> str:
+    """The rows ``a`` of ``table`` whose position is inside ``box``, by the photo keys the table's
+    definer function reads from its GiST index for the bound project."""
+    function = _BOX_FUNCTIONS[table]
 
     def one(west: float, east: float) -> str:
         corner = [b.bind(v, cast='double precision') for v in (west, box.south, east, box.north)]
-        return f'point({a}.lon, {a}.lat) <@ box(point({corner[0]}, {corner[1]}), point({corner[2]}, {corner[3]}))'
+        shape = f'box(point({corner[0]}, {corner[1]}), point({corner[2]}, {corner[3]}))'
+        return f'SELECT public.{function}({shape})'
 
     if box.west <= box.east:
-        return one(box.west, box.east)
+        return f'{a}.photo_key IN ({one(box.west, box.east)})'
     # West of east: the box crosses the antimeridian (RFC 7946 section 5.2), so it is two boxes.
-    return f'({one(box.west, 180.0)} OR {one(-180.0, box.east)})'
+    return f'{a}.photo_key IN ({one(box.west, 180.0)} UNION ALL {one(-180.0, box.east)})'
 
 
 def _in_polygon(ring: list[tuple[float, float]], b: Binder, a: str) -> str:
+    """The capture rows ``a`` whose position is inside ``ring`` (the definer function of X14)."""
     path = '(' + ','.join(f'({lon!r},{lat!r})' for lon, lat in ring) + ')'
-    return f'point({a}.lon, {a}.lat) <@ {b.bind(path, cast="polygon")}'
+    shape = b.bind(path, cast='polygon')
+    return f'{a}.photo_key IN (SELECT public.op_capture_photos_in_polygon({shape}))'
 
 
 def _position(f: ItemFilter, b: Binder, policy: str, a: str) -> list[str]:
@@ -114,7 +130,9 @@ def _position(f: ItemFilter, b: Binder, policy: str, a: str) -> list[str]:
         out.append(_NEVER if policy == 'drop' else _located(a))
     if f.geo_bbox is not None:
         box = snap_box(f.geo_bbox, policy)
-        out.append(_NEVER if box is None else f'{_located(a)} AND {in_box(box, b, a)}')
+        out.append(
+            _NEVER if box is None else f'{_located(a)} AND {in_box(box, b, a, "photo_capture")}'
+        )
     if f.geo_polygon is not None:
         ring = snap_polygon(f.geo_polygon, policy)
         out.append(_NEVER if ring is None else f'{_located(a)} AND {_in_polygon(ring, b, a)}')
