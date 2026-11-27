@@ -19,7 +19,9 @@ from typing import TYPE_CHECKING, Final
 from src.core.logging import get_logger
 from src.db.repos import library_memory_reads as reads, library_occasion_reads as occasions
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
+from src.domain.fold_gallery_state import BirthDateRow
 from src.domain.holidays import MAX_YEARS, UnknownPlaceError, holidays_in
+from src.domain.person_age import birthday_in, turns_on
 from src.services.library import settings as library_settings
 from src.services.library.calendar.birthdays import BIRTHDAY
 from src.services.library.memories.candidate_types import (
@@ -47,13 +49,6 @@ def _window(day: dt.date) -> tuple[dt.date, dt.date, tuple[dt.datetime, dt.datet
     first = day - dt.timedelta(days=WINDOW_DAYS)
     last = day + dt.timedelta(days=WINDOW_DAYS)
     return first, last, (midnight(first), midnight(last + dt.timedelta(days=1)))
-
-
-def _on(year: int, month: int, day: int) -> dt.date:
-    try:
-        return dt.date(year, month, day)
-    except ValueError:  # 29 February in a common year
-        return dt.date(year, month, 28)
 
 
 async def _years(session: AsyncSession, ctx: BuildContext) -> range | None:
@@ -128,16 +123,23 @@ async def holidays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
 
 
 async def birthdays(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
-    """Each year's birthday of every named person a calendar entry was linked to."""
+    """Each year's birthday of every named person with a birth date or a linked calendar entry. A birth
+    year adds the ``age`` reached to the facts and drops the years before the birth."""
     years = await _years(session, ctx)
     if years is None:
         return []
     days: list[tuple[str, dt.date, dict[str, object]]] = []
     for person in await occasions.birthday_days(session, ctx.project, BIRTHDAY):
         for year in years:
-            day = _on(year, person.month, person.day)
+            day = birthday_in(year, person.month, person.day)
+            facts: dict[str, object] = {'person': person.name}
+            if person.year is not None:
+                age = turns_on(BirthDateRow(person.month, person.day, person.year), day)
+                if age is None:
+                    continue
+                facts['age'] = age
             if day < ctx.today:
-                days.append((f'birthday:{person.person_key}:{year}', day, {'person': person.name}))
+                days.append((f'birthday:{person.person_key}:{year}', day, facts))
     return await _occasion_candidates(session, ctx, days, 'birthday')
 
 

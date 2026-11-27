@@ -890,6 +890,17 @@ how many entries hold it; a null `person_id` clears it. Any other entry is refus
 person the library does not hold is refused, and a merged-away person's id is read as the person it was merged
 into. The link is the person's decision: a later calendar sync never changes it.
 
+**Birth dates.** A named person can be given a birth date, with or without the year:
+`PATCH {L}/people/{person_id}` with `birth_date` (`month`, `day`, `year`) sets it, an explicit `null` clears it, and
+leaving the field out changes nothing. An unnamed person is refused (`422 validation_failed`, "Name this person
+first"), as is a date in the future; 29 February is accepted for any year and is kept on 28 February in a common
+year. The person's page then serves `birth_date` and `age_years`, and the viewer serves each person's `age_years` on
+the day the photo was taken. Age is worked out when read and never stored; it is absent without a birth year, for a
+photo with no date and for a photo taken before the birth. The date stays on the host: the operation list says "Set a
+birth date" and never the date, nothing reads it for a title, a sidecar or a model request, and forgetting the person
+erases it. A birth date also gives the birthday memory without a calendar entry; where a person has both, the birth
+date wins.
+
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
 is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),
@@ -943,7 +954,8 @@ revision_conflict`.
 Four more kinds are built by the same job. A **holiday** memory holds the photos of a public holiday of the
 country and region in the library settings (`holiday_country`, `holiday_subdivision`) and the day either side,
 when there are at least eight; with no country set there are none. A **birthday** memory holds the same three
-days around the birthday of a named person whose calendar entry you linked to them, one per year. A **calendar**
+days around the birthday of a named person who has a birth date or whose calendar entry you linked to them, one per
+year. A **calendar**
 memory is made for each calendar entry you accepted as an event, from that event's photos. A **theme** memory
 (snow, sunset, food, ...) is made for each thing of kind `theme` in the library's set that names `trend_scopes`:
 one memory of all its photos (`generic`), one for each named person who is in at least 20 of them (`person`, the

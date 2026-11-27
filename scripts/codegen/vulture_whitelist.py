@@ -227,3 +227,5 @@ _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/m
 _.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
 _.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of persons, by keys: first caller lane L-P (chapter 8); entry removed by that lane
 _.unseen_candidates  # src/db/repos/photo_exposure.py: the rediscover pool read, statement X2: first caller lane L-M3 (chapter 8); entry removed by that lane
+_.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
+_.todays_birthdays  # src/services/library/people/birthdays.py: the named, visible people whose birthday is a day, with the age they reach: first caller lane L-M2 (chapter 8); entry removed by that lane

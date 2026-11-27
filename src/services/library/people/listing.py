@@ -12,16 +12,20 @@ deleted (forgotten) or unknown one is 404.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import uuid
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
 from src.db.repos import library_people_reads as reads
 from src.db.repos.core_people_reads import faces_by_ids
+from src.db.repos.person_details import read_birth_dates
 from src.db.session import project_tx
 from src.domain.list_totals import Total
+from src.domain.person_age import age_on
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
+from src.schemas.curation.library_today import BirthDate
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, view_filter
 from src.services.rejections import rejection
@@ -71,12 +75,15 @@ async def read_person(
     counts = await reads.face_counts(session, project, row.entity_key, view.where, view.params)
     owned = sum(counts.get(state, 0) for state in reads.OWNING)
     (viewed,) = await viewed_rows(session, project, view, [row])
+    birth = (await read_birth_dates(session, [row.entity_key])).get(row.entity_key)
     return Person(
         **card_of(viewed).model_dump(),
         face_count=owned,
         suggested_count=counts.get('suggested', 0),
         state=_state(row),
         revision=row.revision,
+        birth_date=None if birth is None else BirthDate(**dataclasses.asdict(birth)),
+        age_years=None if birth is None else age_on(birth, dt.datetime.now(dt.UTC).date()),
     )
 
 

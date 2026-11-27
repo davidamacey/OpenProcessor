@@ -20,6 +20,9 @@ import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
 
+from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
+from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
+
 
 pytestmark = pytest.mark.db
 
@@ -61,6 +64,8 @@ def _persons(conn: Any, project: uuid.UUID, base: int) -> None:
 
 
 EVENTS = 60_000
+EVENT_KEYS = 100_000
+"""The events' entity keys start above the persons' (PERSONS), so both loaders of entity_state fit one table."""
 
 
 @seeded('entity_state')
@@ -70,7 +75,7 @@ def _events(conn: Any, project: uuid.UUID, base: int) -> None:
         'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at, note) '
         "SELECT %(base)s + g, %(p)s, 'event', 'active', 1, now(), CASE WHEN mod(g, 10) = 0 THEN 'n' END "
         'FROM generate_series(1, %(n)s) g',
-        {'p': project, 'base': base, 'n': EVENTS},
+        {'p': project, 'base': base + EVENT_KEYS, 'n': EVENTS},
     )
 
 
@@ -82,7 +87,7 @@ def _matches(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(p)s, %(base)s + g, %(base)s + g, 0.9, '{}'::jsonb, "
         "CASE WHEN mod(g, 20) = 0 THEN 'accepted' ELSE 'suggested' END "
         'FROM generate_series(1, %(n)s, 5) g',
-        {'p': project, 'base': base, 'n': EVENTS},
+        {'p': project, 'base': base + EVENT_KEYS, 'n': EVENTS},
     )
 
 
@@ -105,19 +110,74 @@ def planner(pg):
 
 def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:
     conn, params = planner
-    assert_plan(
-        conn,
-        params,
-        'SELECT entity_key, birth_year FROM person_details WHERE project_id = %(p)s '
-        'AND birth_month = %(month)s AND birth_day = %(day)s',
-        'person_details',
-        'ix_person_details_birthday',
+    statement = (
+        BIRTHDAYS_ON_SQL.text.replace(':project', '%(p)s')
+        .replace(':month', '%(month)s')
+        .replace(':days', '%(days)s')
+        .replace(':excluded', '%(excluded)s')
     )
+    found = explain(
+        conn,
+        statement,
+        {'p': params['p'], 'month': 2, 'days': [28, 29], 'excluded': [3, 4, 5]},
+    )
+    assert 'ix_person_details_birthday' in found, found
+    assert 'Seq Scan on person_details' not in found, found
+
+
+@seeded('entities')
+def _entities(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The persons of ``person_details`` as entities (the viewer reads a birth date by the person's wire id)."""
+    conn.execute(
+        'INSERT INTO entities (entity_key, project_id, kind) '
+        "OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PERSONS},
+    )
+
+
+@seeded('entity_state')
+def _entity_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The persons of ``person_details`` as named, shown people."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, 'person', 'n' || g, 'active', 0, now() FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PERSONS},
+    )
+
+
+def test_the_birth_dates_of_the_people_of_a_photo_use_the_entity_id_and_the_primary_key(
+    planner,
+) -> None:
+    conn, params = planner
+    ids = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_id FROM entities WHERE project_id = %(p)s ORDER BY entity_key LIMIT 12',
+            params,
+        ).fetchall()
+    ]
+    statement = BY_PERSON_ID_SQL.text.replace(':p', '%(p)s').replace(':ids', '%(ids)s')
+    found = explain(conn, statement, {'p': params['p'], 'ids': ids})
+    assert 'uq_entities_entity_id' in found, found
+    assert 'pk_person_details' in found, found
+    assert 'Seq Scan on person_details' not in found, found
+    assert 'Seq Scan on entities' not in found, found
+
+
+def test_the_people_with_a_birth_date_are_read_without_a_sequential_scan(planner) -> None:
+    conn, params = planner
+    statement = BIRTH_DATES_SQL.text.replace(':project', '%(p)s')
+    found = explain(conn, statement, {'p': params['p']})
+    # the whole project's dates are wanted (a person each, bounded by the people named), so the planner
+    # joins by an index of each table (which ones depends on the seed: with the events of L-E in entity_state
+    # it is the project index of person_details and ix_entity_state_list); the rule is no sequential scan
+    assert 'Seq Scan on person_details' not in found, found
+    assert 'Seq Scan on entity_state' not in found, found
 
 
 def test_e1_the_pinned_events_of_a_window_read_the_entity_key_and_the_match_index(planner) -> None:
     conn, base = planner
-    params = {**base, 'keys': list(range(2_000, 2_300))}
+    params = {**base, 'keys': list(range(EVENT_KEYS + 2_000, EVENT_KEYS + 2_300))}
     found = explain(
         conn,
         'SELECT entity_key FROM entity_state WHERE entity_key = ANY(%(keys)s) AND note IS NOT NULL '
