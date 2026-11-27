@@ -578,6 +578,26 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     # lane L-A6: the library map and search suggestions
     ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
+    # the memory's own hand adds: the fifth photo of the world is processed and not yet in it
+    ('POST', '/library/memories/{memory_id}/photos'): lambda p: {
+        'json': {'image_ids': [p['new_stack_image_id']]}
+    },
+    # the person's first look at a memory shown today, and the viewer's report of a photo it showed
+    ('POST', '/library/photos/viewed'): lambda p: {'json': {'image_ids': [p['member_image_id']]}},
+    ('PATCH', '/library/memories_ranking'): lambda _p: {'json': {'state': 'off'}},
+    ('PATCH', '/library/events/{event_id}'): lambda _p: {
+        'json': {'note': 'sweep note', 'expected_revision': 1}
+    },
+    # the album of a calendar entry (CALENDAR_ALBUM_ROUTES): the second photo is added, then taken out
+    ('POST', '/library/smart_albums/{smart_album_id}/photos'): lambda p: {
+        'json': {'image_ids': [p['member_image_id']]}
+    },
+    ('POST', '/library/smart_albums/{smart_album_id}/photos/remove'): lambda p: {
+        'json': {'image_ids': [p['member_image_id']]}
+    },
+    ('PATCH', '/library/smart_albums/{smart_album_id}/mode'): lambda _p: {
+        'json': {'mode': 'add_only'}
+    },
     # lane L-C4b: a render of the world's memory (the render and its file are the world's own)
     ('POST', '/library/memories/{memory_id}/renders'): lambda _p: {
         'json': {'preset': 'landscape_1080p'}
@@ -596,6 +616,21 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         },
     },
 }
+CALENDAR_ALBUM_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ('GET', '/library/smart_albums/{smart_album_id}/candidates'),
+    ('POST', '/library/smart_albums/{smart_album_id}/photos'),
+    ('POST', '/library/smart_albums/{smart_album_id}/photos/remove'),
+    ('PATCH', '/library/smart_albums/{smart_album_id}/mode'),
+})  # fmt: skip
+"""The routes that act on the album of a calendar entry: they take the world's ``calendar_album_id`` where a
+rule album's route takes ``smart_album_id``, since any other kind of album answers them 409."""
+LIBRARY_QUEUES_FIRST: dict[tuple[str, str], str] = {
+    ('POST', '/library/memories/{memory_id}/refresh'): 'library_memory_refresh',
+}
+"""Mutating library routes that run before the other writes, with the kind of job each queues. The refresh of
+a memory shares its exclusive group with the build, which the sweep also calls, and no worker runs here: the
+refresh goes first and the sweep cancels its queued job (as the cancel of a queued job does) so the build
+queues too."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
@@ -614,6 +649,17 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
         'POST',
         '/library/stacks/{group_id}/keep_top',
     ): 'dry run: the photos it would trash are counted',
+    ('PATCH', '/library/memories_ranking'): (
+        "the world's ranking is off and was never fitted, so switching it off changes nothing; the switches "
+        'that save the document are in tests/library/test_memory_ranking.py'
+    ),
+    (
+        'POST',
+        '/library/memories_ranking/fit',
+    ): 'queues a job (a row of jobs); the job fits the weights',
+    ('POST', '/library/memories/{memory_id}/refresh'): (
+        'queues a job (a row of jobs); the job rebuilds the memory from the photos'
+    ),
     ('POST', '/library/memories/build'): 'queues a job (a row of jobs); the job makes the memories',
     ('POST', '/library/memories/from_prompt'): (
         'queues a job (a row of jobs); the job makes the memory from the words'
