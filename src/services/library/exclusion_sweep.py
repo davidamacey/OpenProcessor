@@ -53,6 +53,7 @@ from src.services.face_identity.grouping import face_vectors, read_decisions, re
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import exclusion_body_link as body_link, exclusions
+from src.services.library.exclusion_identity import identity_note
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
 
@@ -125,7 +126,9 @@ async def create_rule(
     if request.subject_kind != 'person':
         return created
     job = await start_sweep(session, project, created.rule.rule_id)
-    return created.model_copy(update={'sweep_job_id': job.id})
+    async with project_tx(session, project):
+        note = await identity_note(session, project, uuid.UUID(created.rule.rule_id))
+    return created.model_copy(update={'sweep_job_id': job.id, 'identity_note': note})
 
 
 # --- the sweep ------------------------------------------------------------------------------------

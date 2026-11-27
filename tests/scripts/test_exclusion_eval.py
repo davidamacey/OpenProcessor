@@ -138,6 +138,8 @@ def test_the_fit_reproduces_its_numbers_from_fixed_inputs(tmp_path: Path) -> Non
     assert (floor['k'], floor['n']) == (130, 2800)
     recall = result['recall_at_t_exclude']
     assert (recall['k'], recall['n']) == (600, 600)
+    assert result['identity_limit'] == pytest.approx(0.33)
+    assert len(result['identity_centre']) == 64
 
 
 def test_t_exclude_is_the_lowest_cosine_whose_floor_keeps_false_exclusion_in_bar(

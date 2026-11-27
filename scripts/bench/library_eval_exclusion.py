@@ -75,6 +75,7 @@ from scripts.bench._eval_api import (
 )
 from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
+from src.domain.exclusion_person_score import person_centre
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
 
 
@@ -200,6 +201,12 @@ def fit_thresholds(
     if t_strict is None:
         result['verdict'] = 'an unrecognisable junk face scores above every grid cosine'
         return result, EXIT_NO_FIT
+    if not junk.low_det.any():
+        result['verdict'] = 'the junk set holds no low-detection face to centre the warning on'
+        return result, EXIT_NO_FIT
+    centre = person_centre(junk.emb[junk.low_det])
+    result['identity_limit'] = fit.identity_limit(lib, centre)
+    result['identity_centre'] = [round(float(x), 5) for x in centre]
     result.update(
         {
             't_exclude': t_exclude,

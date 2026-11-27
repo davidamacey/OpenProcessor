@@ -4266,6 +4266,7 @@
                 }
               }
             ],
+            "identity_note": null,
             "last_sweep_at": "2026-11-24T08:00:00Z",
             "last_sweep_state": "done",
             "n_candidates": 9,
@@ -4285,6 +4286,18 @@
             },
             "title": "Audit",
             "type": "array"
+          },
+          "identity_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when the rule's person has faces that are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "title": "Identity Note"
           },
           "last_sweep_at": {
             "anyOf": [
@@ -4370,6 +4383,7 @@
           "n_reviewed",
           "n_waiting_faces",
           "waiting_note",
+          "identity_note",
           "last_sweep_at",
           "last_sweep_state",
           "thresholds",
@@ -4383,6 +4397,7 @@
         "description": "``POST {L}/exclusions``: the rule, and the sweep job a person rule starts.",
         "examples": [
           {
+            "identity_note": null,
             "rule": {
               "enabled": true,
               "level": "hide",
@@ -4403,6 +4418,18 @@
           }
         ],
         "properties": {
+          "identity_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when the person's faces are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "title": "Identity Note"
+          },
           "rule": {
             "$ref": "#/components/schemas/ExclusionRule"
           },
@@ -4421,7 +4448,8 @@
         },
         "required": [
           "rule",
-          "sweep_job_id"
+          "sweep_job_id",
+          "identity_note"
         ],
         "title": "ExclusionCreated",
         "type": "object"

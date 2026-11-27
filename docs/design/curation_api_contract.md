@@ -3163,7 +3163,9 @@ Error codes of the exclusion routes (the `ErrorCode` list of `src/schemas/curati
 `ExclusionRule.n_excluded`, `n_waiting`, `ExclusionCoverage.n_excluded`, `n_waiting_faces` and the values of
 `ExclusionPreview.by_surface` and `n_waiting` are `int | null`: each is counted from its rule's own index in a
 2 second budget and is `null` when it ran over. `ExclusionCoverage.waiting_note` is a served sentence (or
-`null`) given for a person rule while `OP_FACES_ENABLED=false`.
+`null`) given for a person rule while `OP_FACES_ENABLED=false`. `ExclusionCoverage.identity_note` and
+`ExclusionCreated.identity_note` are a served sentence (or `null`) given for a person rule whose person's best
+faces sit near the face model's unrecognisable centre (masked or blurred faces: more look-alike photos to review).
 
 What the other surfaces serve under a hide rule: `GET {L}/people/{person_id}` answers 404 for a person a rule
 names and counts its faces in view (the writes of people answer with the page whatever the rules say);

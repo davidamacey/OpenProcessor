@@ -15,6 +15,7 @@ import numpy as np
 
 import scripts.bench.library_eval_people as people
 import scripts.research.face_grouping.heldout as ho
+from src.domain.exclusion_identity import identity_signal
 from src.domain.exclusion_person_score import centre_scores, person_centre
 from src.domain.exclusion_thresholds import SEED_LIMIT
 from src.domain.person_identity import passes_gate
@@ -24,15 +25,26 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+LOW_DET_SCORE = 0.6
+"""A face detected under this score is part of the unrecognisable centre (``exclusion_recall_2026-11-27``,
+section 5, after Chai et al., CVPR 2023)."""
+IDENTITY_QUANTILE = 0.99
+"""The share of clean persons the warning for a low-identity person leaves alone."""
+LIMIT_STEP = 0.01
+
+
 @dataclass(frozen=True)
 class Junk:
     """Detections of a set that holds no one of the fit identities (WIDER Face: crowds, blur, profiles).
 
-    ``photo`` is the image of each face, ``recognisable`` whether it passes the product's quality gate."""
+    ``photo`` is the image of each face, ``recognisable`` whether it passes the product's quality gate,
+    ``low_det`` whether its detection score is under :data:`LOW_DET_SCORE` (the faces whose mean is the
+    unrecognisable centre)."""
 
     emb: np.ndarray
     photo: np.ndarray
     recognisable: np.ndarray
+    low_det: np.ndarray
     n_photos: int
 
 
@@ -44,6 +56,7 @@ class Library:
     person_identity: np.ndarray
     new_emb: np.ndarray
     new_identity: np.ndarray
+    members: list[np.ndarray]
 
 
 def load_junk(path: Path) -> Junk:
@@ -57,7 +70,7 @@ def load_junk(path: Path) -> Junk:
         (box[:, 2] - box[:, 0]) * z['width'][photo], (box[:, 3] - box[:, 1]) * z['height'][photo]
     )
     ok = np.array([passes_gate(float(s), int(p)) for s, p in zip(z['score'], side, strict=True)])
-    return Junk(emb, photo, ok, len(z['files']))
+    return Junk(emb, photo, ok, z['score'] < LOW_DET_SCORE, len(z['files']))
 
 
 def library_of(f: people.Faces, seed: int, auto: float) -> Library | None:
@@ -70,8 +83,9 @@ def library_of(f: people.Faces, seed: int, auto: float) -> Library | None:
     persons = ho.library_persons(f.emb[lib], codes[lib], auto)
     if not persons.members:
         return None
-    centres = np.stack([person_centre(f.emb[lib][m[:SEED_LIMIT]]) for m in persons.members])
-    return Library(centres, persons.identity, f.emb[new], codes[new])
+    faces = [f.emb[lib][m[:SEED_LIMIT]] for m in persons.members]
+    centres = np.stack([person_centre(x) for x in faces])
+    return Library(centres, persons.identity, f.emb[new], codes[new], faces)
 
 
 def expected_false_photos(hits: np.ndarray, persons: int, rules: int) -> float:
@@ -101,3 +115,10 @@ def library_hits(lib: Library, scores: np.ndarray, t: float) -> np.ndarray:
     above (``scores``: new faces by persons)."""
     own = lib.new_identity[:, None] == lib.person_identity[None, :]
     return np.asarray(((scores >= t) & ~own).sum(axis=1))
+
+
+def identity_limit(lib: Library, centre: np.ndarray) -> float:
+    """The warning limit for a low-identity person: the :data:`IDENTITY_QUANTILE` of the persons' median
+    cosine to the unrecognisable ``centre`` (clean persons), rounded up to :data:`LIMIT_STEP`."""
+    signals = [identity_signal(x, centre) for x in lib.members]
+    return float(np.ceil(np.quantile(signals, IDENTITY_QUANTILE) / LIMIT_STEP) * LIMIT_STEP)
