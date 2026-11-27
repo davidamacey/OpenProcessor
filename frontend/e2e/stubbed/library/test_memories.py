@@ -31,7 +31,7 @@ def test_the_suggested_memories_show_title_period_and_served_count(stub, page, a
     expect(cards).to_have_count(len(suggested))
     first = cards.first
     expect(first).to_contain_text('Lisbon, June 2026')
-    expect(first).to_contain_text('6/10/2026 to 6/14/2026, 140 photos')
+    expect(first).to_contain_text(re.compile(r'Jun 10\s+–\s+14, 2026, 140 photos'))
     expect(first.get_by_test_id('memory-link')).to_have_attribute(
         'href', f'{MEMORY_URL}/{suggested[0]["memory_id"]}'
     )

@@ -83,7 +83,4 @@
     <Icon name={icon} size={size === 'sm' ? 14 : 16} />
   {/if}
   {@render children?.()}
-</button>
-{#if explained}
-  <span id={reasonId} class="sr-only">{disabledReason}</span>
-{/if}
+</button>{#if explained}<span id={reasonId} class="sr-only">{disabledReason}</span>{/if}

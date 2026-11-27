@@ -100,6 +100,15 @@ describe('Button', () => {
       expect(onclick).toHaveBeenCalledOnce();
     });
 
+    it('adds no stray space after the button (it would show inside a parent row)', () => {
+      const { host } = mountReason({ disabled: true, disabledReason: 'Why' });
+      expect(host.firstElementChild!.tagName).toBe('BUTTON');
+      expect(host.firstElementChild!.nextSibling).toBe(
+        host.querySelector('span.sr-only'),
+      );
+      expect(mountReason({}).host.textContent).toMatch(/Save$/);
+    });
+
     it('a disabled button without a reason stays natively disabled', () => {
       const { b } = mountReason({ disabled: true });
       expect(b.disabled).toBe(true);
