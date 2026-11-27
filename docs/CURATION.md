@@ -1159,6 +1159,30 @@ A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or
 position is edited later, or an erased photo's event count, is picked up by the next `full` rebuild.
 
+## Notes
+
+A person can write a few lines on an event, a trip or a memory ("Grandma's 80th, the last time we were all
+together"). The note is theirs: a rebuild or a refresh never touches it, the library's undo takes it back and the
+erasure of the collection erases it.
+
+- `PATCH /curation/projects/{project}/library/events/{event_id}` takes `note` (1 to 2,000 characters; `null` or
+  blanks clear it) and `expected_revision` (the `revision` the event answer served; a stale one is `409`). A note
+  over 2,000 characters is `422`. The change is one operation `entity_note`, listed as "Saved a note" or "Cleared a
+  note" and undone with the library's undo. `PATCH .../memories/{memory_id}` takes the same `note` beside the title,
+  subtitle and state, in its `memory_edit` operation.
+- The event and memory answers carry `note`. The event answer also carries `note_suggestion`: the description of
+  the event's accepted calendar entry, only while the library setting `calendar_store_descriptions` is on, the
+  entry is not private and the event has no note yet. It is only offered; nothing is stored until the person saves it.
+- Typing words in the search box finds collections by them: `GET .../library/search` answers `collections` beside the
+  photos, for a typed query of at least 2 characters and on the first page only. A collection is an event, trip,
+  album or memory whose title, album description or note matches the words (the same parser and unaccented, unstemmed
+  text search configuration as the photo words: "sao paulo" finds "São Paulo"). At most ten are named, newest change
+  first, each with the matching line of its note or description (`snippet`; none for a title match). One is served
+  only while it holds a photo the person may see: a dismissed memory, a hidden album and a collection whose photos a
+  rule hides are left out. A note is never copied into the search text of a photo.
+- The note is kept in the record only. An operation row holds the collection's id and whether the note was set or
+  cleared, never the text; the text is in no model request, log line, job row, event payload, sidecar or export.
+
 ## Things in a photo library
 
 A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import project_api_base
 from src.db.repos import (
+    entity_words as words,
     library_memory_reads as eligible_reads,
     library_memory_views as views,
     library_memory_writes as writes,
@@ -155,6 +156,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         )
         covers = await views.eligible_covers(session, project, [row.entity_key], e.where, e.params)
         cover_ids = await photo_reads.pin_image_ids(session, list(covers.values()))
+        note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
     meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
@@ -191,5 +193,6 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'reasons': [i.model_dump() for i in _items(row.reasons)],
             'meanings': [m.model_dump() for m in meanings],
             'revision': row.revision,
+            'note': note,
         }
     )

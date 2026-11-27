@@ -15,7 +15,12 @@ import uuid
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
-from src.db.repos import calendar_matches as match_reads, library_event_reads as reads, photo_reads
+from src.db.repos import (
+    calendar_matches as match_reads,
+    entity_words as words,
+    library_event_reads as reads,
+    photo_reads,
+)
 from src.db.session import project_tx
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_event_titles import event_title
@@ -28,9 +33,10 @@ from src.schemas.curation.library_create import (
     Events,
     EventsQuery,
 )
+from src.schemas.curation.library_today import EventPatch
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, settings, timeline
+from src.services.library import notes, query, settings, timeline
 from src.services.library.meanings import answers as meaning_answers
 from src.services.rejections import rejection
 
@@ -185,12 +191,19 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
             raise _not_found(event_id)
         days = await reads.day_counts(session, row.entity_key, built.where, built.params)
         covers = await photo_reads.pin_image_ids(session, [summary.cover_photo_key])
-        language = (await settings.read_values(session, project)).language
+        values = await settings.read_values(session, project)
         ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
-    card = _card(row, summary, covers, language, ref)
+        state = (await words.notes_of(session, [row.entity_key]))[row.entity_key]
+        suggestion = await _note_suggestion(
+            session, row.entity_key, state.note, values.calendar_store_descriptions
+        )
+    card = _card(row, summary, covers, values.language, ref)
     meanings = await meaning_answers.of_event(session, project, row.entity_key)
     return Event(
         **card.model_dump(),
+        note=state.note,
+        note_suggestion=suggestion,
+        revision=state.revision,
         chapters=[
             EventChapter(
                 start_local=_iso(d.start_local), end_local=_iso(d.end_local), photo_count=d.n
@@ -199,3 +212,34 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         ],
         meanings=meanings,
     )
+
+
+async def _note_suggestion(
+    session: AsyncSession, entity_key: int, note: str | None, stored: bool
+) -> str | None:
+    """The description of the entry of the event's accepted match, offered as the first words of a note:
+    only while the library keeps descriptions, the entry is not private and the event has no note."""
+    if note is not None or not stored:
+        return None
+    found = await words.accepted_description(session, entity_key)
+    if found is None:
+        return None
+    description, visibility = found
+    if visibility in PRIVATE_VISIBILITIES or description is None or not description.strip():
+        return None
+    return description.strip()
+
+
+async def patch_event(
+    session: AsyncSession, project: uuid.UUID, event_id: str, body: EventPatch
+) -> Event:
+    """Set, change or clear the note of an event or trip (one operation ``entity_note`` that undo takes
+    back), then the event as it is now.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for an id that is no event or trip; 422 for a note over
+            the limit.
+        RevisionConflictError: ``expected_revision`` is not the event's (409).
+    """
+    await notes.set_note(project, 'event', event_id, body.note, body.expected_revision)
+    return await get_event(session, project, event_id)
