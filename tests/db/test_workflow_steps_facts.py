@@ -17,7 +17,8 @@ from src.services.curation.workflow_steps import build_steps, gather_facts
 if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+# gather_facts scans the exports folder in the store, named by the bound project's lock_key.
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'export_store')]
 
 
 @pytest.fixture
