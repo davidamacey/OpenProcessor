@@ -37,7 +37,7 @@ describe('IngestStatusTable', () => {
       flushSync();
       expect(target.textContent).toContain('42');
     });
-    expect(target.textContent).toContain('nas');
+    expect(target.textContent).toContain('Nas');
   });
 
   it('shows the served error and never renders 0 on a 503', async () => {
