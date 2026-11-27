@@ -25,7 +25,7 @@ from src.services.library.settings import TITLE_LANGUAGES
 
 
 EN = load_templates('en')
-ALWAYS: dict[str, Any] = {'month': 5, 'year': 2024, 'n': 5, 'days': 9}
+ALWAYS: dict[str, Any] = {'month': 5, 'year': 2024, 'n': 5, 'days': 9, 'words': 'Our hikes'}
 
 # The 17 example rows of the plan: (kind, event kind, variant, facts, the title it fills to).
 EXAMPLES: list[tuple[str, str | None, str, dict[str, Any], str]] = [
@@ -70,7 +70,7 @@ def test_the_example_rows_fill_to_their_examples(
 
 def test_the_month_row_of_a_period_names_the_month() -> None:
     facts = {'month': 6, 'year': 2023}
-    assert fill_title('period', None, 'month', facts, EN, 'en') == 'June 2023 in pictures'
+    assert fill_title('period', None, 'month', facts, EN, 'en') == 'All of June 2023'
 
 
 def test_a_missing_placeholder_falls_to_the_plain_row_never_to_an_empty_title() -> None:
@@ -205,3 +205,8 @@ def test_every_shipped_language_has_a_file_with_the_keys_of_english() -> None:
     for code in TITLE_LANGUAGES:
         assert shape(load_templates(code)) == shape(EN)
         assert load_templates(code)['language'] == code
+
+
+def test_a_prompt_memory_is_titled_with_the_persons_own_words() -> None:
+    facts = {**ALWAYS, 'words': 'Our hikes in autumn'}
+    assert fill_title('prompt', None, PLAIN, facts, EN, 'en') == 'Our hikes in autumn'

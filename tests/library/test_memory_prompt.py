@@ -191,6 +191,7 @@ def test_no_endpoint_means_the_meaning_of_the_words_alone(world: World) -> None:
     assert plan.candidate.kind == 'prompt'
     assert plan.candidate.subject == 'prompt:job-1'
     assert plan.subtitle == 'the beach in summer'
+    assert plan.title == 'The beach in summer'
     assert plan.title_source == 'template'
 
 
@@ -456,3 +457,11 @@ def test_the_route_refuses_while_memories_are_off_and_for_blank_words(
         asyncio.run(fp.start(None, PROJECT, MemoryFromPromptRequest(prompt='   ', length='short')))  # type: ignore[arg-type]
     assert blank.value.status_code == 422
     assert asked == {}
+
+
+def test_a_long_prompt_is_cut_at_a_word_for_the_title() -> None:
+    words = fp.title_words(
+        '  our  hikes in autumn, with the dog and the children, over many years '
+    )
+    assert words == 'Our hikes in autumn, with the dog and the…'
+    assert fp.title_words('beach') == 'Beach'

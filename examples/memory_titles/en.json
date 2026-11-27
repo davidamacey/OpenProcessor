@@ -210,12 +210,12 @@
       }
     },
     "prompt": {
-      "-": {"plain": "Your memory"}
+      "-": {"plain": "{words}"}
     },
     "period": {
       "-": {
         "plain": "{year}, looking back",
-        "month": "{month} {year} in pictures",
+        "month": "All of {month} {year}",
         "year": "{year}, looking back"
       }
     }

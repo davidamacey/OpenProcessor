@@ -77,6 +77,7 @@ MAX_PHOTOS: Final = 200
 MIN_PHOTOS: Final = 6
 """Fewer eligible photos than this are not a memory: the job ends without one and says so."""
 SUBTITLE_CHARS: Final = 200
+TITLE_CHARS: Final = 48
 PAGE: Final = 100
 RULE_FIELDS: Final = ('taken_at', 'year', 'favourite', 'class_name', 'keyword', 'text')
 """The rule fields a model is told about: the ones whose values it can know from the words alone (a date,
@@ -253,6 +254,15 @@ def _total(photos: int, length: str) -> int:
     return min(MAX_PHOTOS, max(3, round(photos * LENGTHS[length])))
 
 
+def title_words(prompt: str) -> str:
+    """The person's own words as a short title: the first words that fit, the first letter upper case."""
+    text = ' '.join(prompt.split())
+    if len(text) > TITLE_CHARS:
+        cut = text[:TITLE_CHARS].rsplit(' ', 1)[0] or text[:TITLE_CHARS]
+        text = cut.rstrip(' ,;:.') + '…'
+    return text[:1].upper() + text[1:]
+
+
 def _subtitle(prompt: str) -> str:
     return prompt if len(prompt) <= SUBTITLE_CHARS else prompt[: SUBTITLE_CHARS - 1] + '…'
 
@@ -317,7 +327,12 @@ async def make_memory(
         first,
         last,
         len(pool.shots),
-        {'month': first.month, 'year': first.year, 'days': (last - first).days + 1},
+        {
+            'month': first.month,
+            'year': first.year,
+            'days': (last - first).days + 1,
+            'words': title_words(prompt),
+        },
     )
     templates = load_templates(values.language)
     title, source = await title_of(
