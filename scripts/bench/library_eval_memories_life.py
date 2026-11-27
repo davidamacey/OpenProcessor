@@ -38,6 +38,7 @@ import dataclasses
 import json
 import shutil
 import sys
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -62,6 +63,7 @@ from scripts.bench._eval_api import (
     write_exif_time,
 )
 from scripts.bench.library_eval_exclusion import require_main_boxes
+from src.domain.memory_scoring import overlap
 
 
 if TYPE_CHECKING:
@@ -644,9 +646,157 @@ def row_late(run: Run) -> list[dict[str, Any]]:
     return rows
 
 
+# ------------------------------------------------------------------ rows named and twins
+
+NAMED_REASON = 'Named in the title'
+TWIN_KINDS = ('calendar', 'birthday', 'holiday', 'trip', 'event')
+
+
+def ensure_late(run: Run) -> None:
+    """Rows after ``late`` read the whole library: bring in the held-back photos and build when they are not in."""
+    pending = [p for p in run.with_group('late') if not p.get('image_id')]
+    if not pending:
+        return
+    failed = ingest(run.api, pending, run.root, lm.SOURCE)
+    run.save()
+    if failed:
+        raise SystemExit(report_ingest_failures(failed, len(pending)))
+    for path, body in (
+        ('/library/events/rebuild', {'scope': 'full'}),
+        ('/library/memories/build', {}),
+    ):
+        wait_job(run.api, run.api.post(path, body)['id'], JOB_TIMEOUT)
+
+
+def series_matches(run: Run) -> list[tuple[int, dict[str, Any]]]:
+    """Every suggested or accepted match of a series' entry, with its series."""
+    out = []
+    for state in ('suggested', 'accepted'):
+        for m in paged(run.api, '/library/calendar/matches', 'matches', state=state):
+            k = data.series_index(date.fromisoformat(m['calendar_event']['start'][:10]))
+            if k in run.windows:
+                out.append((int(k), m))
+    return out
+
+
+def precision(run: Run, matches: list[tuple[int, dict[str, Any]]]) -> tuple[int, int]:
+    """Matches whose event starts the day of the entry's series, and all matches."""
+    day = {k: w[0].date().isoformat() for k, w in run.windows.items()}
+    right = sum(m['library_event']['start_local'][:10] == day[k] for k, m in matches)
+    return right, len(matches)
+
+
+def has_reason(match: dict[str, Any]) -> bool:
+    return any(r['label'] == NAMED_REASON for r in match['reasons'])
+
+
+def name_people(run: Run) -> int:
+    """Name the people of the identities the plan puts in titles; the number of people that exist to name."""
+    api, base, named = run.api, run.with_group('base'), 0
+    for identity, label in sorted(run.plan['labels'].items()):
+        person, _ = lm.main_face_person(api, [p for p in base if p['identity'] == identity])
+        if person is not None:
+            revision = api.get(f'/library/people/{person}')['revision']
+            api.patch(f'/library/people/{person}', {'name': label, 'expected_revision': revision})
+            named += 1
+    return named
+
+
+def reason_rows(run: Run, matches: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The identity named in the title is in the photos for at least 0.95 of the reasons; none on a private entry."""
+    in_photos = {
+        (p['series'], p['identity']) for p in run.photos if p['identity'] and not p['excluded']
+    }
+    reasons = [(k, m) for k, m in matches if has_reason(m)]
+    right = sum((k, run.plan['named'].get(str(k))) in in_photos for k, _ in reasons)
+    private = {k for k in run.plan['private'] if str(k) in run.plan['named']}
+    on_private = [(k, m) for k, m in matches if k in private]
+    return [
+        judge(NAMED_IN_PHOTOS, right, len(reasons), 0),
+        judge(NAMED_PRIVATE, sum(has_reason(m) for _, m in on_private), len(on_private), 0),
+    ]
+
+
+def row_named(run: Run) -> list[dict[str, Any]]:
+    ensure_late(run)
+    api = run.api
+    right_before, n_before = precision(run, series_matches(run))
+    name_people(run)
+    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    after = series_matches(run)
+    right_after, n_after = precision(run, after)
+    without = right_before / n_before if n_before else None
+    with_reason = right_after / n_after if n_after else None
+    enough = min(n_before, n_after) >= NAMED_MIN_MATCHES
+    kept = (
+        enough
+        and with_reason is not None
+        and with_reason >= (without or 0) - NAMED_PRECISION_MARGIN
+    )
+    precision_row = {
+        'bar': 'named_match_precision_not_lower',
+        'verdict': 'too_few' if not enough else ('pass' if kept else 'fail'),
+        'matches_before': n_before,
+        'matches_after': n_after,
+        'precision_without_reason': without,
+        'precision_with_reason': with_reason,
+        'margin': NAMED_PRECISION_MARGIN,
+    }
+    return [precision_row, *reason_rows(run, after)]
+
+
+def twin_memories(memories: list[dict[str, Any]]) -> int:
+    """Memories that share more than ``TWIN_MAX_OVERLAP`` of the smaller one's photos with another."""
+    ids: dict[str, int] = {}
+    sets = [frozenset(ids.setdefault(i, len(ids)) for i in m['photos']) for m in memories]
+    owners: defaultdict[int, list[int]] = defaultdict(list)
+    for n, photos in enumerate(sets):
+        for photo in photos:
+            owners[photo].append(n)
+    pairs = {(a, b) for found in owners.values() for a in found for b in found if a < b}
+    twins = {n for a, b in pairs if overlap(sets[a], sets[b]) > TWIN_MAX_OVERLAP for n in (a, b)}
+    return len(twins)
+
+
+def tradition_row(run: Run) -> dict[str, Any]:
+    """The four repeating series make a tradition memory titled by their entry; the one-day series makes none."""
+    cards = routed(
+        'GET memories?kind=tradition',
+        partial(listing, run.api, '/library/memories', kind='tradition'),
+        (422,),
+    )
+    if any(c['kind'] != 'tradition' for c in cards):
+        refuse(
+            'GET memories?kind=tradition does not filter by kind in this build: this row needs stage 2'
+        )
+    titles = ' | '.join(c['title'].lower() for c in cards)
+    found = sum(
+        t['summary'].lower() in titles for t in run.plan['traditions'] if t['spec'] != 'oneday'
+    )
+    one_day = sum(
+        t['summary'].lower() in titles for t in run.plan['traditions'] if t['spec'] == 'oneday'
+    )
+    ok = found == TRADITIONS_EXPECTED and one_day == TRADITIONS_NONE
+    return {
+        'bar': 'tradition_memories',
+        'verdict': 'pass' if ok else 'fail',
+        'found': found,
+        'expected': TRADITIONS_EXPECTED,
+        'one_day_series_found': one_day,
+    }
+
+
+def row_twins(run: Run) -> list[dict[str, Any]]:
+    ensure_late(run)
+    memories = [m for m in lm.memories_with_photos(run.api) if m['kind'] in TWIN_KINDS]
+    return [judge(TWIN_MEMORIES, twin_memories(memories), len(memories), 0), tradition_row(run)]
+
+
 ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
     'albums': row_albums,
     'late': row_late,
+    'named': row_named,
+    'twins': row_twins,
 }
 
 

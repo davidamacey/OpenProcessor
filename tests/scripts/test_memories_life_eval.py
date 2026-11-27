@@ -414,6 +414,8 @@ class LateStack(Stack):
         self.suggest = True
         self.events_run = False
         self.late_missing_from_album: set[str] = set()
+        self.traditions: list[str] = []
+        self.filters_kind = True
 
     def _album(self, k: int) -> set[str]:
         held = {
@@ -439,7 +441,7 @@ class LateStack(Stack):
         m = self._memory(mid)
         day = self.windows[m['k']][0].date().isoformat()
         return {
-            'memory_id': mid, 'kind': 'event', 'state': m['state'], 'stage': 'ready',
+            'memory_id': mid, 'kind': m.get('kind', 'event'), 'state': m['state'], 'stage': 'ready',
             'period_start': day, 'period_end': day, 'photo_count': len(m['members']),
             'n_new_photos': m['n_new'], 'title': m['title'],
         }  # fmt: skip
@@ -458,11 +460,18 @@ class LateStack(Stack):
             if params.get('stage') == 'draft':
                 return {'memories': [{'memory_id': 'd', 'stage': 'draft'}] if self.draft else []}
             cards = [self._card(mid) for mid in self.memories]
+            if params.get('kind') == 'tradition':
+                shown = [
+                    {'memory_id': f't{i}', 'kind': 'tradition', 'title': t}
+                    for i, t in enumerate(self.traditions)
+                ]
+                return {'memories': shown if self.filters_kind else cards, 'next_cursor': None}
             return {'memories': cards, 'next_cursor': None}
         if path.startswith('/library/memories/'):
             m = self._memory(path.rsplit('/', 1)[1])
             return {
                 **self._card(path.rsplit('/', 1)[1]), 'revision': 1, 'title': m['title'],
+                'title_source': 'template',
                 'chapters': [{'photos': [{'image_id': i} for i in sorted(m['members'])]}],
             }  # fmt: skip
         if path == '/library/calendar/albums':
@@ -577,4 +586,168 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
     with pytest.raises(SystemExit) as exit_info:
         life.row_late(run)
+    assert exit_info.value.code == 8
+
+
+# ------------------------------------------------------------------ rows named and twins
+
+
+class NamedStack(LateStack):
+    """The late stack with matches whose reasons appear once the people are named and the events run again."""
+
+    def __init__(self, work: Path) -> None:
+        super().__init__(work)
+        self.named_done = False
+        self.reason_on_private = False
+        self.reason_for_named_out = False
+        self.wrong_after_naming: set[int] = set()
+
+    def _match(self, k: int) -> dict[str, Any]:
+        day = self.windows[k][0].isoformat()
+        right = not (self.named_done and k in self.wrong_after_naming)
+        event_day = day if right else '2001-01-01T00:00:00'
+        named = self.plan['named'].get(str(k))
+        reason = (
+            self.named_done
+            and self.events_run
+            and named is not None
+            and (
+                (k in self.plan['named_in'] and k not in self.plan['private'])
+                or (k in self.plan['named_out'] and self.reason_for_named_out)
+                or (k in self.plan['private'] and self.reason_on_private)
+            )
+        )
+        return {
+            'calendar_event': {'start': day},
+            'library_event': {'start_local': event_day},
+            'reasons': [{'label': 'Named in the title', 'value': '1'}] if reason else [],
+        }
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/calendar/matches':
+            rows = (
+                [self._match(k) for k in sorted(self.entries)]
+                if params['state'] == 'suggested'
+                else []
+            )
+            return {'matches': rows, 'next_cursor': None}
+        if path.startswith('/library/people/'):
+            return {'revision': 1}
+        return super().get(path, **params)
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        if path.startswith('/library/people/'):
+            self.named_done = True
+            self.events_run = False
+            return {}
+        return super().patch(path, body)
+
+
+@pytest.fixture
+def named_stack(
+    stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
+) -> tuple[NamedStack, Path]:
+    _, work = stack
+    monkeypatch.setattr(
+        mem, 'main_face_person', lambda api, photos: (f'person-{photos[0]["identity"]}', {})
+    )
+    return NamedStack(work), work
+
+
+def _run(fake: Stack, work: Path) -> life.Run:
+    run = life.prepare_run(fake, work, str(work), False)
+    life.row_albums(run)
+    return run
+
+
+def test_a_person_named_in_the_title_is_a_reason_and_costs_no_precision(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    rows = _by_bar(life.row_named(_run(fake, work)))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert rows['named_match_precision_not_lower']['precision_with_reason'] == 1.0
+    assert rows[life.NAMED_IN_PHOTOS.name]['n'] == data.NAMED_IN - data.PRIVATE_NAMED
+    assert rows[life.NAMED_PRIVATE.name]['n'] == data.PRIVATE_NAMED
+
+
+def test_a_reason_on_a_private_entry_fails_the_private_row(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    fake.reason_on_private = True
+    assert _by_bar(life.row_named(_run(fake, work)))[life.NAMED_PRIVATE.name]['verdict'] == 'fail'
+
+
+def test_a_reason_for_a_person_who_is_not_in_the_photos_fails_the_identity_row(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    fake.reason_for_named_out = True
+    rows = _by_bar(life.row_named(_run(fake, work)))
+    assert rows[life.NAMED_IN_PHOTOS.name]['verdict'] == 'fail'
+
+
+def test_matches_that_get_worse_after_naming_fail_the_precision_row(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    fake.wrong_after_naming = set(range(10))
+    rows = _by_bar(life.row_named(_run(fake, work)))
+    assert rows['named_match_precision_not_lower']['verdict'] == 'fail'
+
+
+def test_too_few_matches_for_the_precision_row_is_exit_3(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    fake.entries = {k: f'entry{k}' for k in range(10)}
+    rows = life.row_named(_run(fake, work))
+    assert rows[0]['verdict'] == 'too_few'
+    assert life.exit_code(rows) == 3
+
+
+def _traditions(fake: NamedStack, count: int = 4) -> None:
+    fake.traditions = [t['summary'] for t in fake.plan['traditions']][:count]
+
+
+def test_clean_memories_have_no_twins_and_four_traditions(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    _traditions(fake)
+    rows = _by_bar(life.row_twins(_run(fake, work)))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert rows[life.TWIN_MEMORIES.name]['n'] >= life.TWIN_MEMORIES.min_photos
+
+
+def test_two_memories_that_share_over_half_their_photos_fail_the_twin_row(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    _traditions(fake)
+    run = _run(fake, work)
+    fake._memory('m0')
+    first = fake.memories['m0']
+    fake.memories['twin'] = {**first, 'kind': 'calendar', 'members': set(first['members'])}
+    assert _by_bar(life.row_twins(run))[life.TWIN_MEMORIES.name]['k'] == 2
+
+
+def test_a_one_day_yearly_series_that_makes_a_tradition_fails_the_tradition_row(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    _traditions(fake, count=5)
+    assert _by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
+    _traditions(fake, count=3)
+    assert _by_bar(life.row_twins(_run(fake, work)))['tradition_memories']['verdict'] == 'fail'
+
+
+def test_a_build_that_ignores_the_kind_filter_is_exit_8(
+    named_stack: tuple[NamedStack, Path],
+) -> None:
+    fake, work = named_stack
+    fake.filters_kind = False
+    with pytest.raises(SystemExit) as exit_info:
+        life.row_twins(_run(fake, work))
     assert exit_info.value.code == 8
