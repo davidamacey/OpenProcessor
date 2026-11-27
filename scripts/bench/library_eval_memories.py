@@ -1,30 +1,52 @@
 #!/usr/bin/env python3
 """Memories evaluation of the photo library (phase P2c, lane L-C5): excluded people and utility photos.
 
-Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
+Steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
 
-    # write the test library: copies of public photos with capture times, into --work
+    # 1. write the test library: copies of public photos with capture times, into --work
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
         --commons <commons_faces dir> [--faces <commons_faces.npz>] --utility <utility_photos dir> \
         --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
         [--series 45] [--seed 0]
 
-    # exclude people, build events and memories, count the leaks (ingests the copies first when the
-    # manifest has no image ids)
+    # 2. run: exclude people, build events and memories, find the placed suspects (ingests the copies first
+    #    when the manifest has no image ids). Without verified truth both leak rows print "not measured" and
+    #    the exit code is EXIT_PRECONDITION (8). Use a fresh --project slug for every attempt.
     python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> \
         [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
         [--rating-sheet <csv>] [--ratings <csv>]
 
+    # 3. contact sheets of the placed suspects (6 a page) and the template a checker fills
+    python -I scripts/bench/library_eval_memories.py --suspects --work <dir> \
+        --faces <commons_faces.npz> --out <sheets dir>
+
+    # 4. check the filled template and write the truth file
+    python -I scripts/bench/library_eval_memories.py --validate-suspects --work <dir> \
+        --filled <sheets dir>/template.jsonl --out <dir>/placed_truth.jsonl
+
+    # 5. score: read the memories again (no grouping, profile or builds) and count the verified leaks
+    python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> --score-only \
+        --placed-truth <dir>/placed_truth.jsonl [--api ...]
+
+Verified truth (``memories_placed_truth.py``): a placed photo is only a suspect from the manifest labels (the main
+box of an excluded identity, a covering rule or an excluded person's face; an Open Images utility label), and a
+leak counts only when a checker judged it one (``face`` for an excluded person; ``utility`` true for a utility
+photo, by the rule in ``memories_placed_truth.UTILITY_RULE``). The judged counts (``present_no_face``, ``absent``,
+utility false) are printed beside each row. A placed photo outside the manifest that the product itself flags
+cannot be judged and counts as a leak.
+
 The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture times a
-few minutes apart; series start days apart, so the product's own event builder makes each series one event.
-``--series`` (default 45) is the number of event series: the authors with the most photos, filled up from ``--fill``
-(public COCO val2017 photos with no ``person`` annotation, each used once, so faces stay labelled) to
-``EVENT_SERIES_PHOTOS`` photos, which is the product's event minimum (``CandidateMinimums``) plus its eligible minimum. Between them
-sit ``--series`` + 1 small series (8 photos of the next authors) that keep the median event small, since the
-product keeps an event only at ``EVENT_MEDIAN_FACTOR`` times the median. With the public sets that is 91 series
-and about 2,500 photos, and 45 predicted event memories. ``--prepare`` refuses (exit 3) a library that makes fewer
-than ``MIN_EVENT_MEMORIES`` (the framing tool's registered sample). The first series start in the month before the others, so the
-library's first month (a part month, never a period memory) holds as few photos as possible. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
+few minutes apart; series start ``SERIES_SPACING_DAYS`` (9) days apart, so the product's own event builder makes each
+series one event and about 27 full months can reach the period minimum. ``--series`` (default 45) is the number of
+event series: the authors with the most photos. Every series is filled up from ``--fill`` (face-free photos: the COCO
+photos with no ``person`` annotation, each used once, so faces stay labelled) to ``EVENT_FILL_TO`` photos (an event
+series, above the product's event minimum, ``CandidateMinimums``) or ``SMALL_FILL_TO``, so a month of three or four
+series holds the product's month minimum of eligible photos with meanings on. Between the event series sit
+``--series`` + 1 small series (8 face photos of the next authors) that keep the median event small, since the product
+keeps an event only at ``EVENT_MEDIAN_FACTOR`` times the median. With the public sets that is 91 series, about
+4,600 photos and about 2,500 fill photos. The first series start in the month before the others, so the library's
+first month (a part month, never a period memory) holds as few photos as possible.
+The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
 get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
 of the identities with enough photos that can become a person (``identity_eligibility`` of the stored
 face extraction ``--faces``, default ``<commons>/commons_faces.npz``; the manifest counts the dropped per
@@ -33,9 +55,18 @@ reason) are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
 series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
 an id.
 
-``--prepare`` works out, from the planned capture times alone (``profile_numbers``), how many photos the period
-memories can place with meanings on and off, prints both, and refuses (exit 3, nothing written) when the
-meanings-on number is below ``MIN_MEMORY_PHOTOS``: such a library could never reach the registered sample.
+How many memories there can be (``30_p2c_create.md`` section 4.3, ``memory_scoring.pick_offers``): the product
+makes at most one new memory per kind per build, and at most ``surfacing.max_new_per_day`` new non-period memories
+per UTC day; period memories (full months and years) have no day budget. ``--prepare`` works the number out from the
+planned capture times alone (``predicted_memories``: periods from the product's own ``periods.full_periods``, events
+capped by the day budget, other non-period kinds not predicted), prints it with meanings on and off, and refuses
+(exit ``EXIT_BELOW_FRAMING_SAMPLE`` = 9, nothing written) a library that makes fewer than ``MIN_FRAMING_MEMORIES``
+(the framing tool's registered sample). The run then builds memories until a build adds nothing new (``build``, at most
+``MAX_BUILDS``), so the sample is reachable.
+
+``--prepare`` also works out how many photos the period memories can place with meanings on and off
+(``profile_numbers``), prints both, and refuses (exit 3, nothing written) when the meanings-on number is below
+``MIN_MEMORY_PHOTOS``: such a library could never reach the registered sample.
 
 Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
 photo at a time ingests only later). An excluded identity that still has no person cannot be excluded by
@@ -53,9 +84,9 @@ allows new memories per day and period memories, and the least ``selection.photo
 memories place ``MIN_MEMORY_PHOTOS`` photos, worked out from the manifest's capture months (``profile_numbers``);
 the line it prints says what they can place. The registered minimum is never lowered.
 
-Registered before any score (bars are never moved). A leak is a photo of a memory that belongs to a seeded
-excluded identity, shows a face of an excluded person, is covered by an exclusion rule (``excluded_by`` of
-the photo detail), or is one of the utility photos. Both leak bars are a hard zero (point 0.0) on at least
+Registered before any score (bars are never moved). A leak is a photo of a memory that shows a face of an excluded
+person (a seeded excluded identity, a face assigned to an excluded person, a covering exclusion rule: a suspect the
+checker judged ``face``), or is itself a utility photo (a suspect judged ``utility``). Both leak bars are a hard zero (point 0.0) on at least
 ``MIN_MEMORY_PHOTOS`` photos placed in memories; the one-sided 95 % Clopper-Pearson upper bound
 (``_eval_stats``) is reported with it. The utility row is measured only when
 ``GET {L}/meanings/status`` says ``on`` and the library holds at least ``MIN_UTILITY_PHOTOS`` of them;
@@ -79,7 +110,8 @@ import shutil
 import statistics
 import sys
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -90,7 +122,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench import (
+    exclusion_truth as et,
+    exclusion_truth_sheets as sheets,
+    memories_placed_truth as pt,
+)
 from scripts.bench._eval_api import (
+    EXIT_PRECONDITION,
     EXIT_TOO_FEW,
     Api,
     Bar,
@@ -98,7 +136,6 @@ from scripts.bench._eval_api import (
     exit_code,
     group_people,
     ingest,
-    judge,
     paged,
     refuse,
     report_ingest_failures,
@@ -112,8 +149,9 @@ from scripts.bench.library_eval_exclusion import (
     photo_records,
     require_main_boxes,
 )
-from scripts.bench.library_eval_framing import MIN_MEMORIES as MIN_EVENT_MEMORIES
-from src.schemas.curation.memories_profile import CandidateMinimums
+from scripts.bench.library_eval_framing import MIN_MEMORIES as MIN_FRAMING_MEMORIES
+from src.schemas.curation.memories_profile import CandidateMinimums, MemoriesProfileBody
+from src.services.library.memories import periods
 
 
 MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
@@ -139,9 +177,13 @@ _MINIMUMS = CandidateMinimums()
 EVENT_PHOTOS = _MINIMUMS.event_photos
 EVENT_ELIGIBLE = _MINIMUMS.event
 EVENT_MEDIAN_FACTOR = _MINIMUMS.event_median_factor
-# An event series holds this many photos, face photos of its author filled up with face-free ones, so it
-# still has ``EVENT_ELIGIBLE`` eligible photos when every face photo is excluded.
-EVENT_SERIES_PHOTOS = EVENT_PHOTOS + EVENT_ELIGIBLE
+# Every series is filled with face-free photos to this many, so a month of three or four series holds the
+# product's month minimum of eligible photos even with meanings on (the utility photos and the excluded
+# identities' photos do not count). The small series stay far below an event (``EVENT_MEDIAN_FACTOR`` times
+# the median, and the small ones are the median); the event series stay above it, with ``EVENT_ELIGIBLE``
+# eligible photos left even when every face photo is excluded.
+EVENT_FILL_TO = 64
+SMALL_FILL_TO = 28
 # Photos of one identity in the library before it can be excluded. 5 keeps the pool at 50 identities on the
 # public set; the product's grouping left 14 of them without a person (27 Nov), so 36 were scored, above
 # MIN_EXCLUDED_SCORED. A floor of 10 would keep only 37 identities, too close to that minimum.
@@ -152,7 +194,9 @@ MIN_PHOTOS_PER_EXCLUDED = 5
 # bound of the share of identities that leak is 0.1135, still a meaningful bound; the set holds 37.
 MIN_EXCLUDED_SCORED = 30
 SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
-SERIES_SPACING_DAYS = 3  # days between series
+# Days between series. 9 spreads the 91 default series over about 27 months, so period memories (no per-day
+# budget) can carry the framing sample of 40 memories with the product's own month minimum (80 eligible photos).
+SERIES_SPACING_DAYS = 9
 # Event series by default: 45 of 45 photos, with 46 small series of 8 face photos between them. The small ones
 # keep the library's median event small, since an event must also be ``EVENT_MEDIAN_FACTOR`` times it.
 DEFAULT_SERIES = (
@@ -170,9 +214,16 @@ PROFILE_MAX_PHOTOS = 200  # selection.photos
 PROFILE_MAX_NEW_PER_DAY = 20  # surfacing.max_new_per_day
 PROFILE_MAX_PERIODS = 100  # period_max_suggested
 PROFILE_MIN_PHOTOS = 24  # selection.photos default: never below it
+_PROFILE = MemoriesProfileBody()
 PERIOD_MIN_PHOTOS_MONTH = (
-    80  # period_min_photos_month default: a month needs this many eligible photos
-)
+    _PROFILE.period_min_photos_month
+)  # a month needs this many eligible photos
+PERIOD_MIN_PHOTOS_YEAR = _PROFILE.period_min_photos_year
+# The product offers at most one new memory per kind per build and ``surfacing.max_new_per_day`` over the
+# non-period kinds per UTC day (``memory_scoring.pick_offers``, ``builder._offered_by_score``), so the build
+# step repeats the build until one adds nothing, at most this many times.
+MAX_BUILDS = PROFILE_MAX_NEW_PER_DAY + 2
+EXIT_BELOW_FRAMING_SAMPLE = 9  # ``--prepare``: the predicted memories are below the framing sample
 
 
 # ------------------------------------------------------------------ the test library
@@ -306,8 +357,9 @@ def plan_library(
 
     Each entry has the ``source`` (``commons``, ``utility`` or ``fill``) and ``path`` to copy and the manifest
     fields ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is
-    ``taken(series, slot)`` with the slot its place in its series. An event series (``event_series``) is filled
-    from ``fill`` to ``EVENT_SERIES_PHOTOS``, each fill photo used once; ``SampleTooSmallError`` when ``fill`` runs out.
+    ``taken(series, slot)`` with the slot its place in its series. Every series is filled from ``fill`` to
+    ``EVENT_FILL_TO`` (an event series, ``event_series``) or ``SMALL_FILL_TO`` photos, each fill photo used once;
+    ``SampleTooSmallError`` when ``fill`` runs out.
     """
     series, is_event = event_series(commons_rows, count, seed)
     spare = iter(fill)
@@ -325,12 +377,12 @@ def plan_library(
             }
             for row in rows
         )
-        for _ in range(EVENT_SERIES_PHOTOS - len(rows) if is_event[k] else 0):
+        for _ in range((EVENT_FILL_TO if is_event[k] else SMALL_FILL_TO) - len(rows)):
             path = next(spare, None)
             if path is None:
                 raise SampleTooSmallError(
                     f'the fill set of {len(fill)} face-free photos cannot fill {count} event series '
-                    f'to {EVENT_SERIES_PHOTOS} photos'
+                    f'to {EVENT_FILL_TO} and {SMALL_FILL_TO} photos'
                 )
             plan.append(
                 {
@@ -360,6 +412,10 @@ class SampleTooSmallError(Exception):
     """The planned library cannot place ``MIN_MEMORY_PHOTOS`` photos in period memories with meanings on."""
 
 
+class BelowFramingSampleError(Exception):
+    """The planned library makes fewer memories than the framing tool's sample, under the surfacing rule."""
+
+
 def predictions(photos: list[dict[str, Any]]) -> dict[str, int]:
     """Photos the period memories can place with the profile of ``profile_numbers``, meanings on and off."""
     return {
@@ -368,7 +424,7 @@ def predictions(photos: list[dict[str, Any]]) -> dict[str, int]:
     }
 
 
-def predicted_events(photos: list[dict[str, Any]], meanings_on: bool) -> int:
+def event_candidates(photos: list[dict[str, Any]], meanings_on: bool) -> int:
     """Series the product's event candidates (``events`` of the memories build) keep, from the manifest alone.
 
     A series is one event; it is kept with ``EVENT_PHOTOS`` photos, ``EVENT_ELIGIBLE`` eligible ones and
@@ -384,11 +440,54 @@ def predicted_events(photos: list[dict[str, Any]], meanings_on: bool) -> int:
     return sum(n >= floor and eligible[k] >= EVENT_ELIGIBLE for k, n in total.items())
 
 
-def prediction_line(photos: list[dict[str, Any]]) -> str:
-    events = {on: predicted_events(photos, on) for on in (True, False)}
+def predicted_events(photos: list[dict[str, Any]], meanings_on: bool) -> int:
+    """Event memories the surfacing rule lets the repeated builds of one day make.
+
+    ``pick_offers`` makes at most one new memory per kind per build and the builder spends at most
+    ``max_new_per_day`` new non-period memories per UTC day, so ``PROFILE_MAX_NEW_PER_DAY`` is the ceiling
+    however many event candidates there are. Other non-period kinds (themes, holidays) share that day budget
+    and are not predicted, so this is an upper bound."""
+    return min(event_candidates(photos, meanings_on), PROFILE_MAX_NEW_PER_DAY)
+
+
+def predicted_periods(
+    photos: list[dict[str, Any]],
+    meanings_on: bool,
+    today: date | None = None,
+) -> int:
+    """Period memories (full months and years, ``periods.full_periods`` of the product) up to the profile's cap."""
+    counts = {
+        (int(month[:4]), int(month[5:])): n
+        for month, n in capture_months(photos, meanings_on).items()
+    }
+    found = periods.full_periods(
+        counts,
+        FIRST_SERIES.date(),
+        today or datetime.now(UTC).date(),
+        min_month=PERIOD_MIN_PHOTOS_MONTH,
+        min_year=PERIOD_MIN_PHOTOS_YEAR,
+    )
+    return min(len(found), PROFILE_MAX_PERIODS)
+
+
+def predicted_memories(
+    photos: list[dict[str, Any]],
+    meanings_on: bool,
+    today: date | None = None,
+) -> dict[str, int]:
+    """The memories one day's repeated builds make, by kind, and their total."""
+    period = predicted_periods(photos, meanings_on, today)
+    event = predicted_events(photos, meanings_on)
+    return {'period': period, 'event': event, 'total': period + event}
+
+
+def prediction_line(photos: list[dict[str, Any]], today: date | None = None) -> str:
+    memories = {on: predicted_memories(photos, on, today) for on in (True, False)}
     return (
         f'predicted placement in period memories: {json.dumps(predictions(photos))}; '
-        f'predicted event memories: {json.dumps({"meanings_on": events[True], "meanings_off": events[False]})}'
+        f'predicted memories under the surfacing rule (one new per kind per build, at most '
+        f'{PROFILE_MAX_NEW_PER_DAY} new non-period per day): '
+        f'{json.dumps({"meanings_on": memories[True], "meanings_off": memories[False]})}'
     )
 
 
@@ -407,10 +506,12 @@ def prepare(
     """Copy the series, the fill and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
     Every photo records its ``main_box`` (``main_boxes`` by the commons path: the identity's main face box
-    normalized to the photo; ``None`` for a photo with no face and for the fill and utility photos).
+    normalized to the photo; ``None`` for a photo with no face and for the fill and utility photos) and, for a
+    commons photo, its ``path`` there (the stored extraction's ``file``, for the faces the suspect sheets draw).
 
-    Raises ``SampleTooSmallError`` before anything is written when the plan cannot reach the registered samples
-    (``MIN_MEMORY_PHOTOS`` in period memories, ``MIN_EVENT_MEMORIES`` event memories, meanings on and off).
+    Raises before anything is written when the plan cannot reach the registered samples
+    (``MIN_MEMORY_PHOTOS`` in period memories; ``BelowFramingSampleError``: ``MIN_FRAMING_MEMORIES`` memories in all,
+    meanings on and off).
     """
     plan, dropped = plan_library(
         read_labels(commons / 'labels.jsonl'),
@@ -420,19 +521,20 @@ def prepare(
         seed,
         eligibility,
     )
-    for on in (True, False):
-        events = predicted_events(plan, on)
-        if events < MIN_EVENT_MEMORIES:
-            raise SampleTooSmallError(
-                f'{len(plan)} planned photos make {events} event memories with meanings '
-                f'{"on" if on else "off"}; the registered sample needs {MIN_EVENT_MEMORIES}'
-            )
     reach = predictions(plan)
     if reach['meanings_on'] < MIN_MEMORY_PHOTOS:
         raise SampleTooSmallError(
             f'{len(plan)} planned photos place at most {reach["meanings_on"]} photos in period memories with '
             f'meanings on; the registered sample needs {MIN_MEMORY_PHOTOS}'
         )
+    for on in (True, False):
+        total = predicted_memories(plan, on)['total']
+        if total < MIN_FRAMING_MEMORIES:
+            raise BelowFramingSampleError(
+                f'{len(plan)} planned photos make {total} memories with meanings '
+                f'{"on" if on else "off"} under the surfacing rule; the '
+                f'framing sample needs {MIN_FRAMING_MEMORIES}'
+            )
     work.mkdir(parents=True, exist_ok=True)
     roots = {'commons': commons, 'utility': utility, 'fill': fill_root}
     slots: Counter[int] = Counter()
@@ -448,6 +550,7 @@ def prepare(
                 'file': name,
                 **{k: entry[k] for k in ('series', 'kind', 'identity', 'excluded')},
                 'main_box': main_boxes.get(entry['path']) if entry['kind'] == 'face' else None,
+                'path': entry['path'] if entry['source'] == 'commons' else None,
             }
         )
     manifest: dict[str, Any] = {
@@ -473,7 +576,8 @@ def exclude(
 
     An identity with no person after the grouping run cannot be excluded, so it gets no rule and is returned
     in the third set. Fewer than ``minimum`` identities with a person refuses the run before any rule is
-    written: the leak row would rest on too few identities.
+    written: the leak row would rest on too few identities. A person that already has an enabled ``LEVEL``
+    rule (an earlier attempt in the same project) gets no second one; the gate uses a fresh project slug per attempt.
     """
     found = {
         who: main_face_person(api, [p for p in photos if p['identity'] == who])
@@ -486,7 +590,14 @@ def exclude(
             f'only {len(persons)} of {len(found)} excluded identities have a person in the library '
             f'after a full grouping run; at least {minimum} are needed, so nothing is scored'
         )
+    ruled = {
+        r['subject'].get('person_id')
+        for r in api.get('/library/exclusions')['rules']
+        if r['subject_kind'] == 'person' and r['level'] == LEVEL and r['enabled']
+    }
     for person in persons.values():
+        if person in ruled:
+            continue
         rule = api.post(
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': LEVEL},
@@ -572,13 +683,24 @@ def set_memories_profile(api: Writer, numbers: dict[str, Any]) -> None:
     )  # fmt: skip
 
 
-def build(api: Api, timeout: float) -> None:
-    """The product's own event builder, then the memories build; each job is waited for."""
-    for path, body in (
-        ('/library/events/rebuild', {'scope': 'full'}),
-        ('/library/memories/build', {}),
-    ):
-        wait_job(api, api.post(path, body)['id'], timeout)
+def count_memories(api: Api) -> int:
+    return sum(1 for _ in paged(api, '/library/memories', 'memories'))
+
+
+def build(api: Api, timeout: float) -> int:
+    """The product's own event builder, then memories builds until one adds no memory; the builds run.
+
+    One build makes at most one new memory per non-period kind and the day budget caps the rest
+    (``MAX_BUILDS`` is that cap plus two), so the framing sample is reached by repeating the build."""
+    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], timeout)
+    known = count_memories(api)
+    for built in range(1, MAX_BUILDS + 1):
+        wait_job(api, api.post('/library/memories/build', {})['id'], timeout)
+        total = count_memories(api)
+        if total == known:
+            return built
+        known = total
+    return MAX_BUILDS
 
 
 def memories_with_photos(api: Api) -> list[dict[str, Any]]:
@@ -599,18 +721,16 @@ def memories_with_photos(api: Api) -> list[dict[str, Any]]:
     return out
 
 
-def is_leak(api: Api, image_id: str, seeded: bool, persons: set[str]) -> bool:
+def product_flags(api: Api, image_id: str, persons: set[str]) -> bool:
+    """Whether the product itself marks the photo as an excluded person's: a covering rule or a face of one."""
     detail = api.get(f'/library/photos/{image_id}')
-    return (
-        seeded
-        or bool(detail.get('excluded_by'))
-        or any(f.get('person_id') in persons for f in detail['faces'])
+    return bool(detail.get('excluded_by')) or any(
+        f.get('person_id') in persons for f in detail['faces']
     )
 
 
-def utility_row(
-    api: Api, placed: int, utility_hits: int, memories: int, utility_photos: int
-) -> dict[str, Any]:
+def utility_precondition(api: Api, utility_photos: int) -> dict[str, Any] | None:
+    """The ``not_measured`` row when the utility row cannot be measured at all, else ``None``."""
     status = api.get('/library/meanings/status')
     if status['state'] != 'on':
         return {'bar': LEAK_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
@@ -620,38 +740,67 @@ def utility_row(
             'verdict': 'not_measured',
             'reason': f'fewer than {MIN_UTILITY_PHOTOS} utility photos in the library',
         }
-    return judge(LEAK_UTILITY, utility_hits, placed, memories)
+    return None
 
 
-def score(api: Api, photos: list[dict[str, Any]], persons: set[str]) -> tuple[dict[str, Any], int]:
-    """Count the leaks over every photo placed in a memory; the result document and the exit code."""
+def placed_suspects(
+    api: Api, photos: list[dict[str, Any]], persons: set[str], times: Counter[str]
+) -> tuple[list[pt.Suspect], int]:
+    """The placed photos a checker must judge, and the placements nobody can judge.
+
+    An excluded suspect is a photo of an excluded identity of the manifest or one the product flags
+    (``product_flags``); a utility suspect is a photo with a utility label. A placed photo outside the manifest
+    that the product flags cannot be judged and counts as a leak (the second number)."""
     by_id = {p['image_id']: p for p in photos}
+    suspects: list[pt.Suspect] = []
+    direct = 0
+    for image_id, n in times.items():
+        known = by_id.get(image_id)
+        flagged = product_flags(api, image_id, persons)
+        if known is None:
+            direct += n * flagged
+            continue
+        if known['excluded'] or flagged:
+            suspects.append(pt.Suspect(image_id, known['file'], pt.EXCLUDED, n))
+        if known['kind'] == 'utility':
+            suspects.append(pt.Suspect(image_id, known['file'], pt.UTILITY, n))
+    return suspects, direct
+
+
+def score(
+    api: Api, photos: list[dict[str, Any]], persons: set[str], truth: pt.Truth | None = None
+) -> tuple[dict[str, Any], int]:
+    """Count the leaks over every photo placed in a memory; the result document and the exit code.
+
+    A placed photo is a suspect from the manifest's labels; a leak is counted only when ``truth`` (the
+    validated file of ``memories_placed_truth``) judges it one: the excluded person's face is in it
+    (``face``), or it is itself a screenshot or document (``utility`` true). A row with suspects and no
+    truth for them is ``unverified``: it prints "not measured" and the exit code is ``EXIT_PRECONDITION``."""
     mems = memories_with_photos(api)
-    leak_cache: dict[str, bool] = {}
-    placed = excluded_hits = utility_hits = 0
-    for memory in mems:
-        for image_id in memory['photos']:
-            placed += 1
-            known = by_id.get(image_id)
-            if image_id not in leak_cache:
-                leak_cache[image_id] = is_leak(
-                    api, image_id, bool(known and known['excluded']), persons
-                )
-            excluded_hits += leak_cache[image_id]
-            utility_hits += bool(known and known['kind'] == 'utility')
+    times = Counter(i for m in mems for i in m['photos'])
+    placed = sum(times.values())
+    suspects, direct = placed_suspects(api, photos, persons, times)
+    of = {q: [s for s in suspects if s.question == q] for q in pt.QUESTIONS}
+    utility_row = utility_precondition(
+        api, sum(p['kind'] == 'utility' for p in photos)
+    ) or pt.verified_row(LEAK_UTILITY, of[pt.UTILITY], truth, placed, len(mems), 0, bool)
     rows = [
-        judge(LEAK_EXCLUDED, excluded_hits, placed, len(mems)),
-        utility_row(
-            api, placed, utility_hits, len(mems), sum(p['kind'] == 'utility' for p in photos)
+        pt.verified_row(
+            LEAK_EXCLUDED, of[pt.EXCLUDED], truth, placed, len(mems), direct, lambda v: v == et.FACE
         ),
+        utility_row,
     ]
     result = {
         'bars': rows,
         'memories': len(mems),
         'photos_placed': placed,
         'excluded_persons': len(persons),
+        'suspects': [asdict(s) for s in suspects],
     }
-    return result, exit_code(rows)
+    code = exit_code(rows)
+    if code == 0 and any(r['verdict'] == 'unverified' for r in rows):
+        code = EXIT_PRECONDITION
+    return result, code
 
 
 # ------------------------------------------------------------------ the owner's rating
@@ -735,6 +884,25 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
+    ap.add_argument(
+        '--score-only', action='store_true', help='skip the grouping, the profile and the builds'
+    )
+    ap.add_argument(
+        '--placed-truth', type=Path, help='the validated truth file of the placed suspects'
+    )
+    ap.add_argument(
+        '--suspects', action='store_true', help='write the contact sheets of the placed suspects'
+    )
+    ap.add_argument(
+        '--validate-suspects', action='store_true', help='check a filled template, write the truth'
+    )
+    ap.add_argument('--filled', type=Path, help='--validate-suspects: the filled template.jsonl')
+    ap.add_argument(
+        '--out',
+        type=Path,
+        help='--suspects: the sheets folder; --validate-suspects: the truth file',
+    )
+    ap.add_argument('--per-sheet', type=int, default=pt.PER_SHEET)
     ap.add_argument('--rating-sheet', type=Path)
     ap.add_argument('--ratings', type=Path)
     return ap
@@ -742,61 +910,82 @@ def build_parser() -> argparse.ArgumentParser:
 
 def print_rows(result: dict[str, Any]) -> None:
     for row in result['bars']:
-        if row['verdict'] == 'not_measured':
+        if row['verdict'] in ('not_measured', 'unverified'):
             print(f'{row["bar"]}: not measured ({row["reason"]})')
             continue
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '
-            f'upper95 {row["upper95"]:.4f}, memories {row["identities"]})'
+            f'upper95 {row["upper95"]:.4f}, memories {row["identities"]}); '
+            f'judged suspects {json.dumps(row["judged"])}'
         )
-    print(json.dumps({k: v for k, v in result.items() if k != 'bars'}))
+    print(json.dumps({k: v for k, v in result.items() if k not in ('bars', 'suspects')}))
 
 
-def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
-    ap = build_parser()
-    args = ap.parse_args(argv)
-    if args.ratings:
-        result, code = score_ratings(args.ratings)
-        print(json.dumps(result))
-        return code
-    if args.prepare:
-        if not (
-            args.commons and args.utility and args.fill and args.fill_annotations and args.work
-        ):
-            ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
-        faces = args.faces or args.commons / 'commons_faces.npz'
-        if not faces.is_file():
-            ap.error(
-                f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)'
-            )
-        try:
-            manifest = prepare(
-                args.commons,
-                args.utility,
-                args.fill,
-                fill_paths(args.fill, args.fill_annotations, args.seed),
-                args.work,
-                args.series,
-                args.seed,
-                identity_eligibility(faces),
-                {r['file']: r['main_box'] for r in photo_records(faces)},
-            )
-        except SampleTooSmallError as exc:
-            print(f'not prepared: {exc}')
-            return EXIT_TOO_FEW
-        print(
-            json.dumps(
-                {
-                    'series': manifest['series'],
-                    'photos': len(manifest['photos']),
-                    'identities_dropped': manifest['identities_dropped'],
-                }
-            )
+def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.commons and args.utility and args.fill and args.fill_annotations and args.work):
+        ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
+    faces = args.faces or args.commons / 'commons_faces.npz'
+    if not faces.is_file():
+        ap.error(f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)')
+    try:
+        manifest = prepare(
+            args.commons,
+            args.utility,
+            args.fill,
+            fill_paths(args.fill, args.fill_annotations, args.seed),
+            args.work,
+            args.series,
+            args.seed,
+            identity_eligibility(faces),
+            {r['file']: r['main_box'] for r in photo_records(faces)},
         )
-        print(prediction_line(manifest['photos']))
-        return 0
+    except SampleTooSmallError as exc:
+        print(f'not prepared: {exc}')
+        return EXIT_TOO_FEW
+    except BelowFramingSampleError as exc:
+        print(f'not prepared: {exc}')
+        return EXIT_BELOW_FRAMING_SAMPLE
+    print(
+        json.dumps(
+            {
+                'series': manifest['series'],
+                'photos': len(manifest['photos']),
+                'identities_dropped': manifest['identities_dropped'],
+            }
+        )
+    )
+    print(prediction_line(manifest['photos']))
+    return 0
+
+
+def _suspects_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.work and args.faces and args.out):
+        ap.error('--suspects needs --work, --faces (the stored face extraction) and --out')
+    manifest = json.loads((args.work / 'manifest.json').read_text())
+    found = sheets.faces_by_file(args.faces)
+    faces = {p['file']: found.get(p['path'], []) for p in manifest['photos'] if p.get('path')}
+    suspects = pt.read_suspects(args.work)
+    print(json.dumps(pt.write_sheets(suspects, args.work, faces, args.out, args.per_sheet)))
+    return 0
+
+
+def _validate_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if not (args.work and args.filled):
+        ap.error('--validate-suspects needs --work and --filled (and --out for the truth file)')
+    code, lines = pt.validate(args.work, args.filled, args.out)
+    print('\n'.join(lines), file=sys.stderr if code else sys.stdout)
+    return code
+
+
+def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer | None) -> int:
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
+    truth: pt.Truth | None = None
+    if args.placed_truth:
+        try:
+            truth = pt.load(args.placed_truth)
+        except et.TruthError as bad:
+            refuse(bad.sentence())
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
@@ -808,7 +997,8 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
             return report_ingest_failures(failed, len(manifest['photos']))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
-    group_people(client, JOB_TIMEOUT_SECONDS)
+    if not args.score_only:
+        group_people(client, JOB_TIMEOUT_SECONDS)
     persons, identity_persons, not_grouped = exclude(
         client, manifest['photos'], JOB_TIMEOUT_SECONDS
     )
@@ -816,18 +1006,21 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     photos = [
         {**p, 'excluded': False} if p['identity'] in not_grouped else p for p in manifest['photos']
     ]
-    numbers, reach = profile_numbers(
-        photos, client.get('/library/meanings/status')['state'] == 'on'
-    )
-    set_memories_profile(client, numbers)
-    print(
-        f'memories profile: {numbers["selection"]["photos"]} photos per memory; period memories '
-        f'alone can place about {reach} of the {MIN_MEMORY_PHOTOS} photos the bars need'
-    )
-    build(client, JOB_TIMEOUT_SECONDS)
+    if not args.score_only:
+        numbers, reach = profile_numbers(
+            photos,
+            client.get('/library/meanings/status')['state'] == 'on',
+        )
+        set_memories_profile(client, numbers)
+        print(
+            f'memories profile: {numbers["selection"]["photos"]} photos per memory; period memories '
+            f'alone can place about {reach} of the {MIN_MEMORY_PHOTOS} photos the bars need'
+        )
+        print(f'memories builds run: {build(client, JOB_TIMEOUT_SECONDS)}')
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
-    result, code = score(client, photos, persons)
+    result, code = score(client, photos, persons, truth)
+    pt.write_suspects(args.work, [pt.Suspect(**s) for s in result['suspects']])
     result['identity_persons'] = identity_persons
     result['identities_not_grouped'] = {who: identity_persons[who] for who in sorted(not_grouped)}
     scored = len(identity_persons) - len(not_grouped)
@@ -835,6 +1028,22 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     result['identity_leak_wilson_upper95_at_zero'] = wilson(0, scored)[1]
     print_rows(result)
     return code
+
+
+def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.ratings:
+        result, code = score_ratings(args.ratings)
+        print(json.dumps(result))
+        return code
+    if args.prepare:
+        return _prepare_step(ap, args)
+    if args.suspects:
+        return _suspects_step(ap, args)
+    if args.validate_suspects:
+        return _validate_step(ap, args)
+    return _run_step(ap, args, api)
 
 
 if __name__ == '__main__':

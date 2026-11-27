@@ -221,3 +221,27 @@ def test_the_reference_is_the_modal_person_not_the_face_at_the_centre(tmp_path: 
     }
     left_out = 4 * 20  # the red of the bystander's photo (j = 4)
     assert all(int(c[0]) != left_out for c in colours)
+
+
+def test_faces_by_file_lists_every_detected_face_of_each_image(tmp_path: Path) -> None:
+    npz, _, _ = _world(tmp_path)
+    found = sheets.faces_by_file(npz)
+    assert len(found) == 12 * PER_IDENTITY
+    assert [round(score, 2) for _, score in found['p3_2.jpg']] == [0.95, 0.5]
+    assert found['p3_2.jpg'][0][0] == pytest.approx(tuple(CENTRE))
+
+
+def test_write_pages_cuts_the_items_into_numbered_sheets_and_says_where_each_landed(
+    tmp_path: Path,
+) -> None:
+    _, work, manifest = _world(tmp_path)
+    items: list[tuple[str, Path, list[tuple[et.Box, float]]]] = [
+        (p['file'], work / p['file'], []) for p in manifest['photos'][:7]
+    ]
+    out = tmp_path / 'pages'
+    out.mkdir()
+    landed = sheets.write_pages(items, out, 'sus', 'suspects', 3, columns=3)
+    assert sorted(f.name for f in out.iterdir()) == ['sus_p1.jpg', 'sus_p2.jpg', 'sus_p3.jpg']
+    assert landed[items[0][0]] == ('sus_p1', 1)
+    assert landed[items[4][0]] == ('sus_p2', 2)
+    assert landed[items[6][0]] == ('sus_p3', 1)

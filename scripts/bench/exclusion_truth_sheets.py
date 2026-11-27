@@ -111,6 +111,18 @@ def candidate_faces(
     }
 
 
+def faces_by_file(path: Path) -> dict[str, list[tuple[et.Box, float]]]:
+    """Every detected face (box, detector score) of each image of a stored extraction, by its ``file``."""
+    z = np.load(path)
+    box, score = z['box'], z['score']
+    found: dict[str, list[tuple[et.Box, float]]] = {str(f): [] for f in z['files']}
+    for row, image in enumerate(z['face_img']):
+        found[str(z['files'][int(image)])].append(
+            (tuple(float(v) for v in box[row]), float(score[row]))  # type: ignore[arg-type]
+        )
+    return found
+
+
 def main_vectors(
     path: Path, photos: list[dict[str, Any]], rows: dict[str, list[int]] | None = None
 ) -> dict[str, np.ndarray]:
@@ -176,6 +188,28 @@ def grid(cells: list[Image.Image], columns: int, tile: int, title: str) -> Image
     for i, cell in enumerate(cells):
         sheet.paste(cell, ((i % columns) * tile, head + (i // columns) * tile))
     return sheet
+
+
+def write_pages(
+    items: list[tuple[str, Path, list[tuple[et.Box, float]]]],
+    out: Path,
+    base: str,
+    title: str,
+    per_sheet: int,
+    columns: int = COLUMNS,
+) -> dict[str, tuple[str, int]]:
+    """Contact sheets ``<base>_p<k>.jpg`` of ``per_sheet`` numbered photos each; where every item landed.
+
+    ``items`` are ``(key, photo path, faces to draw)``; the result maps each key to its sheet name and its
+    number on that sheet. The labelling steps of the exclusion and the memories evaluations share it."""
+    placed: dict[str, tuple[str, int]] = {}
+    for page, start in enumerate(range(0, len(items), per_sheet), start=1):
+        chunk = items[start : start + per_sheet]
+        cells = [photo_cell(path, n, faces) for n, (_, path, faces) in enumerate(chunk, start=1)]
+        name = f'{base}_p{page}'
+        grid(cells, columns, CELL, f'{title} page {page}').save(out / f'{name}.jpg', quality=85)
+        placed.update({key: (name, n) for n, (key, _, _) in enumerate(chunk, start=1)})
+    return placed
 
 
 def _crop(path: Path, box: et.Box) -> Image.Image:
@@ -246,17 +280,15 @@ def write_sheets(
                 out / f'{base}_ref.jpg', quality=88
             )
             count['sheets'] += 1
-        for page, start in enumerate(range(0, len(mine), per_sheet), start=1):
-            chunk = mine[start : start + per_sheet]
-            cells = [
-                photo_cell(work / p['file'], n, candidates[p['file']])
-                for n, p in enumerate(chunk, start=1)
-            ]
-            grid(cells, COLUMNS, CELL, f'{who} page {page}').save(
-                out / f'{base}_p{page}.jpg', quality=85
-            )
-            sheet_of.update({p['file']: (f'{base}_p{page}', n) for n, p in enumerate(chunk, 1)})
-            count['sheets'] += 1
+        written = write_pages(
+            [(p['file'], work / p['file'], candidates[p['file']]) for p in mine],
+            out,
+            base,
+            who,
+            per_sheet,
+        )
+        sheet_of.update(written)
+        count['sheets'] += len({sheet for sheet, _ in written.values()})
         count['excluded_photos'] += len(mine)
     if kept_from:
         count['kept_photos'], pages = _kept_sheets(
@@ -289,18 +321,15 @@ def _kept_sheets(
     sheet_of: dict[str, tuple[str, int]],
 ) -> tuple[int, int]:
     chosen = [p for p in photos if not p['excluded'] and p['file'] in kept_from]
-    pages = 0
-    for page, start in enumerate(range(0, len(chosen), per_sheet), start=1):
-        chunk = chosen[start : start + per_sheet]
-        cells = [
-            photo_cell(work / p['file'], n, candidates[p['file']]) for n, p in enumerate(chunk, 1)
-        ]
-        name = f'kept_p{page}'
-        grid(cells, COLUMNS, CELL, f'photos of other people, page {page}').save(
-            out / f'{name}.jpg', quality=85
-        )
-        sheet_of.update({p['file']: (name, n) for n, p in enumerate(chunk, 1)})
-        pages += 1
+    placed = write_pages(
+        [(p['file'], work / p['file'], candidates[p['file']]) for p in chosen],
+        out,
+        'kept',
+        'photos of other people',
+        per_sheet,
+    )
+    sheet_of.update(placed)
+    pages = len({sheet for sheet, _ in placed.values()})
     return len(chosen), pages
 
 
