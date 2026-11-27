@@ -72,6 +72,7 @@ Build the site with `make docs-build`.
 | Document | What it covers |
 |---|---|
 | [PERFORMANCE.md](PERFORMANCE.md) | The measurement log: setup, hardware, method and results for every benchmark. Cite it for any number |
+| [performance/rls_and_query_plans.md](performance/rls_and_query_plans.md) | Developer page: why plan tests run as the application role, JIT, the RLS-safe SQL patterns, writing a plan test |
 | [benchmarks/](benchmarks/) | Raw result JSON and parity references behind `PERFORMANCE.md` |
 | [../benchmarks/README.md](../benchmarks/README.md) | Benchmark tools: Go ingest benchmarks, `make bench-*`, wrk and httpx scripts |
 
