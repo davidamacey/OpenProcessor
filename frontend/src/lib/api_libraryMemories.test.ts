@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
   deleteMusic,
+  finishMemory,
+  refreshMemory,
   getFeatured,
   getMemory,
   getRender,
@@ -118,5 +120,25 @@ describe('music and render routes', () => {
       length: null,
     });
     expect(call(1).url.pathname).toBe(`${L}/renders/r1`);
+  });
+});
+
+describe('the memory lifecycle routes', () => {
+  it('sends the kind and the stage of the list as query keys, and leaves out nulls', async () => {
+    await listMemories({ state: 'saved', kind: 'trip', stage: 'draft', cursor: null });
+    await listMemories({ state: null, kind: null, stage: null, cursor: 'c2' });
+    expect(Object.fromEntries(call(0).url.searchParams)).toMatchObject({
+      state: 'saved',
+      kind: 'trip',
+      stage: 'draft',
+    });
+    expect([...call(1).url.searchParams.keys()].sort()).toEqual(['cursor', 'limit']);
+  });
+
+  it('finishes and refreshes by their routes', async () => {
+    await finishMemory('m1');
+    await refreshMemory('m1');
+    expect(call(0).url.pathname).toBe(`${L}/memories/m1/ready`);
+    expect(call(1).url.pathname).toBe(`${L}/memories/m1/refresh`);
   });
 });

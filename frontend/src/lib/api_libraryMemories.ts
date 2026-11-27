@@ -7,6 +7,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   Featured,
+  JobRefWire,
   Memories,
   Memory,
   MemoryPatch,
@@ -143,4 +144,18 @@ export function startRender(
 /** `GET {L}/renders/{render_id}` */
 export function getRender(renderId: string, signal?: AbortSignal): Promise<Render> {
   return apiFetch<Render>(`${scoped()}/library/renders/${id(renderId)}`, {}, signal);
+}
+
+/** `POST {L}/memories/{memory_id}/ready`: "Finish now" on a memory that is still collecting. */
+export function finishMemory(memoryId: string): Promise<Memory> {
+  return apiFetch<Memory>(`${scoped()}/library/memories/${id(memoryId)}/ready`, {
+    method: 'POST',
+  });
+}
+
+/** `POST {L}/memories/{memory_id}/refresh`: starts the job that takes the new photos in. */
+export function refreshMemory(memoryId: string): Promise<JobRefWire> {
+  return apiFetch<JobRefWire>(`${scoped()}/library/memories/${id(memoryId)}/refresh`, {
+    method: 'POST',
+  });
 }

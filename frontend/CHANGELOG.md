@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A memory page has Finish now for a memory that is still collecting, Refresh with N new photos for a saved one (a job; the button is busy until it ends, then the page reads the memory again), the reason it is shown today, a note box (saved with the memory's revision) and a Facts block of served label and value pairs whose people and places link to their screens.
 - Memories can be narrowed by kind (a chip per served kind with its count, sent as `kind`), memories that are still collecting photos are their own group (`stage=draft`), and a memory card shows "Still collecting" and the served count of new photos.
 - Photos opens with a Today card (`GET {L}/today`): up to three memories each with the served reason it is shown, the day's photos from earlier years, today's birthdays, at most two album suggestions with Make album and Not now, and a line for a memory that is still collecting. It has a loading skeleton, a served empty sentence with one next step and a failed state with Retry; it can be folded, and the fold is kept for the tab. Opening a memory from it tells the server (`POST {L}/memories/{memory_id}/opened`).
 - A note box (`NoteBox`): a labelled text area for a person's note that saves when the field is left or on Ctrl+Enter, shows the count near the 2,000-character limit and the served refusal, and offers Undo after a save. Memories and events use it.
