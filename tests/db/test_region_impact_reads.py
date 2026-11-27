@@ -13,7 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _item_read_support import new_project, seed_items
+from _item_read_support import PlanSession, new_project, seed_items
 from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser
@@ -131,7 +131,9 @@ def plan_project(pg: Any) -> uuid.UUID:
 
 
 @pytest.mark.asyncio
-async def test_the_gate_skipped_count_reads_the_partial_index(plan_project: uuid.UUID) -> None:
+async def test_the_gate_skipped_count_reads_the_partial_index(
+    pg: Any, plan_project: uuid.UUID
+) -> None:
     """The count's predicate is the one ``ix_item_region_results_gate_skip`` holds (revision
     ``0016_gate_skip``); the plan is the one the project's size gets."""
     project = plan_project
@@ -139,17 +141,13 @@ async def test_the_gate_skipped_count_reads_the_partial_index(plan_project: uuid
 
     async with async_session_factory()() as session:
         where = item_filter_sql(f, await resolve_scope(session, project, f))
-        async with project_tx(session, project):
-            plan = '\n'.join(
-                r[0]
-                for r in await session.execute(
-                    text(
-                        'EXPLAIN SELECT count(*) FROM item_state s '
-                        f'WHERE s.project_id = :flt_project AND {where.where}'
-                    ),
-                    {**where.params, 'flt_project': project},
-                )
-            )
+    statement = text(
+        f'SELECT count(*) FROM item_state s WHERE s.project_id = :flt_project AND {where.where}'
+    )
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        plan_session = PlanSession(conn)
+        await plan_session.execute(statement, {**where.params, 'flt_project': project})
+    plan = '\n'.join(plan_session.plans)
 
     assert 'ix_item_region_results_gate_skip' in plan, plan
     assert 'Seq Scan on item_region_results' not in plan, plan
