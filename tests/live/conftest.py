@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 
 import httpx
 import pytest
+import yaml
 
 from ._run import run_logged
 
@@ -42,6 +43,18 @@ def compose_overlay_names(env: Mapping[str, str]) -> list[str]:
     return [n for n in (n.strip() for n in env.get('VERIFY_COMPOSE_OVERLAYS', '').split(',')) if n]
 
 
+def _overlay_files(env: Mapping[str, str]) -> list[Path]:
+    """The overlay files ``VERIFY_COMPOSE_OVERLAYS`` names, each checked to be a file of docker/test."""
+    overlays = []
+    for name in compose_overlay_names(env):
+        overlay = COMPOSE_FILE.parent / name
+        if overlay.parent != COMPOSE_FILE.parent or not overlay.is_file():
+            msg = f'VERIFY_COMPOSE_OVERLAYS names {name!r}, which is not a file of docker/test'
+            raise ValueError(msg)
+        overlays.append(overlay)
+    return overlays
+
+
 def compose_file_args(env: Mapping[str, str]) -> list[str]:
     """``-f`` arguments for every compose call: the base file, the built-image overlay when
     ``OP_TEST_IMAGE_TAG`` is set, then each file named in ``VERIFY_COMPOSE_OVERLAYS`` (comma
@@ -53,18 +66,31 @@ def compose_file_args(env: Mapping[str, str]) -> list[str]:
     files = [COMPOSE_FILE]
     if env.get('OP_TEST_IMAGE_TAG'):
         files.append(COMPOSE_FILE.parent / 'compose.built.yml')
-    for name in filter(
-        None, (n.strip() for n in env.get('VERIFY_COMPOSE_OVERLAYS', '').split(','))
-    ):
-        overlay = COMPOSE_FILE.parent / name
-        if overlay.parent != COMPOSE_FILE.parent or not overlay.is_file():
-            msg = f'VERIFY_COMPOSE_OVERLAYS names {name!r}, which is not a file of docker/test'
-            raise ValueError(msg)
-        files.append(overlay)
+    files.extend(_overlay_files(env))
     return [arg for f in files for arg in ('-f', str(f))]
 
 
-COMPOSE_FILE_ARGS = compose_file_args(os.environ)
+def compose_profile_args(env: Mapping[str, str]) -> list[str]:
+    """``--profile`` arguments for every profile a service of a named overlay declares itself.
+
+    An overlay's own profiled services belong to the stack it describes (``minio`` and the one-shot
+    ``store-bucket-setup`` of the S3 overlays, profile ``s3test``), and the stack is started with
+    that profile. Compose drops a service whose profiles are all inactive from the project, and a
+    started service that ``depends_on`` it then makes every call fail as an invalid project
+    (https://docs.docker.com/compose/how-tos/profiles/), so each call names the same profiles
+    the start did. Profiles of the base file (``region-worker``) stay opt-in."""
+    profiles: list[str] = []
+    for overlay in _overlay_files(env):
+        services = (yaml.safe_load(overlay.read_text(encoding='utf-8')) or {}).get('services') or {}
+        for service in services.values():
+            for profile in (service or {}).get('profiles') or ():
+                if profile not in profiles:
+                    profiles.append(profile)
+    return [arg for p in profiles for arg in ('--profile', p)]
+
+
+# Global compose options (files, then profiles) that precede the subcommand of every call.
+COMPOSE_ARGS = [*compose_file_args(os.environ), *compose_profile_args(os.environ)]
 # Overridable so a second harness (own project + container prefix) can run beside
 # another one without sharing fixed container names.
 COMPOSE_PROJECT = os.environ.get('VERIFY_COMPOSE_PROJECT', 'op-live-verify')
@@ -116,7 +142,7 @@ def compose(
     """
     files = [arg for f in extra_files for arg in ('-f', str(f))]
     return run_logged(
-        ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS, *files, *args],
+        ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_ARGS, *files, *args],
         stdin=stdin, check=check, timeout=timeout, cwd=REPO_ROOT, env=env,
     )  # fmt: skip
 

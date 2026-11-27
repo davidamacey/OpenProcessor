@@ -46,7 +46,7 @@ def _make_task(
     return _ItemTask(
         project=current_project().record,
         crop_id='crop-1',
-        image_path='/dev/null/never-read',
+        storage_key='/dev/null/never-read',
         item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
         region_status='pending',
         class_name='audi',

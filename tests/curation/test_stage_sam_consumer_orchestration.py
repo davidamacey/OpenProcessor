@@ -29,7 +29,7 @@ SEG = 'sam-x'
 def _task(crop_id: str = 'c1', *, jpeg: bytes | None = b'jpeg') -> _ItemTask:
     return _ItemTask(
         crop_id=crop_id,
-        image_path=f'/{crop_id}.jpg',
+        storage_key=f'/{crop_id}.jpg',
         item_bbox_norm=(0.1, 0.1, 0.9, 0.9),
         region_status='pending_detection',
         class_name='',

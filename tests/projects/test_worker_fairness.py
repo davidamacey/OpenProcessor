@@ -85,7 +85,7 @@ class _Backlog:
         return [
             _ItemTask(
                 crop_id=cid,
-                image_path='/x.jpg',
+                storage_key='/x.jpg',
                 item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
                 region_status='pending_detection',
                 class_name='',
@@ -219,7 +219,7 @@ async def test_in_flight_cap_limits_one_project(
     heavy_full = [
         _ItemTask(
             crop_id=f'heavy-{i}',
-            image_path='/x.jpg',
+            storage_key='/x.jpg',
             item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
             region_status='pending_detection',
             class_name='',

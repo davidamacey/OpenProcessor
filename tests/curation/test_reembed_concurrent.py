@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
+from src.clients.photo_path import file_key
 from src.services.curation import reprocess_embed
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 
@@ -67,7 +68,9 @@ def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int = 8) -> list[
             class_name='x',
         )
         targets.append(
-            EmbedTarget(image_id=f'img-{i}', image_path=str(path), items=[(f'c{i}', doc)])
+            EmbedTarget(
+                image_id=f'img-{i}', storage_key=file_key(str(path)), items=[(f'c{i}', doc)]
+            )
         )
     return targets
 

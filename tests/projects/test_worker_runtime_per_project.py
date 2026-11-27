@@ -69,7 +69,7 @@ def test_each_item_resolves_its_own_project_config(tmp_path: Any) -> None:
 
     task_alpha = _ItemTask(
         crop_id='a-1',
-        image_path='/a.jpg',
+        storage_key='/a.jpg',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status='pending_detection',
         class_name='',
@@ -77,7 +77,7 @@ def test_each_item_resolves_its_own_project_config(tmp_path: Any) -> None:
     )
     task_beta = _ItemTask(
         crop_id='b-1',
-        image_path='/b.jpg',
+        storage_key='/b.jpg',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status='pending_detection',
         class_name='',

@@ -33,7 +33,7 @@ from scripts.curation.worker.verify_choice import dispatch_verification
 from src.config.region_source import CANDIDATE_DETECTOR
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
-from src.services.curation.engine_detect import photo_file_for_path
+from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.metrics import (
     OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS,
     OP_STAGE_REGION_DETECTOR_DURATION_SECONDS,
@@ -47,7 +47,7 @@ logger = get_logger('curation_worker')
 async def _detector_candidates(rt: Any, t: _ItemTask) -> list[Any] | None:
     """The region detector's candidates inside the item's box, timed; ``None`` when the front
     cannot read the photo (the item is written as unreadable)."""
-    photo = await photo_file_for_path(t.image_path)
+    photo = await photo_file_for_key(t.storage_key)
     if photo is None:
         return None
     started = time.monotonic()

@@ -15,6 +15,8 @@
 //! to the coordinator). Amazon S3, MinIO and Cloudflare R2 are known to honour them. The run also
 //! proves that `originals::read`, `stream` (with a range) and `materialise`, and
 //! `erase::delete_prefix`, behave on a real server as they do on `InMemory`.
+//! `S3CopyIfNotExists::Multipart` needs the server to honour `If-None-Match` on
+//! `CompleteMultipartUpload`; the combine copy test fails if it does not.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -184,4 +186,40 @@ async fn s3_deleting_the_originals_prefix_of_a_fresh_project_answers_the_count_t
     let prefix = StorageKey::originals_prefix(ProjectId(project));
     assert_eq!(erase::delete_prefix(&durable, &prefix).await.unwrap(), 2);
     assert_eq!(erase::delete_prefix(&durable, &prefix).await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "owed to the sweep: needs an S3-compatible server (see the module docs for the command)"]
+async fn s3_an_original_is_copied_to_another_project_once_and_never_overwritten() {
+    // A project combine places another project's kept original with `copy_if_not_exists`
+    // (op_api photo_path::keep); the second copy must answer AlreadyExists, not overwrite.
+    let w = world();
+    let durable = Durable::from_settings(&server(), &w.roots).unwrap();
+    let (project, seed) = fresh();
+    let data = pattern(120_000, seed);
+    let kept = durable
+        .make_durable(&land(&w, project, 1, &data).await)
+        .await
+        .unwrap();
+    let to = StorageKey::original(ProjectId(project + 1), &sha(&data));
+    let store = durable.store();
+    store
+        .copy_if_not_exists(kept.key.as_path(), to.as_path())
+        .await
+        .unwrap();
+    let again = store
+        .copy_if_not_exists(kept.key.as_path(), to.as_path())
+        .await;
+    assert!(
+        matches!(again, Err(object_store::Error::AlreadyExists { .. })),
+        "{again:?}"
+    );
+    let copied = store
+        .get(to.as_path())
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(copied.as_ref(), data.as_slice());
 }

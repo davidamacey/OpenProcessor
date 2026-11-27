@@ -319,7 +319,7 @@ async def test_secondary_shape_routing_follows_env_groups(
     region_env.setenv(f'{_ENV_PREFIX}SECONDARY_SHAPE_GROUPS', 'tall_things')
     task = _ItemTask(
         crop_id='c',
-        image_path='/x',
+        storage_key='/x',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status=None,
         class_name='audi',
@@ -339,7 +339,7 @@ async def test_no_secondary_shape_routing_when_profile_has_no_groups(
     region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
     task = _ItemTask(
         crop_id='c',
-        image_path='/x',
+        storage_key='/x',
         item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
         region_status=None,
         class_name='class_b',

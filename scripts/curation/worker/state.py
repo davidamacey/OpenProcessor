@@ -90,7 +90,9 @@ class _ItemTask:
     """One item pulled from the record store + its in-flight detector results."""
 
     crop_id: str
-    image_path: str
+    # The photo's key (``source/...`` or ``store/...``): the front and the engine read it by the key,
+    # which a photo kept in a bucket store needs (it has no local path).
+    storage_key: str
     item_bbox_norm: tuple[float, float, float, float]
     region_status: str | None
     class_name: str
@@ -226,6 +228,10 @@ class _ItemTask:
     # call and the flush must not relabel an answer.
     vlm_identity: VlmIdentity | None = None
 
+    def photo(self) -> DerivedPhoto:
+        """The photo for a derived-file request, named and read by its key."""
+        return DerivedPhoto(self.image_id, self.storage_key, storage_key=self.storage_key)
+
     def mark_vlm_called(self, identity: VlmIdentity | None) -> None:
         """A VLM round trip happened for this task (whatever the verdict):
         any write it produces this pass is stamped with the pack and with
@@ -345,7 +351,7 @@ async def _crop_jpeg_for_task(task: _ItemTask) -> bytes | None:
     """
     if not task.image_id:
         return None
-    photo = DerivedPhoto(task.image_id, task.image_path)
+    photo = task.photo()
     try:
         key = await crop_store_key(
             photo, task.item_bbox_norm, max_side=get_curation_config().crop_max_side

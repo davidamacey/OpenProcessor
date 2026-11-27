@@ -20,8 +20,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from src.clients.s3_client import ObjectStoreError
 from src.clients.storage.scratch import remove_inside
-from src.config.storage import scratch_root, store_is_bucket
-from src.domain.storage_keys import STORE_ROOT, parse_key
+from src.config.storage import scratch_root
 
 
 if TYPE_CHECKING:
@@ -34,16 +33,6 @@ ROOM_FACTOR: Final = 1.2
 #: errors, botocore's client and connection errors, and boto3's failed managed upload. A job that meets
 #: one ends with the closed reason ``store_unavailable``.
 STORE_ERRORS: Final = (ObjectStoreError, ClientError, BotoCoreError, Boto3Error)
-
-
-def in_bucket(key: str) -> bool:
-    """Whether ``key`` is an object of a bucket store, which has no file path: a ``store/...`` key while
-    ``OP_STORAGE_URL`` is ``s3://...``. A ``source/...`` file is always a folder's.
-
-    Raises:
-        ValueError: ``key`` is not a storage key.
-    """
-    return store_is_bucket() and parse_key(key).root == STORE_ROOT
 
 
 @asynccontextmanager

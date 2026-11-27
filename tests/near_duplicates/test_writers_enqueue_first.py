@@ -35,7 +35,7 @@ async def test_the_region_worker_marks_changed_boxes_before_its_bulk_write(
     def task(crop_id: str, **kw: Any) -> _ItemTask:
         return _ItemTask(
             crop_id=crop_id,
-            image_path='/x.jpg',
+            storage_key='/x.jpg',
             item_bbox_norm=(0.0, 0.0, 1.0, 1.0),
             region_status='pending_detection',
             class_name='car',
