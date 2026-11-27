@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import psycopg.errors
-from _app_plan import app_explain
 from sqlalchemy.exc import DBAPIError
 
 
@@ -179,6 +178,9 @@ class PlanSession:
         return _Savepoint()
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
+        # here, not at the top: the module is also imported as ``db._item_read_support`` from outside
+        # tests/db, where the sibling ``_app_plan`` is not on the path
+        from _app_plan import app_explain
         from sqlalchemy.dialects import postgresql
 
         compiled = statement.compile(
