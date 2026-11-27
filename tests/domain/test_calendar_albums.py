@@ -1,0 +1,112 @@
+"""The window of an album of a calendar entry (a pure function of the entry's own fields)."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+
+import pytest
+
+from src.domain.calendar_albums import (
+    ALBUM_LEAD,
+    ALBUM_TAIL,
+    ALL_DAY_TAIL,
+    MAX_TITLE_CHARS,
+    album_window,
+    title_of,
+)
+from src.domain.calendar_matching import window_of
+
+
+UTC = dt.UTC
+
+
+def wall(year: int, month: int, day: int, hour: int = 0) -> dt.datetime:
+    """A wall clock: the naive time a photo's ``taken_local`` holds."""
+    return dt.datetime(year, month, day, hour, tzinfo=UTC).replace(tzinfo=None)
+
+
+@dataclass(frozen=True)
+class Entry:
+    start_at: dt.datetime | None = None
+    end_at: dt.datetime | None = None
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
+    time_zone: str = 'UTC'
+
+
+def test_a_timed_entry_reaches_two_hours_before_and_four_after_in_its_zone() -> None:
+    entry = Entry(
+        start_at=dt.datetime(2026, 6, 13, 16, 0, tzinfo=UTC),
+        end_at=dt.datetime(2026, 6, 13, 20, 0, tzinfo=UTC),
+        time_zone='Europe/Lisbon',  # UTC+1 in June: the wall clock is 17:00 to 21:00
+    )
+    assert album_window(entry) == (
+        wall(2026, 6, 13, 15),
+        wall(2026, 6, 14, 1),
+    )
+
+
+def test_an_all_day_entry_runs_from_midnight_to_four_in_the_day_after_its_last() -> None:
+    one = Entry(start_date=dt.date(2026, 6, 13), end_date=dt.date(2026, 6, 14))
+    assert album_window(one) == (wall(2026, 6, 13), wall(2026, 6, 14, 4))
+    no_end = Entry(start_date=dt.date(2026, 6, 13))
+    assert album_window(no_end) == album_window(one)
+
+
+def test_a_multi_day_entry_keeps_its_first_midnight_and_its_last_day_tail() -> None:
+    entry = Entry(start_date=dt.date(2026, 7, 1), end_date=dt.date(2026, 7, 8))  # 1 to 7 July
+    assert album_window(entry) == (wall(2026, 7, 1), wall(2026, 7, 8, 4))
+
+
+def test_an_entry_without_an_end_gets_the_hour_the_match_gives_it() -> None:
+    entry = Entry(start_at=dt.datetime(2026, 6, 13, 10, 0, tzinfo=UTC))
+    assert album_window(entry) == (wall(2026, 6, 13, 8), wall(2026, 6, 13, 15))
+
+
+def test_a_zone_the_system_does_not_know_reads_as_utc() -> None:
+    entry = Entry(start_at=dt.datetime(2026, 6, 13, 10, 0, tzinfo=UTC), time_zone='Not/AZone')
+    assert album_window(entry) == (wall(2026, 6, 13, 8), wall(2026, 6, 13, 15))
+
+
+def test_an_entry_with_no_start_has_no_window() -> None:
+    assert album_window(Entry()) is None
+
+
+def test_the_day_the_clock_changes_is_read_on_the_wall_clock() -> None:
+    # Lisbon went from UTC+0 to UTC+1 on 2026-03-29 at 01:00 UTC: 12:00 UTC is 13:00 on the wall.
+    entry = Entry(
+        start_at=dt.datetime(2026, 3, 29, 12, 0, tzinfo=UTC),
+        end_at=dt.datetime(2026, 3, 29, 14, 0, tzinfo=UTC),
+        time_zone='Europe/Lisbon',
+    )
+    assert album_window(entry) == (wall(2026, 3, 29, 11), wall(2026, 3, 29, 19))
+
+
+@pytest.mark.parametrize(
+    'entry',
+    [
+        Entry(
+            start_at=dt.datetime(2026, 6, 13, 9, tzinfo=UTC),
+            end_at=dt.datetime(2026, 6, 13, 11, tzinfo=UTC),
+        ),
+        Entry(start_date=dt.date(2026, 6, 13), end_date=dt.date(2026, 6, 15)),
+    ],
+)
+def test_the_album_window_contains_the_match_window_and_leaves_its_score_alone(
+    entry: Entry,
+) -> None:
+    lo, hi = album_window(entry)  # type: ignore[misc]
+    match = window_of(entry.start_at, entry.end_at, entry.start_date, entry.end_date, 'UTC')
+    assert match is not None
+    assert lo <= match[0]
+    assert hi >= match[1]
+    assert (match[0] - lo, hi - match[1]) in {
+        (ALBUM_LEAD, ALBUM_TAIL),
+        (dt.timedelta(0), ALL_DAY_TAIL),
+    }
+
+
+def test_a_title_is_the_summary_cut_to_eighty_characters() -> None:
+    assert title_of('  Lisbon  ') == 'Lisbon'
+    assert len(title_of('x' * 200)) == MAX_TITLE_CHARS == 80

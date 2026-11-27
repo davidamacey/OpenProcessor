@@ -1,0 +1,67 @@
+"""The album of a calendar entry: the window it reads and the limits of its suggestions.
+
+Pure: no database, no clock. An album's window is the entry's matching window (:func:`window_of`) widened,
+because a person takes photos before they set off and after the entry ends: a timed entry from
+:data:`ALBUM_LEAD` before its start to :data:`ALBUM_TAIL` after its end, an all-day entry from 00:00 of its
+first day to :data:`ALL_DAY_TAIL` into the day after its last. Both ends are wall clocks of the entry's zone
+(a photo's ``taken_local`` is a wall clock too). The score of a match keeps its own, narrower window.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Final, Protocol
+
+from src.domain.calendar_matching import window_of
+
+
+ALBUM_LEAD: Final = dt.timedelta(hours=2)
+"""How long before a timed entry's start its album begins."""
+ALBUM_TAIL: Final = dt.timedelta(hours=4)
+"""How long after a timed entry's end its album ends."""
+ALL_DAY_TAIL: Final = dt.timedelta(hours=4)
+"""How far into the day after an all-day entry's last day its album reaches."""
+MIN_ALBUM_PHOTOS: Final = 8
+"""The photos an entry's window must hold before the entry is suggested as an album."""
+MAX_SUGGESTED: Final = 50
+"""The most suggested albums that exist at once."""
+MAX_TITLE_CHARS: Final = 80
+"""The longest album title taken from an entry's summary."""
+
+
+class EntryTimes(Protocol):
+    """The fields of a calendar entry that make its window."""
+
+    @property
+    def start_at(self) -> dt.datetime | None: ...
+    @property
+    def end_at(self) -> dt.datetime | None: ...
+    @property
+    def start_date(self) -> dt.date | None: ...
+    @property
+    def end_date(self) -> dt.date | None: ...
+    @property
+    def time_zone(self) -> str: ...
+
+
+def album_window(entry: EntryTimes) -> tuple[dt.datetime, dt.datetime] | None:
+    """The wall-clock ``[lo, hi)`` of an entry's album, or ``None`` for an entry with no start.
+
+    A timed entry's window is :func:`window_of` (its zone's wall clock, an hour when it has no end) from
+    :data:`ALBUM_LEAD` earlier to :data:`ALBUM_TAIL` later; an all-day entry's is its first day at 00:00 to
+    :data:`ALL_DAY_TAIL` after the midnight that ends its last day.
+    """
+    base = window_of(
+        entry.start_at, entry.end_at, entry.start_date, entry.end_date, entry.time_zone
+    )
+    if base is None:
+        return None
+    lo, hi = base
+    if entry.start_date is not None:
+        return lo, hi + ALL_DAY_TAIL
+    return lo - ALBUM_LEAD, hi + ALBUM_TAIL
+
+
+def title_of(summary: str) -> str:
+    """An album's title from its entry's summary: at most :data:`MAX_TITLE_CHARS` characters."""
+    return summary.strip()[:MAX_TITLE_CHARS]
