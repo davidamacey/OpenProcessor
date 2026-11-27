@@ -20,6 +20,7 @@ from src.db.repos import config as config_repo, library_memory_writes as writes,
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.library_day import local_midnight
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_titles import (
     GROUP_SHARE,
@@ -416,7 +417,6 @@ async def _targets(
     project: uuid.UUID,
     kind: str,
     producer: Producer,
-    today: dt.date,
     now: dt.datetime,
 ) -> _Targets:
     """Read what a slice needs and decide which candidates it makes: every stored one (a rebuild) and the
@@ -426,6 +426,7 @@ async def _targets(
     async with async_session_factory()() as session, project_tx(session, project):
         profile = await load_profile(session, project)
         values = await library_settings.read_values(session, project)
+        today = library_settings.day_of(values, now)
         analyser_id = await memories_analyser(
             session, version=GENERATOR_VERSION, params=profile.model_dump(mode='json')
         )
@@ -438,7 +439,7 @@ async def _targets(
         if kind == 'period':
             new = _periods_to_make(fresh, stored, profile.period_max_suggested)
         else:
-            day_start = dt.datetime.combine(today, dt.time.min, tzinfo=dt.UTC)
+            day_start = local_midnight(today, values.time_zone)
             spent = await writes.created_since(session, project, day_start)
             new = await _offered_by_score(
                 session,
@@ -471,7 +472,7 @@ async def build_kind(
     cancelled: Callable[[], bool],
 ) -> KindResult:
     """Build the memories of one kind: rebuild the stored ones, make the new ones the rules offer."""
-    t = await _targets(project, kind, producer, now.date(), now)
+    t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
     for c in t.todo:
         if cancelled():

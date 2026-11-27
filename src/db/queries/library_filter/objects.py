@@ -97,6 +97,10 @@ class LibraryScope(FilterScope):
     hide_low_quality: bool = False
     """The library setting ``hide_low_quality``: the timeline then keeps only photos at or above the
     blur limit."""
+    today: dt.date | None = None
+    """The library's day (its time zone's date), set once per request by ``library_scope``: the rule
+    fields ``on_this_day`` and ``taken_within_days`` count from it. ``None`` (a scope that is not a
+    library's) falls back to the database's own clock."""
 
 
 def _names(value: Any) -> list[str]:

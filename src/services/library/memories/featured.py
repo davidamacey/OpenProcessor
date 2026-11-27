@@ -26,7 +26,7 @@ from src.domain.memory_selection import mmr_pick
 from src.schemas.curation.library_create import Featured, FeaturedPhoto
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import query
+from src.services.library import query, settings as library_settings
 from src.services.library.memories import shots
 from src.services.library.memories.builder import load_profile
 from src.services.library.memories.eligibility import eligibility
@@ -51,8 +51,10 @@ CANDIDATES: Final = 1_500
 """The newest eligible photos of earlier years a day's picks are chosen from."""
 
 
-def today_utc() -> dt.date:
-    return dt.datetime.now(dt.UTC).date()
+async def today_of(project: uuid.UUID) -> dt.date:
+    """The library's day (its time zone's date), for a job that holds no session."""
+    async with async_session_factory()() as session:
+        return await library_settings.local_today(session, project)
 
 
 async def build_day(project: uuid.UUID, day: dt.date) -> int:
@@ -94,8 +96,8 @@ async def build_day(project: uuid.UUID, day: dt.date) -> int:
 
 async def run_featured_job(ctx: JobContext) -> dict[str, Any]:
     """``library_featured_build``: today's six photos."""
-    day = today_utc()
     async with bound_job_project(ctx) as project:
+        day = await today_of(project)
         picked = await build_day(project, day)
     return {'day': day.isoformat(), 'picked': picked}
 
@@ -123,7 +125,7 @@ async def start_after_build(ctx: JobContext, result: Mapping[str, Any]) -> None:
     after a paused build, nor one that did nothing because the library's memories are off."""
     if ctx.cancelled() or result.get('skipped') or ctx.project_id is None or not ctx.project_slug:
         return
-    await start_for_day(ctx.project_id, ctx.project_slug, today_utc())
+    await start_for_day(ctx.project_id, ctx.project_slug, await today_of(ctx.project_id))
 
 
 def _years_ago(day: dt.date, taken_local: str | None) -> int | None:
@@ -139,7 +141,7 @@ async def get_featured(
 
     The strip is a photo list, so it keeps what ``query.build`` keeps for every other list (the view and
     exclusion clauses, in one place) and, besides, what a memory may hold (the eligibility conjuncts)."""
-    day = day or today_utc()
+    day = day or await library_settings.local_today(session, project)
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)
         view = query.build(scope, query.ListSpec(LibraryFilterSpec()))

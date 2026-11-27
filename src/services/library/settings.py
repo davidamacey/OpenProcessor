@@ -12,6 +12,7 @@ the events job writes beside the person's keys (it is not a setting a person pat
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
@@ -24,6 +25,7 @@ from src.db.repos import (
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
 from src.domain.country_names import country_name
+from src.domain.library_day import local_day, zone_names
 from src.domain.place_keys import parse_place_key
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch, VlmTitles
 from src.schemas.curation.library_organise import PlaceRef
@@ -38,7 +40,7 @@ if TYPE_CHECKING:
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
-_NULLABLE = frozenset({'home_place', 'holiday_country', 'holiday_subdivision'})
+_NULLABLE = frozenset({'home_place', 'holiday_country', 'holiday_subdivision', 'time_zone'})
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,8 @@ class LibraryValues:
     calendar_store_descriptions: bool = False
     hide_low_quality: bool = False
     body_link: bool = False
+    time_zone: str | None = None
+    """An IANA zone name; ``None`` is UTC. :func:`src.domain.library_day.local_day` is the one reader."""
     home_place_suggestion: str | None = None
     revision: int = 0
 
@@ -63,6 +67,10 @@ _KEYS = frozenset(LibraryValues.__dataclass_fields__) - {'revision'}
 
 def language_options() -> list[str]:
     return list(TITLE_LANGUAGES)
+
+
+def time_zone_options() -> list[str]:
+    return list(zone_names())
 
 
 def values_of(stored: Mapping[str, Any], revision: int = 0) -> LibraryValues:
@@ -84,6 +92,8 @@ def _checked(name: str, value: Any) -> Any:
         raise _invalid(f'language: {value!r} is not shipped', language_options())
     if name == 'vlm_titles' and value not in get_args(VlmTitles):
         raise _invalid(f'vlm_titles: {value!r} is not a choice', list(get_args(VlmTitles)))
+    if name == 'time_zone' and value not in zone_names():
+        raise _invalid(f'time_zone: {value!r} is not a zone name this build knows')
     if name == 'home_place':
         try:
             parse_place_key(value)
@@ -105,6 +115,20 @@ async def read_values(session: AsyncSession, project_id: uuid.UUID) -> LibraryVa
     lane uses."""
     row = await repo.get_settings(session, project_id)
     return LibraryValues() if row is None else values_of(row.library, row.revision)
+
+
+def day_of(values: LibraryValues, now: dt.datetime | None = None) -> dt.date:
+    """The library's day at ``now`` (the clock when left out), in the zone of ``values``."""
+    return local_day(dt.datetime.now(dt.UTC) if now is None else now, values.time_zone)
+
+
+async def local_today(
+    session: AsyncSession, project_id: uuid.UUID, now: dt.datetime | None = None
+) -> dt.date:
+    """The library's day (``session`` is not inside ``project_tx``): what every "today" of the library
+    reads, never the clock's own date."""
+    async with project_tx(session, project_id):
+        return day_of(await read_values(session, project_id), now)
 
 
 async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:
@@ -136,6 +160,8 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         calendar_store_descriptions=values.calendar_store_descriptions,
         hide_low_quality=values.hide_low_quality,
         body_link=values.body_link,
+        time_zone=values.time_zone,
+        time_zone_options=time_zone_options(),
         revision=values.revision,
     )
 

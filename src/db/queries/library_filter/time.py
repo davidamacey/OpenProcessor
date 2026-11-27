@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
+from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import parse_local
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
@@ -64,10 +65,19 @@ def taken_between(start: Any, end: Any, b: Binder, *, field: str = 'taken_at') -
     return ' AND '.join([_DATED, *parts])
 
 
-def _on_this_day() -> str:
+def _the_day(scope: FilterScope, b: Binder) -> str:
+    """The date the two "today" rule fields count from: the library's day bound from the scope, or the
+    database's clock for a scope that is not a library's."""
+    if isinstance(scope, LibraryScope) and scope.today is not None:
+        return b.bind(scope.today, cast='date')
+    return 'LOCALTIMESTAMP'
+
+
+def _on_this_day(scope: FilterScope, b: Binder) -> str:
+    today = _the_day(scope, b)
     return (
-        f"{_DATED} AND date_part('month', s.taken_local) = date_part('month', LOCALTIMESTAMP) "
-        "AND date_part('day', s.taken_local) = date_part('day', LOCALTIMESTAMP)"
+        f"{_DATED} AND date_part('month', s.taken_local) = date_part('month', {today}) "
+        f"AND date_part('day', s.taken_local) = date_part('day', {today})"
     )
 
 
@@ -83,8 +93,7 @@ def _years(value: Any) -> list[int]:
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
-    """One null-free test of this family (``scope`` is unused: time needs no lookup)."""
-    del scope
+    """One null-free test of this family (``scope`` only carries the library's day)."""
     if field == 'taken_at' and op == 'between':
         if not isinstance(value, list) or len(value) != 2:
             msg = 'taken_at: between takes [start, end]'
@@ -95,9 +104,11 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
             msg = 'taken_within_days: give a number of days, 0 or more'
             raise ValueError(msg)
         days = b.bind(int(value), cast='integer')
-        return f'({_DATED} AND s.taken_local >= LOCALTIMESTAMP - make_interval(days => {days}))'
+        since = f'CAST({_the_day(scope, b)} AS timestamp)'
+        return f'({_DATED} AND s.taken_local >= {since} - make_interval(days => {days}))'
     if field == 'on_this_day' and op == 'is':
-        return f'({_on_this_day()})' if value is True else f'(NOT ({_on_this_day()}))'
+        found = _on_this_day(scope, b)
+        return f'({found})' if value is True else f'(NOT ({found}))'
     if field == 'year' and op == 'in':
         years = b.bind(_years(value), cast='integer[]')
         return f"({_DATED} AND date_part('year', s.taken_local)::integer = ANY({years}))"
