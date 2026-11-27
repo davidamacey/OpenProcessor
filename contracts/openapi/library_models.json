@@ -1443,6 +1443,7 @@
             "decided_by": null,
             "library_event": {
               "calendar_match": {
+                "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
                 "state": "accepted",
                 "summary": "Anna`s birthday"
               },
@@ -1520,11 +1521,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
             "state": "accepted",
             "summary": "Anna`s birthday"
           }
         ],
         "properties": {
+          "calendar_event_id": {
+            "description": "The entry; what \"Make an album\" is asked for.",
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "suggested",
@@ -1541,6 +1548,7 @@
           }
         },
         "required": [
+          "calendar_event_id",
           "summary",
           "state"
         ],
@@ -1590,6 +1598,7 @@
                 "decided_by": null,
                 "library_event": {
                   "calendar_match": {
+                    "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
                     "state": "accepted",
                     "summary": "Anna`s birthday"
                   },
@@ -3671,6 +3680,7 @@
         "examples": [
           {
             "calendar_match": {
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -3841,6 +3851,7 @@
         "examples": [
           {
             "calendar_match": {
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -4074,6 +4085,7 @@
             "events": [
               {
                 "calendar_match": {
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
                   "state": "accepted",
                   "summary": "Anna`s birthday"
                 },

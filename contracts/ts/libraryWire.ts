@@ -202,6 +202,7 @@ export interface CalendarMatch {
 }
 
 export interface CalendarMatchRef {
+  calendar_event_id: string;
   summary: string;
   state: string;
 }

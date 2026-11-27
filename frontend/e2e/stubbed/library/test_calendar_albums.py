@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 from calendar_stub import ALBUM_ID, SENTENCE_NO_PHOTOS, SENTENCE_STALE_EVENT, serve_calendar
+from fixtures.wire import library_model
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -227,6 +228,22 @@ def test_take_out_of_album_sends_the_photo_ids_and_updates_the_count(stub, page,
     )
     assert data.album_writes[-1][0] == 'remove'
     assert len(data.album_writes[-1][1]) == 1
+
+
+def test_the_event_page_makes_the_album_of_the_calendar_entry_it_is_matched_with(
+    stub, page, app_url
+):
+    data = serve_calendar(stub)
+    one = data.events[0]['event_id']
+    data.extras[one] = {
+        'note': None,
+        'revision': 2,
+        'calendar_match': library_model('CalendarMatchRef', calendar_event_id='ce-album-0'),
+    }
+    _open(page, app_url, f'{LIBRARY_URL}/events/{one}', 'event-make-album')
+    page.get_by_test_id('event-make-album').click()
+    expect(page.get_by_text('Album "Easter weekend" made')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.created == [{'calendar_event_id': 'ce-album-0', 'mode': 'sync'}]
 
 
 def test_an_event_note_is_saved_with_its_revision_and_a_stale_one_is_refused(stub, page, app_url):

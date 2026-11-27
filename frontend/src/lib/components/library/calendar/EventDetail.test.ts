@@ -7,11 +7,14 @@ import EventDetail from './EventDetail.svelte';
 
 const getEvent = vi.fn();
 const patchEvent = vi.fn();
+const createCalendarAlbum = vi.fn();
 vi.mock('$lib/api_libraryCalendar', () => ({
   getEvent: (...a: unknown[]) => getEvent(...a),
   patchEvent: (...a: unknown[]) => patchEvent(...a),
+  createCalendarAlbum: (...a: unknown[]) => createCalendarAlbum(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
@@ -39,6 +42,7 @@ const event = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   getEvent.mockReset();
   patchEvent.mockReset();
+  createCalendarAlbum.mockReset();
   toastStore.toasts = [];
   setScopedPrefix('/curation/projects/holiday');
 });
@@ -88,5 +92,45 @@ describe('EventDetail note', () => {
     await settle();
     expect(el.querySelector('[data-testid="note-suggestion"]')).toBeNull();
     expect(el.querySelector('[data-testid="note-box"]')).not.toBeNull();
+  });
+});
+
+describe('EventDetail calendar entry', () => {
+  const matched = {
+    calendar_event_id: 'ce-1',
+    summary: 'Easter weekend',
+    state: 'accepted',
+  };
+
+  it('Make an album asks for the entry the event is matched with and says what was made', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: matched }));
+    createCalendarAlbum.mockResolvedValue({
+      title: 'Easter weekend',
+      smart_album_id: 'a1',
+    });
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    el.querySelector<HTMLButtonElement>('[data-testid="event-make-album"]')!.click();
+    await settle();
+    expect(createCalendarAlbum).toHaveBeenCalledExactlyOnceWith({
+      calendar_event_id: 'ce-1',
+      mode: 'sync',
+    });
+    expect(toastStore.toasts[0]!.text).toBe('Album "Easter weekend" made');
+    expect(toastStore.toasts[0]!.action?.label).toBe('Open');
+  });
+
+  it('shows the served refusal when the album cannot be made, and has no button without a match', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: matched }));
+    createCalendarAlbum.mockRejectedValue(new Error('That entry has no photos yet.'));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    el.querySelector<HTMLButtonElement>('[data-testid="event-make-album"]')!.click();
+    await settle();
+    expect(toastStore.toasts[0]!.kind).toBe('error');
+    getEvent.mockResolvedValue(event());
+    const bare = mountUi(EventDetail, { eventId: 'ev2' });
+    await settle();
+    expect(bare.querySelector('[data-testid="event-make-album"]')).toBeNull();
   });
 });

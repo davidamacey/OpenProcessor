@@ -904,7 +904,7 @@ event card and the reasons (`Photos inside the entry`, `Place agrees`, `Named in
 `labels.decided_by` of `GET {L}/calendar/accounts`); `POST {L}/calendar/matches/{match_id}/accept`
 and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
 a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
-(`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
+(`calendar_match`, with the entry's `calendar_event_id`, which `POST {L}/calendar/albums` takes). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and
 entries of a calendar that is switched off own no event, and an event or trip longer than 45 days is not a candidate.
 
 **Birthdays.** A birthday entry (Google's own type `birthday`, or a yearly repeating all-day entry of an ICS
