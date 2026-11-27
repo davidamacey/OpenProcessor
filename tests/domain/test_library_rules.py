@@ -174,10 +174,14 @@ def test_any_is_or_and_none_is_not_of_or() -> None:
 def test_every_condition_is_null_free() -> None:
     """A condition is a bare NOT NULL flag, an EXISTS, or opens with a NOT NULL guard, so ``NOT``
     never turns a NULL into a dropped photo (each family's own null rule; the database tier proves
-    the counts)."""
+    the counts). ``s.photo_key IN (SELECT <definer key function>(...))`` is the one membership shape:
+    both sides are ``bigint NOT NULL`` keys (``photo_state`` and ``photo_search`` primary keys), so the
+    test is never NULL and ``NOT IN`` has no NULL member to trap (PostgreSQL 18, 9.25.2 ``IN``:
+    https://www.postgresql.org/docs/18/functions-subquery.html#FUNCTIONS-SUBQUERY-IN)."""
     guarded = re.compile(
         r'^\(?(NOT )?(\(?s\.taken_local IS NOT NULL|EXISTS|s\.(favourite|archived)$|'
-        r's\.pick = ANY|s\.lat IS (NOT )?NULL|\(EXISTS|\(FALSE)'
+        r's\.pick = ANY|s\.lat IS (NOT )?NULL|\(EXISTS|\(FALSE|'
+        r's\.photo_key IN \(SELECT public\.op_photos_matching\()'
     )
     for field, (_kind, ops) in SERVED.items():
         row = rule_fields()[field]
