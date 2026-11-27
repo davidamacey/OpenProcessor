@@ -82,7 +82,9 @@ def test_a_holiday_rule_hides_the_same_videos_tracks_and_hidden_set_as_its_days(
 def _expand(monkeypatch: pytest.MonkeyPatch, name: str, **values: Any) -> dict[str, Any]:
     async def read_values(session: Any, project: Any) -> Any:
         return SimpleNamespace(
-            holiday_country=values.get('country'), holiday_subdivision=values.get('subdivision')
+            holiday_country=values.get('country'),
+            holiday_subdivision=values.get('subdivision'),
+            time_zone=None,
         )
 
     monkeypatch.setattr(exclusion_holiday.settings, 'read_values', read_values)
@@ -152,3 +154,32 @@ def test_a_holiday_rule_is_served_without_its_days_and_labelled_by_its_name() ->
     wire, label = exclusions._served(row, None, {})
     assert wire.model_dump(exclude_none=True) == {'holiday': 'Christmas Day', 'span_days': 0}
     assert label == 'Christmas Day'
+
+
+def test_the_year_a_holiday_is_worked_out_for_is_the_libraries_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Auckland is already in 2027 while UTC is still on 31 December 2026."""
+    seen: list[int] = []
+
+    def days_of(country: Any, subdivision: Any, name: str, first: int, last: int) -> Any:
+        seen.append(first)
+        return name, [1225]
+
+    now = dt.datetime(2026, 12, 31, 20, 0, tzinfo=dt.UTC)
+
+    monkeypatch.setattr(exclusion_holiday, 'days_of', days_of)
+    monkeypatch.setattr(
+        exclusion_holiday.settings,
+        'dt',
+        SimpleNamespace(datetime=SimpleNamespace(now=lambda _tz=None: now), UTC=dt.UTC),
+    )
+
+    async def read_values(session: Any, project: Any) -> Any:
+        return exclusion_holiday.settings.LibraryValues(
+            holiday_country='NZ', time_zone='Pacific/Auckland'
+        )
+
+    monkeypatch.setattr(exclusion_holiday.settings, 'read_values', read_values)
+    asyncio.run(exclusion_holiday.holiday_subject(NO_SESSION, PROJECT, 'Christmas Day'))
+    assert seen == [2027 - exclusion_holiday.YEARS_BEHIND]

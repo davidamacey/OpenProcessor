@@ -16,7 +16,6 @@ person first, as the reads do.
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +44,7 @@ from src.schemas.curation.library_people import (
     SplitRequest,
     SplitResponse,
 )
+from src.services.library import settings
 from src.services.library.people import listing
 from src.services.record import human
 from src.services.rejections import rejection
@@ -157,16 +157,17 @@ async def _birth_change(
     if 'birth_date' not in patch.model_fields_set:
         return None
     asked = patch.birth_date
-    if asked is not None:
-        if not (name or person.name):
-            raise rejection(422, 'validation_failed', 'Name this person first.')
-        if (
-            asked.year is not None
-            and birthday_in(asked.year, asked.month, asked.day) > dt.datetime.now(dt.UTC).date()
-        ):
-            raise rejection(422, 'validation_failed', 'A birth date is not in the future.')
+    if asked is not None and not (name or person.name):
+        raise rejection(422, 'validation_failed', 'Name this person first.')
     async with async_session_factory()() as session, project_tx(session, project):
+        today = settings.day_of(await settings.read_values(session, project))
         held = (await read_birth_dates(session, [person.entity_key])).get(person.entity_key)
+    if (
+        asked is not None
+        and asked.year is not None
+        and birthday_in(asked.year, asked.month, asked.day) > today
+    ):
+        raise rejection(422, 'validation_failed', 'A birth date is not in the future.')
     if (held is None and asked is None) or (
         held is not None
         and asked is not None
