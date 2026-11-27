@@ -33,11 +33,13 @@ pytestmark = pytest.mark.db
 
 EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 RESULT_TABLES = ('probe_predictions', 'item_scores', 'item_projections')
-NEIGHBOUR_SCORED_ROWS = 100_000
-"""The neighbour's items, each scored: with the project at 100,000 of 280,000 rows the coverage count read
-71% of ``item_scores`` and the planner priced a sequential scan within a tenth of the index-only scan
-(the row policy's two ``InitPlan`` values keep it from estimating either closely), so the plan flipped
-between runs. At half the table the project-keyed index-only scan is cheaper by more than half."""
+NEIGHBOUR_SCORED_ROWS = 400_000
+"""The neighbour's items, each scored: the project is a fifth of every table it reads, as one of several
+projects is in a deployment. Smaller neighbours left the project a third to a half of ``item_state`` and
+``items``, and the sweep of the pool (four fifths of the project) then read it whole by a sequential scan,
+the cheapest plan for that share and not the one a project of a few per cent gets; at 100,000 the
+coverage count was priced within a tenth of the scan as well. At a fifth the project-keyed plans win by a
+margin the estimate cannot flip."""
 
 
 @pytest.fixture(scope='module')
@@ -71,7 +73,7 @@ def world(pg):
         projection_rows(conn, project)
         projection_rows(conn, other)
         # vacuumed as a live table is, so an index-only scan sees the visibility map
-        for table in ('item_state', *RESULT_TABLES):
+        for table in ('items', 'item_state', *RESULT_TABLES):
             conn.execute(f'VACUUM ANALYZE {table}')
         yield conn, project
 
@@ -153,11 +155,10 @@ def test_the_coverage_count_and_the_probe_scored_pool_hold_no_sequential_scan(pl
     coverage, pool_plan = session.plans
     for table in RESULT_TABLES:
         assert f'Seq Scan on {table}' not in coverage, coverage
-    # The pool is a sweep by design (the audit reads the whole machine-labeled set of the project), so
-    # the project's probe rows are read whole: of ``probe_predictions`` the project holds the large
-    # majority (the neighbour was probed in part), a sequential scan is the plan that touches the fewest
-    # pages, and its ``Filter`` names the project. Every other table is reached through its project
-    # predicate, never by a scan, so the sweep stays bounded by the project's own items.
+    # The pool is a sweep by design (the audit reads the whole machine-labeled set of the project), yet
+    # it is bounded by the project: every table is reached through its project predicate, never by a
+    # scan. A scan of ``probe_predictions`` alone would be tolerated, as the one table a project holds
+    # whole (the neighbour was probed in part), and its ``Filter`` must then name the project.
     scans = [line for line in pool_plan.splitlines() if 'Seq Scan on' in line]
     assert all('Seq Scan on probe_predictions' in line for line in scans), pool_plan
     if scans:
