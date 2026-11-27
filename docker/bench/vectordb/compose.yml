@@ -67,8 +67,30 @@ services:
     ports: ["127.0.0.1:4704:5432"]
     volumes: ["pg_data:/var/lib/postgresql/data"]
 
+  # VectorChord (Postgres extension vchord, index vchordrq) on the official image for Postgres 18,
+  # pinned by tag and digest (the multi-arch index digest of tag pg18-v1.1.1). The library must be
+  # preloaded (docs.vectorchord.ai getting-started/installation: shared_preload_libraries = 'vchord.so').
+  # Postgres 18 keeps PGDATA below /var/lib/postgresql, so the volume is mounted there.
+  vchord:
+    image: tensorchord/vchord-postgres:pg18-v1.1.1@sha256:700ff05ebdc7e4afd4dd8442e0684293046c3833677fec326550000a04cf8a91
+    <<: *limits
+    profiles: [vchord]
+    shm_size: 8g
+    environment:
+      - POSTGRES_PASSWORD=bench
+      - POSTGRES_DB=bench
+    command: >
+      postgres -c shared_preload_libraries=vchord.so -c shared_buffers=16GB
+      -c maintenance_work_mem=8GB -c work_mem=256MB
+      -c max_parallel_maintenance_workers=15 -c max_parallel_workers=16
+      -c max_worker_processes=16 -c effective_cache_size=48GB -c max_wal_size=32GB
+      -c checkpoint_timeout=30min -c synchronous_commit=off
+    ports: ["127.0.0.1:4707:5432"]
+    volumes: ["vchord_data:/var/lib/postgresql"]
+
 volumes:
   os_data:
   milvus_data:
   qdrant_data:
   pg_data:
+  vchord_data:
