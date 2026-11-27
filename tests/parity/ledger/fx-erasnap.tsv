@@ -1,0 +1,2 @@
+# Lane FX-ERASNAP: the erasure snapshot counts with one psql session instead of one per chunk
+tests/validation/test_ch4_gate_scripts.py::test_counts_are_taken_in_chunks_so_a_large_subject_is_not_one_statement	python: tests/validation/test_ch4_gate_scripts.py::test_the_number_of_psql_runs_does_not_grow_with_the_number_of_keys
