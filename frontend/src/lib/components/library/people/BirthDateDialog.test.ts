@@ -56,8 +56,6 @@ describe('BirthDateDialog', () => {
       onclose: vi.fn(),
     });
     q<HTMLButtonElement>('birth-remove')!.click();
-    await vi.waitFor(() =>
-      expect(onsave).toHaveBeenCalledWith({ day: null, month: null, year: null }),
-    );
+    await vi.waitFor(() => expect(onsave).toHaveBeenCalledWith(null));
   });
 });

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import type { Today } from '$contracts/ts/libraryWire';
+import type { MemoryCard, Today, TodayMemory } from '$contracts/ts/libraryWire';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
 import TodayCard from './TodayCard.svelte';
@@ -22,37 +22,56 @@ const settle = async () => {
   flushSync();
 };
 
-const memory = (id: string, title: string) => ({
+const memory = (id: string, title: string): MemoryCard => ({
   memory_id: id,
+  kind: 'trip',
   title,
+  subtitle: null,
   cover_url: '/c.jpg',
   period_start: '2021-06-10',
   period_end: '2021-06-12',
   photo_count: 40,
+  state: 'saved',
+  is_new: false,
+  mood: null,
+  stage: 'final',
+  n_new_photos: 0,
+  surfaced: null,
 });
 
-function served(over: Record<string, unknown> = {}): Today {
+const reasoned = (m: MemoryCard, reason: string): TodayMemory => ({
+  memory: m,
+  reason_kind: 'anniversary',
+  reason,
+  years: 5,
+});
+
+function served(over: Partial<Today> = {}): Today {
   return {
+    day: '2026-06-12',
     memories: [
-      { memory: memory('m1', 'Lisbon'), reason: '5 years ago this week' },
-      { memory: memory('m2', 'Midsummer'), reason: 'A holiday this week' },
+      reasoned(memory('m1', 'Lisbon'), '5 years ago this week'),
+      reasoned(memory('m2', 'Midsummer'), 'A holiday this week'),
     ],
-    photos: [],
-    birthdays: [{ person_id: 'p1', name: 'Ana', sentence: 'Ana turns 7' }],
+    featured: [],
+    birthdays: [
+      { person_id: 'p1', name: 'Ana', turns: 7, label: 'Ana turns 7', cover_url: null },
+    ],
     album_suggestions: [
       {
         smart_album_id: 'a1',
         title: 'Easter 2026',
-        start: '2026-04-03',
-        end: '2026-04-06',
+        state: 'suggested',
+        mode: 'range',
+        calendar_event: null,
         photo_count: 31,
+        photo_count_capped: false,
         cover_url: null,
       },
     ],
     collecting: null,
-    empty_sentence: null,
     ...over,
-  } as unknown as Today;
+  };
 }
 
 beforeEach(() => {
@@ -116,20 +135,13 @@ describe('TodayCard', () => {
     expect(line.querySelector('a')!.textContent).toBe('Porto');
   });
 
-  it('shows the served sentence and one next step when there is nothing for today', async () => {
+  it('leaves the screen when there is nothing for today', async () => {
     getToday.mockResolvedValue(
-      served({
-        memories: [],
-        birthdays: [],
-        album_suggestions: [],
-        empty_sentence: 'Nothing to remember today.',
-      }),
+      served({ memories: [], birthdays: [], album_suggestions: [] }),
     );
     const el = mountUi(TodayCard);
     await settle();
-    const empty = el.querySelector('[data-testid="empty-state"]')!;
-    expect(empty.textContent).toContain('Nothing to remember today.');
-    expect(empty.querySelectorAll('a')).toHaveLength(1);
+    expect(el.querySelector('[data-testid="today-card"]')).toBeNull();
   });
 
   it('shows the failure with a retry that reads again', async () => {

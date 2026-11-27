@@ -20,7 +20,6 @@ import type {
   SplitRequest,
   SplitResponse,
 } from '$contracts/ts/libraryWire';
-import type { BirthDate, PersonBirth } from '$lib/library/wireStage0';
 
 /** One page of people is at most this many cards. */
 export const PEOPLE_PAGE_LIMIT = 60;
@@ -40,12 +39,13 @@ export function getPeople(
   return apiFetch<People>(`${scoped()}/library/people${qs({ ...query })}`, {}, signal);
 }
 
+/** A person write: `birth_date` is left out to keep it, a date sets it and null clears it. */
+export type PersonWrite = Omit<PersonPatch, 'birth_date'> &
+  Partial<Pick<PersonPatch, 'birth_date'>>;
+
 /** `GET {L}/people/{person_id}`: the person with the counts and the revision to edit against. */
-export function getPerson(
-  id: string,
-  signal?: AbortSignal,
-): Promise<Person & PersonBirth> {
-  return apiFetch<Person & PersonBirth>(
+export function getPerson(id: string, signal?: AbortSignal): Promise<Person> {
+  return apiFetch<Person>(
     `${scoped()}/library/people/${encodeURIComponent(id)}`,
     {},
     signal,
@@ -53,17 +53,11 @@ export function getPerson(
 }
 
 /** `PATCH {L}/people/{person_id}`: a name, hidden or not, the cover face, the birth date. */
-export function patchPerson(
-  id: string,
-  body: PersonPatch & { birth_date?: BirthDate | null },
-): Promise<Person & PersonBirth> {
-  return apiFetch<Person & PersonBirth>(
-    `${scoped()}/library/people/${encodeURIComponent(id)}`,
-    {
-      method: 'PATCH',
-      ...json(body),
-    },
-  );
+export function patchPerson(id: string, body: PersonWrite): Promise<Person> {
+  return apiFetch<Person>(`${scoped()}/library/people/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    ...json(body),
+  });
 }
 
 /** `GET {L}/people/{person_id}/faces`: the person's faces, all or in one state. */

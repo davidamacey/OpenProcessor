@@ -2,10 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/api_libraryPeople', () => ({ getPerson: vi.fn(), patchPerson: vi.fn() }));
 import { getPerson, patchPerson } from '$lib/api_libraryPeople';
-import {
-  NO_BIRTH_DATE,
-  PersonStore,
-} from '$lib/components/library/people/personStore.svelte';
+import { PersonStore } from '$lib/components/library/people/personStore.svelte';
 import { toastStore } from '$stores/toast.svelte';
 
 const person = (revision: number, over: object = {}) => ({
@@ -18,6 +15,8 @@ const person = (revision: number, over: object = {}) => ({
   suggested_count: 2,
   state: 'named',
   revision,
+  birth_date: null,
+  age_years: null,
   ...over,
 });
 
@@ -69,7 +68,7 @@ describe('PersonStore', () => {
     await vi.waitFor(() => expect(store.person?.revision).toBe(6));
   });
 
-  it('sets the birth date against the revision, and clears it with all-null fields', async () => {
+  it('sets the birth date against the revision, and clears it with null', async () => {
     vi.mocked(getPerson).mockResolvedValue(person(4));
     const store = new PersonStore('p1');
     await store.load();
@@ -84,12 +83,8 @@ describe('PersonStore', () => {
       expected_revision: 4,
     });
     vi.mocked(patchPerson).mockResolvedValue(person(6));
-    await store.setBirthDate(NO_BIRTH_DATE);
-    expect(vi.mocked(patchPerson).mock.calls[1]?.[1].birth_date).toEqual({
-      day: null,
-      month: null,
-      year: null,
-    });
+    await store.setBirthDate(null);
+    expect(vi.mocked(patchPerson).mock.calls[1]?.[1].birth_date).toBeNull();
   });
 
   it('returns the served sentence when a birth date is refused', async () => {

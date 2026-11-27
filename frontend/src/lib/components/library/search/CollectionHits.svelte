@@ -7,7 +7,7 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import { libraryHref, type LibraryPath } from '$lib/library/libraryUrl';
-  import type { CollectionHit } from '$lib/library/wireStage0';
+  import type { CollectionHit } from '$contracts/ts/libraryWire';
 
   interface Props {
     hits: readonly CollectionHit[];
@@ -51,14 +51,14 @@
             <span class="min-w-0">
               <span class="block truncate text-body text-fg-1">
                 <span class="text-meta text-fg-3" data-testid="collection-kind"
-                  >{hit.kind_word}</span
+                  >{hit.kind_label}</span
                 >
                 {hit.title}
               </span>
-              {#if hit.match_line}
+              {#if hit.snippet}
                 <span
                   class="block truncate text-meta text-fg-3"
-                  data-testid="collection-line">{hit.match_line}</span
+                  data-testid="collection-line">{hit.snippet}</span
                 >
               {/if}
             </span>

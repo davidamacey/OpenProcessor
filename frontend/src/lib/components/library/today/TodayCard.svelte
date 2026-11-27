@@ -11,10 +11,10 @@
   import { periodText } from '$components/library/memories/memoryText';
   import { STAGE_DRAFT, STAGE_WORDS } from '$components/library/memories/memoryWords';
   import Button from '$components/ui/Button.svelte';
-  import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { CalendarAlbumCard } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import TodayMemory from './TodayMemory.svelte';
@@ -25,16 +25,23 @@
   const empty = $derived(
     today !== null &&
       today.memories.length === 0 &&
-      today.photos.length === 0 &&
+      today.featured.length === 0 &&
       today.birthdays.length === 0 &&
       today.album_suggestions.length === 0 &&
       today.collecting === null,
   );
 
-  // Nothing for today and no sentence served: the card leaves the screen.
-  const silent = $derived(
-    store.status === 'ready' && empty && (today?.empty_sentence ?? '') === '',
-  );
+  // Nothing for today: the card leaves the screen.
+  const silent = $derived(store.status === 'ready' && empty);
+
+  /** "12 June to 14 June, 30 photos" for a suggested album, or the count alone. */
+  function albumDetail(a: CalendarAlbumCard): string {
+    const count = plural(a.photo_count, 'photo');
+    const ev = a.calendar_event;
+    return ev
+      ? `${periodText(ev.start.slice(0, 10), (ev.end ?? ev.start).slice(0, 10))}, ${count}`
+      : count;
+  }
 
   onMount(() => {
     void store.load();
@@ -75,14 +82,6 @@
           error={store.error}
           onretry={() => void store.load()}
         />
-      {:else if today && empty}
-        <EmptyState icon="memories" title={today.empty_sentence ?? ''}>
-          {#snippet action()}
-            <a class="btn" href={resolve(libraryHref('/library/memories') as '/')}
-              >Browse memories</a
-            >
-          {/snippet}
-        </EmptyState>
       {:else if today}
         {#if today.memories.length > 0}
           <ul class="grid gap-3 md:grid-cols-3" data-testid="today-memories">
@@ -109,8 +108,8 @@
           </p>
         {/if}
 
-        {#if today.photos.length > 0}
-          <div class="mt-4"><FeaturedStrip photos={today.photos} /></div>
+        {#if today.featured.length > 0}
+          <div class="mt-4"><FeaturedStrip photos={today.featured} /></div>
         {/if}
 
         {#if today.birthdays.length > 0}
@@ -124,7 +123,7 @@
                     libraryHref(
                       `/library/people/${encodeURIComponent(b.person_id)}`,
                     ) as '/',
-                  )}>{b.sentence}</a
+                  )}>{b.label}</a
                 >
               </li>
             {/each}
@@ -143,7 +142,7 @@
                     {a.title}
                   </p>
                   <p class="text-meta text-fg-2 tabular-nums">
-                    {periodText(a.start, a.end)}, {plural(a.photo_count, 'photo')}
+                    {albumDetail(a)}
                   </p>
                 </div>
                 <div class="flex gap-2">

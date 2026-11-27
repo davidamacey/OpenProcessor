@@ -15,11 +15,16 @@
   }
   let { facts }: Props = $props();
 
+  /** A number is formatted here; a string is already the served sentence. */
+  function shown(fact: FactItem): string {
+    return typeof fact.value === 'number' ? fact.value.toLocaleString('en') : fact.value;
+  }
+
   function target(fact: FactItem): string | null {
-    if (fact.person_id)
-      return libraryHref(`/library/people/${encodeURIComponent(fact.person_id)}`);
-    if (fact.place_key)
-      return searchHref({ q: '', filter: { ...NO_FILTER, place: [fact.place_key] } });
+    if (fact.ref_kind === 'person' && fact.ref_id)
+      return libraryHref(`/library/people/${encodeURIComponent(fact.ref_id)}`);
+    if (fact.ref_kind === 'place' && fact.ref_id)
+      return searchHref({ q: '', filter: { ...NO_FILTER, place: [fact.ref_id] } });
     return null;
   }
 </script>
@@ -30,7 +35,7 @@
       class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1"
       data-testid="memory-facts"
     >
-      {#each facts as fact (fact.label + fact.value)}
+      {#each facts as fact (fact.key + fact.value)}
         {@const href = target(fact)}
         <dt class="text-meta text-fg-2">{fact.label}</dt>
         <dd class="min-w-0 text-body text-fg-1 tabular-nums">
@@ -38,10 +43,10 @@
             <a
               class="underline"
               href={resolve(href as '/')}
-              data-testid="memory-fact-link">{fact.value}</a
+              data-testid="memory-fact-link">{shown(fact)}</a
             >
           {:else}
-            {fact.value}
+            {shown(fact)}
           {/if}
         </dd>
       {/each}

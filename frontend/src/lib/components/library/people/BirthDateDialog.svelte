@@ -5,14 +5,15 @@
    * refuses; "Remove birth date" clears it.
    */
   import Modal from '$components/Modal.svelte';
-  import { NO_BIRTH_DATE } from '$lib/components/library/people/personStore.svelte';
-  import type { BirthDate } from '$lib/library/wireStage0';
+  import type { BirthDate } from '$contracts/ts/libraryWire';
 
   interface Props {
     /** The date now, or null while the person has none. */
     birth: BirthDate | null;
     /** Saves the date; the served refusal comes back as `error`. */
-    onsave: (birth: BirthDate) => Promise<{ ok: true } | { ok: false; error: string }>;
+    onsave: (
+      birth: BirthDate | null,
+    ) => Promise<{ ok: true } | { ok: false; error: string }>;
     onclose: () => void;
   }
   let { birth, onsave, onclose }: Props = $props();
@@ -27,14 +28,14 @@
   let year = $state(birth?.year ? String(birth.year) : '');
   let busy = $state(false);
   let error = $state<string | null>(null);
-  const has = $derived(birth !== null && birth.month !== null);
+  const has = $derived(birth !== null);
   const months = Array.from({ length: 12 }, (_, i) => ({
     value: String(i + 1),
     label: new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2000, i, 1)),
   }));
   const ready = $derived(day.trim() !== '' && month !== '');
 
-  async function run(next: BirthDate): Promise<void> {
+  async function run(next: BirthDate | null): Promise<void> {
     if (busy) return;
     busy = true;
     error = null;
@@ -121,7 +122,7 @@
           class="btn btn-ghost mr-auto max-md:min-h-11"
           disabled={busy}
           data-testid="birth-remove"
-          onclick={() => void run(NO_BIRTH_DATE)}>Remove birth date</button
+          onclick={() => void run(null)}>Remove birth date</button
         >
       {/if}
       <button type="button" class="btn max-md:min-h-11" disabled={busy} onclick={onclose}

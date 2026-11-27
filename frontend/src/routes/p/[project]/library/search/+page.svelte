@@ -30,7 +30,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import type { LibraryFilter, SearchTile, SuggestItem } from '$contracts/ts/libraryWire';
   import { getSearch } from '$lib/api_libraryPlaces';
-  import type { CollectionHit } from '$lib/library/wireStage0';
+  import type { CollectionHit } from '$contracts/ts/libraryWire';
   import {
     applySuggestion,
     filterTerms,

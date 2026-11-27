@@ -7,14 +7,24 @@ vi.mock('$lib/api_libraryRanking', () => ({
 import { getRanking, patchRanking } from '$lib/api_libraryRanking';
 import RankingSection from '$lib/components/library/calendar/RankingSection.svelte';
 import { mountUi } from '$lib/test/mountUi';
-import type { RankingStatus } from '$lib/library/wireStage0';
+import type { RankingStatus } from '$contracts/ts/libraryWire';
 
-const status = (state: RankingStatus['state'], revision = 1): RankingStatus => ({
+const status = (
+  state: RankingStatus['state'],
+  reason: string | null = null,
+): RankingStatus => ({
   state,
-  state_word: `word-${state}`,
-  reason: `reason-${state}`,
-  numbers: [{ label: 'Decisions', value: '61' }],
-  revision,
+  reason,
+  n_decisions: 61,
+  n_saved: 40,
+  n_dismissed: 21,
+  fitted_at: null,
+  auc_fitted: null,
+  auc_default: null,
+  weights: {},
+  default_weights: {},
+  fitted_weights: null,
+  kind_sentences: ['You saved 12 of 14 trips'],
 });
 const q = (id: string) =>
   document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
@@ -26,31 +36,29 @@ afterEach(() => {
 
 describe('RankingSection', () => {
   it('renders the served word, reason and numbers, and offers nothing when off', async () => {
-    vi.mocked(getRanking).mockResolvedValue(status('off'));
+    vi.mocked(getRanking).mockResolvedValue(status('not_enough', 'reason-off'));
     mountUi(RankingSection, {});
     await vi.waitFor(() => expect(q('ranking-reason')?.textContent).toBe('reason-off'));
-    expect(document.body.textContent).toContain('word-off');
+    expect(document.body.textContent).toContain('Not enough yet');
     expect(document.body.textContent).toContain('Decisions');
+    expect(document.body.textContent).toContain('You saved 12 of 14 trips');
     expect(q('ranking-turn-on')).toBeNull();
     expect(q('ranking-reset')).toBeNull();
   });
 
-  it('offers Turn on only when offered, against the revision on screen', async () => {
-    vi.mocked(getRanking).mockResolvedValue(status('offered', 7));
-    vi.mocked(patchRanking).mockResolvedValue(status('on', 8));
+  it('offers Turn on only when offered, with the state it asks for', async () => {
+    vi.mocked(getRanking).mockResolvedValue(status('offered'));
+    vi.mocked(patchRanking).mockResolvedValue(status('on'));
     mountUi(RankingSection, {});
     await vi.waitFor(() => expect(q('ranking-turn-on')).not.toBeNull());
     expect(q('ranking-reset')).toBeNull();
     q('ranking-turn-on')!.click();
     await vi.waitFor(() => expect(q('ranking-reset')).not.toBeNull());
-    expect(patchRanking).toHaveBeenCalledWith({
-      action: 'turn_on',
-      expected_revision: 7,
-    });
+    expect(patchRanking).toHaveBeenCalledWith({ state: 'on', reset: false });
   });
 
   it('cannot be pressed twice while busy', async () => {
-    vi.mocked(getRanking).mockResolvedValue(status('on', 3));
+    vi.mocked(getRanking).mockResolvedValue(status('on'));
     let release: (s: RankingStatus) => void = () => {};
     vi.mocked(patchRanking).mockReturnValue(new Promise((r) => (release = r)));
     mountUi(RankingSection, {});
@@ -58,7 +66,7 @@ describe('RankingSection', () => {
     q('ranking-reset')!.click();
     q('ranking-reset')!.click();
     expect(patchRanking).toHaveBeenCalledTimes(1);
-    release(status('off', 4));
+    release(status('off'));
     await vi.waitFor(() => expect(q('ranking-reset')).toBeNull());
   });
 });

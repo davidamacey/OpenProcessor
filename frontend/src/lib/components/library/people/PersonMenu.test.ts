@@ -15,6 +15,8 @@ const person: Person = {
   suggested_count: 0,
   state: 'named',
   revision: 1,
+  birth_date: null,
+  age_years: null,
 };
 const noop = () => {};
 

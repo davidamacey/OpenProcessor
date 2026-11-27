@@ -4,7 +4,7 @@
  * would take the word.
  */
 import { apiFetch, scoped } from '$lib/api';
-import type { RankingPatch, RankingStatus } from '$lib/library/wireStage0';
+import type { RankingPatch, RankingStatus } from '$contracts/ts/libraryWire';
 
 /** `GET {L}/memories_ranking`: the state, the reason and the numbers behind it. */
 export function getRanking(signal?: AbortSignal): Promise<RankingStatus> {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Today } from '$contracts/ts/libraryWire';
+import type { CalendarAlbumCard, Today } from '$contracts/ts/libraryWire';
 import { setScopedPrefix } from '$lib/api';
 import { toastStore } from '$stores/toast.svelte';
 import { TodayStore } from './todayStore.svelte';
@@ -15,14 +15,24 @@ vi.mock('$lib/api_libraryToday', () => ({
   dismissCalendarAlbum: (...a: unknown[]) => dismissCalendarAlbum(...a),
 }));
 
-const album = (id: string) => ({ smart_album_id: id, title: `Album ${id}` });
-const today = (): Today =>
-  ({
-    memories: [],
-    photos: [],
-    birthdays: [],
-    album_suggestions: [album('a1'), album('a2')],
-  }) as unknown as Today;
+const album = (id: string): CalendarAlbumCard => ({
+  smart_album_id: id,
+  title: `Album ${id}`,
+  state: 'suggested',
+  mode: 'range',
+  calendar_event: null,
+  photo_count: 10,
+  photo_count_capped: false,
+  cover_url: null,
+});
+const today = (): Today => ({
+  day: '2026-06-12',
+  memories: [],
+  featured: [],
+  birthdays: [],
+  album_suggestions: [album('a1'), album('a2')],
+  collecting: null,
+});
 
 beforeEach(() => {
   for (const m of [getToday, markMemoryOpened, saveCalendarAlbum, dismissCalendarAlbum])

@@ -15,7 +15,9 @@ const settle = async () => {
   flushSync();
 };
 const candidate = (id: string, mark: string | null = null) => ({
-  photo: { image_id: id, alt: `Photo ${id}`, thumbnail_url: `/t/${id}` },
+  image_id: id,
+  alt: `Photo ${id}`,
+  thumbnail_url: `/t/${id}`,
   mark,
 });
 const checks = () => [
@@ -39,7 +41,7 @@ function render() {
 describe('Add photos to a memory', () => {
   it('lists the served candidates and marks a utility photo with the served word', async () => {
     getMemoryCandidates.mockResolvedValue({
-      candidates: [candidate('p1'), candidate('p2', 'Screenshot')],
+      photos: [candidate('p1'), candidate('p2', 'Screenshot')],
     });
     render();
     await settle();
@@ -50,7 +52,7 @@ describe('Add photos to a memory', () => {
 
   it('cannot add until a photo is chosen, then posts the chosen ids once', async () => {
     getMemoryCandidates.mockResolvedValue({
-      candidates: [candidate('p1'), candidate('p2')],
+      photos: [candidate('p1'), candidate('p2')],
     });
     let finish: (m: unknown) => void = () => {};
     addMemoryPhotos.mockImplementation(() => new Promise((r) => (finish = r)));
@@ -70,7 +72,7 @@ describe('Add photos to a memory', () => {
   });
 
   it('says why when the period has no photos left to add', async () => {
-    getMemoryCandidates.mockResolvedValue({ candidates: [] });
+    getMemoryCandidates.mockResolvedValue({ photos: [] });
     render();
     await settle();
     expect(document.querySelector('[data-testid="add-photos-empty"]')).not.toBeNull();
@@ -79,7 +81,7 @@ describe('Add photos to a memory', () => {
   it('shows the failed read with a retry, and the served refusal of an add', async () => {
     getMemoryCandidates
       .mockRejectedValueOnce(new Error('down'))
-      .mockResolvedValueOnce({ candidates: [candidate('p1')] });
+      .mockResolvedValueOnce({ photos: [candidate('p1')] });
     addMemoryPhotos.mockRejectedValue(new Error('That photo is not from these days'));
     render();
     await settle();

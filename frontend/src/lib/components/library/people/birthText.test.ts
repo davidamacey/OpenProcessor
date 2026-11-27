@@ -13,9 +13,4 @@ describe('birthText', () => {
   it('has no age without one, and no year without one', () => {
     expect(birthText({ day: 29, month: 2, year: null }, null)).toBe('29 February');
   });
-  it('reads an empty date as the offer to add one', () => {
-    expect(birthText({ day: null, month: null, year: null }, null)).toBe(
-      'Add birth date',
-    );
-  });
 });
