@@ -49,8 +49,9 @@ def test_every_service_has_a_row_in_the_order_the_page_lists_them() -> None:
     assert all(r.ok for r in status.services)
     rows = _by_key(_payload())
     assert rows['inference'].label == 'Inference server'
-    assert rows['models'].detail == '6 required models READY'
-    assert rows['disk'].detail == 'ok: data volume 62.0% free'
+    assert rows['models'].detail == 'All 6 required models are ready.'
+    assert rows['inference'].detail == 'The model server answers.'
+    assert rows['disk'].detail == 'OK: 62.0% of the data volume is free'
 
 
 def test_a_down_service_is_down_with_what_the_probe_said() -> None:
@@ -66,7 +67,7 @@ def test_a_down_service_is_down_with_what_the_probe_said() -> None:
     rows = _by_key(payload)
     assert (rows['database'].ok, rows['database'].detail) == (False, 'timeout after 2.0s')
     assert rows['disk'].ok is False
-    assert rows['disk'].detail == 'critical: data volume 2.0% free'
+    assert rows['disk'].detail == 'Critical: 2.0% of the data volume is free'
     assert system_status(payload).status == 'not_ready'
 
 

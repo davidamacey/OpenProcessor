@@ -241,7 +241,8 @@
   {:else}
     <div data-testid="pack-unknown" class="space-y-1">
       <p class="text-meta text-warn-text">
-        Unsupported field kind “{field.kind}”: shown read-only and saved unchanged.
+        This field is a kind this version cannot edit (“{field.kind}”). It is shown as it
+        is and saved unchanged.
       </p>
       <pre
         class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2">{unknownText}</pre>

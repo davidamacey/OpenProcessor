@@ -46,7 +46,7 @@ def _service(
 @pytest.mark.asyncio
 async def test_export_with_no_validated_items_refuses(tmp_path: Path) -> None:
     service = _service(tmp_path, [])
-    with pytest.raises(NothingToExportError, match='0 items'):
+    with pytest.raises(NothingToExportError, match='No item has a class checked'):
         await service.export_dataset(copy_images=False)
     root = tmp_path / 'exports'
     assert not root.exists() or not any(root.iterdir())

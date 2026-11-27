@@ -205,7 +205,7 @@ def _audit(f: ReadinessFacts) -> ReadinessCheck:
 def _near_duplicates(f: ReadinessFacts) -> ReadinessCheck:
     stale = f.near_dup_stale
     message = (
-        f'Near-duplicate groups are out of date ({", ".join(stale)}), so a duplicate may sit on '
+        f'Near-duplicate groups are out of date: {"; ".join(stale)}. A duplicate may sit on '
         'both sides of the train and test split.'
         if stale
         else 'Near-duplicate groups are up to date; no group spans train and test.'

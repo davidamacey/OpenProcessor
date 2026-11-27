@@ -34,9 +34,11 @@ Severity = Literal['ok', 'warn', 'block', 'unknown']
 CheckResult = tuple[Severity, str, dict[str, Any]]
 
 
+_SPLIT_WORDS = {'train': 'for training', 'val': 'for validation'}
+
 NO_VALIDATED_ITEMS_REASON = (
-    '0 items are class_validated (and not excluded or review-dismissed); '
-    'validate labels before exporting'
+    'No item has a class checked by a person that is also not excluded or dismissed in '
+    'review. Check some labels before exporting'
 )
 
 
@@ -181,23 +183,28 @@ def export_class_split_check(
     }
     if gaps:
         listed = '; '.join(
-            f'{g["class_name"]} (class {g["class_id"]}): '
-            + ', '.join(f'{s}={g[s]}' for s in g['missing_splits'])
+            f'{g["class_name"]} ('
+            + ', '.join(f'{g[s]} {_SPLIT_WORDS[s]}' for s in g['missing_splits'])
+            + ')'
             for g in gaps
         )
         return (
             'block',
             (
-                f'{len(gaps)} class(es) this run trains on are below the per-class minimum of '
-                f'{MIN_TRAIN_INSTANCES_PER_CLASS} train / {MIN_VAL_INSTANCES_PER_CLASS} val '
-                f'instance(s): {listed}. Validate more items for them, or leave them out via '
-                'include_classes, then re-export.'
+                f'{len(gaps)} {"class" if len(gaps) == 1 else "classes"} this run trains on '
+                f'{"is" if len(gaps) == 1 else "are"} below the minimum of '
+                f'{MIN_TRAIN_INSTANCES_PER_CLASS} training and {MIN_VAL_INSTANCES_PER_CLASS} '
+                f'validation examples: {listed}. Check more items for them, or leave them out '
+                'of the export, then export again.'
             ),
             detail,
         )
     return (
         'ok',
-        f'all {len(judged)} class(es) this run trains on have train and val instances',
+        (
+            f'All {len(judged)} {"class" if len(judged) == 1 else "classes"} this run trains on '
+            'have training and validation examples'
+        ),
         detail,
     )
 
