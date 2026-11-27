@@ -9,6 +9,7 @@ import { apiFetch, qs, scoped } from '$lib/api';
 import { projectPrefix } from '$lib/api_projects';
 import type {
   CalendarAccount,
+  CalendarAlbums,
   CalendarAccounts,
   CalendarDisconnect,
   CalendarMatchResult,
@@ -29,6 +30,9 @@ import type {
 
 /** One page of events is at most this many. */
 export const EVENTS_PAGE_LIMIT = 48;
+
+/** One page of album suggestions is at most this many. */
+export const ALBUMS_PAGE_LIMIT = 12;
 
 /** One page of matches is at most this many. */
 export const MATCHES_PAGE_LIMIT = 50;
@@ -194,4 +198,16 @@ export function rebuildEvents(scope: EventsRebuildRequest['scope']): Promise<Job
     method: 'POST',
     ...json(body),
   });
+}
+
+/** `GET {L}/calendar/albums`: the albums suggested from calendar entries, cursor paged. */
+export function getCalendarAlbums(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<CalendarAlbums> {
+  return apiFetch<CalendarAlbums>(
+    `${scoped()}/library/calendar/albums${qs({ cursor, limit: ALBUMS_PAGE_LIMIT })}`,
+    {},
+    signal,
+  );
 }

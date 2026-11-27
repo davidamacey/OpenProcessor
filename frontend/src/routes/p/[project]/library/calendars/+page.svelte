@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
    * Calendars: connect Google Calendar or add an ICS calendar, see what is connected and whether
-   * it works, switch an account's calendars on and off, review the matches between calendar entries
-   * and events, and disconnect. What is shown, in what state and with which count is the server's.
+   * it works, switch an account's calendars on and off, make albums from calendar entries, review
+   * the matches between calendar entries and events, and disconnect. What is shown, in what state and with which count is the server's.
    */
   import AccountList from '$components/library/calendar/AccountList.svelte';
+  import AlbumSuggestions from '$components/library/calendar/AlbumSuggestions.svelte';
   import AddIcsDialog from '$components/library/calendar/AddIcsDialog.svelte';
   import CalendarMatches from '$components/library/calendar/CalendarMatches.svelte';
   import ConnectGoogleDialog from '$components/library/calendar/ConnectGoogleDialog.svelte';
@@ -164,7 +165,8 @@
       ondisconnect={(a) => (dialog = { kind: 'disconnect', account: a })}
       onchanged={() => void load(undefined, true)}
     />
-    <div class="mt-8"><CalendarMatches /></div>
+    <div class="mt-8"><AlbumSuggestions /></div>
+    <div class="mt-2"><CalendarMatches /></div>
   {/if}
 </PageShell>
 
