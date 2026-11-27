@@ -69,6 +69,7 @@ async def _cards(
 
 async def get_today(session: AsyncSession, project: uuid.UUID) -> Today:
     """The person's day: the picks, the featured photos, the birthdays, up to two albums, the newest draft."""
+    strip = await featured.get_featured(session, project)
     moment = await library_settings.local_moment(session, project)
     day, language = moment.day, moment.values.language
     e = await eligibility(session, project)
@@ -108,7 +109,6 @@ async def get_today(session: AsyncSession, project: uuid.UUID) -> Today:
         if p.entity_key in cards
     ]
     newest = next((cards[d.entity_key] for d in collecting if d.entity_key in cards), None)
-    strip = await featured.get_featured(session, project, day)
     suggested = await albums.list_calendar_albums(
         session, project, PageQuery(limit=MAX_TODAY_ALBUMS)
     )
