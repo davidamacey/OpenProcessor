@@ -61,14 +61,14 @@ WHERE e.entity_key = u.en AND e.subject_kind = 'photo' AND e.subject_key = u.ph
 )
 # The events and trips a person has claims on: any claim row on the entity, live or withdrawn (``ix_claims_entity``;
 # the log is append-only, so the delete of such an entity is refused), a note (the primary key of ``entity_state``)
-# or a calendar match a person accepted (``ix_calendar_matches_event_entity_key``); a match the machine accepted
-# pins nothing.
+# or a calendar match a person decided, accepted or rejected (``ix_calendar_matches_event_entity_key``: deleting the
+# event would drop the row and let the matcher suggest the pair again); a match the machine accepted pins nothing.
 PINNED_SQL = text(
     """SELECT subject_entity_key AS entity_key FROM claims WHERE subject_entity_key = ANY(:keys)
 UNION
 SELECT entity_key FROM entity_state WHERE entity_key = ANY(:keys) AND note IS NOT NULL
 UNION
-SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(:keys) AND state = 'accepted' AND decided_by IS DISTINCT FROM 'auto'"""
+SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(:keys) AND state IN ('accepted', 'rejected') AND decided_by IS DISTINCT FROM 'auto'"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 _DELETE_ENTITIES = text(
     'DELETE FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'
@@ -210,7 +210,7 @@ async def delete_edges(
 
 async def pinned_among(session: AsyncSession, entity_keys: Sequence[int]) -> frozenset[int]:
     """The entities among ``entity_keys`` that carry something of a person's: any claim on them (live
-    or withdrawn), a note or an accepted calendar match. One statement for the whole set."""
+    or withdrawn), a note or a calendar match a person decided. One statement for the whole set."""
     if not entity_keys:
         return frozenset()
     rows = await session.execute(PINNED_SQL, {'keys': sorted(set(entity_keys))})

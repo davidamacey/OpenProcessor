@@ -70,6 +70,26 @@ def test_a_match_the_machine_accepted_pins_nothing_but_the_persons_does(w: Peopl
     assert pinned == {by_person, old}
 
 
+def test_a_rejected_match_pins_its_event_so_the_matcher_cannot_suggest_the_pair_again(
+    w: PeopleWorld,
+) -> None:
+    """A rejection is the person's decision on the pair; deleting the event cascades the row away and the
+    matcher would offer the same pair again under the new key."""
+    _burst(w, 1, 20, DAY1)
+    _build(w)
+    [(event, _count)] = _events(w).items()
+    calendar = Calendar(w)
+    calendar.put(calendar.family, timed('a', 2))
+    _match(w, event, 'a', 'rejected', 'person')
+    assert w.run(lambda s: repo.pinned_among(s, [event])) == {event}
+    late = _burst(w, 200, 21, DAY1 + dt.timedelta(minutes=20))
+    _build(w, _window(DAY1), extra=tuple(late))
+    assert event in _events(w)
+    assert w.sql('SELECT state FROM calendar_matches WHERE event_entity_key = %s', event) == [
+        ('rejected',)
+    ]
+
+
 def _window(day: dt.datetime) -> events.Window:
     return events.Window(day - events.WINDOW, day + events.WINDOW)
 

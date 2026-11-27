@@ -1228,7 +1228,7 @@ home) by time and place alone, and keeps an event's identity when new photos arr
   scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
   a new group by at least half keeps its id).
 - Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).
-- An event or trip a person touched (any claim on it, such as a note, even one cleared again, or an accepted calendar match) is never deleted by a rebuild and keeps its id, its
+- An event or trip a person touched (any claim on it, such as a note, even one cleared again, or a calendar match a person accepted or rejected) is never deleted by a rebuild and keeps its id, its
   note, its match and the memory made from it when photos arrive late: it keeps its id through any share of its own
   photos in a group, where the others need half. When late photos join two such events into one group, the one with
   the larger share of its own photos in the group keeps the late photos and the other keeps its own, so no photo is in
