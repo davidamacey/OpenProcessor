@@ -156,7 +156,7 @@ async def test_the_map_grid_holds_the_item_semi_join_and_the_viewport_in_one_sta
     )
     sql, params = session.sql[0], session.params[0]
     assert 'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = c.photo_key' in sql
-    assert sql.count('<@ box(') == 1
+    assert sql.count('public.op_capture_photos_in_box(box(') == 1
     assert params['cells'] == 5001
     assert all(f':{name}' in sql for name in params if name.startswith(('flt', 'pho')))
 

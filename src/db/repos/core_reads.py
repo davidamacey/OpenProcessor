@@ -5,7 +5,7 @@ relying on row security. A wire ``image_id`` becomes a ``photo_key`` once, throu
 index; everything after that is read by set (``= ANY(:keys)``), never one statement per row.
 
 The word search of ``/search/ocr`` ranks over the photo's search copy (``ix_photo_search_doc``,
-GIN) with ``ts_rank`` and the best-matching whole-photo line of each photo of the page is read
+GIN, read by ``op_photos_matching``) with ``ts_rank`` and the best-matching whole-photo line of each photo of the page is read
 from ``text_lines`` through ``ix_text_lines_photo_key``
 (https://www.postgresql.org/docs/18/textsearch-controls.html, "Ranking Search Results").
 """
@@ -87,6 +87,10 @@ STATS_CLASSES_SQL = text(
 _FUZZY = f"to_tsquery('{SEARCH_CONFIG}', CAST(:ocr_query AS text))"
 _EXACT = f"phraseto_tsquery('{SEARCH_CONFIG}', CAST(:ocr_query AS text))"
 _VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
+# The bound project's matches come from the definer function that reads ``ix_photo_search_doc`` (``@@`` is
+# not leakproof, so under row-level security the index cannot serve it in this statement:
+# ``schema_0024/definer_reads.py``); the copy and the state are then joined by key.
+_MATCHES = 'CROSS JOIN LATERAL public.op_photos_matching(q.query) AS m(photo_key)'
 
 
 def _visible(view: Sequence[str]) -> str:
@@ -97,9 +101,10 @@ def _ocr_hits_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
         'SELECT ps.photo_key, ts_rank(ps.doc, q.query, 32)::float8 AS score '  # nosec B608  constants
-        f'FROM photo_search ps CROSS JOIN (SELECT {query} AS query) q '
+        f'FROM (SELECT {query} AS query) q {_MATCHES} '
+        'JOIN photo_search ps ON ps.photo_key = m.photo_key '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score '
         'ORDER BY score DESC, ps.photo_key DESC LIMIT :limit'
     )
@@ -108,10 +113,11 @@ def _ocr_hits_sql(exact: bool, view: Sequence[str]) -> str:
 def _ocr_total_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
-        'SELECT count(*) FROM (SELECT 1 FROM photo_search ps '  # nosec B608  constants
-        f'CROSS JOIN (SELECT {query} AS query) q '
+        'SELECT count(*) FROM (SELECT 1 '  # nosec B608  constants
+        f'FROM (SELECT {query} AS query) q {_MATCHES} '
+        'JOIN photo_search ps ON ps.photo_key = m.photo_key '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score LIMIT :cap) c'
     )
 

@@ -17,7 +17,7 @@ from typing import Any
 import _library_advanced_plan as plan
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
@@ -286,7 +286,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'ix_claims_exclusion_rule',
         'claims',
         # the statement the undo of a rule delete runs, bound the way psycopg takes it
-        LIVE_DECISION_PHOTOS_SQL.replace(':project', '%(p)s').replace(':rule_id', '%(rule_id)s'),
+        LIVE_DECISION_PHOTOS_SQL.replace(':rule_id', '%(rule_id)s'),
     ),
 )  # fmt: skip
 
@@ -449,6 +449,11 @@ def _scalar(conn: Any, query: str, project: uuid.UUID) -> Any:
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
+    """The plan as the application role; a statement that calls a definer function (its body reads the
+    index for the bound project, ``schema_0024/definer_reads.py``) runs bound to ``p`` and carries the
+    body's plan."""
+    if 'public.op_' in statement:
+        return app_plan_with_bodies(conn, statement, params, project=params['p'])
     plan_rows = app_explain(conn, 'EXPLAIN ' + statement, params)
     return '\n'.join(r[0] for r in plan_rows.fetchall())
 

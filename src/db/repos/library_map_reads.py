@@ -59,7 +59,7 @@ async def map_grid(
     values = dict(params)
     if box is not None:
         binder = Binder(prefix='mbx')
-        conjuncts.append(in_box(box, binder, 's'))
+        conjuncts.append(in_box(box, binder, 's', 'photo_state'))
         values.update(binder.params)
     result = await session.execute(
         text(cells_sql(conjuncts, coarse=coarse, with_pin=with_pin)),

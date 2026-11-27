@@ -54,7 +54,9 @@ def test_has_location_follows_the_policy(policy: str, has: bool, expected: str) 
 def test_a_box_uses_the_gist_expression_and_nothing_under_drop() -> None:
     f = LibraryFilterSpec(geo_bbox=(-10.0, 38.0, -9.0, 39.0))
     (box,), _ = _clauses('location', f, LibraryScope(location_policy='store'))
-    assert box.startswith('s.lat IS NOT NULL AND point(s.lon, s.lat) <@ box(')
+    assert box.startswith(
+        's.lat IS NOT NULL AND s.photo_key IN (SELECT public.op_state_photos_in_box(box('
+    )
     (none,), _ = _clauses('location', f, LibraryScope(location_policy='drop'))
     assert none == 'FALSE'
 

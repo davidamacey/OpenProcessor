@@ -557,7 +557,7 @@ async def undo_rule_delete(
     async with project_tx(session, project):
         if await lock_label_operation_status(session, project, op_id) != 'written':
             raise rejection(409, 'already_undone', f'{op_id} was already undone')
-        decided = await live_decision_photos(session, project, rule['rule_id'])
+        decided = await live_decision_photos(session, rule['rule_id'])
         photos = await lock_photos(session, decided)
         await _check_room(session, project)
         await session.execute(

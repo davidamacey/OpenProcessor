@@ -16,7 +16,7 @@ from typing import Any
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 
 
 pytestmark = pytest.mark.db
@@ -57,8 +57,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_state_location',
         'photo_state',
-        ('SELECT photo_key FROM photo_state WHERE project_id = %(p)s AND lat IS NOT NULL '
-        'AND point(lon, lat) <@ box(point(-5, 31), point(-4.5, 31.5))'),
+        'SELECT * FROM public.op_state_photos_in_box(box(point(-5, 31), point(-4.5, 31.5)))',
     ),
     (
         'ix_geo_places_point',
@@ -155,7 +154,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_search_doc',
         'photo_search',
-        "SELECT photo_key FROM photo_search WHERE project_id = %(p)s AND doc @@ plainto_tsquery('op_simple', 'word42')",
+        "SELECT * FROM public.op_photos_matching(plainto_tsquery('op_simple', 'word42'))",
     ),
 )  # fmt: skip
 
@@ -209,6 +208,11 @@ def planner(pg):
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
+    """The plan as the application role; a statement that calls a definer function (its body reads the
+    index for the bound project, ``schema_0024/definer_reads.py``) is run bound to ``p`` and its plan
+    carries the body's."""
+    if 'public.op_' in statement:
+        return app_plan_with_bodies(conn, statement, params, project=params['p'])
     plan = app_explain(conn, 'EXPLAIN ' + statement, params)
     return '\n'.join(r[0] for r in plan.fetchall())
 
@@ -231,8 +235,7 @@ def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_
     conn, params = planner
     plan = explain(
         conn,
-        'SELECT photo_key FROM photo_search WHERE project_id = %(p)s '
-        "AND doc @@ websearch_to_tsquery('op_simple', 'word42')",
+        "SELECT * FROM public.op_photos_matching(websearch_to_tsquery('op_simple', 'word42'))",
         params,
     )
     assert 'ix_photo_search_doc' in plan, plan

@@ -39,13 +39,10 @@ async def lock_rules(session: AsyncSession, project: uuid.UUID) -> None:
     await session.execute(_LOCK, {'project': project})
 
 
-async def live_decision_photos(
-    session: AsyncSession, project: uuid.UUID, rule_id: uuid.UUID | str
-) -> list[int]:
-    """The photos a live forced or released claim names the rule on, in key order."""
-    found = await session.execute(
-        text(LIVE_DECISION_PHOTOS_SQL), {'project': project, 'rule_id': str(rule_id)}
-    )
+async def live_decision_photos(session: AsyncSession, rule_id: uuid.UUID | str) -> list[int]:
+    """The photos a live forced or released claim names the rule on, in key order; the project is the
+    one the transaction is bound to."""
+    found = await session.execute(text(LIVE_DECISION_PHOTOS_SQL), {'rule_id': str(rule_id)})
     return [int(k) for k in found.scalars()]
 
 

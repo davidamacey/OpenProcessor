@@ -500,7 +500,7 @@ def _located_where(flt: PhotoFilterSql, box: GeoBox | None) -> tuple[list[str], 
         )
     if box is not None:
         binder = PhotoBinder(params={k: v for k, v in params.items() if k.startswith('pho')})
-        where.append(in_box(box, binder, 'c'))
+        where.append(in_box(box, binder, 'c', 'photo_capture'))
         params.update(binder.params)
     return where, params
 
