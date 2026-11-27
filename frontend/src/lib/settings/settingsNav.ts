@@ -9,7 +9,7 @@ import { pageFor } from '$lib/projects/projectPanels';
 import type { ProjectSubPath } from '$lib/projectPaths';
 import type { ProjectKind } from '$lib/types';
 
-export type SettingsScope = 'Project' | 'Deployment' | 'Personal';
+export type SettingsScope = 'Project' | 'All projects' | 'Personal';
 export type SettingsGroupId = 'project' | 'labelling' | 'deployment' | 'personal';
 export type SettingsNeed = 'packs' | 'profiles' | 'vlm' | 'openVocab';
 
@@ -30,7 +30,7 @@ export interface SettingsSection {
 export const SETTINGS_GROUP_LABELS: Record<SettingsGroupId, string> = {
   project: 'Project',
   labelling: 'Labelling AI',
-  deployment: 'Deployment',
+  deployment: 'All projects',
   personal: 'Personal',
 };
 
@@ -41,7 +41,7 @@ const preset = (id: string): SettingsSection => {
     label: k.title,
     path: presetPath(k) as ProjectSubPath,
     group: k.scope === 'deployment' ? 'deployment' : 'project',
-    scope: k.scope === 'deployment' ? 'Deployment' : 'Project',
+    scope: k.scope === 'deployment' ? 'All projects' : 'Project',
     keywords: k.noun,
   };
 };
@@ -51,8 +51,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: 'general',
     label: 'General',
     path: '/settings',
-    group: 'project',
-    scope: 'Deployment',
+    group: 'deployment',
+    scope: 'All projects',
     keywords: 'defaults sort strategy VLM scope budget confirm',
   },
   {
@@ -125,7 +125,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: 'System status',
     path: '/settings/system',
     group: 'deployment',
-    scope: 'Deployment',
+    scope: 'All projects',
     keywords: 'health api online offline inference server triton vlm version',
   },
   {

@@ -113,7 +113,7 @@
         {#if SETTINGS_GROUP_LABELS[current.group] !== current.scope}
           <span>{SETTINGS_GROUP_LABELS[current.group]}</span>
         {/if}
-        <Badge tone={current.scope === 'Deployment' ? 'warn' : 'neutral'}
+        <Badge tone={current.scope === 'All projects' ? 'warn' : 'neutral'}
           >{current.scope}</Badge
         >
       </div>
