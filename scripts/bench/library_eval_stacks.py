@@ -12,7 +12,7 @@ the other library tools, ``_eval_api.ingest``), runs a full image-level duplicat
 
     python -I scripts/bench/library_eval_stacks.py --project <slug> --manifest <t2 json> --work <dir> \
         [--api http://localhost:4603] [--api-root <path of --work/photos seen by the API>] \
-        [--families 300] [--link copy|hardlink|symlink] [--bar 0.81] [--score-only] [--out report.json]
+        [--families 300] [--link copy|hardlink|symlink] [--score-only] [--out report.json]
 
 ``--score-only`` skips the preparation, the ingest and the scan and scores the library recorded in
 ``<work>/library.json`` (written by the first run).
@@ -22,13 +22,12 @@ Every photo row counts under its own transform label, also when two files share 
 and ``CB-q60`` are the same bytes, so the product gives them one id). The two bars are decided apart:
 
 * no stack may hold photos of two families (mixed groups, point 0), in every encoder space;
-* ``T-q60`` recall, by the space of the run behind the stacks (``GET /near_duplicates/status``):
-  MobileCLIP (``mobileclip2_s2*``) must reach ``--bar`` (0.81, the research's MobileCLIP control at the
-  shipped cut 0.98) minus the half-width of its 95 % Wilson interval. PE (``pe_core_l14_336*``) is
-  judged at the cut the research confirmed (0.92 or lower, section 10 of the note): ``T-q60`` recall at
-  least ``PE_BAR_RECALL`` (0.90, the note's section 1.8 bar) minus the same margin. At a higher cut (the
-  PE control at 0.98 recalls 0.000 of ``T-q60`` copies, section 8) no bar is registered and the row is
-  reported as INFO. Another space is refused.
+* ``T-q60`` recall must reach ``T_Q60_BAR`` (0.90, the note's section 1.8 bar) minus the half-width of its
+  95 % Wilson interval, when the run's cut is at or below the cut the research confirmed for its space
+  (``CONFIRMED_CUT``: PE 0.92, section 10; MobileCLIP 0.96, section 11). At a higher cut no bar is registered
+  and the row is reported as INFO (the control at 0.98 recalls 0.000 of ``T-q60`` copies in PE and 0.61 in
+  MobileCLIP, sections 8 and 11; the 0.81 once used for MobileCLIP was the control on one sample). Another
+  space is refused.
 
 The report records the run's space, cut and member count; the tool refuses (exit 3) a run that is not
 ``current``, a member count that differs from the distinct ingested ids, and a transform with no scored
@@ -69,11 +68,11 @@ if TYPE_CHECKING:
 
 SOURCE = 'library_eval_stacks'
 DEFAULT_FAMILIES = 300
-BAR_RECALL = 0.81  # the research's MobileCLIP control at T-q60 (``docs/research/near_duplicate_detection.md``)
 MOBILECLIP_SPACE_PREFIX = 'mobileclip2_s2'
 PE_SPACE_PREFIX = 'pe_core_l14_336'
-PE_BAR_RECALL = 0.90  # ``docs/research/near_duplicate_detection.md`` section 1.8, confirmed at 0.92 in section 10
-PE_CONFIRMED_CUT = 0.92
+T_Q60_BAR = 0.90  # ``docs/research/near_duplicate_detection.md`` section 1.8
+# The highest cut the research confirmed per encoder space (both bars met on every sample).
+CONFIRMED_CUT = {PE_SPACE_PREFIX: 0.92, MOBILECLIP_SPACE_PREFIX: 0.96}
 GATE_TRANSFORM = 'T-q60'
 ORIGINAL = 'orig'
 JOB_TIMEOUT_SECONDS = 3600.0
@@ -201,28 +200,25 @@ def refusal(run: dict[str, Any] | None, photos: list[dict[str, Any]]) -> str | N
     ids = {p['image_id'] for p in photos if p.get('image_id')}
     if run['members_scored'] != len(ids):
         return f'the run scored {run["members_scored"]} members, the library has {len(ids)} distinct images'
-    if not run['space'].startswith((MOBILECLIP_SPACE_PREFIX, PE_SPACE_PREFIX)):
+    if not run['space'].startswith(tuple(CONFIRMED_CUT)):
         return f'no G4 bar is registered for the space {run["space"]!r}'
     return None
 
 
-def judged(
-    report: dict[str, Any], bar: float, space: str, cut: float | None = None
-) -> list[dict[str, Any]]:
+def judged(report: dict[str, Any], space: str, cut: float | None = None) -> list[dict[str, Any]]:
     """The two bars as verdict rows (pass, fail, too_few or info), each decided on its own sample.
 
-    The ``T-q60`` bar is the MobileCLIP ``bar``, or in the PE space ``PE_BAR_RECALL`` at a run cut of
-    ``PE_CONFIRMED_CUT`` or lower; a PE run at a higher cut has no registered bar and the row is info.
+    The ``T-q60`` bar is ``T_Q60_BAR`` at a run cut of the space's ``CONFIRMED_CUT`` or lower; a run at a
+    higher cut has no registered bar and the row is info.
     """
     q60 = report['per_transform'].get(GATE_TRANSFORM, _interval(0, 0))
     mixed = report['mixed_groups']
-    is_pe = space.startswith(PE_SPACE_PREFIX)
-    if is_pe and (cut is None or cut > PE_CONFIRMED_CUT):
-        bar_name, q60_verdict = f'{GATE_TRANSFORM}_recall_info_no_pe_bar', 'info'
+    confirmed = next(c for prefix, c in CONFIRMED_CUT.items() if space.startswith(prefix))
+    if cut is None or cut > confirmed:
+        bar_name, q60_verdict = f'{GATE_TRANSFORM}_recall_info_no_bar_at_this_cut', 'info'
     else:
-        needed = PE_BAR_RECALL if is_pe else bar
-        bar_name = f'{GATE_TRANSFORM}_recall_at_least_{needed}_minus_wilson_margin'
-        q60_verdict = 'pass' if recall_passes(q60['k'], q60['n'], needed) else 'fail'
+        bar_name = f'{GATE_TRANSFORM}_recall_at_least_{T_Q60_BAR}_minus_wilson_margin'
+        q60_verdict = 'pass' if recall_passes(q60['k'], q60['n'], T_Q60_BAR) else 'fail'
     if q60['n'] == 0:
         q60_verdict = 'too_few'
     return [
@@ -254,7 +250,6 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--api-root', help='path of <work>/photos as the API sees it')
     ap.add_argument('--families', type=int, default=DEFAULT_FAMILIES)
     ap.add_argument('--link', choices=sorted(_LINKERS), default='copy')
-    ap.add_argument('--bar', type=float, default=BAR_RECALL)
     ap.add_argument('--score-only', action='store_true')
     ap.add_argument('--out', type=Path)
     return ap
@@ -289,7 +284,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     if missing:
         print(f'refused: transform {", ".join(missing)} has no scored photo', file=sys.stderr)
         return exit_code([{'verdict': 'too_few'}])
-    rows = judged(report, args.bar, run['space'], run['params'].get('dedup_cosine'))
+    rows = judged(report, run['space'], run['params'].get('dedup_cosine'))
     report |= {'families': len({p['family'] for p in photos}), 'run': run_record(run), 'bars': rows}
     report['verdict'] = overall(rows)
     for row in rows:
