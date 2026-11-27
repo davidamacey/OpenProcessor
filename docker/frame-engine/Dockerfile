@@ -102,11 +102,14 @@ FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f0
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
 ARG OS_PACKAGES_REFRESH=initial
-# Debian point-release security fixes, and libheif with the plugin that decodes HEIC's HEVC pictures
-# (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine).
+# Debian point-release security fixes, libheif with the plugin that decodes HEIC's HEVC pictures
+# (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine), and
+# ca-certificates: the engine's store client (object_store over reqwest with rustls) loads the system
+# roots when it is built, and with none on the slim base it refuses to build even for a plain-http
+# bucket endpoint ("Generic HTTP client error: builder error", chapter 6 gate, 26 Nov).
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 \
+    && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
     && groupadd -r engine \
