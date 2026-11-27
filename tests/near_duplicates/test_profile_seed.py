@@ -7,11 +7,8 @@ import uuid
 import pytest
 
 from src.db.session import async_session_factory, deployment_tx
-from src.services.near_duplicates.profiles import (
-    NoActiveProfileError,
-    active_profile,
-    default_profile_body,
-)
+from src.schemas.curation.near_duplicates import NearDupProfileBody
+from src.services.near_duplicates.profiles import NoActiveProfileError, active_profile
 from src.services.projects.records import new_project_for
 from src.services.projects.store import create_with_default_spaces
 
@@ -27,7 +24,7 @@ async def test_project_creation_seeds_and_activates_revision_one(pg_registry) ->
     async with async_session_factory()() as session, deployment_tx(session, 'test read'):
         profile = await active_profile(session, row.id)
     assert profile.revision == 1
-    assert profile.body == default_profile_body('pe_core_l14_336')
+    assert profile.body == NearDupProfileBody()
 
 
 async def test_a_project_without_an_active_profile_refuses(pg_registry) -> None:

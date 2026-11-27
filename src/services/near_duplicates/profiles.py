@@ -1,7 +1,7 @@
 """The project's near-duplicate profile: seeded from the code defaults, read fail-closed.
 
-A project is created with revision 1 of the profile ``default`` active, its image cut chosen by
-the frame encoder (:func:`default_profile_body`), until the owner edits them. Reading never falls back to a code
+A project is created with revision 1 of the profile ``default`` active, so the cuts equal
+today's behaviour (0.98 cosine) until the owner edits them. Reading never falls back to a code
 default: a project with no active profile refuses.
 """
 
@@ -11,8 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import config as repo
-from src.domain import near_dup as rules
-from src.schemas.curation.near_duplicates import NearDupImageProfile, NearDupProfileBody
+from src.schemas.curation.near_duplicates import NearDupProfileBody
 
 
 if TYPE_CHECKING:
@@ -45,24 +44,16 @@ async def has_active_profile(session: AsyncSession, project_id: uuid.UUID) -> bo
     return True
 
 
-def default_profile_body(frame_model_key: str) -> NearDupProfileBody:
-    """The code-default profile, with the image cut of the project's frame encoder."""
-    cut = rules.image_dedup_cosine(frame_model_key)
-    return NearDupProfileBody(image=NearDupImageProfile(dedup_cosine=cut, leak_cosine=cut))
-
-
-async def seed_default_profile(
-    session: AsyncSession, project_id: uuid.UUID, frame_model_key: str
-) -> None:
-    """Create revision 1 of ``default`` for the frame encoder ``frame_model_key`` and activate it."""
+async def seed_default_profile(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Create revision 1 of ``default`` from the code defaults and activate it."""
     doc = await repo.save_config(
         session,
         project_id=project_id,
         kind=KIND,
         name=DEFAULT_NAME,
-        body=default_profile_body(frame_model_key).model_dump(mode='json'),
+        body=NearDupProfileBody().model_dump(mode='json'),
         expected_revision=None,
-        description='The code defaults: the image cut of the frame encoder, 0.98 on the crop.',
+        description='The code defaults: 0.98 cosine on the frame and on the crop.',
     )
     await repo.activate(
         session,

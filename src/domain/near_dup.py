@@ -38,10 +38,6 @@ DECISIONS: tuple[str, ...] = ('same', 'different')
 # say otherwise.
 ALGORITHM_VERSION = 'nd-1'
 DEFAULT_IMAGE_DEDUP_COSINE = 0.98
-# Seeded image cut by the frame encoder's model key. PE moves under JPEG re-encoding, so at 0.98 a re-saved
-# copy is almost never stacked with its original; 0.92 recovers them (docs/research/near_duplicate_detection.md
-# section 10). An encoder not listed was not measured and keeps the default.
-IMAGE_DEDUP_COSINE_BY_FRAME_MODEL: dict[str, float] = {'pe_core_l14_336': 0.92}
 DEFAULT_ITEM_DEDUP_COSINE = 0.98
 DEFAULT_K = 64
 DEFAULT_MAX_GROUP_SIZE = 1000
@@ -51,11 +47,6 @@ MIN_LEAK_COSINE = 0.5
 MIN_GROUP_SIZE_GUARD = 2
 # Runs kept per (project, level) besides the current one.
 KEPT_SUPERSEDED_RUNS = 2
-
-
-def image_dedup_cosine(frame_model_key: str) -> float:
-    """The seeded image-level dedup (and leak) cut of a project whose frame space is ``frame_model_key``."""
-    return IMAGE_DEDUP_COSINE_BY_FRAME_MODEL.get(frame_model_key, DEFAULT_IMAGE_DEDUP_COSINE)
 
 
 def order_pair(a: int, b: int) -> tuple[int, int]:

@@ -48,7 +48,7 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[spaces_repo.NewSpace]:
         inserted.extend(spaces)
         return []
 
-    async def seed(_session: Any, _project_id: Any, _frame_model_key: str) -> None:
+    async def seed(_session: Any, _project_id: Any) -> None:
         return None
 
     monkeypatch.setattr(store.repo, 'create_project', create_project)
