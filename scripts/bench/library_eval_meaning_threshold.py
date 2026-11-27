@@ -19,7 +19,7 @@ photos of a meanings-bench ``library.json`` (COCO val2017 + utility photos, ``li
     python -I scripts/bench/library_eval_meaning_threshold.py score --api http://127.0.0.1:4703 \
         --project <slug> --truth truth.json --profile now=examples/meanings/default.json \
         [--profile cand=candidate.json] [--meaning snow ...] [--model-key pe_core_l14_336@1] \
-        [--at snow=0.14 ...] [--seed N] [--out report.json]
+        [--at snow=0.14 ...] [--seed N] [--bar 0.90] [--bar-profile NAME ...] [--out report.json]
 
 ``--profile NAME=FILE`` is a meaning-set document (the ``meanings`` list of ``examples/meanings/default.json``);
 a candidate file has the same shape with only the meanings to try. Every phrase is sent once to
@@ -32,6 +32,12 @@ Truth file: ``{"schema": "meaning-truth/1", "definitions": {meaning: sentence}, 
 ``tuning``, ``heldout`` and ``heldout_at_tuning_threshold`` blocks (see ``utility_rule.fit_report``), the
 shipped threshold measured on the held-out half and on all photos, each ``--at`` value the same way, and
 the phrase contributions at the tuning threshold.
+
+Bar (exit code): for every meaning that has a shipped threshold, the held-out precision at that threshold
+(``at.shipped.heldout.precision``) must be at least ``--bar`` (default 0.90, ``utility_rule.PRECISION``).
+The bar covers every ``--profile`` unless ``--bar-profile`` names the ones to judge. A meaning with no shipped
+threshold has no verdict (the phrase floor applies, nothing to judge); a threshold with no held-out hit is
+``too_few``. Exit 0 all pass, 1 a meaning below the bar, 3 nothing could be judged.
 """
 
 from __future__ import annotations
@@ -49,7 +55,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import meaning_truth, utility_rule as ur
-from scripts.bench._eval_api import HttpApi, Reader
+from scripts.bench._eval_api import EXIT_TOO_FEW, Bar, HttpApi, Reader, exit_code, judge
 from scripts.bench.library_eval_utility import SEARCH_DEPTH, EvalInputError, collect
 
 
@@ -302,6 +308,33 @@ def summary_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+# ------------------------------------------------------------------ the bar
+
+
+def bar_rows(
+    report: Mapping[str, Any], bar: float, profiles: Collection[str] | None = None
+) -> list[dict[str, Any]]:
+    """One verdict row per meaning with a shipped threshold: held-out precision there against ``bar``."""
+    rows = []
+    for pname, meanings in report['variants'].items():
+        if profiles is not None and pname not in profiles:
+            continue
+        for name, m in meanings.items():
+            shipped = m['at'].get('shipped')
+            if shipped is None:
+                continue
+            precision = shipped['heldout']['precision']
+            row = judge(
+                Bar(f'{pname}/{name}_heldout_precision', bar, 0.0, 'lower', 1),
+                precision['k'],
+                precision['n'],
+                0,
+            )
+            row['threshold'] = shipped['threshold']
+            rows.append(row)
+    return rows
+
+
 # ------------------------------------------------------------------ command line
 
 
@@ -326,6 +359,10 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument('--model-key', default='pe_core_l14_336@1')
     score.add_argument('--at', action='append', default=[], metavar='MEANING=THRESHOLD')
     score.add_argument('--seed', type=int, default=ur.SEED)
+    score.add_argument('--bar', type=float, default=ur.PRECISION, help='held-out precision bar')
+    score.add_argument(
+        '--bar-profile', action='append', metavar='NAME', help='profile to judge (default: all)'
+    )
     score.add_argument('--out', type=Path)
     return ap
 
@@ -387,7 +424,10 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
     if args.out:
         args.out.write_text(json.dumps(report, indent=1))
     print('\n'.join(summary_lines(report)))
-    return 0
+    rows = bar_rows(report, args.bar, args.bar_profile)
+    for row in rows:
+        print(f'bar {row["bar"]} >= {args.bar}: {row["k"]}/{row["n"]} {row["verdict"]}')
+    return exit_code(rows) if rows else EXIT_TOO_FEW
 
 
 if __name__ == '__main__':
