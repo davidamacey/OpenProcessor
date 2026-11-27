@@ -1,0 +1,105 @@
+"""The memories list carries ``surfaced`` (why it is shown today) for a memory the daily pick chose on the
+library's day, the same reason sentence Today serves; null for one shown another day or never (audit N9,
+INTERFACE row ``MemoryCard``). The database scenario is pending the wave run."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime as dt
+import uuid
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.memory_surfaced import Pick
+from src.domain.memory_words import SURFACED_LABEL, reason_sentence
+from src.schemas.curation.library_create import MemoriesQuery
+from src.services.library.memories import detail
+from src.services.library.memories.eligibility import Eligibility
+
+
+if TYPE_CHECKING:
+    import pytest
+
+PROJECT = uuid.UUID(int=9)
+DAY = dt.date(2026, 6, 20)
+
+
+def _row(key: int) -> Any:
+    return SimpleNamespace(
+        entity_key=key,
+        entity_id=uuid.UUID(int=key),
+        kind='period',
+        name=f'Memory {key}',
+        subtitle=None,
+        description=None,
+        period_start=dt.date(2020, 1, key),
+        period_end=dt.date(2020, 1, key + 1),
+        mood=None,
+        state='suggested',
+        seen_at=None,
+        stage='ready',
+        n_new_photos=0,
+    )
+
+
+def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[list[dt.date]] = []
+
+    async def eligibility(*_a: Any) -> Eligibility:
+        return Eligibility((), {})
+
+    async def list_page(*_a: Any, **_k: Any) -> list[Any]:
+        return [_row(1), _row(2), _row(3)]
+
+    async def counts(*_a: Any) -> dict[int, int]:
+        return {1: 4, 2: 4, 3: 4}
+
+    async def covers(*_a: Any) -> dict[int, int]:
+        return {1: 101, 2: 102, 3: 103}
+
+    async def pin(_s: Any, _keys: Any) -> dict[int, str]:
+        return {101: 'a' * 32, 102: 'b' * 32, 103: 'c' * 32}
+
+    async def total(*_a: Any, **_k: Any) -> tuple[int, bool]:
+        return 3, False
+
+    async def kind_counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {'period': 3}
+
+    async def mark_seen(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def values(*_a: Any) -> Any:
+        return SimpleNamespace(language='en', time_zone='UTC')
+
+    async def picks(_s: Any, _p: Any, days: list[dt.date]) -> list[Pick]:
+        asked.append(list(days))
+        return [Pick(DAY, 2, 0, 'new', None)]
+
+    monkeypatch.setattr(detail, 'eligibility', eligibility)
+    monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')
+    monkeypatch.setattr(detail.views, 'list_page', list_page)
+    monkeypatch.setattr(detail.views, 'eligible_covers', covers)
+    monkeypatch.setattr(detail.views, 'total', total)
+    monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
+    monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
+    monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pin)
+    monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
+    monkeypatch.setattr(detail.library_settings, 'read_values', values)
+    monkeypatch.setattr(detail.library_settings, 'day_of', lambda _values: DAY)
+    monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', picks)
+
+    answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
+
+    assert asked == [[DAY]]  # one read for the page, for the library's day
+    by_title = {m.title: m.surfaced for m in answer.memories}
+    assert by_title['Memory 1'] is None
+    assert by_title['Memory 3'] is None
+    shown = by_title['Memory 2']
+    assert shown is not None
+    assert shown.label == SURFACED_LABEL['en']
+    assert shown.value == reason_sentence('en', 'new', 'period', None)

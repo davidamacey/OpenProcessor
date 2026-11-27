@@ -123,8 +123,11 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         seen['kinds'] = (state, stage, tuple(where), dict(params))
         return {'period': 1, 'trip': 0}
 
+    async def no_picks(*_a: Any) -> list[Any]:
+        return []
+
     async def values(*_a: Any) -> Any:
-        return SimpleNamespace(language='en')
+        return SimpleNamespace(language='en', time_zone='UTC')
 
     monkeypatch.setattr(detail, 'eligibility', eligibility)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
@@ -137,6 +140,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
     monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
+    monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', no_picks)
     answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
     assert [m.title for m in answer.memories] == ['Memory 1']
     assert answer.total == 1
