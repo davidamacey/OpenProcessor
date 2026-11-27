@@ -23,6 +23,7 @@ from src.schemas.curation.library_today import (
     CalendarAlbums,
     SmartAlbumModePatch,
     SmartAlbumPhotosRequest,
+    SmartAlbumTakeOut,
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.calendar import albums
@@ -102,14 +103,15 @@ async def post_album_photos(
 
 @router.post(
     '/library/smart_albums/{smart_album_id}/photos/remove',
-    response_model=SmartAlbum,
+    response_model=SmartAlbumTakeOut,
     tags=[TAG],
     dependencies=LIBRARY,
 )
 async def post_album_photos_remove(
     session: DbSessionDep, smart_album_id: str, body: SmartAlbumPhotosRequest
-) -> SmartAlbum:
-    """Take photos out of the album of a calendar entry by hand; `.../photos` is its undo."""
+) -> SmartAlbumTakeOut:
+    """Take photos out of the album of a calendar entry by hand, as one operation: `op_id` undoes it
+    (`POST {L}/operations/{op_id}/undo`)."""
     try:
         return await albums.remove_photos(session, current_project_id(), smart_album_id, body)
     except ValueError as exc:

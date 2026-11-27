@@ -20,6 +20,7 @@ import type {
   SmartAlbum,
   SmartAlbumModePatch,
   SmartAlbumPhotosRequest,
+  SmartAlbumTakeOut,
   SmartAlbumWrite,
   SmartAlbums,
   TrashEmptyRequest,
@@ -128,13 +129,14 @@ export function deleteSmartAlbum(smartAlbumId: string): Promise<void> {
   });
 }
 
-/** `POST {L}/smart_albums/{smart_album_id}/photos/remove`: the person takes these photos out. */
+/** `POST {L}/smart_albums/{smart_album_id}/photos/remove`: the person takes these photos out.
+ *  The answer holds the album and the operation (`op_id`) that undoes the take-out. */
 export function removeFromSmartAlbum(
   smartAlbumId: string,
   imageIds: string[],
-): Promise<SmartAlbum> {
+): Promise<SmartAlbumTakeOut> {
   const body: SmartAlbumPhotosRequest = { image_ids: imageIds };
-  return apiFetch<SmartAlbum>(
+  return apiFetch<SmartAlbumTakeOut>(
     `${scoped()}/library/smart_albums/${id(smartAlbumId)}/photos/remove`,
     { method: 'POST', body: JSON.stringify(body) },
   );

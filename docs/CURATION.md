@@ -1016,8 +1016,10 @@ suggestions exist at once; the rest wait. `POST {L}/calendar/albums/{smart_album
 an entry at once and brings back a dismissed one; a second call answers the album that exists. Nothing is saved
 without you unless you set `auto_album_min_photos` on a calendar.
 
-`POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out (each
-is the other's undo); `PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
+`POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out. A take-out
+is one recorded operation (`smart_album_take_out`): the answer holds the album, the photos taken out and its `op_id`,
+and `POST {L}/operations/{op_id}/undo` puts every override back as it was (a photo you put back by hand since stays).
+`PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
 when the mode is set, and every photo that arrives after, stays in it). The three routes answer `409` for an
 album that is not of a calendar entry. The list of smart albums leaves out suggested and dismissed ones.
 

@@ -53664,6 +53664,78 @@
         "title": "SmartAlbumPhotosRequest",
         "type": "object"
       },
+      "SmartAlbumTakeOut": {
+        "additionalProperties": false,
+        "description": "``POST {L}/smart_albums/{smart_album_id}/photos/remove``: the album as it is now and the operation that\nundoes the take-out.",
+        "examples": [
+          {
+            "album": {
+              "count": 52,
+              "count_capped": false,
+              "count_unknown": false,
+              "kind": "smart_album",
+              "mode": "sync",
+              "n_added": 0,
+              "n_removed": 0,
+              "pinned": false,
+              "revision": 1,
+              "rule": {
+                "match": "all",
+                "rules": [
+                  {
+                    "field": "taken_at",
+                    "op": "between",
+                    "value": [
+                      "2019-06-01",
+                      "2019-08-31"
+                    ]
+                  },
+                  {
+                    "field": "favourite",
+                    "op": "is",
+                    "value": true
+                  }
+                ]
+              },
+              "smart_album_id": "7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21",
+              "state": "saved",
+              "title": "Summer favourites"
+            },
+            "n_photos": 3,
+            "op_id": "op-7"
+          }
+        ],
+        "properties": {
+          "album": {
+            "$ref": "#/components/schemas/SmartAlbum"
+          },
+          "n_photos": {
+            "description": "Photos taken out by this call; one already out is not counted.",
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null when no photo changed.",
+            "title": "Op Id"
+          }
+        },
+        "required": [
+          "album",
+          "n_photos",
+          "op_id"
+        ],
+        "title": "SmartAlbumTakeOut",
+        "type": "object"
+      },
       "SmartAlbumWrite": {
         "additionalProperties": false,
         "examples": [
@@ -91619,7 +91691,7 @@
     },
     "/curation/projects/{project}/library/smart_albums/{smart_album_id}/photos/remove": {
       "post": {
-        "description": "Take photos out of the album of a calendar entry by hand; `.../photos` is its undo.",
+        "description": "Take photos out of the album of a calendar entry by hand, as one operation: `op_id` undoes it\n(`POST {L}/operations/{op_id}/undo`).",
         "operationId": "post_album_photos_remove_curation_projects__project__library_smart_albums__smart_album_id__photos_remove_post",
         "parameters": [
           {
@@ -91656,7 +91728,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SmartAlbum"
+                  "$ref": "#/components/schemas/SmartAlbumTakeOut"
                 }
               }
             },

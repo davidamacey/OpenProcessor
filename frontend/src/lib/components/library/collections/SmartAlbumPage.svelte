@@ -114,12 +114,13 @@
         if (!selection.image_ids) {
           throw new Error('Select single photos to take them out of this album.');
         }
-        album = await removeFromSmartAlbum(albumId, selection.image_ids);
+        const done = await removeFromSmartAlbum(albumId, selection.image_ids);
+        album = done.album;
         return {
           dry_run: false,
-          n_photos: selection.image_ids.length,
+          n_photos: done.n_photos,
           changes: {},
-          op_id: null,
+          op_id: done.op_id,
           job_id: null,
         };
       },

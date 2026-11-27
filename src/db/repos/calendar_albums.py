@@ -388,6 +388,45 @@ async def set_overrides(
     return len(found.all())
 
 
+_OVERRIDES_OF = text(
+    'SELECT photo_key, decision FROM smart_album_overrides '
+    'WHERE smart_album_key = :album AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+_RESTORE_ADDED = text(
+    "UPDATE smart_album_overrides SET decision = 'added', created_at = now() "
+    "WHERE smart_album_key = :album AND photo_key = ANY(:keys) AND decision = 'removed' RETURNING 1"
+).bindparams(bindparam('keys', type_=_KEYS))
+_CLEAR_REMOVED = text(
+    'DELETE FROM smart_album_overrides '
+    "WHERE smart_album_key = :album AND photo_key = ANY(:keys) AND decision = 'removed' RETURNING 1"
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def overrides_of(
+    session: AsyncSession, album_key: int, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """The decision (``added`` or ``removed``) the person recorded for each of these photos of an album, in one
+    read of the primary key's leading column; a photo with none is left out."""
+    if not photo_keys:
+        return {}
+    found = await session.execute(_OVERRIDES_OF, {'album': album_key, 'keys': list(photo_keys)})
+    return {int(k): d for k, d in found}
+
+
+async def restore_overrides(
+    session: AsyncSession, album_key: int, *, added: Sequence[int], cleared: Sequence[int]
+) -> int:
+    """Put the overrides of a take-out back: the ``added`` photos that are still taken out are added again and
+    the ``cleared`` ones, that had no override, lose theirs. A photo the person decided on again since is left
+    as they decided. Returns the overrides changed."""
+    changed = 0
+    for statement, keys in ((_RESTORE_ADDED, added), (_CLEAR_REMOVED, cleared)):
+        if keys:
+            found = await session.execute(statement, {'album': album_key, 'keys': list(keys)})
+            changed += len(found.all())
+    return changed
+
+
 async def override_counts(
     session: AsyncSession, album_keys: Sequence[int]
 ) -> dict[int, tuple[int, int]]:

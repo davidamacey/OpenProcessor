@@ -501,7 +501,9 @@ def _serve_albums(stub: Any, data: CalendarData) -> None:
         ids = request.post_data_json['image_ids']
         data.album_writes.append(('remove', ids))
         data.album['n_removed'] += len(ids)
-        return data.album
+        return library_model(
+            'SmartAlbumTakeOut', album=data.album, n_photos=len(ids), op_id='op-takeout-1'
+        )
 
     base = r'/library/calendar/albums'
     stub.on('GET', rf'{base}$', listing)

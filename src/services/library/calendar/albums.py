@@ -24,6 +24,7 @@ from src.db.queries.library_filter.collections import suggested_albums_page_sql
 from src.db.queries.library_filter.objects import CalendarAlbumScope
 from src.db.repos import calendar_albums as repo
 from src.db.repos.photos import photo_keys_by_image_id
+from src.db.repos.records import lock_label_operation_status, save_label_operation
 from src.db.session import project_tx
 from src.domain.calendar_albums import (
     MAX_SUGGESTED,
@@ -36,9 +37,11 @@ from src.domain.calendar_albums import (
 )
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
-from src.schemas.curation.library_today import CalendarAlbumCard, CalendarAlbums
+from src.domain.library_operations import SMART_ALBUM_TAKE_OUT
+from src.schemas.curation.library_today import CalendarAlbumCard, CalendarAlbums, SmartAlbumTakeOut
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, smart_albums
+from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
 
 
@@ -381,10 +384,77 @@ async def add_photos(
 
 async def remove_photos(
     session: AsyncSession, project: uuid.UUID, album_id: str, body: SmartAlbumPhotosRequest
-) -> SmartAlbum:
-    """Take photos out of a calendar album by hand (a photo added flips out). The opposite call is
-    :func:`add_photos`; the same errors."""
-    return await _override(session, project, album_id, body, 'removed')
+) -> SmartAlbumTakeOut:
+    """Take photos out of a calendar album by hand (a photo added flips out), as one operation
+    ``smart_album_take_out`` that :func:`undo_take_out` puts back exactly: the photos that were added come back
+    added and the ones that had no decision lose theirs. ``op_id`` is ``None`` when no photo changed.
+
+    Raises:
+        RequestRejectedError: ``404 not_found``; ``409 invalid_transition`` for an album that is not a
+            calendar album.
+        WireIdError: an id that is not a photo id (400).
+    """
+    async with project_tx(session, project):
+        wanted, ref = await _calendar_album(session, project, album_id)
+        found = await photo_keys_by_image_id(session, project, body.image_ids)
+        keys = sorted(set(found.values()))
+        before = await repo.overrides_of(session, ref.smart_album_key, keys)
+        changed = [k for k in keys if before.get(k) != 'removed']
+        op_id = None
+        if changed:
+            params = {
+                'smart_album': str(wanted),
+                'n_photos': len(changed),
+                'added': [k for k in changed if before.get(k) == 'added'],
+                'cleared': [k for k in changed if k not in before],
+            }
+            op_id = await open_operation(
+                session,
+                project,
+                kind=SMART_ALBUM_TAKE_OUT,
+                created_by=LIBRARY_WRITER,
+                params=params,
+            )
+            await repo.set_overrides(session, project, ref.smart_album_key, changed, 'removed')
+            await save_label_operation(session, project, op_id, status='written', params=params)
+        return SmartAlbumTakeOut(
+            album=await smart_albums.answer_of(session, project, wanted),
+            n_photos=len(changed),
+            op_id=None if op_id is None else str(op_id),
+        )
+
+
+async def undo_take_out(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
+) -> int:
+    """Undo a ``smart_album_take_out``: the overrides as they were before, for the photos the person has not
+    decided on again; an album deleted since has nothing to put back. The operation is marked undone. Returns
+    the photos put back.
+
+    Raises:
+        RequestRejectedError: ``409 already_undone`` when a request undid it first (the status is read again
+            under a row lock).
+    """
+    async with project_tx(session, project):
+        if await lock_label_operation_status(session, project, op_id) != 'written':
+            raise rejection(409, 'already_undone', f'{op_id} was already undone')
+        ref = await repo.album_ref(session, project, uuid.UUID(params['smart_album']))
+        put_back = (
+            0
+            if ref is None
+            else await repo.restore_overrides(
+                session, ref.smart_album_key, added=params['added'], cleared=params['cleared']
+            )
+        )
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='undone',
+            params=params,
+            undone_at=dt.datetime.now(dt.UTC),
+        )
+    return put_back
 
 
 async def set_mode(

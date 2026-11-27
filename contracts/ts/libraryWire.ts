@@ -2021,6 +2021,12 @@ export interface SmartAlbumPhotosRequest {
   image_ids: string[];
 }
 
+export interface SmartAlbumTakeOut {
+  album: SmartAlbum;
+  n_photos: number;
+  op_id: string | null;
+}
+
 export interface SmartAlbumWrite {
   title: string;
   kind: string;

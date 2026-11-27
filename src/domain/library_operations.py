@@ -41,9 +41,16 @@ LIBRARY_OPERATION_KINDS = (
     'memory_edit',
     'memory_photos_remove',
     'entity_note',
+    'smart_album_take_out',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+SMART_ALBUM_TAKE_OUT = 'smart_album_take_out'
+"""A person's take-out of photos from the album of a calendar entry (``POST {L}/smart_albums/{id}/photos/remove``):
+undone by putting the overrides back as they were, never by a claim walk (an override is not a claim). ``params``
+hold ``smart_album`` (its wire id), ``n_photos``, ``added`` (the photo keys that were added by hand before) and
+``cleared`` (the photo keys that had no override before)."""
 
 MEMORY_TIMELINE_EDIT = 'memory_timeline_edit'
 """A person's edit of a memory's slideshow timeline (``PUT {L}/memories/{memory_id}/timeline``): one
@@ -205,6 +212,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'memory_edit': _memory_edit,
     'memory_photos_remove': _fixed('Removed {photos} from a memory'),
     'entity_note': _entity_note,
+    SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

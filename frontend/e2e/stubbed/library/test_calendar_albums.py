@@ -228,6 +228,14 @@ def test_take_out_of_album_sends_the_photo_ids_and_updates_the_count(stub, page,
     )
     assert data.album_writes[-1][0] == 'remove'
     assert len(data.album_writes[-1][1]) == 1
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_text('1 photo taken out of the album')).to_have_count(
+        0, timeout=ACTION_TIMEOUT_MS
+    )
+    assert any(
+        method == 'POST' and path.endswith('/operations/op-takeout-1/undo')
+        for method, path, _ in stub.calls
+    )
 
 
 def test_the_event_page_makes_the_album_of_the_calendar_entry_it_is_matched_with(

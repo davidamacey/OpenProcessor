@@ -37,7 +37,7 @@ from src.domain.library_rules import RuleError
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_rules import LibraryRule, SmartAlbumWrite
 from src.schemas.curation.library_today import SmartAlbumModePatch, SmartAlbumPhotosRequest
-from src.services.library import smart_albums
+from src.services.library import operations, smart_albums
 from src.services.library.calendar import albums
 
 
@@ -137,12 +137,48 @@ def test_add_and_remove_flip_the_same_row_and_each_is_the_others_undo(
     added = _add(world, album.smart_album_id, 5)
     assert (added.n_added, added.n_removed) == (1, 0)
     assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0, 1, 5)
-    flipped = _remove(world, album.smart_album_id, 5, 0)
+    flipped = _remove(world, album.smart_album_id, 5, 0).album
     assert (flipped.n_added, flipped.n_removed) == (0, 2)
     assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 1)
     restored = _add(world, album.smart_album_id, 5, 0)
     assert (restored.n_added, restored.n_removed) == (2, 0)
     assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0, 1, 5)
+
+
+def test_a_take_out_is_one_operation_and_its_undo_puts_every_override_back_as_it_was(
+    world: dict[str, Any],
+) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id))
+    _add(world, album.smart_album_id, 5)
+    taken = _remove(world, album.smart_album_id, 5, 0)
+    assert (taken.n_photos, taken.album.n_removed) == (2, 2)
+    assert taken.op_id is not None
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 1)
+    again = _remove(world, album.smart_album_id, 5, 0)
+    assert (again.n_photos, again.op_id) == (0, None)
+    undone = _go(world, lambda s: operations.undo_operation(world['project'], taken.op_id))
+    assert undone.n_media == 2
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0, 1, 5)
+    answer = _go(
+        world, lambda s: smart_albums.get_smart_album(s, world['project'], album.smart_album_id)
+    )
+    assert (answer.n_added, answer.n_removed) == (1, 0)
+    again_undo = _go(world, lambda s: operations.undo_operation(world['project'], taken.op_id))
+    assert again_undo.n_media == 0
+
+
+def test_an_undo_leaves_a_photo_the_person_put_back_by_hand_since(world: dict[str, Any]) -> None:
+    _, entry_id = _two_days(world, source(world))
+    album = asyncio.run(make(world, entry_id))
+    taken = _remove(world, album.smart_album_id, 0)
+    _add(world, album.smart_album_id, 0)
+    _go(world, lambda s: operations.undo_operation(world['project'], taken.op_id))
+    assert asyncio.run(photos_of(world, album.smart_album_id)) == _keys(world, 0, 1)
+    answer = _go(
+        world, lambda s: smart_albums.get_smart_album(s, world['project'], album.smart_album_id)
+    )
+    assert (answer.n_added, answer.n_removed) == (1, 0)
 
 
 def test_a_photo_the_person_never_saw_is_ignored_by_add_and_remove(world: dict[str, Any]) -> None:

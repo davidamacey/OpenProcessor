@@ -26,6 +26,7 @@ from src.schemas.curation.library_calendar import (
     CalendarEventRow,
 )
 from src.schemas.curation.library_create import EVENT_ID, MEMORY_ID, FeaturedPhoto, MemoryCard, Note
+from src.schemas.curation.library_metadata import OP_ID
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     PERSON_ID,
@@ -37,6 +38,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.library_rules import SmartAlbum
 
 
 SurfacedReason = Literal[
@@ -182,6 +184,21 @@ class SmartAlbumPhotosRequest(LibraryWire):
     model_config = example(image_ids=[IMAGE_ID])
 
     image_ids: list[str] = Field(min_length=1, max_length=MAX_ALBUM_PHOTOS_PER_CALL)
+
+
+class SmartAlbumTakeOut(LibraryResponse):
+    """``POST {L}/smart_albums/{smart_album_id}/photos/remove``: the album as it is now and the operation that
+    undoes the take-out."""
+
+    model_config = example(album=sample(SmartAlbum), n_photos=3, op_id=OP_ID)
+
+    album: SmartAlbum
+    n_photos: int = Field(
+        ge=0, description='Photos taken out by this call; one already out is not counted.'
+    )
+    op_id: str | None = Field(
+        description='The recorded operation (undo it by id); null when no photo changed.'
+    )
 
 
 class SmartAlbumModePatch(LibraryWire):
