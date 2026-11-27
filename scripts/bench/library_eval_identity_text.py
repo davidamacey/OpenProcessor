@@ -409,7 +409,18 @@ def save_profile(api: HttpApi, profile: dict[str, Any], recogniser: dict[str, An
             f'/region_profiles/{name}',
             {'expected_revision': current['revision'], 'body': body},
         )
-    api.post(f'/region_profiles/{name}/activate', {'revision': doc.get('revision')})
+    api.post(
+        f'/region_profiles/{name}/activate',
+        {'revision': doc.get('revision'), 'expected_active': active_profile(api)},
+    )
+
+
+def active_profile(api: HttpApi) -> dict[str, Any] | None:
+    """What is active now, as the activation's optimistic check wants it: the stored ``{name, revision}``,
+    or null while no profile was ever activated through the store (a re-run, or the second reader, finds
+    the previous activation and would otherwise be refused 409 ``active_conflict``)."""
+    current = api.get('/region_profiles/active')
+    return current['active'] if current.get('source') == 'stored' else None
 
 
 def require_workspace(api: HttpApi) -> None:

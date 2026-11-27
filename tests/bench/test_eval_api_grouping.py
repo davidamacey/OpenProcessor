@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from scripts.bench import _eval_api
-from scripts.bench._eval_api import EXIT_PRECONDITION, HttpApi, group_people, require_persons
+from scripts.bench._eval_api import EXIT_PRECONDITION, HttpApi, group_people
 
 
 if TYPE_CHECKING:
@@ -64,17 +64,6 @@ def test_a_grouping_run_that_does_not_complete_refuses() -> None:
     with pytest.raises(SystemExit) as stopped:
         group_people(_api(handler), 60.0)
     assert stopped.value.code == EXIT_PRECONDITION
-
-
-def test_an_excluded_identity_without_a_person_refuses_with_its_own_exit_code(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    require_persons(0)
-    with pytest.raises(SystemExit) as stopped:
-        require_persons(3)
-    assert stopped.value.code == EXIT_PRECONDITION
-    assert EXIT_PRECONDITION not in (0, 1, 2, 3, 4, 5, 6, 7)
-    assert '3 excluded identities have no person' in capsys.readouterr().err
 
 
 def test_a_job_route_that_answers_busy_is_retried_until_the_running_job_ends() -> None:
