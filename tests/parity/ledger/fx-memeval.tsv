@@ -1,0 +1,4 @@
+# Lane fx-memeval (chapter 5): memories eval tests renamed when the library grew and the month-minimum option was removed.
+tests/scripts/test_memories_eval.py::test_series_start_seven_days_apart	python: tests/scripts/test_memories_eval.py::test_series_start_nine_days_apart
+tests/scripts/test_memories_eval.py::test_the_default_month_minimum_leaves_meanings_on_months_too_thin_for_the_sample	python: tests/scripts/test_memories_eval.py::test_the_default_library_predicts_the_framing_sample_with_margin_with_meanings_on_and_off
+tests/scripts/test_memories_eval.py::test_the_profile_carries_the_month_minimum_of_the_library	python: tests/scripts/test_memories_eval.py::test_the_profile_leaves_the_products_month_minimum_alone

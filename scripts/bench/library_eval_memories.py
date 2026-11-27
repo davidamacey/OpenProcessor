@@ -7,7 +7,7 @@ Steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
     python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
         --commons <commons_faces dir> [--faces <commons_faces.npz>] --utility <utility_photos dir> \
         --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
-        [--series 45] [--seed 0] [--period-min-photos 80]
+        [--series 45] [--seed 0]
 
     # 2. run: exclude people, build events and memories, find the placed suspects (ingests the copies first
     #    when the manifest has no image ids). Without verified truth both leak rows print "not measured" and
@@ -36,14 +36,16 @@ utility false) are printed beside each row. A placed photo outside the manifest 
 cannot be judged and counts as a leak.
 
 The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture times a
-few minutes apart; series start ``SERIES_SPACING_DAYS`` (7) days apart, so the product's own event builder makes each
-series one event and about 20 full months reach the period minimum. ``--series`` (default 45) is the number of event
-series: the authors with the most photos, filled up from ``--fill`` (public COCO val2017 photos with no ``person``
-annotation, each used once, so faces stay labelled) to ``EVENT_SERIES_PHOTOS`` photos, which is the product's event
-minimum (``CandidateMinimums``) plus its eligible minimum. Between them sit ``--series`` + 1 small series (8 photos of
-the next authors) that keep the median event small, since the product keeps an event only at ``EVENT_MEDIAN_FACTOR``
-times the median. With the public sets that is 91 series and about 2,500 photos. The first series start in the month
-before the others, so the library's first month (a part month, never a period memory) holds as few photos as possible.
+few minutes apart; series start ``SERIES_SPACING_DAYS`` (9) days apart, so the product's own event builder makes each
+series one event and about 27 full months can reach the period minimum. ``--series`` (default 45) is the number of
+event series: the authors with the most photos. Every series is filled up from ``--fill`` (face-free photos: the COCO
+photos with no ``person`` annotation, each used once, so faces stay labelled) to ``EVENT_FILL_TO`` photos (an event
+series, above the product's event minimum, ``CandidateMinimums``) or ``SMALL_FILL_TO``, so a month of three or four
+series holds the product's month minimum of eligible photos with meanings on. Between the event series sit
+``--series`` + 1 small series (8 face photos of the next authors) that keep the median event small, since the product
+keeps an event only at ``EVENT_MEDIAN_FACTOR`` times the median. With the public sets that is 91 series, about
+4,600 photos and about 2,500 fill photos. The first series start in the month before the others, so the library's
+first month (a part month, never a period memory) holds as few photos as possible.
 The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
 get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
 of the identities with enough photos that can become a person (``identity_eligibility`` of the stored
@@ -61,9 +63,6 @@ capped by the day budget, other non-period kinds not predicted), prints it with 
 (exit ``EXIT_BELOW_FRAMING_SAMPLE`` = 9, nothing written) a library that makes fewer than ``MIN_FRAMING_MEMORIES``
 (the framing tool's registered sample). The run then builds memories until a build adds nothing new (``build``, at most
 ``MAX_BUILDS``), so the sample is reachable.
-
-``--period-min-photos`` (default the product's 80) is the memories-profile ``period_min_photos_month`` the run saves; the
-prediction and the refusals use it.
 
 ``--prepare`` also works out how many photos the period memories can place with meanings on and off
 (``profile_numbers``), prints both, and refuses (exit 3, nothing written) when the meanings-on number is below
@@ -178,9 +177,13 @@ _MINIMUMS = CandidateMinimums()
 EVENT_PHOTOS = _MINIMUMS.event_photos
 EVENT_ELIGIBLE = _MINIMUMS.event
 EVENT_MEDIAN_FACTOR = _MINIMUMS.event_median_factor
-# An event series holds this many photos, face photos of its author filled up with face-free ones, so it
-# still has ``EVENT_ELIGIBLE`` eligible photos when every face photo is excluded.
-EVENT_SERIES_PHOTOS = EVENT_PHOTOS + EVENT_ELIGIBLE
+# Every series is filled with face-free photos to this many, so a month of three or four series holds the
+# product's month minimum of eligible photos even with meanings on (the utility photos and the excluded
+# identities' photos do not count). The small series stay far below an event (``EVENT_MEDIAN_FACTOR`` times
+# the median, and the small ones are the median); the event series stay above it, with ``EVENT_ELIGIBLE``
+# eligible photos left even when every face photo is excluded.
+EVENT_FILL_TO = 64
+SMALL_FILL_TO = 28
 # Photos of one identity in the library before it can be excluded. 5 keeps the pool at 50 identities on the
 # public set; the product's grouping left 14 of them without a person (27 Nov), so 36 were scored, above
 # MIN_EXCLUDED_SCORED. A floor of 10 would keep only 37 identities, too close to that minimum.
@@ -191,11 +194,9 @@ MIN_PHOTOS_PER_EXCLUDED = 5
 # bound of the share of identities that leak is 0.1135, still a meaningful bound; the set holds 37.
 MIN_EXCLUDED_SCORED = 30
 SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
-# Days between series. 7 spreads the 91 default series over about 21 months, so period memories (no per-day
-# budget) can carry the framing sample of 40 memories. A month needs ``period_min_photos_month`` eligible photos
-# (80 by default); with meanings on the series make 70 to 100 each, so ``--period-min-photos`` decides how many
-# months reach it.
-SERIES_SPACING_DAYS = 7
+# Days between series. 9 spreads the 91 default series over about 27 months, so period memories (no per-day
+# budget) can carry the framing sample of 40 memories with the product's own month minimum (80 eligible photos).
+SERIES_SPACING_DAYS = 9
 # Event series by default: 45 of 45 photos, with 46 small series of 8 face photos between them. The small ones
 # keep the library's median event small, since an event must also be ``EVENT_MEDIAN_FACTOR`` times it.
 DEFAULT_SERIES = (
@@ -356,8 +357,9 @@ def plan_library(
 
     Each entry has the ``source`` (``commons``, ``utility`` or ``fill``) and ``path`` to copy and the manifest
     fields ``series``, ``kind``, ``identity`` and ``excluded``; the capture time of an entry is
-    ``taken(series, slot)`` with the slot its place in its series. An event series (``event_series``) is filled
-    from ``fill`` to ``EVENT_SERIES_PHOTOS``, each fill photo used once; ``SampleTooSmallError`` when ``fill`` runs out.
+    ``taken(series, slot)`` with the slot its place in its series. Every series is filled from ``fill`` to
+    ``EVENT_FILL_TO`` (an event series, ``event_series``) or ``SMALL_FILL_TO`` photos, each fill photo used once;
+    ``SampleTooSmallError`` when ``fill`` runs out.
     """
     series, is_event = event_series(commons_rows, count, seed)
     spare = iter(fill)
@@ -375,12 +377,12 @@ def plan_library(
             }
             for row in rows
         )
-        for _ in range(EVENT_SERIES_PHOTOS - len(rows) if is_event[k] else 0):
+        for _ in range((EVENT_FILL_TO if is_event[k] else SMALL_FILL_TO) - len(rows)):
             path = next(spare, None)
             if path is None:
                 raise SampleTooSmallError(
                     f'the fill set of {len(fill)} face-free photos cannot fill {count} event series '
-                    f'to {EVENT_SERIES_PHOTOS} photos'
+                    f'to {EVENT_FILL_TO} and {SMALL_FILL_TO} photos'
                 )
             plan.append(
                 {
@@ -414,13 +416,11 @@ class BelowFramingSampleError(Exception):
     """The planned library makes fewer memories than the framing tool's sample, under the surfacing rule."""
 
 
-def predictions(
-    photos: list[dict[str, Any]], min_month: int = PERIOD_MIN_PHOTOS_MONTH
-) -> dict[str, int]:
+def predictions(photos: list[dict[str, Any]]) -> dict[str, int]:
     """Photos the period memories can place with the profile of ``profile_numbers``, meanings on and off."""
     return {
-        'meanings_on': profile_numbers(photos, True, min_month)[1],
-        'meanings_off': profile_numbers(photos, False, min_month)[1],
+        'meanings_on': profile_numbers(photos, True)[1],
+        'meanings_off': profile_numbers(photos, False)[1],
     }
 
 
@@ -454,7 +454,6 @@ def predicted_periods(
     photos: list[dict[str, Any]],
     meanings_on: bool,
     today: date | None = None,
-    min_month: int = PERIOD_MIN_PHOTOS_MONTH,
 ) -> int:
     """Period memories (full months and years, ``periods.full_periods`` of the product) up to the profile's cap."""
     counts = {
@@ -465,7 +464,7 @@ def predicted_periods(
         counts,
         FIRST_SERIES.date(),
         today or datetime.now(UTC).date(),
-        min_month=min_month,
+        min_month=PERIOD_MIN_PHOTOS_MONTH,
         min_year=PERIOD_MIN_PHOTOS_YEAR,
     )
     return min(len(found), PROFILE_MAX_PERIODS)
@@ -475,22 +474,17 @@ def predicted_memories(
     photos: list[dict[str, Any]],
     meanings_on: bool,
     today: date | None = None,
-    min_month: int = PERIOD_MIN_PHOTOS_MONTH,
 ) -> dict[str, int]:
     """The memories one day's repeated builds make, by kind, and their total."""
-    period = predicted_periods(photos, meanings_on, today, min_month)
+    period = predicted_periods(photos, meanings_on, today)
     event = predicted_events(photos, meanings_on)
     return {'period': period, 'event': event, 'total': period + event}
 
 
-def prediction_line(
-    photos: list[dict[str, Any]],
-    today: date | None = None,
-    min_month: int = PERIOD_MIN_PHOTOS_MONTH,
-) -> str:
-    memories = {on: predicted_memories(photos, on, today, min_month) for on in (True, False)}
+def prediction_line(photos: list[dict[str, Any]], today: date | None = None) -> str:
+    memories = {on: predicted_memories(photos, on, today) for on in (True, False)}
     return (
-        f'predicted placement in period memories: {json.dumps(predictions(photos, min_month))}; '
+        f'predicted placement in period memories: {json.dumps(predictions(photos))}; '
         f'predicted memories under the surfacing rule (one new per kind per build, at most '
         f'{PROFILE_MAX_NEW_PER_DAY} new non-period per day): '
         f'{json.dumps({"meanings_on": memories[True], "meanings_off": memories[False]})}'
@@ -508,7 +502,6 @@ def prepare(
     eligibility: dict[str, str | None],
     main_boxes: dict[str, list[float] | None],
     writer: Any = write_exif_time,
-    min_month: int = PERIOD_MIN_PHOTOS_MONTH,
 ) -> dict[str, Any]:
     """Copy the series, the fill and the utility photos into ``work`` with capture times; write ``manifest.json``.
 
@@ -528,20 +521,19 @@ def prepare(
         seed,
         eligibility,
     )
-    reach = predictions(plan, min_month)
+    reach = predictions(plan)
     if reach['meanings_on'] < MIN_MEMORY_PHOTOS:
         raise SampleTooSmallError(
             f'{len(plan)} planned photos place at most {reach["meanings_on"]} photos in period memories with '
             f'meanings on; the registered sample needs {MIN_MEMORY_PHOTOS}'
         )
     for on in (True, False):
-        total = predicted_memories(plan, on, None, min_month)['total']
+        total = predicted_memories(plan, on)['total']
         if total < MIN_FRAMING_MEMORIES:
             raise BelowFramingSampleError(
                 f'{len(plan)} planned photos make {total} memories with meanings '
-                f'{"on" if on else "off"} under the surfacing rule (a month needs {min_month} eligible '
-                f'photos); the framing sample needs {MIN_FRAMING_MEMORIES}. Lower --period-min-photos '
-                f'(the memories profile setting) or use a library with more photos'
+                f'{"on" if on else "off"} under the surfacing rule; the '
+                f'framing sample needs {MIN_FRAMING_MEMORIES}'
             )
     work.mkdir(parents=True, exist_ok=True)
     roots = {'commons': commons, 'utility': utility, 'fill': fill_root}
@@ -565,7 +557,6 @@ def prepare(
         'seed': seed,
         'series': len({p['series'] for p in photos}),
         'event_series': count,
-        'period_min_photos_month': min_month,
         'identities_dropped': dropped,
         'photos': photos,
     }
@@ -647,27 +638,24 @@ def placed(per_memory: int, offered: list[int]) -> int:
     return sum(min(per_memory, n) for n in offered)
 
 
-def profile_numbers(
-    photos: list[dict[str, Any]], meanings_on: bool, min_month: int = PERIOD_MIN_PHOTOS_MONTH
-) -> tuple[dict[str, Any], int]:
+def profile_numbers(photos: list[dict[str, Any]], meanings_on: bool) -> tuple[dict[str, Any], int]:
     """The memories-profile values that let one build place ``MIN_MEMORY_PHOTOS`` photos, and the number
     the period memories alone can place with them.
 
-    A period memory is a full calendar month with ``min_month`` eligible photos or more; the
+    A period memory is a full calendar month with ``PERIOD_MIN_PHOTOS_MONTH`` eligible photos or more; the
     library's first month is a part month and is never one (``periods.full_periods``). Each places at most
     ``selection.photos`` of its photos, so that number is the minimum over the memories that reaches the
     sample with ``PLACEMENT_HEADROOM`` to spare, within the model's ceiling. Event and theme memories add to
     the count; they are not predicted.
     """
     months = capture_months(photos, meanings_on)
-    offered = [n for month, n in sorted(months.items())[1:] if n >= min_month]
+    offered = [n for month, n in sorted(months.items())[1:] if n >= PERIOD_MIN_PHOTOS_MONTH]
     target = int(MIN_MEMORY_PHOTOS * PLACEMENT_HEADROOM)
     per_memory = next(
         (k for k in range(PROFILE_MIN_PHOTOS, PROFILE_MAX_PHOTOS) if placed(k, offered) >= target),
         PROFILE_MAX_PHOTOS,
     )  # fmt: skip
     numbers = {
-        'period_min_photos_month': min_month,
         'period_max_suggested': PROFILE_MAX_PERIODS,
         'surfacing': {'max_new_per_day': PROFILE_MAX_NEW_PER_DAY},
         'selection': {'photos': per_memory},
@@ -892,13 +880,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--series', type=int, default=DEFAULT_SERIES)
     ap.add_argument('--seed', type=int, default=0)
-    ap.add_argument(
-        '--period-min-photos',
-        type=int,
-        default=PERIOD_MIN_PHOTOS_MONTH,
-        help='--prepare: eligible photos a full month needs (the memories profile setting; default is the '
-        "product's own)",
-    )
     ap.add_argument('--work', type=Path)
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
@@ -957,7 +938,6 @@ def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             args.seed,
             identity_eligibility(faces),
             {r['file']: r['main_box'] for r in photo_records(faces)},
-            min_month=args.period_min_photos,
         )
     except SampleTooSmallError as exc:
         print(f'not prepared: {exc}')
@@ -974,7 +954,7 @@ def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             }
         )
     )
-    print(prediction_line(manifest['photos'], None, manifest['period_min_photos_month']))
+    print(prediction_line(manifest['photos']))
     return 0
 
 
@@ -1030,7 +1010,6 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
         numbers, reach = profile_numbers(
             photos,
             client.get('/library/meanings/status')['state'] == 'on',
-            manifest.get('period_min_photos_month', PERIOD_MIN_PHOTOS_MONTH),
         )
         set_memories_profile(client, numbers)
         print(

@@ -61,7 +61,7 @@ def test_paged_stops_a_list_that_never_ends() -> None:
 
 
 MAIN_BOX = [0.3, 0.3, 0.6, 0.6]
-LOW_MONTH = 50  # the library's months hold 70 to 100 eligible photos with meanings on
+FILL = 3000  # face-free fill photos: the default library needs about 2,500
 TODAY = date(2026, 11, 27)
 
 
@@ -208,8 +208,8 @@ def test_the_default_library_can_place_the_registered_sample_with_meanings_on_an
     tmp_path: Path,
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _utility(tmp_path / 'u', 400)
-    _fill(tmp_path / 'f', 2000)
+    _utility(tmp_path / 'u', 435)
+    _fill(tmp_path / 'f', FILL)
     plan, dropped = mem.plan_library(
         mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
         mem.utility_paths(tmp_path / 'u'),
@@ -219,13 +219,13 @@ def test_the_default_library_can_place_the_registered_sample_with_meanings_on_an
         _eligible(tmp_path / 'c'),
     )
     assert dropped == {}
-    reach = mem.predictions(plan, LOW_MONTH)
+    reach = mem.predictions(plan)
     assert reach['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
     assert reach['meanings_off'] >= mem.MIN_MEMORY_PHOTOS
     held_out = [p for p in plan if p['excluded']]
     utility = [p for p in plan if p['kind'] == 'utility']
     assert held_out
-    assert len(utility) == 400
+    assert len(utility) == 435
     assert {p['series'] for p in held_out} == {p['series'] for p in plan}  # inside every window
     assert {p['series'] for p in utility} == {p['series'] for p in plan}
 
@@ -244,7 +244,7 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
             tmp_path / 'f' / 'val2017',
             _fill_names(tmp_path / 'f'),
             work,
-            9,
+            3,
             0,
             _eligible(tmp_path / 'c'),
             _boxes(tmp_path / 'c'),
@@ -261,7 +261,7 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
     code = mem.main(
         ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
          '--fill', str(tmp_path / 'f' / 'val2017'), '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
-         '--work', str(work), '--series', '9']
+         '--work', str(work), '--series', '3']
     )  # fmt: skip
     assert code == ea.EXIT_TOO_FEW
     assert 'not prepared' in capsys.readouterr().out
@@ -272,8 +272,8 @@ def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
     tmp_path: Path,
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _utility(tmp_path / 'u', 400)
-    _fill(tmp_path / 'f', 2000)
+    _utility(tmp_path / 'u', 435)
+    _fill(tmp_path / 'f', FILL)
     manifest = mem.prepare(
         tmp_path / 'c',
         tmp_path / 'u',
@@ -285,23 +285,21 @@ def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
         _eligible(tmp_path / 'c'),
         _boxes(tmp_path / 'c'),
         lambda p, t: None,
-        LOW_MONTH,
     )
     assert manifest['series'] == 2 * mem.DEFAULT_SERIES + 1
     assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == manifest['series']
-    assert manifest['period_min_photos_month'] == LOW_MONTH
-    line = mem.prediction_line(manifest['photos'], TODAY, LOW_MONTH)
+    line = mem.prediction_line(manifest['photos'], TODAY)
     assert line.startswith('predicted placement in period memories: {"meanings_on": ')
     assert '; predicted memories under the surfacing rule' in line
     assert '{"meanings_on": {"period": ' in line
-    assert mem.predictions(manifest['photos'], LOW_MONTH)['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
+    assert mem.predictions(manifest['photos'])['meanings_on'] >= mem.MIN_MEMORY_PHOTOS
 
 
-def test_series_start_seven_days_apart() -> None:
+def test_series_start_nine_days_apart() -> None:
     def when(text: str) -> datetime:
         return datetime.strptime(text, '%Y:%m:%d %H:%M:%S').replace(tzinfo=UTC)
 
-    assert (when(mem.taken(1, 0)) - when(mem.taken(0, 0))).days == mem.SERIES_SPACING_DAYS == 7
+    assert (when(mem.taken(1, 0)) - when(mem.taken(0, 0))).days == mem.SERIES_SPACING_DAYS == 9
 
 
 def _built_by_the_product(candidates: int) -> int:
@@ -345,13 +343,17 @@ def test_period_memories_are_the_products_full_months_and_years_up_to_the_cap(
 ) -> None:
     first_year = _library_manifest(
         40, per_series=15
-    )  # 30 photos a series: Mar to Nov 2019 hold 120-150
+    )  # 30 photos a series: Mar 2019 to Jan 2020 hold 90-120
     assert (
-        mem.predicted_periods(first_year, False, TODAY) == 9
-    )  # the part month and the first year never count
-    assert mem.predicted_periods(first_year, False, TODAY, min_month=130) == 3
+        mem.predicted_periods(first_year, False, TODAY) == 11
+    )  # the part months and a thin year never count
+    monkeypatch.setattr(mem, 'PERIOD_MIN_PHOTOS_MONTH', 100)
+    assert mem.predicted_periods(first_year, False, TODAY) == 4
+    monkeypatch.undo()
     two_years = _library_manifest(91, per_series=15)
-    assert mem.predicted_periods(two_years, False, TODAY) == 22  # 21 full months and the year 2020
+    assert (
+        mem.predicted_periods(two_years, False, TODAY) == 28
+    )  # 26 full months and the years 2020, 2021
     monkeypatch.setattr(mem, 'PROFILE_MAX_PERIODS', 5)
     assert mem.predicted_periods(two_years, False, TODAY) == 5
 
@@ -360,15 +362,15 @@ def test_predicted_memories_add_the_periods_and_the_events() -> None:
     photos = _library_manifest(91, per_series=15)
     got = mem.predicted_memories(photos, False, TODAY)
     assert got['total'] == got['period'] + got['event']
-    assert got['period'] == 22
+    assert got['period'] == 28
 
 
-def test_the_default_month_minimum_leaves_meanings_on_months_too_thin_for_the_sample(
+def test_the_default_library_predicts_the_framing_sample_with_margin_with_meanings_on_and_off(
     tmp_path: Path,
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _utility(tmp_path / 'u', 400)
-    _fill(tmp_path / 'f', 2000)
+    _utility(tmp_path / 'u', 435)
+    _fill(tmp_path / 'f', FILL)
     plan, _ = mem.plan_library(
         mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
         mem.utility_paths(tmp_path / 'u'),
@@ -377,18 +379,24 @@ def test_the_default_month_minimum_leaves_meanings_on_months_too_thin_for_the_sa
         0,
         _eligible(tmp_path / 'c'),
     )
-    low = mem.predicted_memories(plan, True, TODAY, LOW_MONTH)
-    default = mem.predicted_memories(plan, True, TODAY)
-    assert low['total'] >= mem.MIN_FRAMING_MEMORIES  # 40 memories: about 20 months and 20 events
-    assert default['period'] < low['period']  # at 80 eligible photos most months are too thin
+    assert mem.PERIOD_MIN_PHOTOS_MONTH == 80  # the product's own minimum is the one under test
+    for meanings_on in (True, False):
+        got = mem.predicted_memories(plan, meanings_on, TODAY)
+        assert got['total'] >= mem.MIN_FRAMING_MEMORIES + 8, got
+    months = sorted(mem.capture_months(plan, True).items())[
+        1:-1
+    ]  # the library's part months are left out
+    assert min(n for _, n in months) >= mem.PERIOD_MIN_PHOTOS_MONTH + 10
+    assert len(plan) < 5000
+    assert sum(p['kind'] == 'utility' for p in plan) == 435  # the utility share is the public set's
 
 
 def test_prepare_refuses_below_the_framing_sample_with_its_own_exit_code(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _utility(tmp_path / 'u', 400)
-    _fill(tmp_path / 'f', 2000)
+    _utility(tmp_path / 'u', 435)
+    _fill(tmp_path / 'f', FILL)
     monkeypatch.setattr(mem, 'identity_eligibility', lambda path: _eligible(tmp_path / 'c'))
     monkeypatch.setattr(
         mem,
@@ -400,7 +408,7 @@ def test_prepare_refuses_below_the_framing_sample_with_its_own_exit_code(
     argv = ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
             '--fill', str(tmp_path / 'f' / 'val2017'),
             '--fill-annotations', str(tmp_path / 'f' / 'instances.json'),
-            '--work', str(work), '--period-min-photos', str(LOW_MONTH)]  # fmt: skip
+            '--work', str(work)]  # fmt: skip
     monkeypatch.setattr(mem, 'MIN_FRAMING_MEMORIES', 10_000)
     code = mem.main(argv)
     assert code == mem.EXIT_BELOW_FRAMING_SAMPLE
@@ -445,14 +453,9 @@ def test_the_build_is_bounded_by_the_day_budget_plus_two() -> None:
     assert api.posts.count('/library/memories/build') == mem.MAX_BUILDS
 
 
-def test_the_profile_carries_the_month_minimum_of_the_library() -> None:
+def test_the_profile_leaves_the_products_month_minimum_alone() -> None:
     photos = _library_manifest(40, per_series=15)
-    assert mem.profile_numbers(photos, False, 60)[0]['period_min_photos_month'] == 60
-    assert (
-        mem.profile_numbers(photos, False)[0]['period_min_photos_month']
-        == mem.PERIOD_MIN_PHOTOS_MONTH
-        == 80
-    )
+    assert 'period_min_photos_month' not in mem.profile_numbers(photos, False)[0]
 
 
 class Library:
@@ -902,7 +905,7 @@ def test_months_count_the_eligible_photos_and_meanings_on_leave_the_utility_phot
     assert sum(off.values()) == 800
     assert sum(on.values()) == 400
     assert sorted(off)[:2] == ['2019:02', '2019:03']
-    assert len(off) == 10  # 40 series of 7 days from 25 February: February to November
+    assert len(off) == 13  # 40 series of 9 days from 25 February: February 2019 to February 2020
     photos[0]['excluded'] = True
     assert sum(mem.capture_months(photos, False).values()) == 799
 
@@ -1229,7 +1232,7 @@ def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops
     tmp_path: Path,
 ) -> None:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _fill(tmp_path / 'f', 2000)
+    _fill(tmp_path / 'f', FILL)
     rows = mem.read_labels(tmp_path / 'c' / 'labels.jsonl')
     series = mem.series_by_author(rows, mem.DEFAULT_SERIES, 0)
     everyone, _ = mem.excluded_identities(series, 0, _eligible(tmp_path / 'c'))
@@ -1256,9 +1259,9 @@ def test_an_identity_missing_from_the_face_set_is_not_excluded() -> None:
     assert mem.excluded_identities(series, 0, {}) == (set(), {'not_in_face_set': 1})
 
 
-def _event_plan(tmp_path: Path, fill_count: int = 2000, seed: int = 0) -> list[dict[str, Any]]:
+def _event_plan(tmp_path: Path, fill_count: int = FILL, seed: int = 0) -> list[dict[str, Any]]:
     _commons_shaped_like_the_public_set(tmp_path / 'c')
-    _utility(tmp_path / 'u', 400)
+    _utility(tmp_path / 'u', 435)
     _fill(tmp_path / 'f', fill_count, with_person=300)
     plan, _ = mem.plan_library(
         mem.read_labels(tmp_path / 'c' / 'labels.jsonl'),
@@ -1277,6 +1280,8 @@ def test_every_event_series_reaches_the_products_event_minimum_and_there_are_eno
     plan = _event_plan(tmp_path)
     sizes = Counter(p['series'] for p in plan)
     assert CandidateMinimums().event_photos == mem.EVENT_PHOTOS  # read from the product
+    assert mem.EVENT_FILL_TO >= mem.EVENT_PHOTOS + mem.EVENT_ELIGIBLE
+    assert mem.SMALL_FILL_TO < mem.EVENT_PHOTOS + mem.EVENT_ELIGIBLE
     assert len({p['series'] for p in plan}) >= mem.MIN_FRAMING_MEMORIES
     assert mem.event_candidates(plan, True) == mem.DEFAULT_SERIES >= mem.MIN_FRAMING_MEMORIES
     assert mem.event_candidates(plan, False) >= mem.MIN_FRAMING_MEMORIES
@@ -1297,7 +1302,7 @@ def test_fill_photos_are_face_free_from_the_fill_set_and_used_once(tmp_path: Pat
     assert {p['path'] for p in fill} <= allowed
     assert len({p['path'] for p in fill}) == len(fill)
     assert all(
-        int(Path(p['path']).stem) < 2000 for p in fill
+        int(Path(p['path']).stem) < FILL for p in fill
     )  # the 300 images with a person are never used
     assert all(p['identity'] is None and not p['excluded'] for p in fill)
 
