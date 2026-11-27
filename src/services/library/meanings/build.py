@@ -135,6 +135,7 @@ def _guards(entry: MeaningEntry) -> Guards:
         frozenset(entry.forbid_classes),
         frozenset(entry.data_guards),
         entry.text_area_min,
+        entry.require_class_min_share,
     )
 
 

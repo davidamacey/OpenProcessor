@@ -8,8 +8,8 @@ A utility meaning may also have a keep-out limit, at most its photo threshold: a
 match but scores at or above it is kept out of created outputs without being listed (:func:`kept_out`).
 The photo threshold is fitted for precision (what a list shows), the keep-out limit for recall (what a
 memory must never show); neither contrast nor guards apply to it, both only add precision.
-A guard is a fact about the photo given as an input (detector class names, the camera make, the text
-area, whether a face was found): nothing here reads a table.
+A guard is a fact about the photo given as an input (detector class names and the share of the frame of
+their largest box, the camera make, the text area, whether a face was found): nothing here reads a table.
 
 Group mode judges an event: its score is the cosine of the L2-normalised mean vector of its photos
 against the phrases; it matches when that reaches the group threshold and at least ``min_share`` of its
@@ -28,7 +28,7 @@ import numpy as np
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from numpy.typing import NDArray
 
@@ -53,6 +53,8 @@ class PhotoFacts:
     camera_make_empty: bool
     text_area: float
     has_faces: bool
+    class_shares: Mapping[str, float] = field(default_factory=dict)
+    """Per detector class name the largest share of the frame (0 to 1) one of its boxes covers."""
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,9 @@ class Guards:
     forbid_classes: frozenset[str] = frozenset()
     data_guards: frozenset[str] = field(default_factory=frozenset)
     text_area_min: float | None = None
+    require_class_min_share: float | None = None
+    """With ``require_classes``: the class must be found in a box covering at least this share of the
+    frame, so a tiny or hidden animal does not make a pet photo."""
 
 
 @dataclass(frozen=True)
@@ -131,8 +136,16 @@ def guards_hold(guards: Guards, facts: Sequence[PhotoFacts]) -> NDArray[np.bool_
     return held
 
 
+def _requirement_met(guards: Guards, f: PhotoFacts) -> bool:
+    if guards.require_class_min_share is None:
+        return bool(guards.require_classes & f.class_names)
+    return any(
+        f.class_shares.get(c, 0.0) >= guards.require_class_min_share for c in guards.require_classes
+    )
+
+
 def _holds(guards: Guards, f: PhotoFacts) -> bool:
-    if guards.require_classes and not guards.require_classes & f.class_names:
+    if guards.require_classes and not _requirement_met(guards, f):
         return False
     if guards.forbid_classes & f.class_names:
         return False
