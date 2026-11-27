@@ -337,6 +337,7 @@ class MatchRow:
     reasons: list[dict[str, str]]
     calendar_event_key: int
     event_entity_key: int
+    decided_by: str | None
 
 
 _MATCH = (
@@ -346,6 +347,7 @@ _MATCH = (
     CalendarMatch.reasons,
     CalendarMatch.calendar_event_key,
     CalendarMatch.event_entity_key,
+    CalendarMatch.decided_by,
 )
 
 
@@ -395,11 +397,11 @@ async def match_by_id(
 async def set_state(
     session: AsyncSession, project: uuid.UUID, match_id: uuid.UUID, state: str
 ) -> None:
-    """A person's decision on a match, by ``uq_calendar_matches_match_id``."""
+    """A person's decision on a match, by ``uq_calendar_matches_match_id``; it records who decided and when."""
     await session.execute(
         update(CalendarMatch)
         .where(CalendarMatch.project_id == project, CalendarMatch.match_id == match_id)
-        .values(state=state)
+        .values(state=state, decided_by='person', decided_at=func.now())
     )
 
 

@@ -316,3 +316,64 @@ def test_a_decision_sets_the_state_and_an_unknown_match_is_404(world: World) -> 
         with pytest.raises(RequestRejectedError) as raised:
             asyncio.run(matching.decide(NO_SESSION, PROJECT, wanted, 'accepted'))
         assert raised.value.status_code == 404
+
+
+# --- who decided -----------------------------------------------------------------------------------------
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.statements: list[Any] = []
+
+    async def execute(self, statement: Any, *args: Any, **kw: Any) -> None:
+        self.statements.append(statement)
+
+
+def test_a_decision_records_that_the_person_made_it_and_when() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    recorder = _Recorder()
+    asyncio.run(repo.set_state(recorder, PROJECT, uuid.uuid4(), 'accepted'))  # type: ignore[arg-type]
+    (statement,) = recorder.statements
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert compiled.params['decided_by'] == 'person'
+    assert 'decided_at=now()' in str(compiled).replace(' ', '')
+    assert compiled.params['state'] == 'accepted'
+
+
+def test_the_list_serves_who_decided_each_match(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.schemas.curation.library_calendar import CalendarEventRow, CalendarMatchesQuery
+    from src.schemas.curation.library_create import EventCard
+    from src.schemas.curation.library_organise import sample
+
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    page = [
+        repo.MatchRow(ids[0], 'accepted', 0.9, [], 1, 70, 'person'),
+        repo.MatchRow(ids[1], 'accepted', 0.9, [], 2, 70, None),
+    ]
+
+    async def matches_page(*a: Any, **k: Any) -> list[repo.MatchRow]:
+        return page
+
+    async def entries_by_keys(session: Any, project: Any, keys: Any) -> dict[int, Any]:
+        return {k: k for k in keys}
+
+    async def cards_of(session: Any, project: Any, keys: Any) -> dict[int, Any]:
+        return {k: EventCard.model_validate(sample(EventCard)) for k in keys}
+
+    async def total(*a: Any, **k: Any) -> int:
+        return 2
+
+    monkeypatch.setattr(repo, 'matches_page', matches_page)
+    monkeypatch.setattr(repo, 'matches_total', total)
+    monkeypatch.setattr(matching.calendar_repo, 'entries_by_keys', entries_by_keys)
+    monkeypatch.setattr(matching.event_lists, 'cards_of', cards_of)
+    monkeypatch.setattr(
+        matching, 'entry_row', lambda e: CalendarEventRow.model_validate(sample(CalendarEventRow))
+    )
+    served = asyncio.run(
+        matching.list_matches(NO_SESSION, PROJECT, CalendarMatchesQuery(state='accepted'))
+    )
+    assert [m.decided_by for m in served.matches] == ['person', None]

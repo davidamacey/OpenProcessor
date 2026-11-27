@@ -176,6 +176,7 @@ async def list_matches(
             library_event=cards[m.event_entity_key],
             score=m.score,
             reasons=[ReasonItem(**r) for r in m.reasons],
+            decided_by=m.decided_by,
         )
         for m in page
         if m.calendar_event_key in entries and m.event_entity_key in cards
