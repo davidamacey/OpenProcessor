@@ -19,12 +19,13 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import APP_ROLE, app_explain
 from _plan_seed import boxes, claims, detections_and_results, library, neighbour
 from _records_world import project_lock_key
 from _research_seed import make_project
 
 from src.core.exceptions import RequestRejectedError
+from src.db import vector_ddl
 from src.db.repos.box_vector_sync import (
     boxes_without_current_vector_sql,
     drop_vectors_of_dropped_boxes_sql,
@@ -271,6 +272,14 @@ def planner(pg: Any) -> Any:
             f'CREATE TABLE {PLAN_SCRATCH} (subject_key bigint PRIMARY KEY, '
             'project_id uuid NOT NULL, input_rev integer NOT NULL, embedding real[])'
         )
+        # secured and granted as ``vector_ddl.create_statements`` makes a space's table
+        conn.execute(f'ALTER TABLE {PLAN_SCRATCH} ENABLE ROW LEVEL SECURITY')
+        conn.execute(f'ALTER TABLE {PLAN_SCRATCH} FORCE ROW LEVEL SECURITY')
+        conn.execute(
+            f'CREATE POLICY p_vec_project ON {PLAN_SCRATCH} FOR ALL '
+            f'USING ({vector_ddl._POLICY}) WITH CHECK ({vector_ddl._POLICY})'
+        )
+        conn.execute(f'GRANT SELECT, INSERT, DELETE ON {PLAN_SCRATCH} TO {APP_ROLE}')
         conn.execute(
             f"INSERT INTO {PLAN_SCRATCH} SELECT box_key, project_id, 0, '{{1,2}}'::real[] "
             'FROM box_state WHERE box_key % 5 <> 0'

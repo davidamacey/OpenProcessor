@@ -15,6 +15,10 @@ the same transaction-local ``set_config('op.scope'/'op.project_id', ..., true)``
 which rows pass differs). The transaction is always rolled back, so an ``EXPLAIN ANALYZE`` of a write
 leaves nothing behind and the connection is the superuser again afterwards.
 
+A statement the application runs inside one of the ``SECURITY DEFINER`` functions of schema ``txt``
+runs as that function's owner: ``role=TEXT_OWNER`` takes that role instead, with the application
+role's session settings (a definer function changes the current user, not the session's settings).
+
 ``app_explain`` runs one statement that way and refuses a plan with a ``JIT`` section: a request-path
 statement is short, and the application role runs with ``jit = off``
 (https://www.postgresql.org/docs/18/jit-decision.html).
@@ -29,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 from psycopg import sql
 
 from src.config.database import DatabaseSettings
+from src.db.roles import TEXT_OWNER
 
 
 if TYPE_CHECKING:
@@ -37,6 +42,7 @@ if TYPE_CHECKING:
     import psycopg
 
 APP_ROLE = DatabaseSettings.from_env().app_user
+__all__ = ['APP_ROLE', 'TEXT_OWNER', 'app_explain', 'as_app']
 _ROLE_SETTINGS = (
     'SELECT unnest(s.setconfig) FROM pg_db_role_setting s '
     'LEFT JOIN pg_database d ON d.oid = s.setdatabase AND d.datname = current_database() '
@@ -80,12 +86,15 @@ class _Rows:
 
 @contextmanager
 def as_app(
-    conn: psycopg.Connection[Any], project: uuid.UUID | str | None = None
+    conn: psycopg.Connection[Any],
+    project: uuid.UUID | str | None = None,
+    *,
+    role: str = APP_ROLE,
 ) -> Iterator[psycopg.Connection[Any]]:
     """``conn`` (a superuser) as the application role in a scope-bound, rolled-back transaction."""
     with conn.transaction(force_rollback=True):
         settings = [r[0] for r in conn.execute(_ROLE_SETTINGS, (APP_ROLE,)).fetchall()]
-        conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(APP_ROLE)))
+        conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(role)))
         for setting in settings:
             name, _, value = setting.partition('=')
             conn.execute('SELECT set_config(%s, %s, true)', (name, value))
@@ -107,10 +116,11 @@ def app_explain(
     params: Any = None,
     *,
     project: uuid.UUID | str | None = None,
+    role: str = APP_ROLE,
 ) -> _Rows:
     """``conn.execute(statement, params)`` as the application role (see the module docstring); the
     statement is an ``EXPLAIN``, and its plan must have no ``JIT`` section."""
-    with as_app(conn, project) as app:
+    with as_app(conn, project, role=role) as app:
         cursor = app.execute(statement, params)
         rows = cursor.fetchall() if cursor.description else []
     check_no_jit(rows, statement)
