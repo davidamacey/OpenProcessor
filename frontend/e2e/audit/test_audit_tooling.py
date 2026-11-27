@@ -580,6 +580,36 @@ def test_a_failed_request_after_a_press_that_stays_on_the_screen_is_reported(pag
     assert any('/missing' in f for f in press_controls.press_failures(record))
 
 
+class _FailedRequest:
+    method = 'GET'
+    url = 'http://app/_app/immutable/chunks/x.js'
+
+    def __init__(self, failure):
+        self.failure = failure
+
+
+@pytest.mark.parametrize(
+    ('failure', 'counted'),
+    [
+        ('net::ERR_ABORTED', False),
+        ('net::ERR_ABORTED; maybe frame was detached?', False),
+        ('net::ERR_CONNECTION_REFUSED', True),
+        ('net::ERR_FAILED', True),
+        (None, True),
+    ],
+)
+def test_a_load_the_page_abandoned_is_not_a_failed_request(failure, counted):
+    class FakePage:
+        def on(self, name, handler):
+            if name == 'requestfailed':
+                self.handler = handler
+
+    fake = FakePage()
+    log = collect_controls.PageLog(fake)
+    fake.handler(_FailedRequest(failure))
+    assert bool(log.failed_requests) is counted
+
+
 def test_failed_requests_of_a_state_that_expects_them_are_not_reported(page):
     pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
     (record,) = press_site(page, pages)
