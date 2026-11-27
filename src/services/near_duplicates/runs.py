@@ -6,7 +6,8 @@ new one finished with its counters and the ``near_dup.run`` event written, all o
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import datetime as dt
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from src.db.repos import near_dup as repo
@@ -32,7 +33,9 @@ type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 class Env:
     """Everything a run needs: how to open a scoped session, the project, the plan and the profile.
 
-    A level reads the record (its space's vector table, ``plan.vector_table``).
+    A level reads the record (its space's vector table, ``plan.vector_table``). ``started_at`` is the
+    moment the job began: the run row is written after the scoring, and a column default would stamp
+    that later moment (the same transaction time as ``finished_at``).
     """
 
     scope: SessionScope
@@ -40,6 +43,7 @@ class Env:
     profile: ActiveProfile
     plan: LevelPlan
     job_id: uuid.UUID | None
+    started_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,7 @@ async def write_and_flip(
             level=env.plan.level,
             mode=mode,
             job_id=env.job_id,
+            started_at=env.started_at,
             parent_run_id=parent_run_id,
             profile=(env.profile.config_id, env.profile.revision),
             params=env.plan.params,
