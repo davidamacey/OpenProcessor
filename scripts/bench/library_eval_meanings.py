@@ -71,6 +71,7 @@ from scripts.bench._eval_api import (
     Api,
     Bar,
     HttpApi,
+    Reader,
     ingest,
     judge,
     paged,
@@ -147,7 +148,7 @@ def local_path(p: dict[str, Any], roots: dict[str, Path]) -> Path:
     return roots[p['set']] / str(p['file'])
 
 
-def matches_of(api: Api, meaning_id: str) -> list[str]:
+def matches_of(api: Reader, meaning_id: str) -> list[str]:
     return [t['image_id'] for t in paged(api, f'/library/meanings/{meaning_id}/photos', 'photos')]
 
 
@@ -157,7 +158,7 @@ def group_meaning_names(template: Path = TEMPLATE) -> list[str]:
     return [m['name'] for m in shipped if m.get('mode') == 'group']
 
 
-def listed_meanings(api: Api, names: tuple[str, ...] | list[str] = MEANINGS) -> dict[str, str]:
+def listed_meanings(api: Reader, names: tuple[str, ...] | list[str] = MEANINGS) -> dict[str, str]:
     """Name to ``meaning_id`` of the listed meanings of every kind, among ``names``."""
     items = paged(api, '/library/meanings', 'items', kind=KINDS)
     return {i['name']: i['meaning_id'] for i in items if i['name'] in names}

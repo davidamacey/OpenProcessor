@@ -338,3 +338,67 @@ def test_bar_rows_skip_profiles_not_named_and_meanings_without_threshold() -> No
     )
     assert [r['verdict'] for r in lm.bar_rows(report, 0.9)] == ['pass', 'fail']
     assert [r['bar'] for r in lm.bar_rows(report, 0.9, {'now'})] == ['now/snow_heldout_precision']
+
+
+# ------------------------------------------------------------------ a guarded meaning, measured on the photos served
+
+
+class GuardedApi(SearchApi):
+    """``SearchApi`` plus the meaning list and one meaning's served photos (the product's own answer)."""
+
+    def __init__(self, scores: dict[str, dict[str, float]], served: list[str]) -> None:
+        super().__init__(scores)
+        self.served = served
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/meanings':
+            return {'items': [{'name': 'snow', 'meaning_id': 'm-snow'}], 'next_cursor': None}
+        if path == '/library/meanings/m-snow/photos':
+            return {'photos': [{'image_id': i} for i in self.served], 'next_cursor': None}
+        return super().get(path, **params)
+
+
+def test_a_guarded_meaning_is_measured_on_the_photos_the_product_serves() -> None:
+    photos, scores = _leaky_world()
+    served = [f't{i}' for i in range(20, 40)] + ['f0']  # the guard removed every other false photo
+    spec = lm.MeaningSpec('snow', ['p1', 'p2'], [], 0.1505, ["require_classes=['cat']"])
+    report = lm.run_score(
+        GuardedApi(scores, served), photos, {'now': {'snow': spec}}, ['snow'], {'snow': [0.17]}
+    )
+    m = report['variants']['now']['snow']
+    assert m['guarded'] is True
+    assert m['served_n'] == 21
+    assert m['served']['all']['precision']['k'] == 20
+    assert m['served']['all']['precision']['n'] == 21
+    assert m['served_precision'] == m['served']['heldout']['precision']
+    assert m['cosine_only'] is True  # the sweep numbers do not apply the guard
+    assert 'guard' in m['cosine_note']
+    assert m['at']['shipped']['all']['precision']['n'] == 69  # unchanged cosine-only numbers
+
+
+def test_an_unguarded_meaning_has_no_served_measure_and_asks_for_no_meaning_route() -> None:
+    photos, scores = _leaky_world()
+    report = lm.run_score(
+        SearchApi(scores),
+        photos,
+        {'now': {'snow': _spec(['p1', 'p2'], threshold=0.1505)}},
+        ['snow'],
+        {},
+    )
+    m = report['variants']['now']['snow']
+    assert m['guarded'] is False
+    assert not {'served', 'served_n', 'served_precision', 'cosine_only'} & m.keys()
+
+
+def test_a_guarded_meaning_the_library_does_not_list_is_refused() -> None:
+    photos, scores = _leaky_world()
+    spec = lm.MeaningSpec('snow', ['p1'], [], 0.15, ["require_classes=['cat']"])
+
+    class Empty(SearchApi):
+        def get(self, path: str, **params: Any) -> Any:
+            if path == '/library/meanings':
+                return {'items': [], 'next_cursor': None}
+            return super().get(path, **params)
+
+    with pytest.raises(lm.EvalInputError, match='not listed'):
+        lm.run_score(Empty(scores), photos, {'now': {'snow': spec}}, ['snow'], {})
