@@ -233,3 +233,5 @@ _.todays_birthdays  # src/services/library/people/birthdays.py: the named, visib
 _.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
+_.kept_photo_sets  # src/db/repos/library_memory_writes.py: the photos of the saved and recently seen memories, for the daily pick's overlap: first caller lane L-M2 (chapter 8); entry removed by that lane
+_.pick_offers  # src/domain/memory_scoring.py: the daily pick (limit, one per kind, overlap): first caller lane L-M2 (chapter 8); entry removed by that lane

@@ -4,15 +4,15 @@ A build slice is one memory kind (:data:`~src.services.library.memories.candidat
 the candidates under the eligibility rules as they stand now, rebuilds each suggested memory it stored
 before (matched by its subject, so a person's edits stay folded over the new base and a killed run
 resumes), only counts the new photos that could join a saved one (``n_new_photos``; the person's
-"Refresh" rebuilds it), leaves a dismissed one alone, and makes new ones: the periods newest first up to the cap of suggested ones, every other kind by score, the
-best offer first, none that overlaps a saved or recently seen memory, within the day's budget of new
-memories. Each memory is read, planned and written on its own, so a run killed between two leaves only
+"Refresh" rebuilds it), leaves a dismissed one alone, and makes the new ones: the periods newest first up
+to the cap of suggested ones, every other candidate best first by its own facts, at most
+:data:`MAX_NEW_PER_BUILD` a build. Making is not offering: which memories are shown on a day is the daily
+pick's. Each memory is read, planned and written on its own, so a run killed between two leaves only
 whole memories.
 """
 
 from __future__ import annotations
 
-import datetime as dt
 import logging
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -27,7 +27,6 @@ from src.db.repos import (
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
-from src.domain.library_day import local_midnight
 from src.domain.memory_selection import Selection, select
 from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
@@ -50,6 +49,7 @@ from src.services.library.memories.titles import HOSTED, fact_sheet, scene_words
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Callable, Mapping, Sequence
 
@@ -62,8 +62,8 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 GENERATOR_VERSION = 'memories/1'
-SHORTLIST_FACTOR = 4
-"""Candidates of one kind that get a full score (pools read) per memory the day's budget allows."""
+MAX_NEW_PER_BUILD = 1_000
+"""The most new memories of one kind one build makes; a library with more makes the rest the next night."""
 PROFILE_KIND = 'memories_profile'
 PROFILE_DOCUMENT = 'default'
 ENTITY_KINDS = ('trip', 'event')
@@ -72,10 +72,14 @@ MEANING_KINDS = ('event_kind', 'theme')
 
 @dataclass(frozen=True)
 class KindResult:
+    """What a slice did. ``bounded``: it stopped at :data:`MAX_NEW_PER_BUILD` new memories and left the
+    rest for the next night."""
+
     kind: str
     candidates: int
     created: int
     rebuilt: int
+    bounded: bool = False
 
 
 class ProfileError(RuntimeError):
@@ -113,7 +117,7 @@ def _cheap_score(
     history: writes.KindHistory,
     now: dt.datetime,
 ) -> float:
-    """The score from the candidate's own facts alone: it ranks the candidates that get a full score."""
+    """The score from the candidate's own facts alone (no pool read): the order new memories are made in."""
     return scoring.score(
         _scoring_facts(c, history, now), _weights(profile), shown_days=profile.surfacing.shown_days
     )
@@ -343,44 +347,6 @@ async def finish(
     )
 
 
-async def _offered_by_score(
-    session: AsyncSession,
-    ctx: BuildContext,
-    fresh: Sequence[Candidate],
-    *,
-    budget: int,
-    history: writes.KindHistory,
-    now: dt.datetime,
-) -> list[Candidate]:
-    """The new candidates to make: the best-scoring ones (a full score for a shortlist ranked by the
-    candidate's own facts), none that overlaps a saved or recently seen memory."""
-    if budget <= 0 or not fresh:
-        return []
-    profile = ctx.profile
-    ranked = sorted(fresh, key=lambda c: (-_cheap_score(c, profile, history, now), c.subject))
-    offers: list[scoring.Offer] = []
-    by_subject = {c.subject: c for c in ranked}
-    for c in ranked[: max(budget, 1) * SHORTLIST_FACTOR]:
-        pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, None)
-        if not pool.shots:
-            continue
-        full = scoring.score(
-            _scoring_facts(c, history, now, pool),
-            _weights(profile),
-            shown_days=profile.surfacing.shown_days,
-        )
-        offers.append(
-            scoring.Offer(c.subject, c.kind, full, frozenset(s.photo_key for s in pool.shots))
-        )
-    kept = await writes.kept_photo_sets(
-        session, ctx.project, now - dt.timedelta(days=profile.surfacing.shown_days)
-    )
-    picked = scoring.pick_offers(
-        offers, kept, limit=budget, max_overlap=profile.surfacing.max_overlap
-    )
-    return [by_subject[o.key] for o in picked]
-
-
 async def _stored(
     session: AsyncSession, project: uuid.UUID, kind: str
 ) -> dict[str, writes.StoredMemory]:
@@ -453,31 +419,22 @@ async def _context(
     return BuildContext(project, profile, library_settings.day_of(values, now), e), values
 
 
-async def _new_candidates(
-    session: AsyncSession,
+def _new_candidates(
     ctx: BuildContext,
     kind: str,
     fresh: Sequence[Candidate],
     stored: Mapping[str, writes.StoredMemory],
     *,
     history: writes.KindHistory,
-    zone: str | None,
     now: dt.datetime,
 ) -> list[Candidate]:
-    """The candidates with no stored memory that this build makes: the periods the cap allows, every other
-    kind by score within the day's budget."""
+    """The candidates with no stored memory that this build makes: the periods the cap allows, and every
+    other fresh candidate, best first by the candidate's own facts (the build stops after
+    :data:`MAX_NEW_PER_BUILD` of them and makes the rest the next night)."""
     profile = ctx.profile
     if kind == 'period':
         return _periods_to_make(fresh, stored, profile.period_max_suggested)
-    spent = await writes.created_since(session, ctx.project, local_midnight(ctx.today, zone))
-    return await _offered_by_score(
-        session,
-        ctx,
-        fresh,
-        budget=profile.surfacing.max_new_per_day - spent,
-        history=history,
-        now=now,
-    )
+    return sorted(fresh, key=lambda c: (-_cheap_score(c, profile, history, now), c.subject))
 
 
 async def _targets(
@@ -508,9 +465,7 @@ async def _targets(
             new: list[Candidate] = []
         else:
             rebuild, counting, fresh = _split(candidates, stored)
-            new = await _new_candidates(
-                session, ctx, kind, fresh, stored, history=history, zone=values.time_zone, now=now
-            )
+            new = _new_candidates(ctx, kind, fresh, stored, history=history, now=now)
         return _Targets(
             ctx,
             history,
@@ -622,13 +577,18 @@ async def build_kind(
     now: dt.datetime,
     cancelled: Callable[[], bool],
 ) -> KindResult:
-    """Build the memories of one kind: rebuild the stored ones, make the new ones the rules offer."""
+    """Build the memories of one kind: rebuild the stored ones, then make the new ones best first, at most
+    :data:`MAX_NEW_PER_BUILD` of them."""
     t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
+    bounded = False
     for c in t.todo:
         if cancelled():
             break
         existing = t.stored.get(c.subject)
+        if existing is None and created >= MAX_NEW_PER_BUILD:
+            bounded = True  # the new ones come last in ``todo``
+            break
         if not await _write_one(project, t, c, existing, loaded=loaded, now=now):
             continue
         if existing is None:
@@ -640,14 +600,15 @@ async def build_kind(
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
-        'memories %s: %d candidates, %d new, %d rebuilt, %d saved counted',
+        'memories %s: %d candidates, %d new%s, %d rebuilt, %d saved counted',
         kind,
         t.n_candidates,
         created,
+        ' (the bound: the rest next night)' if bounded else '',
         rebuilt,
         len(t.counting),
     )
-    return KindResult(kind, t.n_candidates, created, rebuilt)
+    return KindResult(kind, t.n_candidates, created, rebuilt, bounded)
 
 
 async def refresh_one(

@@ -1,5 +1,5 @@
-"""Writes and bookkeeping reads of the memories build: the stored memories of a kind, what was made
-today, what the person already keeps, and the generator's rows (details, chapters, member details).
+"""Writes and bookkeeping reads of the memories build: the stored memories of a kind, what the person
+already keeps, and the generator's rows (details, chapters, member details).
 
 Every function takes a session inside ``project_tx``. The generator writes one memory per transaction:
 the caller holds the memory's entity (rank 4) and then its photos (rank 5) first. A person's edits are
@@ -9,7 +9,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 
 * ``stored_page``: ``ix_memory_details_period (project_id, period_start DESC, entity_key DESC)``, keyset;
   the primary keys of ``entity_state`` and ``entities`` for the state and the creation time.
-* ``created_since``, ``kind_history``, ``kept_photo_sets``: each reads the project's memories (all of
+* ``kind_history``, ``kept_photo_sets``: each reads the project's memories (all of
   them, or all of a kind: the build's bookkeeping), so the plan test names no index for them, only that
   no large table is scanned. ``memory_details`` is read by its project (``ix_memory_details_period``
   leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
@@ -90,22 +90,6 @@ async def stored_page(
         },
     )
     return [StoredMemory(**dict(r._mapping)) for r in rows]
-
-
-async def created_since(session: AsyncSession, project: uuid.UUID, since: dt.datetime) -> int:
-    """The memories the nightly build made since ``since``: every kind but ``period`` (its own cap) and
-    ``prompt`` (a person's own memory, which must not use a slot). The daily budget of new memories counts
-    them, so a resumed build does not offer more than one run would."""
-    value = (
-        await session.execute(
-            text(
-                'SELECT count(*) FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
-                "WHERE d.project_id = :project AND d.kind NOT IN ('period', 'prompt') AND e.created_at >= :since"
-            ),
-            {'project': project, 'since': since},
-        )
-    ).scalar_one()
-    return int(value)
 
 
 async def kind_history(session: AsyncSession, project: uuid.UUID, kind: str) -> KindHistory:
