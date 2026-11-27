@@ -244,7 +244,7 @@ def test_main_writes_the_report_and_prints_one_line(
         ],
         api=SearchApi(scores),
     )  # fmt: skip
-    assert code == 0
+    assert code == 3  # no shipped threshold: nothing to judge, the gate does not pass vacuously
     assert json.loads(out.read_text())['schema'] == lm.REPORT_SCHEMA
     assert capsys.readouterr().out.startswith('now/snow: threshold ')
 
@@ -261,3 +261,49 @@ def test_main_refuses_a_repeated_profile_name(tmp_path: Path) -> None:
         api=SearchApi(scores),
     )
     assert code == 2
+
+
+def _bar_run(tmp_path: Path, phrases: list[str], threshold: float | None, *extra: str) -> int:
+    photos, scores = _leaky_world()
+    truth = tmp_path / 'truth.json'
+    lm.write_truth(truth, photos)
+    meaning: dict[str, Any] = {'name': 'snow', 'kind': 'theme', 'phrases': phrases}
+    if threshold is not None:
+        meaning['thresholds'] = {KEY: {'photo': threshold}}
+    profile = tmp_path / 'p.json'
+    profile.write_text(json.dumps({'meanings': [meaning]}))
+    return lm.main(
+        ['score', '--project', 'x', '--truth', str(truth), '--profile', f'now={profile}', *extra],
+        api=SearchApi(scores),
+    )
+
+
+def test_bar_passes_when_the_shipped_threshold_holds_precision(tmp_path: Path) -> None:
+    assert _bar_run(tmp_path, ['p1'], 0.14) == 0
+
+
+def test_bar_fails_when_a_leaking_phrase_drops_precision_at_the_shipped_threshold(
+    tmp_path: Path,
+) -> None:
+    assert _bar_run(tmp_path, ['p1', 'p2'], 0.1505) == 1
+
+
+def test_bar_is_overridable(tmp_path: Path) -> None:
+    assert _bar_run(tmp_path, ['p1', 'p2'], 0.1505, '--bar', '0.1') == 0
+
+
+def test_bar_rows_skip_profiles_not_named_and_meanings_without_threshold() -> None:
+    photos, scores = _leaky_world()
+    report = lm.run_score(
+        SearchApi(scores),
+        photos,
+        {
+            'now': {'snow': _spec(['p1'], threshold=0.14)},
+            'cand': {'snow': _spec(['p1', 'p2'], threshold=0.1505)},
+            'none': {'snow': _spec(['p1'])},
+        },
+        ['snow'],
+        {},
+    )
+    assert [r['verdict'] for r in lm.bar_rows(report, 0.9)] == ['pass', 'fail']
+    assert [r['bar'] for r in lm.bar_rows(report, 0.9, {'now'})] == ['now/snow_heldout_precision']
