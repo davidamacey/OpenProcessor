@@ -516,6 +516,13 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
     return found
 
 
+def is_page_cancelled(failure: str | None) -> bool:
+    """Whether a request failure is the browser dropping a load the page itself abandoned (a
+    navigation away cancels the old page's chunk loads): Chromium's `net::ERR_ABORTED`, to which
+    Playwright adds a hint such as `; maybe frame was detached?` (`Request.failure`)."""
+    return (failure or '').startswith('net::ERR_ABORTED')
+
+
 class PageLog:
     """Console errors and failed requests of one page; `stub_gaps` are the requests the audit's
     stub did not serve (501) or could not answer (its handler raised), kept apart because they are
@@ -536,7 +543,7 @@ class PageLog:
     def _request_failed(self, request: Any) -> None:
         if live_views.is_blocked_failure(request.failure):  # refused on purpose by the live guard
             return
-        if request.failure != 'net::ERR_ABORTED':  # the page cancelled it itself
+        if not is_page_cancelled(request.failure):
             self.failed_requests.append(f'{request.method} {request.url} failed')
 
     def _console(self, message: Any) -> None:

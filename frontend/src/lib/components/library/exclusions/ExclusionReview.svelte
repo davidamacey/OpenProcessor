@@ -58,8 +58,13 @@
 
   $effect(() => {
     keyboardStore.setScope('review');
+    // Enter on the focused "Open the photo" link follows the link; it is not the confirm key.
     const reg = (id: string, run: () => void) =>
-      keyboardStore.registerAction(id, run, 'review');
+      keyboardStore.registerAction(
+        id,
+        (e) => (e.target instanceof HTMLAnchorElement ? false : run()),
+        'review',
+      );
     const offs = [
       reg('review.queue.confirm', () => void queue.decide('forced')),
       reg('review.queue.discard', () => void queue.decide('released')),
@@ -141,6 +146,7 @@
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
+          data-image-id={current.image_id}
           data-testid="review-open-photo">Open the photo</a
         >
       </section>

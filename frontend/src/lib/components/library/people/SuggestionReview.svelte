@@ -115,8 +115,13 @@
   $effect(() => {
     if (mode !== 'one') return;
     keyboardStore.setScope('review');
+    // Enter on the focused "Open the photo" link follows the link; it is not the confirm key.
     const reg = (id: string, run: () => void) =>
-      keyboardStore.registerAction(id, () => void run(), 'review');
+      keyboardStore.registerAction(
+        id,
+        (e) => (e.target instanceof HTMLAnchorElement ? false : void run()),
+        'review',
+      );
     const offs = [
       reg(
         'review.queue.confirm',
@@ -230,6 +235,7 @@
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
+          data-image-id={current.image_id}
           data-testid="review-open-photo">Open the photo</a
         >
         <div class="mt-4 flex flex-wrap items-center gap-2" data-testid="review-acts">
