@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from compose._helpers import REPO_ROOT, _load_yaml, _services
 
 
@@ -19,6 +21,35 @@ def test_the_engine_runs_under_an_init_so_it_is_never_process_one() -> None:
     """Registering a CUDA shared-memory region fails when the registering process has the model
     server's process id; both are 1 without an init (spike E0, results/ns_tests.jsonl)."""
     assert _engine()['init'] is True
+
+
+def test_triton_and_the_engine_never_share_a_process_id() -> None:
+    """Triton refuses a CUDA IPC handle exported by a process with its own process id ("failed to
+    open CUDA IPC handle: invalid device context"; spike E0, plan 13). The engine runs under an
+    init, so it is never PID 1; Triton must be PID 1 too, not another init child. With an init
+    on both, each lands on the same number (57 in the op-c6-min gate run) and the engine never
+    registers its region. The command starts with `tritonserver`, so the entrypoint's `exec`
+    makes it PID 1."""
+    triton = _services()['triton-server']
+    assert triton.get('init') is not True
+    assert _engine()['init'] is True
+    assert triton['command'][0] == 'tritonserver'
+    for overlay in sorted(REPO_ROOT.glob('docker-compose.*.yml')):
+        override = (_load_yaml(overlay).get('services') or {}).get('triton-server') or {}
+        assert override.get('init') is not True, overlay.name
+        if 'command' in override:
+            assert override['command'][0] == 'tritonserver', overlay.name
+
+
+def test_no_triton_model_uses_the_python_backend() -> None:
+    """Triton runs without an init (see above), so it must never fork backend stub processes
+    that would need reaping."""
+    python_backed = [
+        str(path.relative_to(REPO_ROOT))
+        for path in sorted((REPO_ROOT / 'models').glob('*/config.pbtxt'))
+        if re.search(r'^\s*(backend|platform)\s*:\s*"python"', path.read_text(), re.MULTILINE)
+    ]
+    assert not python_backed, python_backed
 
 
 def test_the_engine_shares_tritons_card_unless_told_otherwise() -> None:

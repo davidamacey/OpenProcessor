@@ -2,7 +2,7 @@
 
 Rule: a container's PID 1 does not reap orphaned children and does not forward signals the way
 an init does. A worker that forks (Celery prefork children, uvicorn workers, ExifTool, ffmpeg,
-vLLM engine processes, Triton backend stubs) leaves zombies, and `docker stop` can fail with
+vLLM engine processes) leaves zombies, and `docker stop` can fail with
 "PID ... is zombie and can not be killed" or "did not receive an exit event". Docker's fix is
 `init: true` (https://docs.docker.com/reference/compose-file/services/#init), which runs tini
 as PID 1. No product image ships its own init, so a service is exempt only when its process is a
@@ -39,6 +39,9 @@ EXEMPT = {
     'grafana': 'single Go binary (gateway-wrap execs /run.sh, which execs grafana)',
     'loki': 'single Go binary',
     'alloy': 'single Go binary',
+    # exec'd as PID 1 on purpose: the frame engine runs under an init and Triton must not share its
+    # process id, which CUDA IPC refuses (test_frame_engine_service).
+    'triton-server': "exec'd as PID 1; TensorRT models only, so no backend stubs to reap",
     # nginx master reaps its workers and handles SIGTERM.
     'cropwright': 'static nginx',
     'docs': 'static nginx',

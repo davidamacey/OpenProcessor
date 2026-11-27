@@ -116,7 +116,8 @@ x-media-worker: &media-worker
 
 services:
   triton-server:
-    init: true
+    # No init: tritonserver must be PID 1 so the frame engine (under an init, see its comment)
+    # never shares its process id, which CUDA IPC refuses. TensorRT models only, no backend stubs.
     image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     restart: always

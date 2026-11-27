@@ -318,6 +318,11 @@ impl ModelServer {
         self.registrar.check().await
     }
 
+    /// Why the last [`check`](Self::check) left the region unregistered; None when it did not.
+    pub fn registration_error(&self) -> Option<String> {
+        self.registrar.last_error()
+    }
+
     /// Ready as of the last check or registration (one atomic read).
     pub fn is_ready(&self) -> bool {
         self.registrar.is_ready()

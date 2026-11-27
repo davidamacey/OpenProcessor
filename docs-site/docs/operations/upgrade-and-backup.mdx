@@ -29,7 +29,7 @@ installed directory `update` is the same as `upgrade`.
 
 2. Stop any long job (import, training, bulk ingest) or let it finish. An
    upgrade restarts the services.
-   Every service that forks helpers (Celery workers, the API, Triton, vLLM) runs
+   Every service that forks helpers (Celery workers, the API, vLLM) runs
    under Docker's `init` process, so a stop is not blocked by zombie children;
    workers get a grace period (`OP_STOP_GRACE_*`) to finish the task in hand
    before they are killed.
