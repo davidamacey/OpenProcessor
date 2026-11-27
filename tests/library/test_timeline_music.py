@@ -72,7 +72,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def member_rows(*_a: Any) -> list[reads.MemberRow]:
         return members
 
-    async def eligible(_s: Any, _p: Any, _e: Any, keys: Any) -> set[int]:
+    async def eligible(_s: Any, _p: Any, _e: Any, keys: Any, _memory: Any = None) -> set[int]:
         return set(keys)
 
     async def subjects(*_a: Any) -> dict[str, Any]:

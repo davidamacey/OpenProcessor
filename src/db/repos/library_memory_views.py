@@ -18,6 +18,11 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``).
 * ``member_page``, ``members_among``, ``eligible_covers``: ``membership_state`` by ``entity_key`` (its
   primary key, or a partial index that leads with it), the primary keys of ``photo_state`` and ``memory_member_details``.
+* ``added_count`` (the photos a person added that still pass): ``membership_state`` by ``entity_key``, the primary key of
+  ``photo_state``.
+* ``member_days`` and ``candidate_page`` (the photos a memory could take): the members' days from ``membership_state`` by
+  ``entity_key`` and the primary key of ``photo_state``; then ``ix_photo_state_taken (project_id, taken_local DESC, ...)``
+  probed once per range, the primary key of ``membership_state`` per photo.
 """
 
 from __future__ import annotations
@@ -308,3 +313,94 @@ async def eligible_covers(
         text(sql), {**params, 'entities': sorted(set(entity_keys)), 'project': project}
     )
     return {int(r.entity_key): int(r.photo_key) for r in rows}
+
+
+MAX_MEMBER_DAYS = 400
+"""The most days one candidates read looks at: a memory's own days, one range each."""
+
+
+@dataclass(frozen=True)
+class CandidateRow:
+    """A photo a memory could take, with whether it is a utility photo."""
+
+    photo_key: int
+    taken_local: dt.datetime
+    utility: bool
+
+
+async def added_count(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_key: int,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> int:
+    """The members a person added to the memory that still pass the rule of an added photo (``where`` is
+    the eligibility's ``added_where``, over ``membership_state m``)."""
+    sql = (
+        'SELECT count(*) FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '  # nosec B608  constant fragments; values are bound
+        "WHERE m.entity_key = :entity AND m.project_id = :project AND m.subject_kind = 'photo'"
+        f'{and_conjuncts(where)}'
+    )
+    found = await session.execute(text(sql), {**params, 'entity': entity_key, 'project': project})
+    return int(found.scalar_one())
+
+
+async def member_days(session: AsyncSession, project: uuid.UUID, entity_key: int) -> list[dt.date]:
+    """The local days the memory's members were taken on, oldest first, at most :data:`MAX_MEMBER_DAYS`:
+    the days of a memory, whatever kind it is."""
+    rows = await session.execute(
+        text(
+            'SELECT DISTINCT CAST(s.taken_local AS date) AS day FROM membership_state m '
+            'JOIN photo_state s ON s.photo_key = m.subject_key '
+            "WHERE m.entity_key = :entity AND m.project_id = :project AND m.subject_kind = 'photo' "
+            'AND s.taken_local IS NOT NULL ORDER BY day LIMIT :limit'
+        ),
+        {'entity': entity_key, 'project': project, 'limit': MAX_MEMBER_DAYS},
+    )
+    return [r.day for r in rows]
+
+
+async def candidate_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    entity_key: int,
+    ranges: Sequence[tuple[dt.datetime, dt.datetime]],
+    *,
+    where: Sequence[str],
+    utility: Sequence[str],
+    params: Mapping[str, Any],
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[CandidateRow]:
+    """A page of the photos taken in the half-open local ``ranges`` that are not members of the memory and
+    pass ``where`` (the rule of an added photo), newest first after a keyset position; ``utility`` are the
+    conjuncts a utility photo fails."""
+    if not ranges:
+        return []
+    kept = ' AND '.join(utility) or 'TRUE'
+    sql = (
+        f'SELECT s.photo_key, s.taken_local, NOT ({kept}) AS utility '  # nosec B608  constant fragments; values are bound
+        'FROM unnest(CAST(:los AS timestamp[]), CAST(:his AS timestamp[])) AS r(lo, hi) '
+        'JOIN photo_state s ON s.project_id = :project AND s.taken_local >= r.lo AND s.taken_local < r.hi '
+        "LEFT JOIN membership_state m ON m.entity_key = :entity AND m.subject_kind = 'photo' "
+        'AND m.subject_key = s.photo_key '
+        f'WHERE m.subject_key IS NULL{and_conjuncts(where)} '
+        'AND (CAST(:after_taken AS timestamp) IS NULL '
+        'OR (s.taken_local, s.photo_key) < (CAST(:after_taken AS timestamp), :after_key)) '
+        'ORDER BY s.taken_local DESC, s.photo_key DESC LIMIT :limit'
+    )
+    rows = await session.execute(
+        text(sql),
+        {
+            **params,
+            'project': project,
+            'entity': entity_key,
+            'los': [lo for lo, _hi in ranges],
+            'his': [hi for _lo, hi in ranges],
+            'after_taken': None if after is None else after[0],
+            'after_key': 0 if after is None else after[1],
+            'limit': limit,
+        },
+    )
+    return [CandidateRow(int(r.photo_key), r.taken_local, bool(r.utility)) for r in rows]

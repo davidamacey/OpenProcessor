@@ -36,6 +36,7 @@ from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
     GROUP_SHARE,
     PERSON_SHARE,
+    PLAIN,
     choose_variant,
     load_templates,
     plural,
@@ -44,6 +45,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
+from src.services.library.memories.candidate_types import MAX_POOL
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
@@ -226,8 +228,12 @@ def title_facts(
         variant = str(c.facts['unit'])
     elif c.kind == 'person' and c.facts.get('person'):
         variant = 'person'
+    elif c.kind == 'birthday' and c.facts.get('age') is not None:
+        variant = 'age'
     else:
         variant = choose_variant(shares, str(c.facts['place']) if c.facts.get('place') else None)
+        if c.kind == 'rediscover' and variant == PLAIN and 'last_year' in c.facts:
+            variant = 'year'
     often = [name for name, share in shares.items() if share >= GROUP_SHARE]
     if often:
         facts['people'] = often
@@ -253,6 +259,27 @@ def chapter_titles(
     )
 
 
+async def pool_keys_of(
+    session: AsyncSession,
+    project: uuid.UUID,
+    c: Candidate,
+    e: Eligibility,
+    existing_key: int | None,
+) -> list[int]:
+    """A candidate's pool. A key-set candidate (the rediscovered photos) also keeps the eligible photos its
+    stored memory already holds: showing them marks them seen, so the next night's unseen set no longer lists
+    them, and the memory would change under the person within its week."""
+    if not c.photo_keys:
+        return await shots.pool_keys(session, project, c, e)
+    keys = set(c.photo_keys)
+    if existing_key is not None:
+        held = await reads.eligible_members(
+            session, project, [existing_key], e.where, e.params, MAX_POOL
+        )
+        keys.update(photo for _entity, photo in held)
+    return sorted(keys)
+
+
 async def _pool(
     session: AsyncSession,
     project: uuid.UUID,
@@ -261,7 +288,9 @@ async def _pool(
     profile: MemoriesProfileBody,
     existing: writes.StoredMemory | None,
 ) -> shots.Pool:
-    keys = await shots.pool_keys(session, project, c, e)
+    keys = await pool_keys_of(
+        session, project, c, e, None if existing is None else existing.entity_key
+    )
     if existing is not None and keys:
         gone = await shots.removed_by_person(session, existing.entity_key, keys)
         keys = [k for k in keys if k not in gone]
@@ -613,7 +642,7 @@ async def _count_new(
     async with async_session_factory()() as session, project_tx(session, project):
         found = 0
         if existing.built_at is not None:
-            keys = await shots.pool_keys(session, project, c, t.ctx.eligibility)
+            keys = await pool_keys_of(session, project, c, t.ctx.eligibility, existing.entity_key)
             gone = (
                 await shots.removed_by_person(session, existing.entity_key, keys) if keys else set()
             )

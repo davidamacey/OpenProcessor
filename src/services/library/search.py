@@ -513,8 +513,12 @@ async def _memory_shown(
     e = await eligibility(session, project_id)
     keys = [r.entity_key for r in rows]
     async with project_tx(session, project_id):
-        counts = await eligible_reads.eligible_counts(session, project_id, keys, e.where, e.params)
-        covers = await memory_views.eligible_covers(session, project_id, keys, e.where, e.params)
+        counts = await eligible_reads.eligible_counts(
+            session, project_id, keys, e.member_where, e.params
+        )
+        covers = await memory_views.eligible_covers(
+            session, project_id, keys, e.member_where, e.params
+        )
         ids = await pin_image_ids(session, list(covers.values()))
     base = project_api_base()
     return {

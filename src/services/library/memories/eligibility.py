@@ -8,6 +8,12 @@ the culling profile's blur limit, and is the top of its stack. :func:`eligibilit
 are now, so a rule added after a build removes the photo on the next read; every statement of the memories
 engine takes the :class:`Eligibility` it returns and decides nothing itself.
 
+A photo a person put into a memory by hand (a ``human`` member) passes a second, shorter rule
+(:attr:`Eligibility.where_added`): they chose it, so a receipt or a screenshot stays, a blurry photo stays and
+a photo under another one of its stack stays; it never passes the trash, a hidden or archived state, a
+missing capture time, an unprocessed photo or an exclusion rule. :func:`member_clause` is the one place the
+two rules are combined; every read of a memory's members applies it.
+
 ``eligibility`` opens its own transactions: call it with a session that is not inside ``project_tx``.
 """
 
@@ -48,6 +54,39 @@ class Eligibility:
     weight_sql: str = '1.0'
     """A number expression over ``photo_state s``: a photo a show-less rule covers weighs less as a
     memory's cover or key photo (it is still eligible)."""
+    where_added: tuple[str, ...] = ()
+    """The conjuncts a photo a person added to a memory must pass: the visibility, dated, processed and
+    exclusion tests of :attr:`where`, without the utility, quality and stack tests."""
+    utility: tuple[str, ...] = ()
+    """The conjuncts of :attr:`where` a utility photo fails (what a candidate's served mark is read by)."""
+
+    @property
+    def member_where(self) -> tuple[str, ...]:
+        """The one conjunct that reads a memory's members (``membership_state m`` joined to
+        ``photo_state s``): a machine member passes :attr:`where`, a person's passes :attr:`where_added`."""
+        return (member_clause(self),)
+
+    @property
+    def added_where(self) -> tuple[str, ...]:
+        """The one conjunct that picks the members a person added that still pass :attr:`where_added`."""
+        return (added_clause(self),)
+
+
+def _all(conjuncts: tuple[str, ...]) -> str:
+    return ' AND '.join(conjuncts) or 'TRUE'
+
+
+def member_clause(e: Eligibility, member: str = 'm') -> str:
+    """``member`` is the alias of ``membership_state`` (a left join leaves ``source`` null: a photo that is
+    no member is read by the machine rule)."""
+    return (
+        f"(({member}.source IS DISTINCT FROM 'human' AND {_all(e.where)}) "
+        f"OR ({member}.source = 'human' AND {_all(e.where_added)}))"
+    )
+
+
+def added_clause(e: Eligibility, member: str = 'm') -> str:
+    return f"({member}.source = 'human' AND {_all(e.where_added)})"
 
 
 async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
@@ -64,14 +103,19 @@ async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
         if scope.blur_max is None:
             msg = 'the stored culling profile cannot be read, so no photo is eligible'
             raise EligibilityError(msg)
-        where = [
+        shown = [
             visibility_clause('default'),
             's.taken_local IS NOT NULL',
             f'NOT ({ExclusionSql(scope, b).unprocessed()})',
             *created_clauses(rules_of(scope), ExclusionSql(scope, b)),
+        ]
+        where = [
+            *shown,
             *utility_clause(on),
             quality.condition('quality', 'is', 'ok', scope, b),
             stacks.condition('collapse_stacks', 'is', True, scope, b),
         ]
         weight = show_less_weight(rules_of(scope), ExclusionSql(scope, b))
-    return Eligibility(tuple(where), dict(b.params), weight)
+    return Eligibility(
+        tuple(where), dict(b.params), weight, tuple(shown), tuple(utility_clause(on))
+    )

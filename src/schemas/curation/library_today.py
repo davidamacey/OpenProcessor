@@ -34,6 +34,7 @@ from src.schemas.curation.library_organise import (
     CountedPage,
     LibraryResponse,
     LibraryWire,
+    PageQuery,
     PhotoTile,
     collect_wire_models,
     example,
@@ -53,7 +54,6 @@ MAX_TODAY_MEMORIES = 20
 MAX_TODAY_ALBUMS = 2
 MAX_ALBUM_PHOTOS_PER_CALL = 500
 MAX_MEMORY_ADD = 200
-MAX_MEMORY_CANDIDATES = 200
 MAX_VIEWED = 200
 EXAMPLE_DAY = dt.date(2026, 11, 27)
 SMART_ALBUM_ID = '7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21'
@@ -286,6 +286,10 @@ class MemoryPhotosAddRequest(LibraryWire):
     image_ids: list[str] = Field(min_length=1, max_length=MAX_MEMORY_ADD)
 
 
+class MemoryCandidatesQuery(PageQuery):
+    """``GET {L}/memories/{memory_id}/candidates``: the paging query."""
+
+
 class MemoryCandidate(PhotoTile):
     """A photo of a memory's period that is not in it, with a served mark for a utility photo."""
 
@@ -297,12 +301,15 @@ class MemoryCandidate(PhotoTile):
 
 
 class MemoryCandidates(LibraryResponse):
-    """``GET {L}/memories/{memory_id}/candidates``: at most 200, not paged."""
+    """``GET {L}/memories/{memory_id}/candidates``: the photos of the days of the memory that it does not hold
+    (and that a photo a person adds may be: not trashed, hidden or left out by a rule), newest first, paged
+    by cursor."""
 
-    model_config = example(memory_id=MEMORY_ID, photos=[sample(MemoryCandidate)])
+    model_config = example(memory_id=MEMORY_ID, photos=[sample(MemoryCandidate)], next_cursor=None)
 
     memory_id: str
-    photos: list[MemoryCandidate] = Field(max_length=MAX_MEMORY_CANDIDATES)
+    photos: list[MemoryCandidate] = Field(max_length=MAX_PAGE)
+    next_cursor: str | None
 
 
 class SmartAlbumCandidates(LibraryResponse):

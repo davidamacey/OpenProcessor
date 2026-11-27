@@ -86,12 +86,22 @@ async def _memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> 
 
 
 async def eligible_photo_keys(
-    session: AsyncSession, project: uuid.UUID, e: Eligibility, photo_keys: Sequence[int]
+    session: AsyncSession,
+    project: uuid.UUID,
+    e: Eligibility,
+    photo_keys: Sequence[int],
+    memory_key: int | None = None,
 ) -> set[int]:
     """The photos of ``photo_keys`` a created output may hold: the ones a memory may hold now (``e`` is
-    the memories engine's eligibility, read by the caller outside a transaction)."""
+    the memories engine's eligibility, read by the caller outside a transaction). Given the memory they
+    belong to, a photo a person added passes the shorter rule of an added photo."""
     return await library_memory_reads.eligible_among(
-        session, project, photo_keys, e.where, e.params
+        session,
+        project,
+        photo_keys,
+        e.where if memory_key is None else e.member_where,
+        e.params,
+        memory_key=memory_key,
     )
 
 
@@ -114,7 +124,9 @@ async def _built_on_read(
     the default track. ``length`` (a render request's preset) stands in for the length the slideshow
     would run when the track is picked."""
     members = await reads.member_rows(session, project, memory.entity_key, MAX_TIMELINE_SHOTS)
-    eligible = await eligible_photo_keys(session, project, e, [m.photo_key for m in members])
+    eligible = await eligible_photo_keys(
+        session, project, e, [m.photo_key for m in members], memory.entity_key
+    )
     kept = [m for m in members if m.photo_key in eligible]
     seeds: list[ShotSeed] = []
     previous: int | None = None
@@ -141,13 +153,17 @@ def _runs_s(timeline: Timeline) -> float:
 
 
 async def _as_eligible_now(
-    session: AsyncSession, project: uuid.UUID, e: Eligibility, stored: reads.StoredTimeline
+    session: AsyncSession,
+    project: uuid.UUID,
+    e: Eligibility,
+    stored: reads.StoredTimeline,
+    memory_key: int,
 ) -> Timeline:
     """The person's timeline without the shots whose photo is gone or no longer eligible."""
     timeline = Timeline.from_document(stored.timeline)
     ids = [s.image_id for s in timeline.items]
     keys = await photo_keys_by_image_id(session, project, ids)
-    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()), memory_key)
     keep = [keys.get(i) in eligible for i in ids]
     if all(keep):
         return timeline
@@ -179,7 +195,7 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
         if stored is None:
             timeline, revision = await _built_on_read(session, project, e, memory), 0
         else:
-            timeline = await _as_eligible_now(session, project, e, stored)
+            timeline = await _as_eligible_now(session, project, e, stored, memory.entity_key)
             revision = stored.revision
         beats_key = await _beats_key(session, project, timeline)
     beats = [] if beats_key is None else (await asyncio.to_thread(music.read_grid, beats_key)).beats
@@ -208,7 +224,7 @@ async def timeline_for_render(
         if stored is None:
             timeline = await _built_on_read(session, project, e, memory, length)
         else:
-            timeline = await _as_eligible_now(session, project, e, stored)
+            timeline = await _as_eligible_now(session, project, e, stored, memory.entity_key)
         if timeline.preset != preset and timeline.items:
             keys = await photo_keys_by_image_id(
                 session, project, [s.image_id for s in timeline.items]
@@ -232,14 +248,18 @@ async def _beats_key(session: AsyncSession, project: uuid.UUID, timeline: Timeli
 
 
 async def _require_eligible(
-    session: AsyncSession, project: uuid.UUID, e: Eligibility, document: TimelineDocument
+    session: AsyncSession,
+    project: uuid.UUID,
+    e: Eligibility,
+    document: TimelineDocument,
+    memory_key: int,
 ) -> None:
     ids = [s.image_id for s in document.items]
     try:
         keys = await photo_keys_by_image_id(session, project, ids)
     except WireIdError as exc:
         raise rejection(422, 'validation_failed', str(exc)) from exc
-    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()), memory_key)
     refused = sorted({i for i in ids if keys.get(i) not in eligible})
     if refused:
         shown = ', '.join(refused[:REFUSED_SHOWN])
@@ -247,7 +267,7 @@ async def _require_eligible(
             422,
             'validation_failed',
             f'{len(refused)} photo(s) of the timeline are not in this library or are not allowed in a '
-            f'created output (trashed, hidden, archived, a utility photo, not processed, too blurry, '
+            f'created output (trashed, hidden, archived, a utility photo you did not add, not processed, too blurry, '
             f'under the top of a stack, or left out by an exclusion rule): {shown}',
         )
 
@@ -276,7 +296,7 @@ async def put_timeline(
             raise human.RevisionConflictError(
                 'entity', memory.entity_key, body.expected_revision, current
             )
-        await _require_eligible(session, project, e, body.timeline)
+        await _require_eligible(session, project, e, body.timeline, memory.entity_key)
         drafts = [memory_timeline_set(memory.entity_key, timeline=document, op_id=op_id)]
         return lambda _seen: drafts
 

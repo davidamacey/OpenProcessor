@@ -161,13 +161,15 @@ export function refreshMemory(memoryId: string): Promise<JobRefWire> {
   });
 }
 
-/** `GET {L}/memories/{memory_id}/candidates`: photos of its period that it does not hold. */
+/** `GET {L}/memories/{memory_id}/candidates`: the photos of the memory's days that it does not
+ *  hold, paged by the served cursor. */
 export function getMemoryCandidates(
   memoryId: string,
+  cursor: string | null,
   signal?: AbortSignal,
 ): Promise<MemoryCandidates> {
   return apiFetch<MemoryCandidates>(
-    `${scoped()}/library/memories/${id(memoryId)}/candidates`,
+    `${scoped()}/library/memories/${id(memoryId)}/candidates${qs({ cursor })}`,
     {},
     signal,
   );

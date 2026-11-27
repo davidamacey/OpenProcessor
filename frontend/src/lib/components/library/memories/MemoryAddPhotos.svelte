@@ -20,10 +20,7 @@
   label="Add photos to this memory"
   lead="Photos from the days of this memory that it does not hold yet."
   empty="Every photo from these days is already in this memory."
-  read={async (_cursor, signal) => ({
-    photos: (await getMemoryCandidates(memoryId, signal)).photos,
-    next_cursor: null,
-  })}
+  read={(cursor, signal) => getMemoryCandidates(memoryId, cursor, signal)}
   add={async (ids) => onadded(ids, await addMemoryPhotos(memoryId, ids))}
   {onclose}
 />

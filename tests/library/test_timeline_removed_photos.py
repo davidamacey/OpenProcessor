@@ -79,3 +79,14 @@ def test_the_statement_holds_the_utility_archive_stack_and_blur_rules_of_the_mem
 def test_the_timeline_module_has_no_rule_set_of_its_own() -> None:
     assert not hasattr(timelines, 'created_photo_keys')
     assert not hasattr(timelines, 'query')
+
+
+def test_read_as_a_memorys_members_a_photo_a_person_added_is_judged_by_the_shorter_rule() -> None:
+    e = Eligibility(('s.first_rule',), {}, where_added=('s.shown',))
+    session = FakeSession([1])
+    asyncio.run(timelines.eligible_photo_keys(session, PROJECT, e, [1, 2], 9))  # type: ignore[arg-type]
+    ((sql, params),) = session.statements
+    assert 'LEFT JOIN membership_state m ON m.entity_key = :memory_key' in sql
+    assert "m.source = 'human' AND s.shown" in sql
+    assert "m.source IS DISTINCT FROM 'human' AND s.first_rule" in sql
+    assert params['memory_key'] == 9

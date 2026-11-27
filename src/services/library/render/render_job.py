@@ -132,13 +132,17 @@ async def _crop_scratch(store: RootedStore) -> AsyncIterator[CropFetch | None]:
 
 
 async def _kept(
-    session: AsyncSession, project: uuid.UUID, e: Eligibility, timeline: Timeline
+    session: AsyncSession,
+    project: uuid.UUID,
+    e: Eligibility,
+    timeline: Timeline,
+    memory_key: int,
 ) -> tuple[Timeline, list[PhotoRow]]:
     """The timeline without the shots whose photo is gone or no longer eligible, and the photo of
     each remaining shot."""
     ids = [shot.image_id for shot in timeline.items]
     keys = await photo_keys_by_image_id(session, project, ids)
-    eligible = await eligible_photo_keys(session, project, e, list(keys.values()))
+    eligible = await eligible_photo_keys(session, project, e, list(keys.values()), memory_key)
     keep = [keys.get(image_id) in eligible for image_id in ids]
     if not any(keep):
         raise _failure('no_photos')
@@ -275,7 +279,9 @@ async def _render(
     async with ctx.session() as session:
         if not await renders.mark_running(session, row.render_key):
             return {'skipped': 'the render ended or was deleted'}
-        timeline, photos = await _kept(session, project, e, Timeline.from_document(row.timeline))
+        timeline, photos = await _kept(
+            session, project, e, Timeline.from_document(row.timeline), row.memory_entity_key
+        )
         await renders.replace_members(
             session, project, row.render_key, [p.photo_key for p in photos]
         )

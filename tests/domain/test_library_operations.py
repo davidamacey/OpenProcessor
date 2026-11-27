@@ -16,8 +16,8 @@ from src.domain.library_operations import (
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 27
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 27
+    assert len(LIBRARY_OPERATION_KINDS) == 28
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 28
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -31,6 +31,7 @@ def test_a_memory_edit_is_named_by_what_the_person_did() -> None:
     assert OPERATION_SENTENCES['memory_photos_remove']({'n_photos': 3}) == (
         'Removed 3 photos from a memory'
     )
+    assert OPERATION_SENTENCES['memory_photos_add']({'n_photos': 1}) == 'Added 1 photo to a memory'
 
 
 def test_a_timeline_edit_is_a_library_operation_with_its_own_sentence() -> None:

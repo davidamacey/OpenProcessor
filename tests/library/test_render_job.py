@@ -174,8 +174,11 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
     async def keys_by_id(_s: Any, _p: Any, ids: list[str]) -> dict[str, int]:
         return {i: PHOTO_KEYS[i] for i in ids}
 
-    async def eligible(_s: Any, _p: Any, e: Eligibility, keys: list[int]) -> set[int]:
+    async def eligible(
+        _s: Any, _p: Any, e: Eligibility, keys: list[int], memory_key: int
+    ) -> set[int]:
         assert e is state.rules
+        assert memory_key == 3  # the render's memory, whose members they are
         return set(keys) & state.eligible
 
     async def rules(_s: Any, _p: Any) -> Eligibility:

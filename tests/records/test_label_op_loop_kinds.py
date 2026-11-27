@@ -58,5 +58,5 @@ async def test_the_existing_kinds_still_work_and_an_unknown_kind_is_refused(pg_e
         'annotate', 'trash', 'restore', 'album_edit', 'album_add', 'album_remove', 'person_edit',
         'person_merge', 'person_split', 'face_confirm', 'media_trash', 'media_restore',
         'exclusion_rule_delete', 'exclusion_decide', 'memory_timeline_edit', 'stack_edit',
-        'memory_edit', 'memory_photos_remove', 'entity_note', 'sidecar_import',
+        'memory_edit', 'memory_photos_remove', 'memory_photos_add', 'entity_note', 'sidecar_import',
     }  # fmt: skip

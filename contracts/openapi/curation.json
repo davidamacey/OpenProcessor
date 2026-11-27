@@ -32061,6 +32061,63 @@
         "title": "MemoryCandidate",
         "type": "object"
       },
+      "MemoryCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/candidates``: the photos of the days of the memory that it does not hold\n(and that a photo a person adds may be: not trashed, hidden or left out by a rule), newest first, paged\nby cursor.",
+        "examples": [
+          {
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCandidate"
+            },
+            "maxItems": 500,
+            "title": "Photos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "memory_id",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "MemoryCandidates",
+        "type": "object"
+      },
       "MemoryCard": {
         "additionalProperties": false,
         "description": "One memory in a list.",
@@ -32593,6 +32650,33 @@
           "reasons"
         ],
         "title": "MemoryPhoto",
+        "type": "object"
+      },
+      "MemoryPhotosAddRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/photos``: answers the `Memory`.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "MemoryPhotosAddRequest",
         "type": "object"
       },
       "MemoryPhotosRemoveRequest": {
@@ -86587,6 +86671,89 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/candidates": {
+      "get": {
+        "description": "The photos of the memory's own period (the days of its photos, for a memory with no one period) that it\ndoes not hold, newest first, paged; a utility photo is listed with the served mark. 404 for an unknown\nmemory.",
+        "operationId": "get_memory_candidates_curation_projects__project__library_memories__memory_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memory Candidates",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories/{memory_id}/music/suggested": {
       "get": {
         "description": "The track a render of the memory uses when none is chosen: the analysed track whose mood is the\nmemory's (else one with no mood) and whose length is closest to the timeline's. The first call of a\nlibrary adds the starter tracks and starts their analysis, so `track` is null until one is analysed.\n404 for a memory the library does not hold.",
@@ -86683,6 +86850,69 @@
         "tags": [
           "Curation",
           "Library today"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}/photos": {
+      "post": {
+        "description": "Put photos into a memory, as one operation `memory_photos_add` that undo takes back. A photo that is\nalready in it is left alone; one taken out earlier comes back. A photo you add stays in the memory\nthough it looks like a screenshot or a document, or is blurry; it is still never shown while it is in the\ntrash, hidden, or left out by an exclusion rule.",
+        "operationId": "add_memory_photos_curation_projects__project__library_memories__memory_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPhotosAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Memory Photos",
+        "tags": [
+          "Curation",
+          "Library memories"
         ]
       }
     },

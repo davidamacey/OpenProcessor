@@ -148,7 +148,14 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
 def test_the_slices_run_the_catalogue_order_first() -> None:
     kinds = [kind for kind, _producer in PRODUCERS]
     assert kinds[: len(CATALOGUE_ORDER)] == list(CATALOGUE_ORDER)
-    assert sorted(kinds[len(CATALOGUE_ORDER) :]) == ['on_this_day', 'period', 'person', 'theme']
+    assert sorted(kinds[len(CATALOGUE_ORDER) :]) == [
+        'on_this_day',
+        'period',
+        'person',
+        'rediscover',
+        'theme',
+        'tradition',
+    ]
 
 
 def _earlier(first: dt.date, last: dt.date, photos: range) -> writes.EarlierSet:

@@ -40,6 +40,7 @@ LIBRARY_OPERATION_KINDS = (
     'stack_edit',
     'memory_edit',
     'memory_photos_remove',
+    'memory_photos_add',
     'entity_note',
     'smart_album_take_out',
 )
@@ -213,6 +214,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'stack_edit': _stack_edit,
     'memory_edit': _memory_edit,
     'memory_photos_remove': _fixed('Removed {photos} from a memory'),
+    'memory_photos_add': _fixed('Added {photos} to a memory'),
     'entity_note': _entity_note,
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
 }

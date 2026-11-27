@@ -80,6 +80,19 @@ def test_a_period_memory_is_titled_by_its_unit_and_a_person_memory_by_the_person
     assert builder.title_facts(who, pool, chosen, None, TEMPLATES, 'en').variant == 'person'
 
 
+def test_a_birthday_with_an_age_and_a_rediscover_across_years_have_their_own_variants() -> None:
+    chosen = Selection((pick(shot(1, 1), 0),), 1)
+    pool = pool_of()
+    aged = candidate('birthday', person='Ana', age=8)
+    assert builder.title_facts(aged, pool, chosen, None, TEMPLATES, 'en').variant == 'age'
+    unaged = candidate('birthday', person='Ana')
+    assert builder.title_facts(unaged, pool, chosen, None, TEMPLATES, 'en').variant == 'plain'
+    spread = candidate('rediscover', first_year=2018, last_year=2020)
+    assert builder.title_facts(spread, pool, chosen, None, TEMPLATES, 'en').variant == 'year'
+    one_year = candidate('rediscover', first_year=2018)
+    assert builder.title_facts(one_year, pool, chosen, None, TEMPLATES, 'en').variant == 'plain'
+
+
 def test_two_named_people_in_a_third_of_the_photos_each_make_a_group_title() -> None:
     chosen = Selection(tuple(pick(shot(k, 1, people=frozenset({1, 2})), 0, k) for k in range(3)), 1)
     pool = shots.Pool(
