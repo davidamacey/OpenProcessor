@@ -122,7 +122,6 @@ async def get_today(session: AsyncSession, project: uuid.UUID) -> Today:
                 name=b.name,
                 turns=b.turns,
                 label=birthday_label(language, b.name, b.turns),
-                cover_url=None,
             )
             for b in birthdays
         ],

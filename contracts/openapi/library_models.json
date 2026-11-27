@@ -21524,7 +21524,6 @@
             ],
             "birthdays": [
               {
-                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "label": "Ana turns 7",
                 "name": "Ana",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
@@ -21642,7 +21641,6 @@
         "description": "A named, visible person whose birthday is today.",
         "examples": [
           {
-            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "label": "Ana turns 7",
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
@@ -21650,17 +21648,6 @@
           }
         ],
         "properties": {
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
           "label": {
             "description": "The served sentence.",
             "title": "Label",
@@ -21692,8 +21679,7 @@
           "person_id",
           "name",
           "turns",
-          "label",
-          "cover_url"
+          "label"
         ],
         "title": "TodayBirthday",
         "type": "object"

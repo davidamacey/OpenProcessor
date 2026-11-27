@@ -251,3 +251,8 @@ def test_the_library_document_and_typescript_hold_every_model_of_the_chapter() -
 
 def test_the_export_lists_the_module() -> None:
     assert wire.__name__ in export.LIBRARY_MODEL_MODULES
+
+
+def test_a_birthday_serves_only_what_the_read_fills() -> None:
+    """The card links to the person's page by label; a cover the read never filled is not on the wire."""
+    assert set(wire.TodayBirthday.model_fields) == {'person_id', 'name', 'turns', 'label'}

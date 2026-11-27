@@ -54,9 +54,7 @@ function served(over: Partial<Today> = {}): Today {
       reasoned(memory('m2', 'Midsummer'), 'A holiday this week'),
     ],
     featured: [],
-    birthdays: [
-      { person_id: 'p1', name: 'Ana', turns: 7, label: 'Ana turns 7', cover_url: null },
-    ],
+    birthdays: [{ person_id: 'p1', name: 'Ana', turns: 7, label: 'Ana turns 7' }],
     album_suggestions: [
       {
         smart_album_id: 'a1',
