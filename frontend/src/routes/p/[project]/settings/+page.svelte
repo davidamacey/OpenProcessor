@@ -85,7 +85,7 @@
 <div class="flex flex-col gap-4">
   <PageHeader title="General">
     {#snippet actions()}
-      <button type="button" class="btn" onclick={reload}>Reload</button>
+      <button type="button" class="btn" onclick={reload}>Refresh</button>
     {/snippet}
   </PageHeader>
 

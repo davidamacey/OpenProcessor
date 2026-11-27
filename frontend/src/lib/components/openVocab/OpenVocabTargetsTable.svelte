@@ -187,7 +187,7 @@
             class="mt-2 inline-flex min-h-6 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
-            >{open[i] ? 'Hide' : 'Show'} advanced ({advanced.length})</button
+            >{open[i] ? 'Hide' : 'Show'} advanced fields ({advanced.length})</button
           >
           {#if open[i]}
             <div class="mt-2 grid gap-3 md:grid-cols-2" data-testid="target-advanced">

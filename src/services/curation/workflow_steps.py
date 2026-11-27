@@ -222,7 +222,7 @@ def build_steps(f: WorkflowFacts) -> WorkflowSteps:
         _classes_step(f),
         WorkflowStep(
             id='cluster',
-            label='Group the detections into clusters',
+            label='Cluster items',
             detail=f'{_plural(f.item_partitions, "clustering", "clusterings")} built.'
             if f.item_partitions
             else 'No clustering has been built.',
