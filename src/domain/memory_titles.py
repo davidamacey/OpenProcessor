@@ -36,6 +36,7 @@ VARIANTS: Final = (
     'home',
     'month',
     'year',
+    'age',
 )
 PAIR = 2
 MAX_GROUP = 3

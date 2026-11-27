@@ -25,6 +25,8 @@ DEFAULT_MOODS: Final[dict[str, Mood]] = {
     'theme': 'calm',
     'prompt': 'calm',
     'period': 'calm',
+    'rediscover': 'calm',
+    'tradition': 'warm',
 }
 """One mood for every memory kind of ``memory_details.kind``."""
 

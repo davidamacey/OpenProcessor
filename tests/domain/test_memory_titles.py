@@ -58,6 +58,18 @@ EXAMPLES: list[tuple[str, str | None, str, dict[str, Any], str]] = [
         'Ben and the snow, over the years',
     ),
     ('period', None, 'year', {'year': 2023}, '2023, looking back'),
+    ('rediscover', None, 'plain', {}, 'Worth another look'),
+    (
+        'rediscover',
+        None,
+        'year',
+        {'first_year': 2018, 'last_year': 2020},
+        'Worth another look, 2018 to 2020',
+    ),
+    ('rediscover', None, 'person', {'person': 'Ana'}, 'Ana, from years ago'),
+    ('tradition', None, 'plain', {}, 'Year after year'),
+    ('tradition', None, 'group', {'people': ['Ana', 'Ben']}, 'Ana and Ben, year after year'),
+    ('birthday', '@birthday', 'age', {'person': 'Ana', 'age': 8}, 'Ana turns 8'),
 ]
 
 
@@ -110,6 +122,9 @@ def test_no_row_leaves_a_placeholder_unfilled_when_every_fact_is_given() -> None
         'people': ['X', 'Y'],
         'region': 'R',
         'event': 'E',
+        'age': 8,
+        'first_year': 2018,
+        'last_year': 2020,
     }
     for kind, by_event in EN['rows'].items():
         for event_kind, variants in by_event.items():
@@ -139,6 +154,12 @@ def test_a_named_holiday_and_a_named_birthday_have_rows_that_say_the_name() -> N
     assert fill_title('birthday', '@birthday', 'plain', held, EN, 'en') == "Ana's birthday"
     # a holiday with no name given falls to the table's own row, never to an empty title
     assert fill_title('holiday', '@holiday', 'plain', ALWAYS, EN, 'en') == 'Holiday memories, 2024'
+
+
+def test_a_birthday_without_an_age_falls_to_its_plain_row() -> None:
+    assert fill_title('birthday', '@birthday', 'age', {**ALWAYS, 'person': 'Ana'}, EN, 'en') == (
+        "Ana's birthday"
+    )
 
 
 def test_a_meaning_name_can_never_be_the_key_of_a_named_source_row() -> None:
