@@ -130,8 +130,15 @@ def _cheap_score(
     now: dt.datetime,
 ) -> float:
     """The score from the candidate's own facts alone (no pool read): the order new memories are made in."""
-    return scoring.score(
-        _scoring_facts(c, history, now), _weights(profile), shown_days=profile.surfacing.shown_days
+    return scoring.weighed(_terms(_scoring_facts(c, history, now), profile), _weights(profile))
+
+
+def _terms(facts: scoring.Candidate, profile: MemoriesProfileBody) -> dict[str, float]:
+    """The named terms of the score, with the profile's fade and anniversary years."""
+    return scoring.terms_of(
+        facts,
+        shown_days=profile.surfacing.shown_days,
+        anniversary_years=profile.lifecycle.anniversary_years,
     )
 
 
@@ -267,6 +274,8 @@ class Draft:
     view: MeaningView
     score: float
     meanings: Mapping[int, Sequence[PhotoMeaningRow]]
+    terms: Mapping[str, float]
+    """The terms of ``score`` (``memory_details.score_terms``)."""
 
 
 async def _plan(
@@ -313,12 +322,8 @@ async def _plan(
             scene_words=scene_words_of(meanings, _labels(loaded, meanings, language)),
         )
         facts = replace(facts, vlm_titles=vlm_titles, sheet=sheet)
-    score = scoring.score(
-        _scoring_facts(c, history, now, pool),
-        _weights(profile),
-        shown_days=profile.surfacing.shown_days,
-    )
-    return Draft(c, chosen, facts, view, score, meanings)
+    terms = _terms(_scoring_facts(c, history, now, pool), profile)
+    return Draft(c, chosen, facts, view, scoring.weighed(terms, _weights(profile)), meanings, terms)
 
 
 def _twin(
@@ -363,6 +368,7 @@ async def finish(
             holiday=str(c.facts.get('holiday') or '') or None,
         ),
         score=d.score,
+        score_terms=d.terms,
         selection=d.chosen,
         chapter_titles=chapters,
         chapter_captions=chapter_captions(

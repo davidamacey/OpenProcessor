@@ -1,8 +1,10 @@
 """Which memories to offer, and how good a photo is for one (``30_p2c_create.md`` sections 4.3 and 4.4).
 
 ``S = w1*log(n) + w2*importance + w3*novelty + w4*occasion + w5*quality_top_k + w6*anniversary
-- w7*recently_shown - show_less_penalty``. Pure: the numbers come from the ``memories_profile`` and the
-facts of a candidate; nothing here reads a database.
+- w7*recently_shown - show_less_penalty``: the weighted sum of the named terms of :func:`terms_of`, which the
+build stores with each memory (``memory_details.score_terms``) so a later ranking can learn from what the
+person saved and dismissed. Pure: the numbers come from the ``memories_profile`` and the facts of a
+candidate; nothing here reads a database.
 """
 
 from __future__ import annotations
@@ -13,11 +15,10 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 NAMED_BOOST: Final = 1.5
 WITH_ME_BOOST: Final = 1.5
-ANNIVERSARIES: Final = (1, 5, 10)
 TOP_K: Final = 10
 FACE_AREA_GAIN: Final = 4.0
 """A face covering a quarter of the photo is fully prominent."""
@@ -84,9 +85,10 @@ def quality_top_k(qualities: Iterable[float], k: int = TOP_K) -> float:
     return sum(best) / len(best) if best else 0.0
 
 
-def anniversary(years_ago: int | None) -> float:
-    """1 for a memory 1, 5 or 10 years back, else 0."""
-    return 1.0 if years_ago in ANNIVERSARIES else 0.0
+def anniversary(years_ago: int | None, years: Sequence[int]) -> float:
+    """1 for a memory ``years_ago`` back when that is one of ``years`` (``lifecycle.anniversary_years`` of
+    the profile), else 0."""
+    return 1.0 if years_ago is not None and years_ago in years else 0.0
 
 
 def recently_shown(days_since_seen: float | None, dismissed: int, window_days: float) -> float:
@@ -96,21 +98,41 @@ def recently_shown(days_since_seen: float | None, dismissed: int, window_days: f
     return min(2.0, seen + 0.5 * max(dismissed, 0))
 
 
-def score(c: Candidate, w: Weights, *, shown_days: float = 30.0) -> float:
-    """The score ``S`` of a candidate; not defined for a candidate with no eligible photo."""
+GAINS: Final = ('size', 'people', 'novelty', 'occasion', 'quality', 'anniversary')
+"""The terms that raise ``S``, each times its weight of the same name."""
+
+
+def terms_of(
+    c: Candidate, *, shown_days: float, anniversary_years: Sequence[int]
+) -> dict[str, float]:
+    """The named terms of the score ``S`` of a candidate, before the weights; not defined for a
+    candidate with no eligible photo."""
     if c.n_eligible < 1:
         msg = 'a candidate with no eligible photo has no score'
         raise ValueError(msg)
-    return (
-        w.size * math.log(c.n_eligible)
-        + w.people * importance(c.people)
-        + w.novelty * c.novelty
-        + w.occasion * c.occasion
-        + w.quality * quality_top_k(c.top_quality)
-        + w.anniversary * anniversary(c.years_ago)
-        - w.recently_shown * recently_shown(c.days_since_seen, c.n_dismissed_of_kind, shown_days)
-        - c.show_less_penalty
-    )
+    return {
+        'size': math.log(c.n_eligible),
+        'people': importance(c.people),
+        'novelty': c.novelty,
+        'occasion': c.occasion,
+        'quality': quality_top_k(c.top_quality),
+        'anniversary': anniversary(c.years_ago, anniversary_years),
+        'recently_shown': recently_shown(c.days_since_seen, c.n_dismissed_of_kind, shown_days),
+        'show_less': c.show_less_penalty,
+    }
+
+
+def weighed(terms: Mapping[str, float], w: Weights) -> float:
+    """``S`` from its terms: the weighted gains, less ``w7`` times the fade, less the show-less penalty."""
+    gains: float = sum(getattr(w, name) * terms[name] for name in GAINS)
+    return gains - w.recently_shown * terms['recently_shown'] - terms['show_less']
+
+
+def score(
+    c: Candidate, w: Weights, *, shown_days: float, anniversary_years: Sequence[int]
+) -> float:
+    """The score ``S`` of a candidate: :func:`weighed` over :func:`terms_of`."""
+    return weighed(terms_of(c, shown_days=shown_days, anniversary_years=anniversary_years), w)
 
 
 @dataclass(frozen=True)
