@@ -195,6 +195,20 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
     stub.on('GET', r'/library/timeline/photos$', photos)
     # The viewer tells the server which photos were opened; the answer is empty.
     stub.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
+    # The Photos screen opens with today's card; a library starts with a quiet day.
+    stub.on(
+        'GET',
+        r'/library/today$',
+        model(
+            'Today',
+            day='2026-06-12',
+            memories=[],
+            featured=[],
+            birthdays=[],
+            album_suggestions=[],
+            collecting=None,
+        ),
+    )
     # Library settings read the ranking that learns; a library starts with it off.
     serve_ranking(stub, 'off')
     return lib
