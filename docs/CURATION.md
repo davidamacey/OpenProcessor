@@ -1168,6 +1168,10 @@ How it works, in plain words:
   on or set weights past the check; a document that no longer fits its bounds is ignored and the profile's weights are
   used.
 
+`scripts/bench/library_eval_ranking.py` checks it on the memories test library: four scripted tastes (trips and
+people, occasions, quality, and a coin toss) decide 120 memories each through the product's routes; the first three must be
+offered with a held-out gain of at least 0.05, the coin must not be offered.
+
 ## Memories from your words
 
 `POST {L}/memories/from_prompt` (`prompt`, up to 500 characters, and `length`: `short`, `standard` or `long`) starts
