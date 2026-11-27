@@ -59,7 +59,7 @@
     <span class="text-fg-1" data-testid="vlm-external-policy">{list.external_policy}</span
     >.
   </p>
-  <div class="relative overflow-x-auto">
+  <div class="relative overflow-x-auto scroll-cue-x">
     <table class="w-full text-left text-body" data-testid="vlm-endpoints-table">
       <thead class="text-meta text-fg-3">
         <tr>

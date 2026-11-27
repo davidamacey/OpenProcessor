@@ -198,7 +198,7 @@
           The segmenter returned no candidates.
         </p>
       {:else}
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto scroll-cue-x">
           <table class="w-full text-left text-meta" data-testid="ov-test-hits">
             <thead class="text-fg-3">
               <tr>

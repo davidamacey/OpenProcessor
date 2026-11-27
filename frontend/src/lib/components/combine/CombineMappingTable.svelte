@@ -33,7 +33,7 @@
   {#if rows.length === 0}
     <p class="text-meta text-fg-3">No labeled classes in this source.</p>
   {:else}
-    <div class="overflow-x-auto rounded border border-line">
+    <div class="overflow-x-auto scroll-cue-x rounded border border-line">
       <table class="w-full text-meta">
         <thead class="bg-surface-1 text-left text-fg-2">
           <tr>

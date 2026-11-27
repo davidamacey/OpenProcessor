@@ -251,10 +251,28 @@ button {
 @layer components {
   /* A card surface (the `Card` component renders this too). */
   .surface {
+    /* min-width 0: a card in a flex or grid parent shrinks to its column instead of growing to
+       its widest table, which pushed row acts off a 430px screen. */
+    min-width: 0;
     background-color: var(--color-surface-1);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-e1);
+  }
+  /* Used beside `overflow-x-auto`: a box that scrolls sideways and shows it: a shadow on each edge that has more beyond it,
+     gone at the end (the "scroll shadows" technique: the shadows are fixed to the box, the
+     covers scroll with the content). No script, so it works on any table wrapper. */
+  .scroll-cue-x {
+    background:
+      linear-gradient(to right, var(--scroll-cue-bg, var(--color-surface-1)), transparent)
+        left center / 2rem 100% no-repeat local,
+      linear-gradient(to left, var(--scroll-cue-bg, var(--color-surface-1)), transparent)
+        right center / 2rem 100% no-repeat local,
+      linear-gradient(to right, rgb(0 0 0 / 0.6), transparent) left center / 0.75rem 100%
+        no-repeat scroll,
+      linear-gradient(to left, rgb(0 0 0 / 0.6), transparent) right center / 0.75rem 100%
+        no-repeat scroll,
+      var(--scroll-cue-bg, var(--color-surface-1));
   }
 
   .btn,

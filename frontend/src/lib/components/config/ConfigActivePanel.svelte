@@ -151,7 +151,7 @@
     {#if a.applied && a.applied.length > 0}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
-        class="min-w-0 overflow-x-auto"
+        class="relative min-w-0 overflow-x-auto scroll-cue-x"
         tabindex="0"
         role="region"
         aria-label="Where this config is applied"

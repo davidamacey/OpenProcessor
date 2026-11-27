@@ -93,7 +93,7 @@
       {@const items = list.list.items}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <section
-        class="surface relative min-w-0 overflow-x-auto p-4"
+        class="surface relative min-w-0 overflow-x-auto scroll-cue-x p-4"
         tabindex="0"
         aria-label="Documents"
       >

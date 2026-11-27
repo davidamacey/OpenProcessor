@@ -13,7 +13,7 @@
   {#if runs.length === 0}
     <p class="text-meta text-fg-2" data-testid="near-dup-runs-empty">No runs yet.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta">
         <thead class="text-fg-2">
           <tr>

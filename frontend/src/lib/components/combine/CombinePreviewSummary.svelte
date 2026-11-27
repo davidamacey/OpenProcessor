@@ -39,7 +39,7 @@
   <CombineIssueList issues={preview.errors} testid="combine-errors" />
   <CombineIssueList issues={preview.warnings} testid="combine-warnings" />
 
-  <div class="overflow-x-auto rounded border border-line">
+  <div class="overflow-x-auto scroll-cue-x rounded border border-line">
     <table class="w-full text-meta" data-testid="combine-preview-sources">
       <thead class="bg-surface-1 text-left text-fg-2">
         <tr>

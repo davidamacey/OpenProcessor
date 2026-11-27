@@ -41,7 +41,7 @@
   } = $props();
 </script>
 
-<section class="surface overflow-x-auto">
+<section class="surface overflow-x-auto scroll-cue-x">
   {#if classesStore.loading && allClasses.length === 0}
     <div class="p-6 text-body text-fg-3">Loading classes…</div>
   {:else if classesStore.error}

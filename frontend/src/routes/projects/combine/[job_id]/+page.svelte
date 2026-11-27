@@ -242,7 +242,7 @@
       {#if reportRows.length > 0}
         <section data-testid="combine-job-report">
           <h2 class="mb-1 text-body font-semibold text-fg-1">Report</h2>
-          <div class="overflow-x-auto rounded border border-line">
+          <div class="overflow-x-auto scroll-cue-x rounded border border-line">
             <table class="w-full text-meta">
               <tbody>
                 {#each reportRows as [k, v] (k)}

@@ -33,7 +33,7 @@
   {#if stats.length === 0}
     <p class="text-body text-fg-3">No audited crops yet.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta">
         <thead class="text-fg-3">
           <tr>
