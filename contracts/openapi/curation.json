@@ -5768,6 +5768,10 @@
             ],
             "google_client_configured": true,
             "labels": {
+              "decided_by": {
+                "auto": "Accepted automatically",
+                "person": "Decided by you"
+              },
               "match_states": {
                 "suggested": "New"
               },
@@ -6174,9 +6178,13 @@
       },
       "CalendarLabels": {
         "additionalProperties": false,
-        "description": "The words of the calendar codes, keyed by code: an account kind, an account state, a match state.",
+        "description": "The words of the calendar codes, keyed by code: an account kind, an account state, a match state, who decided a match.",
         "examples": [
           {
+            "decided_by": {
+              "auto": "Accepted automatically",
+              "person": "Decided by you"
+            },
             "match_states": {
               "suggested": "New"
             },
@@ -6189,6 +6197,14 @@
           }
         ],
         "properties": {
+          "decided_by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Who decided a match, by `CalendarMatch.decided_by`; null has no word.",
+            "title": "Decided By",
+            "type": "object"
+          },
           "match_states": {
             "additionalProperties": {
               "type": "string"
@@ -6214,7 +6230,8 @@
         "required": [
           "providers",
           "states",
-          "match_states"
+          "match_states",
+          "decided_by"
         ],
         "title": "CalendarLabels",
         "type": "object"

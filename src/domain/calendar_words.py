@@ -26,6 +26,11 @@ MATCH_STATE_LABELS: Final = {
     'accepted': 'Accepted',
     'rejected': 'Rejected',
 }
+DECIDED_BY_LABELS: Final = {
+    'person': 'Decided by you',
+    'auto': 'Accepted automatically',
+}
+"""Who decided a match that is not still to review, by code (``CalendarMatch.decided_by``)."""
 TRUST_OFFER_SENTENCES: Final = {
     'disable': 'You rejected {rejected} of {decided} matches from this calendar. Turn it off?',
     'auto_accept': (

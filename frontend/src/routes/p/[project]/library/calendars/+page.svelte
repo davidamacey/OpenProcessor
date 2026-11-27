@@ -33,6 +33,7 @@
   let error = $state<unknown>(null);
   let accounts = $state.raw<CalendarAccount[]>([]);
   let googleConfigured = $state(true);
+  let decidedBy = $state.raw<Record<string, string>>({});
   let dialog = $state<Dialog | null>(null);
   let syncing = $state<string | null>(null);
 
@@ -47,6 +48,7 @@
       const got = await getCalendarAccounts(signal);
       accounts = got.accounts;
       googleConfigured = got.google_client_configured;
+      decidedBy = got.labels.decided_by;
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
@@ -166,7 +168,7 @@
       onchanged={() => void load(undefined, true)}
     />
     <div class="mt-8"><AlbumSuggestions /></div>
-    <div class="mt-2"><CalendarMatches /></div>
+    <div class="mt-2"><CalendarMatches {decidedBy} /></div>
   {/if}
 </PageShell>
 

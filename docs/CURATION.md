@@ -900,7 +900,8 @@ names count. A private or confidential entry never gets this reason, and the rea
 are worked out when a pair is scored, so naming a person takes effect at the next sync of that calendar or the next
 events run over those photos. `GET {L}/calendar/matches?state=suggested` lists them, each with the entry, the
 event card and the reasons (`Photos inside the entry`, `Place agrees`, `Named in the title`) and who decided
-(`decided_by`: `person`, or null while suggested or decided before this was recorded); `POST {L}/calendar/matches/{match_id}/accept`
+(`decided_by`: `person` or `auto`, or null while suggested or decided before this was recorded; the words for the codes are
+`labels.decided_by` of `GET {L}/calendar/accounts`); `POST {L}/calendar/matches/{match_id}/accept`
 and `/reject` decide. Nothing is applied silently: an accepted or rejected match is never rewritten by a later pass,
 a suggested one is replaced or deleted when the photos change, and an accepted one names the event on its card
 (`calendar_match`). Entries of the types `focusTime`, `outOfOffice` and `workingLocation`, recurring masters and

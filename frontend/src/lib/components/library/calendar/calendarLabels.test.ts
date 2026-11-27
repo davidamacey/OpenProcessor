@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ALBUM_KIND_LABELS,
   ALBUM_MODE_LABELS,
-  DECIDED_BY_LABELS,
   EVENT_KIND_FILTERS,
   EVENT_KIND_LABELS,
   MATCH_STATE_LABELS,
@@ -43,7 +42,6 @@ describe('the words of the codes the server names', () => {
     ['event kinds', EVENT_KIND_LABELS, 'EventCard', 'kind'],
     ['event kind filters', EVENT_KIND_FILTERS, 'EventCard', 'kind'],
     ['things states', THINGS_STATE_LABELS, 'MeaningStatus', 'state'],
-    ['who decided a match', DECIDED_BY_LABELS, 'CalendarMatch', 'decided_by'],
     ['album kinds', ALBUM_KIND_LABELS, 'SmartAlbum', 'kind'],
     ['title writers', VLM_TITLES_LABELS, 'LibrarySettings', 'vlm_titles'],
   ])(

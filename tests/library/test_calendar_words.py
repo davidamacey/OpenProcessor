@@ -18,6 +18,7 @@ def test_every_code_of_the_wire_has_a_word_and_no_word_lacks_a_code() -> None:
     assert set(calendar_words.MATCH_STATE_LABELS) == set(
         typing.get_args(library_create.CalendarMatchState)
     )
+    assert set(calendar_words.DECIDED_BY_LABELS) == set(typing.get_args(wire.MatchDecider))
 
 
 def test_the_accounts_answer_carries_the_tables(tmp_path, monkeypatch) -> None:
@@ -28,4 +29,6 @@ def test_the_accounts_answer_carries_the_tables(tmp_path, monkeypatch) -> None:
     assert listed.labels.providers == calendar_words.PROVIDER_LABELS
     assert listed.labels.states == calendar_words.STATE_LABELS
     assert listed.labels.match_states == calendar_words.MATCH_STATE_LABELS
+    assert listed.labels.decided_by == calendar_words.DECIDED_BY_LABELS
+    assert listed.labels.decided_by['auto'] == 'Accepted automatically'
     assert listed.labels.states['needs_reauth'] == 'Needs reconnecting'

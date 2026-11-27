@@ -189,6 +189,7 @@ export interface CalendarLabels {
   providers: Record<string, string>;
   states: Record<string, string>;
   match_states: Record<string, string>;
+  decided_by: Record<string, string>;
 }
 
 export interface CalendarMatch {

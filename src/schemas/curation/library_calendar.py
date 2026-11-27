@@ -65,15 +65,21 @@ class CalendarAccount(LibraryResponse):
 
 
 class CalendarLabels(LibraryResponse):
-    """The words of the calendar codes, keyed by code: an account kind, an account state, a match state."""
+    """The words of the calendar codes, keyed by code: an account kind, an account state, a match state, who decided a match."""
 
     model_config = example(
-        providers={'google': 'Google'}, states={'active': 'On'}, match_states={'suggested': 'New'}
+        providers={'google': 'Google'},
+        states={'active': 'On'},
+        match_states={'suggested': 'New'},
+        decided_by={'person': 'Decided by you', 'auto': 'Accepted automatically'},
     )
 
     providers: dict[str, str]
     states: dict[str, str]
     match_states: dict[str, str]
+    decided_by: dict[str, str] = Field(
+        description='Who decided a match, by `CalendarMatch.decided_by`; null has no word.'
+    )
 
 
 class CalendarAccounts(LibraryResponse):

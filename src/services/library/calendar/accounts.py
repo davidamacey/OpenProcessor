@@ -43,7 +43,12 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.calendar_remote import RemoteCalendar
-from src.domain.calendar_words import MATCH_STATE_LABELS, PROVIDER_LABELS, STATE_LABELS
+from src.domain.calendar_words import (
+    DECIDED_BY_LABELS,
+    MATCH_STATE_LABELS,
+    PROVIDER_LABELS,
+    STATE_LABELS,
+)
 
 
 logger = get_logger(__name__)
@@ -90,6 +95,7 @@ async def list_accounts(session: AsyncSession, project: uuid.UUID) -> CalendarAc
             providers=dict(PROVIDER_LABELS),
             states=dict(STATE_LABELS),
             match_states=dict(MATCH_STATE_LABELS),
+            decided_by=dict(DECIDED_BY_LABELS),
         ),
     )
 
