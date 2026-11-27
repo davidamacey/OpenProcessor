@@ -352,3 +352,80 @@ def test_a_person_rule_create_starts_the_sweep_and_answers_its_job(
     assert created.sweep_job_id is not None
     (job,) = w.sql('SELECT kind FROM jobs WHERE id = %s', uuid.UUID(created.sweep_job_id))
     assert job[0] == 'library_exclusion_sweep'
+
+
+# The scorer: the cosine to the centroid of the person's faces, and the strict cosine of a face that fails
+# the quality gate (pending the wave run, against PostgreSQL 18).
+
+
+def _own_faces(w: PeopleWorld, vectors: list[Any]) -> tuple[int, list[int]]:
+    from db._library_people_seed import put_faces
+
+    own = put_faces(w, [(v, 1 + i) for i, v in enumerate(vectors)])
+    person = w.person()
+    for face in own:
+        w.assign(face, person)
+    return person, own
+
+
+@pytest.mark.db
+def test_a_face_that_matches_only_one_outlier_seed_is_not_a_candidate(
+    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from db._library_people_seed import blend, look, put_faces
+
+    pair = FITTED[FACE_MODEL]
+    person, _ = _own_faces(w, [look(0)] * 29 + [look(1)])
+    near_outlier, near_centre = put_faces(
+        w,
+        [
+            (
+                blend(look(1), look(5), pair.t_exclude + 0.05),
+                40,
+            ),  # best single match is above t_exclude
+            (blend(look(0), look(6), pair.t_exclude + 0.05), 41),
+        ],
+    )
+    rule = _make_rule(w, person)
+    _swept(w, monkeypatch, rule)
+    got = {face for face, _, _ in _candidates(w, rule)}
+    assert near_centre in got
+    assert near_outlier not in got
+
+
+@pytest.mark.db
+def test_a_masked_only_person_does_not_sweep_in_blurred_crops_or_unrelated_faces(
+    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person's faces share one look (the mask) and differ in little else: each junk face matches
+    one seed only, as the real masked group's neighbours did."""
+    from db._library_people_seed import BLURRED, GOOD, blend, look, put_faces
+
+    pair = FITTED[FACE_MODEL]
+    seeds = [blend(look(0), look(1 + i), 0.5) for i in range(20)]
+    person, _ = _own_faces(w, seeds)
+    one_seed = blend(seeds[5], look(100), pair.t_exclude + 0.1)
+    blurred = put_faces(w, [(one_seed, 40)], quality=BLURRED)
+    clear = put_faces(w, [(blend(seeds[6], look(101), pair.t_exclude + 0.1), 41)], quality=GOOD)
+    rule = _make_rule(w, person)
+    _swept(w, monkeypatch, rule)
+    assert {face for face, _, _ in _candidates(w, rule)}.isdisjoint({*blurred, *clear})
+
+
+@pytest.mark.db
+def test_a_face_that_fails_the_gate_is_a_candidate_only_from_the_strict_cosine(
+    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from db._library_people_seed import BLURRED, GOOD, blend, look, put_faces
+
+    pair = FITTED[FACE_MODEL]
+    person, _ = _own_faces(w, [look(0)] * 3)
+    (weak,) = put_faces(w, [(blend(look(0), look(5), pair.t_exclude + 0.02), 40)], quality=BLURRED)
+    (strong,) = put_faces(w, [(blend(look(0), look(6), pair.t_strict + 0.02), 41)], quality=BLURRED)
+    (clear,) = put_faces(w, [(blend(look(0), look(7), pair.t_exclude + 0.02), 42)], quality=GOOD)
+    rule = _make_rule(w, person)
+    _swept(w, monkeypatch, rule)
+    got = {face: evidence for face, evidence, _ in _candidates(w, rule)}
+    assert got.get(clear) == 'face'
+    assert got.get(strong) == 'face'
+    assert weak not in got  # in the context band at most, and the person has no photo close in time

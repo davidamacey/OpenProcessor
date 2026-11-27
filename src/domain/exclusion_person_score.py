@@ -18,7 +18,13 @@ is :func:`src.domain.exclusion_thresholds.evidence_for`. Pure: numpy.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def person_centre(vectors: np.ndarray) -> np.ndarray:
@@ -40,3 +46,14 @@ def person_centre(vectors: np.ndarray) -> np.ndarray:
 def centre_scores(centre: np.ndarray, vectors: np.ndarray) -> np.ndarray:
     """The cosine of each unit vector (one row each) to the person's centre."""
     return np.asarray(vectors @ centre, dtype=np.float32)
+
+
+def scores_at_or_above(
+    centre: np.ndarray, faces: Mapping[int, np.ndarray], floor: float
+) -> dict[int, float]:
+    """The cosine to the person's centre of each face (key to unit vector) that scores ``floor`` or more."""
+    if not faces:
+        return {}
+    keys = sorted(faces)
+    cosines = centre_scores(centre, np.stack([faces[k] for k in keys]))
+    return {k: float(c) for k, c in zip(keys, cosines, strict=True) if c >= floor}

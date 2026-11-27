@@ -4,9 +4,11 @@ uncertain faces, and the same test for a new face as it is stored.
 A sweep (job ``library_exclusion_sweep``, one active per rule) takes the person's own faces as seeds
 (all of them up to :data:`SEED_LIMIT`, else the prototypes and the best detected), asks the face space
 for the :data:`NEIGHBOURS_PER_SEED` nearest faces of each (:func:`search_space`, a face space ranks
-faces; faces the person rule already covers are filtered out), keeps each face's best cosine and writes
-``exclusion_candidates`` rows: evidence ``face`` at ``t_exclude`` or above, ``context`` in the band
-below it when the person has a photo within ten minutes. A face rejected for the person is never
+faces; faces the person rule already covers are filtered out), scores every face reached by its cosine to
+the centroid of the person's seed faces (:mod:`src.domain.exclusion_person_score`; the seeds decide which
+faces are reached, the centroid decides how near they are) and writes ``exclusion_candidates`` rows:
+evidence ``face`` at ``t_exclude`` or above for a face that passes the quality gate and at ``t_strict`` or
+above for one that does not, ``context`` in the band below when the person has a photo within ten minutes. A face rejected for the person is never
 written. A repeat writes nothing: the upsert changes a row only when its score changed. Each run writes
 one ``exclusion_audit`` row, counts only; a run that cannot start (a face model with no fitted
 thresholds, no face space) writes a ``failed`` row and fails the job with a code that names it.
@@ -18,7 +20,6 @@ The fitted numbers are per face model (:mod:`src.domain.exclusion_thresholds`). 
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,11 +27,11 @@ import numpy as np
 
 from src.db.queries.item_filter import FilterSql
 from src.db.repos import exclusion_review as review, exclusion_sweep as sweep_repo
-from src.db.repos.faces import face_refs
-from src.db.repos.person_faces import FaceRow
+from src.db.repos.person_faces import FaceRow, faces_by_key
 from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
+from src.domain.exclusion_person_score import person_centre, scores_at_or_above
 from src.domain.exclusion_thresholds import (
     CONTEXT_WINDOW_S,
     NEIGHBOURS_PER_SEED,
@@ -45,6 +46,7 @@ from src.domain.exclusion_thresholds import (
 )
 from src.domain.fold_face import chain_end
 from src.domain.job_failure import JobFailedError
+from src.domain.person_identity import passes_gate
 from src.schemas.curation.config_common import JobRefWire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.face_identity.grouping import face_vectors, read_decisions, refusals
@@ -186,17 +188,20 @@ async def _sweep(
         return {'status': 'person_forgotten'}
     seeds = await _seeds(project, target.person_key)
     vectors = await _seed_vectors(project, seeds)
-    scores = await _neighbours(ctx, project, space, target, vectors)
+    if not vectors:
+        return {'status': 'done', 'seeds': len(seeds), 'faces': 0, 'written': 0}
+    centre = person_centre(np.stack([vectors[k] for k in sorted(vectors)]))
+    reached = sorted(await _reached(ctx, project, space, target, vectors))
     written = 0
-    for done, part in enumerate(_chunks(sorted(scores), WRITE_BATCH), start=1):
+    for done, part in enumerate(_chunks(reached, WRITE_BATCH), start=1):
         if ctx.cancelled():
-            return {'status': 'cancelled', 'seeds': len(seeds), 'faces': len(scores)}
-        n = await _write(project, target, {f: scores[f] for f in part})
+            return {'status': 'cancelled', 'seeds': len(seeds), 'faces': len(reached)}
+        n = await _write(project, target, centre, part)
         if n is None:
             return {'status': 'gone'}
         written += n
-        await ctx.progress(done * WRITE_BATCH, len(scores), 'write', {'written': written})
-    return {'status': 'done', 'seeds': len(seeds), 'faces': len(scores), 'written': written}
+        await ctx.progress(done * WRITE_BATCH, len(reached), 'write', {'written': written})
+    return {'status': 'done', 'seeds': len(seeds), 'faces': len(reached), 'written': written}
 
 
 async def _seeds(project: uuid.UUID, person: int) -> list[int]:
@@ -210,22 +215,25 @@ async def _seeds(project: uuid.UUID, person: int) -> list[int]:
     return choose_seeds(by_quality, prototypes)
 
 
-async def _seed_vectors(project: uuid.UUID, seeds: Sequence[int]) -> dict[int, str]:
-    out: dict[int, str] = {}
+async def _seed_vectors(project: uuid.UUID, seeds: Sequence[int]) -> dict[int, np.ndarray]:
+    out: dict[int, np.ndarray] = {}
     async with async_session_factory()() as session, project_tx(session, project):
         for part in _chunks(seeds, WRITE_BATCH):
-            for face, vec in (await face_vectors(session, project, part)).items():
-                out[face] = vector_literal(vec.tolist())
+            out |= await face_vectors(session, project, part)
     return out
 
 
-async def _neighbours(
-    ctx: JobContext, project: uuid.UUID, space: Any, target: _Target, seeds: Mapping[int, str]
-) -> dict[int, float]:
-    """The best cosine of every face within reach of a seed, at or above the context band's floor."""
+async def _reached(
+    ctx: JobContext,
+    project: uuid.UUID,
+    space: Any,
+    target: _Target,
+    seeds: Mapping[int, np.ndarray],
+) -> set[int]:
+    """The faces within reach of a seed: its nearest faces that are not the person's already. Bounded by
+    :data:`NEIGHBOURS_PER_SEED` per seed."""
     flt = FilterSql(_NOT_THE_PERSON, {'xs_person': target.person_key})
-    best: dict[int, float] = defaultdict(lambda: -1.0)
-    floor = target.thresholds.floor
+    reached: set[int] = set()
     for done, part in enumerate(_chunks(sorted(seeds), SEARCH_BATCH), start=1):
         if ctx.cancelled():
             break
@@ -235,21 +243,24 @@ async def _neighbours(
                     session,
                     project,
                     space,
-                    seeds[seed],
+                    vector_literal(seeds[seed].tolist()),
                     flt,
                     depth=NEIGHBOURS_PER_SEED,
                     count_missing=False,
                 )
-                for hit in found.hits:
-                    if hit.score >= floor:
-                        best[hit.item_key] = max(best[hit.item_key], hit.score)
-        await ctx.progress(done * SEARCH_BATCH, len(seeds), 'search', {'faces': len(best)})
-    return dict(best)
+                reached.update(hit.item_key for hit in found.hits)
+        await ctx.progress(done * SEARCH_BATCH, len(seeds), 'search', {'faces': len(reached)})
+    return reached
 
 
-async def _write(project: uuid.UUID, target: _Target, scores: Mapping[int, float]) -> int | None:
-    """The candidates of one batch of faces; ``None`` when the rule was deleted meanwhile."""
+async def _write(
+    project: uuid.UUID, target: _Target, centre: np.ndarray, faces: Sequence[int]
+) -> int | None:
+    """The candidates among a batch of reached faces, scored against the person's centre; ``None``
+    when the rule was deleted meanwhile."""
     async with async_session_factory()() as session, project_tx(session, project):
+        vectors = await face_vectors(session, project, faces)
+        scores = scores_at_or_above(centre, vectors, target.thresholds.floor)
         rows = await candidates_of(
             session, project, target.person_key, target.decisions, scores, target.thresholds
         )
@@ -272,25 +283,27 @@ async def candidates_of(
     scores: Mapping[int, float],
     thresholds: Thresholds,
 ) -> list[Any]:
-    """The candidate rows of faces with their best cosine to the person: a face rejected for the
-    person is left out, and a face in the context band needs a photo of the person within ten minutes."""
-    refs = await face_refs(session, scores)
-    photo_of = {k: r.photo_key for k, r in refs.items()}
-    rows = [FaceRow(k, r.face_id, r.photo_key, 0.0, None) for k, r in refs.items()]
+    """The candidate rows of faces with their cosine to the person's centre: a face rejected for the
+    person is left out, a face that fails the quality gate needs ``t_strict``, and a face in the context
+    band needs a photo of the person within ten minutes."""
+    found = await faces_by_key(session, project, scores)
+    photo_of = {f.face_key: f.photo_key for f in found}
+    recognisable = {f.face_key for f in found if passes_gate(f.det_score, f.side_px)}
     refused = {
         f
-        for f, persons in (await refusals(session, rows, decisions.merged)).items()
+        for f, persons in (await refusals(session, found, decisions.merged)).items()
         if person in persons
     }
     band = {
         photo_of[f]
         for f, s in scores.items()
-        if f in photo_of and evidence_for(s, thresholds) == 'context'
+        if f in photo_of
+        and evidence_for(s, thresholds, recognisable=f in recognisable) == 'context'
     }
     near = await sweep_repo.photos_near_person(
         session, project, person, sorted(band), window_s=CONTEXT_WINDOW_S
     )
-    return candidate_rows(scores, photo_of, refused, near, thresholds)
+    return candidate_rows(scores, photo_of, refused, near, recognisable, thresholds)
 
 
 # --- the audit ------------------------------------------------------------------------------------
@@ -440,13 +453,16 @@ async def inherit_candidates(
         mine = [i for i, p in enumerate(ref_person) if p == person]
         if not mine or person in decisions.closed:
             continue
-        refs = np.stack([ref_vectors[i] for i in mine])
-        scores = {
-            f.face_key: float((refs @ vectors[f.face_key]).max())
-            for f in faces
-            if f.face_key in vectors and covered.get(f.face_key) != person
-        }
-        scores = {k: s for k, s in scores.items() if s >= thresholds.floor}
+        centre = person_centre(np.stack([ref_vectors[i] for i in mine]))
+        scores = scores_at_or_above(
+            centre,
+            {
+                f.face_key: vectors[f.face_key]
+                for f in faces
+                if f.face_key in vectors and covered.get(f.face_key) != person
+            },
+            thresholds.floor,
+        )
         if not scores:
             continue
         rows = await candidates_of(session, project, person, decisions, scores, thresholds)
