@@ -10,6 +10,7 @@ import type {
   JobRefWire,
   Memories,
   Memory,
+  MemoryCandidates,
   MemoryPatch,
   MemoryTimeline,
   MemoryTimelineWrite,
@@ -157,5 +158,38 @@ export function finishMemory(memoryId: string): Promise<Memory> {
 export function refreshMemory(memoryId: string): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/memories/${id(memoryId)}/refresh`, {
     method: 'POST',
+  });
+}
+
+/** `GET {L}/memories/{memory_id}/candidates`: photos of its period that it does not hold. */
+export function getMemoryCandidates(
+  memoryId: string,
+  signal?: AbortSignal,
+): Promise<MemoryCandidates> {
+  return apiFetch<MemoryCandidates>(
+    `${scoped()}/library/memories/${id(memoryId)}/candidates`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/memories/{memory_id}/photos`: put photos into the memory (at most 200). */
+export function addMemoryPhotos(memoryId: string, imageIds: string[]): Promise<Memory> {
+  return apiFetch<Memory>(`${scoped()}/library/memories/${id(memoryId)}/photos`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ image_ids: imageIds }),
+  });
+}
+
+/** `POST {L}/memories/{memory_id}/photos/remove`: take photos out; a rebuild keeps them out. */
+export function removeMemoryPhotos(
+  memoryId: string,
+  imageIds: string[],
+): Promise<Memory> {
+  return apiFetch<Memory>(`${scoped()}/library/memories/${id(memoryId)}/photos/remove`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ image_ids: imageIds }),
   });
 }

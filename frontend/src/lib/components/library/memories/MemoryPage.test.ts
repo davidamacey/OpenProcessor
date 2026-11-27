@@ -173,4 +173,22 @@ describe('the memory page', () => {
       expected_revision: 3,
     });
   });
+
+  it('takes a photo out of the memory and Undo puts it back', async () => {
+    const el = open();
+    await settle();
+    byId(el, 'memory-edit')!.click();
+    await settle();
+    api.removeMemoryPhotos.mockResolvedValue(memory());
+    api.addMemoryPhotos.mockResolvedValue(memory());
+    el.querySelectorAll<HTMLButtonElement>('[data-testid="shot-remove"]')[1]!.click();
+    await settle();
+    await settle();
+    expect(api.removeMemoryPhotos).toHaveBeenCalledWith('m1', ['p2']);
+    const toast = toastStore.toasts.find((t) => t.action?.label === 'Undo')!;
+    expect(toast.text).toBe('1 photo taken out of the memory');
+    toast.action!.run();
+    await settle();
+    expect(api.addMemoryPhotos).toHaveBeenCalledWith('m1', ['p2']);
+  });
 });

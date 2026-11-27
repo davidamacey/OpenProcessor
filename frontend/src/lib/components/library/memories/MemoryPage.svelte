@@ -24,18 +24,21 @@
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
+    addMemoryPhotos,
     finishMemory,
     getMemory,
     getTimeline,
     listMusic,
     patchMemory,
     refreshMemory,
+    removeMemoryPhotos,
   } from '$lib/api_libraryMemories';
   import { plural } from '$lib/format/plural';
   import { followJob } from '$lib/jobs/followJob';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
   import NoteBox from '$components/library/notes/NoteBox.svelte';
+  import MemoryAddPhotos from './MemoryAddPhotos.svelte';
   import MemoryChapters from './MemoryChapters.svelte';
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryFacts from './MemoryFacts.svelte';
@@ -62,6 +65,7 @@
   let changing = $state(false);
   let finishing = $state(false);
   let refreshing = $state(false);
+  let addingPhotos = $state(false);
   let ctrl = new AbortController();
 
   const photos = $derived(
@@ -212,6 +216,42 @@
     return true;
   }
 
+  /** Photos were added or taken out: read the slideshow again and offer the opposite call. */
+  async function reshaped(said: string, opposite: () => Promise<unknown>): Promise<void> {
+    await load(memoryId, true);
+    toastStore.push({
+      kind: 'success',
+      text: said,
+      ttl_ms: UNDO_TTL_MS,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void opposite()
+            .then(() => load(memoryId, true))
+            .then(() => toastStore.success('Undone'))
+            .catch((e: unknown) => toastStore.error(apiErrorText(e))),
+      },
+    });
+  }
+
+  async function removePhoto(imageId: string): Promise<void> {
+    try {
+      await removeMemoryPhotos(memoryId, [imageId]);
+      await reshaped('1 photo taken out of the memory', () =>
+        addMemoryPhotos(memoryId, [imageId]),
+      );
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    }
+  }
+
+  function photosAdded(ids: string[]): void {
+    addingPhotos = false;
+    void reshaped(`${plural(ids.length, 'photo')} added to the memory`, () =>
+      removeMemoryPhotos(memoryId, ids),
+    );
+  }
+
   function onsaved(t: MemoryTimeline): void {
     served = t;
     draft = t.timeline;
@@ -353,6 +393,9 @@
           onmemory={(m) => (memory = m)}
           {onsaved}
           onretrytracks={() => void loadTracks()}
+          onaddphotos={() => (addingPhotos = true)}
+          onremovephoto={(imageId) => void removePhoto(imageId)}
+          locked={dirty}
         />
       {:else}
         <div class="flex flex-col gap-2">
@@ -369,6 +412,14 @@
     </div>
   {/if}
 </PageShell>
+
+{#if addingPhotos && memory}
+  <MemoryAddPhotos
+    memoryId={memory.memory_id}
+    onclose={() => (addingPhotos = false)}
+    onadded={photosAdded}
+  />
+{/if}
 
 {#if rendering && memory && draft}
   <RenderDialog

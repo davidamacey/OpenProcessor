@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
+  addMemoryPhotos,
   deleteMusic,
   finishMemory,
+  getMemoryCandidates,
   refreshMemory,
+  removeMemoryPhotos,
   getFeatured,
   getMemory,
   getRender,
@@ -140,5 +143,15 @@ describe('the memory lifecycle routes', () => {
     await refreshMemory('m1');
     expect(call(0).url.pathname).toBe(`${L}/memories/m1/ready`);
     expect(call(1).url.pathname).toBe(`${L}/memories/m1/refresh`);
+  });
+
+  it('reads candidates and adds and removes photos with their ids as JSON', async () => {
+    await getMemoryCandidates('m1');
+    await addMemoryPhotos('m1', ['p1', 'p2']);
+    await removeMemoryPhotos('m1', ['p3']);
+    expect(call(0).url.pathname).toBe(`${L}/memories/m1/candidates`);
+    expect(call(1).url.pathname).toBe(`${L}/memories/m1/photos`);
+    expect(JSON.parse(call(1).init.body as string)).toEqual({ image_ids: ['p1', 'p2'] });
+    expect(call(2).url.pathname).toBe(`${L}/memories/m1/photos/remove`);
   });
 });

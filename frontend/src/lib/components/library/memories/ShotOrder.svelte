@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The photos of the slideshow in the order they play, each with Move earlier and Move later.
-   * The cover is marked; which photo is the cover is the server's.
+   * The cover is marked; which photo is the cover is the server's. Each can be taken out of the
+   * memory when `onremove` is given; `lockedReason` says why that is not possible right now.
    */
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -12,8 +13,11 @@
     timeline: TimelineDocument;
     photos: ReadonlyMap<string, MemoryPhoto>;
     onmove: (from: number, to: number) => void;
+    onremove?: (imageId: string) => void;
+    /** Set while taking a photo out cannot be done; shown as the buttons' tooltip. */
+    lockedReason?: string | null;
   }
-  let { timeline, photos, onmove }: Props = $props();
+  let { timeline, photos, onmove, onremove, lockedReason = null }: Props = $props();
   const last = $derived(timeline.items.length - 1);
 </script>
 
@@ -58,6 +62,18 @@
         onclick={() => onmove(i, i + 1)}
         data-testid="shot-later"
       />
+      {#if onremove}
+        <Button
+          size="sm"
+          icon="minus"
+          aria-label="Remove photo {i + 1} from the memory"
+          title={lockedReason ?? 'Remove from memory'}
+          disabled={lockedReason !== null}
+          class="max-md:min-h-11 max-md:min-w-11"
+          onclick={() => onremove(shot.image_id)}
+          data-testid="shot-remove"
+        />
+      {/if}
     </li>
   {/each}
 </ol>
