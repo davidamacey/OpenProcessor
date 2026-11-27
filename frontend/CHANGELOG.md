@@ -9,10 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `Disclosure` component (`ui/Disclosure.svelte`): a show/hide section whose heading carries a Lucide chevron instead of the browser's triangle marker. All plain `<details>` sections now use it.
+- `Button` takes `disabledReason`: a disabled button with a reason stays focusable and hoverable and shows the reason as its tooltip and accessible description. The Save bar, config Save and Discard, Run test, Settings Save and Clear, Compute, Run comparison, combine Start, ingest Start, endpoint Create, Export and Undo, the photo viewer's zoom and arrows, and the editor's Undo and Redo use it.
+- `DataTable` columns take `numeric` (right-aligned tabular figures, replaces `align: 'right'`) and `full(row)` (a cell cut with an ellipsis that keeps its full text as a tooltip).
+- `$lib/format/date` has one date style: `formatDay`, `formatDayRange` and `formatInstant` follow the person's locale through `Intl.DateTimeFormat`.
+- A long press on a photo starts a selection on a touch screen (`$lib/actions/longPress`).
 - Library settings has a Search model row (`GET {L}/encoder`, `POST {L}/encoder/re_embed`): the model the library's photos were embedded with, a state chip, the served sentence, and a Re-embed button when a switch is needed or the last re-embed failed. While a re-embed runs the row shows `done / total` and reads the status every five seconds, only then. A refused start shows the served message; "old vectors still being cleared" adds "Try again shortly". Search and Things, when the server answers `encoder_mismatch`, show its message with a link to this row.
 
 ### Fixed
 
+- A failed network call says "The server could not be reached. Check the connection and try again." instead of the browser's "Failed to fetch".
+- A long project name is cut short in the top bar instead of running under the breadcrumb.
+- A card no longer grows to its widest table (`.surface` has `min-width: 0`), and table wrappers that scroll sideways show edge shadows (`.scroll-cue-x`).
+- The tab focus ring is drawn inside the tab so the scrolling strip cannot clip it.
 - A photo uploaded straight to the bucket keeps its own name: the direct upload sends each file's identifier (the one the byte upload sends as `image_paths`) and the run's source with the finish, the library stores and answers that identifier, and `directUpload` no longer rewrites the answer's identifiers. A file the finish refuses shows one sentence (`$lib/ingest/directUploadCopy`, one for each served code) instead of the bare code twice; the code stays the Failed list's kind filter.
 - The photo viewer no longer drops an arrow key pressed while the photo at the edge of the loaded window is still reading its own neighbours: the press waits for that read and, as presses queue, each steps on from the photo the one before it opened.
 - The photo viewer's filmstrip fills its whole width: it holds as many tiles as fit (measured), with the open photo in the middle and the same number of neighbours each side, instead of seven tiles in the corner. At the first or last photo, empty slots keep the open tile centred. On a phone it holds fewer tiles, still centred.
@@ -20,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dates follow the person's locale: the US-only month/day/year and the ISO UTC instants are gone (memory periods read "Nov 24 – 30, 2026", instants "Sep 24, 2026, 9:13 PM"). The stubbed suite fixes locale `en-US` and zone UTC.
+- Every page has one content column width (7xl); `PageShell` has no `wide` option.
+- Disabled buttons are one opaque flat look (label 5.2:1) instead of a faded variant; text fields and selects have a 3:1 outline (`--color-field-line`) and placeholders use `fg-3`.
+- The photo and person select circles show only on hover, focus or while something is selected, never at rest on a touch screen; a face's open-photo icon keeps its touch exception.
+- Empty states of label history, cluster-profile presets, the train page without a frozen export and an album list holding only Favourites use `EmptyState` with the one next step.
+- Repeated row buttons (keyboard Change and remove, embedding-space acts, readiness Open links, VLM Switch) carry the row in their accessible name; the models page and embedding-space tables put raw ids behind `CopyId`.
 - The Ingest upload sends photos straight to the store's bucket when the served `upload.direct` is true (`$lib/ingest/directUpload`, same signature as `ingestUpload`, so the run controller, pause, resume, cancel, results and CSV are unchanged): the API signs the chunk (`POST {P}/uploads/direct`), the browser sends each file as one presigned POST or as `PUT` parts whose `ETag`s it keeps, then the API finishes and ingests (`POST {P}/uploads/direct/{id}/finish`). Every request to the bucket has its own time limit that grows with its size and is tried at most three times; a file the bucket refuses, or that the finish answer rejects, is a failed row, a bucket that blocks the browser says "the storage bucket refused the upload (CORS)", and a run abort stops sending at once. With `upload.direct` false the page calls `/ingest/upload` as before.
 - The ingest config type (`IngestConfig.upload`) carries the served `direct` flag: true when `POST {API_PREFIX}/uploads/direct` signs uploads straight to the store's bucket. The resolved config exposes it as `uploadDirect`, and the sign and finish types are pinned to the contract by `ingestContract.test.ts`.
 - The dev server, vitest and preview accept a `node_modules` that is a link to another checkout's install (the link's real path is allowed in `server.fs.allow`), so git worktrees share one install.
