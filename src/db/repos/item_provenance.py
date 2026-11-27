@@ -214,19 +214,26 @@ async def read_standalone_items(
 
 
 # The serving partition is read once, in this statement, by the filter's own expression; an item's
-# moved cluster counts only while that partition serves (``fold.moved_placement``, M21).
+# moved cluster counts only while that partition serves (``fold.moved_placement``, M21). The cluster's
+# row is read by two joins of plain column equalities (the moved cluster, the member's cluster) and the
+# CASE picks one: under row-level security a join qual of ``cluster_uid = coalesce(...)`` is not
+# leakproof, cannot be an index condition below the policy, and was a sequential scan of
+# ``partition_clusters`` (https://www.postgresql.org/docs/18/ddl-rowsecurity.html).
 _PLACEMENTS = text(
     f"""
     WITH serving AS MATERIALIZED (SELECT {SERVING_PARTITION} AS id)
     SELECT i.item_key, s.id AS partition_id,
            CASE WHEN i.moved_partition = s.id THEN i.moved_uid END AS moved_uid,
-           m.cluster_uid, m.state, m.score, m.margin, pc.display_no
+           m.cluster_uid, m.state, m.score, m.margin,
+           CASE WHEN i.moved_partition = s.id AND i.moved_uid IS NOT NULL THEN moved.display_no
+                ELSE pc.display_no END AS display_no
     FROM serving s
     CROSS JOIN unnest(CAST(:keys AS bigint[]), CAST(:moved_partitions AS uuid[]),
                       CAST(:moved_uids AS uuid[])) AS i(item_key, moved_partition, moved_uid)
     LEFT JOIN cluster_memberships m ON m.partition_id = s.id AND m.subject_key = i.item_key
-    LEFT JOIN partition_clusters pc ON pc.partition_id = s.id AND pc.cluster_uid = coalesce(
-        CASE WHEN i.moved_partition = s.id THEN i.moved_uid END, m.cluster_uid)
+    LEFT JOIN partition_clusters moved ON i.moved_partition = s.id
+        AND moved.partition_id = s.id AND moved.cluster_uid = i.moved_uid
+    LEFT JOIN partition_clusters pc ON pc.partition_id = s.id AND pc.cluster_uid = m.cluster_uid
     WHERE s.id IS NOT NULL
     """  # nosec B608  the serving expression is a constant; every value is a bound parameter
 ).bindparams(
