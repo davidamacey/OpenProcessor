@@ -219,5 +219,14 @@
         "year": "{year}, looking back"
       }
     }
+  },
+  "facts": {
+    "photos": "Photos chosen for memories",
+    "days": "Days with photos",
+    "busiest_day": "Busiest day",
+    "people": "Most photographed",
+    "places": "Most visited",
+    "trips": "Trips",
+    "longest_trip": "Longest trip"
   }
 }
