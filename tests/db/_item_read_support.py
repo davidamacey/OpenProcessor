@@ -218,5 +218,13 @@ class _Rows:
         rows = list(self)
         return rows[0] if rows else None
 
+    def one(self) -> Any:
+        rows = list(self)
+        assert len(rows) == 1, f'one row expected, got {len(rows)}'
+        return rows[0]
+
+    def scalar_one_or_none(self) -> Any:
+        return next(iter(self._rows[0].values())) if self._rows else None
+
     def scalar_one(self) -> Any:
         return next(iter(self._rows[0].values()))
