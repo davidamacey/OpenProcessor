@@ -11,7 +11,7 @@
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { CHECK_SHOWN_ON_REACH, checkClass } from '$lib/library/selectCheck';
+  import { CHECK_SHOWN_ON_HOVER, checkClass } from '$lib/library/selectCheck';
 
   interface Props {
     person: PersonCard;
@@ -73,7 +73,7 @@
     class="absolute top-2 left-2 flex size-8 items-center justify-center rounded-full text-white drop-shadow transition-opacity max-md:size-11 {selected ||
     selecting
       ? 'opacity-100'
-      : CHECK_SHOWN_ON_REACH}"
+      : CHECK_SHOWN_ON_HOVER}"
     aria-label="Select {label}"
     aria-pressed={selected}
     title={selected ? 'Deselect' : 'Select'}
