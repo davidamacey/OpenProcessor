@@ -254,5 +254,6 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'revision': row.revision,
             'note': note,
             'facts': [f.model_dump() for f in facts],
+            'score_terms': row.score_terms,
         }
     )

@@ -1232,6 +1232,7 @@ export interface Memory {
   note: string | null;
   facts: FactItem[];
   n_added: number;
+  score_terms: Record<string, number> | null;
 }
 
 export interface MemoryCandidate {

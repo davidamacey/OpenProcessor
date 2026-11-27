@@ -400,6 +400,7 @@ class Memory(MemoryCard):
         note=None,
         facts=[],
         n_added=0,
+        score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
     )
 
     chapters: list[MemoryChapter]
@@ -415,6 +416,11 @@ class Memory(MemoryCard):
         default_factory=list, description='What the period holds; `[]` for any other kind.'
     )
     n_added: int = Field(default=0, ge=0, description='Photos the person added by hand.')
+    score_terms: dict[str, float] | None = Field(
+        default=None,
+        description='The named terms of the memory`s score as the build stored them (numbers only); '
+        'null for a memory built before the terms were stored.',
+    )
 
 
 class MemoriesQuery(PageQuery):

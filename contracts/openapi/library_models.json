@@ -10891,6 +10891,11 @@
               }
             ],
             "revision": 4,
+            "score_terms": {
+              "people": 1.1,
+              "quality": 0.6,
+              "size": 2.7
+            },
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -11023,6 +11028,22 @@
             "title": "Revision",
             "type": "integer"
           },
+          "score_terms": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The named terms of the memory`s score as the build stored them (numbers only); null for a memory built before the terms were stored.",
+            "title": "Score Terms"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -11104,7 +11125,8 @@
           "revision",
           "note",
           "facts",
-          "n_added"
+          "n_added",
+          "score_terms"
         ],
         "title": "Memory",
         "type": "object"
