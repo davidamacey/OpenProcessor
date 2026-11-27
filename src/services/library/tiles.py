@@ -38,10 +38,11 @@ TILES_SQL = (
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
-    'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_members nm '
-    "JOIN near_dup_groups g ON g.id = nm.group_id WHERE nm.purpose = 'dedup' "
-    'AND nm.member_id = s.photo_key AND nm.run_id = (SELECT r.id FROM near_dup_runs r '
-    "WHERE r.project_id = s.project_id AND r.level = 'image' AND r.status = 'current')) st ON true "
+    'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_runs r '
+    'JOIN near_dup_members nm ON nm.run_id = r.id '
+    'JOIN near_dup_groups g ON g.id = nm.group_id WHERE r.project_id = s.project_id '
+    "AND r.level = 'image' AND r.status = 'current' AND nm.purpose = 'dedup' "
+    'AND nm.member_id = s.photo_key) st ON true '
     "LEFT JOIN LATERAL (SELECT bool_or(pf.role = 'edited' OR pf.recipe IS NOT NULL) AS edited, "
     "bool_or(pf.role = 'motion') AS live, bool_or(pf.role = 'raw') AS raw "
     'FROM photo_files pf WHERE pf.photo_key = s.photo_key) f ON true '
