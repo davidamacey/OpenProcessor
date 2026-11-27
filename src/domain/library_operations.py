@@ -152,6 +152,8 @@ _MEMORY_STATE_WORDS: dict[str, str] = {
 
 def _memory_edit(params: Mapping[str, Any]) -> str:
     """A change of state alone is named by the state; any other change (a title, a subtitle) is an edit."""
+    if params.get('stage') == 'ready' and set(params) == {'memory', 'stage'}:
+        return 'Finished a memory'
     if set(params) - {'memory', 'state'}:
         return 'Edited a memory'
     return _MEMORY_STATE_WORDS.get(str(params.get('state')), 'Edited a memory')

@@ -27,6 +27,7 @@ def test_a_memory_edit_is_named_by_what_the_person_did() -> None:
     assert line({'memory': 'm', 'state': 'dismissed'}) == 'Dismissed a memory'
     assert line({'memory': 'm', 'title': 'Summer', 'state': 'saved'}) == 'Edited a memory'
     assert line({'memory': 'm', 'subtitle': 'x'}) == 'Edited a memory'
+    assert line({'memory': 'm', 'stage': 'ready'}) == 'Finished a memory'
     assert OPERATION_SENTENCES['memory_photos_remove']({'n_photos': 3}) == (
         'Removed 3 photos from a memory'
     )
