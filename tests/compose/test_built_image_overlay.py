@@ -87,3 +87,14 @@ def test_every_harness_call_names_the_profiles_of_its_overlays() -> None:
     services = json.loads(done.stdout)['services']
     assert {'minio', 'store-bucket-setup', 'jobs-worker'} <= services.keys()
     assert 'detection-worker' not in services, 'a base-file profile must stay opt-in'
+
+
+def test_the_built_overlay_runs_the_media_workers_from_the_media_image() -> None:
+    """A prepared video version needs FFmpeg, which only the media image has (``/opt/ffmpeg``), as
+    the production compose runs it (``docker-compose.yml`` ``x-media-worker``); the bucket media
+    walk (``tests/live/test_live_bucket_media.py``) prepares one on the built images."""
+    cfg = render(
+        {'OP_TEST_IMAGE_TAG': 'x1'}, 'docker/test/compose.yml', 'docker/test/compose.built.yml'
+    )
+    for name in ('media-remux-worker', 'media-transcode-worker'):
+        assert cfg[name]['image'] == 'op-local/openprocessor-media:x1', name

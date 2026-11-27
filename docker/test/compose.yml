@@ -581,9 +581,9 @@ services:
     networks:
       - verify_net
 
-  # The two media queues' consumers. The harness proves delivery and liveness only, so both run the
-  # harness api image (no ffmpeg, no GPU); the media image and the GPU reservation are the
-  # production compose's.
+  # The two media queues' consumers. A harness built from source runs them from the harness api image
+  # (no ffmpeg, no GPU: delivery and liveness only); on the built images (compose.built.yml) they run
+  # the media image, so a remux is made. The GPU reservation stays the production compose's.
   media-remux-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     volumes: *api-volumes
