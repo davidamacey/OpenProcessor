@@ -56,6 +56,9 @@ def test_paged_stops_a_list_that_never_ends() -> None:
 # ------------------------------------------------------------------ the memories evaluation
 
 
+MAIN_BOX = [0.3, 0.3, 0.6, 0.6]
+
+
 def _commons(root: Path, authors: int, per_author: int) -> None:
     rows = []
     (root / 'images').mkdir(parents=True)
@@ -116,6 +119,11 @@ def _eligible(root: Path, **ineligible: str) -> dict[str, str | None]:
     return {i: ineligible.get(i) for i in ids}
 
 
+def _boxes(root: Path) -> dict[str, list[float] | None]:
+    """The main face box of every labelled photo, as ``photo_records`` of the stored extraction gives."""
+    return {r['path']: MAIN_BOX for r in mem.read_labels(root / 'labels.jsonl')}
+
+
 def _utility(root: Path, n: int) -> None:
     (root / 'images').mkdir(parents=True)
     with (root / 'labels.csv').open('w', newline='') as h:
@@ -158,6 +166,7 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
         2,
         0,
         _eligible(tmp_path / 'c'),
+        _boxes(tmp_path / 'c'),
         lambda p, t: written.update({p.name: t}),
     )
     assert manifest['series'] == 5  # 2 event series and 3 small ones
@@ -171,6 +180,8 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
     assert day[0] != day[1]
     assert len(day[0]) == len(day[1]) == 1
     assert any(p['excluded'] for p in manifest['photos'])
+    assert {p['kind'] for p in manifest['photos'] if p['main_box'] is None} == {'fill', 'utility'}
+    assert all(p['main_box'] == MAIN_BOX for p in manifest['photos'] if p['kind'] == 'face')
     assert (tmp_path / 'w' / 'calendar.ics').read_text().count('BEGIN:VEVENT') == 5
 
 
@@ -223,10 +234,16 @@ def test_prepare_refuses_a_library_that_cannot_reach_the_sample_and_writes_nothi
             9,
             0,
             _eligible(tmp_path / 'c'),
+            _boxes(tmp_path / 'c'),
             lambda p, t: None,
         )
     assert not work.exists()
     monkeypatch.setattr(mem, 'identity_eligibility', lambda path: _eligible(tmp_path / 'c'))
+    monkeypatch.setattr(
+        mem,
+        'photo_records',
+        lambda path: [{'file': f, 'main_box': box} for f, box in _boxes(tmp_path / 'c').items()],
+    )
     (tmp_path / 'c' / 'commons_faces.npz').write_bytes(b'')
     code = mem.main(
         ['--prepare', '--commons', str(tmp_path / 'c'), '--utility', str(tmp_path / 'u'),
@@ -253,6 +270,7 @@ def test_the_prepared_library_keeps_the_calendar_and_says_what_it_can_place(
         mem.DEFAULT_SERIES,
         0,
         _eligible(tmp_path / 'c'),
+        _boxes(tmp_path / 'c'),
         lambda p, t: None,
     )
     assert manifest['series'] == 2 * mem.DEFAULT_SERIES + 1
@@ -370,15 +388,22 @@ def test_too_few_photos_in_memories_exits_3() -> None:
 
 
 def _held_by_p9() -> dict[str, Any]:
-    """Three photos of one identity that each hold a face of person p9 (the vote the product needs)."""
-    return {f'f{i}': {'people': [{'person_id': 'p9'}], 'faces': []} for i in range(3)}
+    """Three photos of one identity whose main face is linked to person p9 (the vote the product needs)."""
+    return {f'f{i}': {'faces': [{'box': MAIN_BOX, 'person_id': 'p9'}]} for i in range(3)}
+
+
+def _identity_photos(n: int, who: str = 'a') -> list[dict[str, Any]]:
+    return [
+        {'image_id': f'f{i}', 'identity': who, 'excluded': True, 'main_box': MAIN_BOX}
+        for i in range(n)
+    ]
 
 
 def test_exclusion_posts_the_person_wire_subject() -> None:
     api = Library({}, _held_by_p9())
-    photos = [{'image_id': f'f{i}', 'identity': 'a', 'excluded': True} for i in range(3)]
-    persons = mem.exclude(api, photos, 1.0)
+    persons, split = mem.exclude(api, _identity_photos(3), 1.0)
     assert persons == {'p9'}
+    assert split['a']['person_votes'] == 3
     assert api.posts == [
         (
             '/library/exclusions',
@@ -387,11 +412,33 @@ def test_exclusion_posts_the_person_wire_subject() -> None:
     ]
 
 
+def test_the_person_is_the_one_of_the_identitys_own_face_not_a_bystander() -> None:
+    bystander = {'box': [0.0, 0.0, 0.1, 0.1], 'person_id': 'spouse'}
+    details = {
+        f'f{i}': {'faces': [bystander, {'box': MAIN_BOX, 'person_id': 'own'}]} for i in range(20)
+    }
+    persons, split = mem.exclude(Library({}, details), _identity_photos(20), 1.0)
+    assert persons == {'own'}
+    assert split['a']['person_votes'] == 20
+
+
+def test_a_split_identity_is_scored_and_its_split_is_reported() -> None:
+    links = ['own'] * 14 + ['other'] * 6 + [None] * 11
+    details = {f'f{i}': {'faces': [{'box': MAIN_BOX, 'person_id': w}]} for i, w in enumerate(links)}
+    persons, split = mem.exclude(Library({}, details), _identity_photos(31), 1.0)
+    assert persons == {'own'}
+    assert split['a'] == {
+        'person_votes': 14,
+        'runner_up_votes': 6,
+        'unassigned_main_faces': 11,
+        'photos_without_matching_face': 0,
+    }
+
+
 def test_an_excluded_identity_with_no_person_refuses_before_any_rule_is_written() -> None:
-    api = Library({}, {'f0': {'people': []}})
-    photos = [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]
+    api = Library({}, {'f0': {'faces': []}})
     with pytest.raises(SystemExit) as stopped:
-        mem.exclude(api, photos, 1.0)
+        mem.exclude(api, _identity_photos(1), 1.0)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.posts == []
 
@@ -399,14 +446,22 @@ def test_an_excluded_identity_with_no_person_refuses_before_any_rule_is_written(
 def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no_person(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / 'manifest.json').write_text(
-        json.dumps({'photos': [{'image_id': 'f0', 'identity': 'a', 'excluded': True}]})
-    )
-    api = Library({}, {'f0': {'people': []}})
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': _identity_photos(1)}))
+    api = Library({}, {'f0': {'faces': []}})
     with pytest.raises(SystemExit) as stopped:
         mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.posts == [('/library/people/grouping/runs', {'mode': 'full'})]
+
+
+def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
+    old = [{k: v for k, v in p.items() if k != 'main_box'} for p in _identity_photos(3)]
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': old}))
+    api = Library({}, _held_by_p9())
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert api.posts == []
 
 
 def _library_manifest(series: int, per_series: int = 10) -> list[dict[str, Any]]:
@@ -463,13 +518,15 @@ def test_the_profile_is_created_when_none_is_saved_and_laid_over_a_saved_one() -
     assert saved['body']['weights'] == {'size': 2}
 
 
-def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(tmp_path: Path) -> None:
-    (tmp_path / 'manifest.json').write_text(
-        json.dumps({'photos': [{'image_id': f'f{i}', 'identity': 'a', 'excluded': True,
-                                'series': 0, 'kind': 'face'} for i in range(3)]})
-    )  # fmt: skip
+def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = [{**p, 'series': 0, 'kind': 'face'} for p in _identity_photos(3)]
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
     api = Library({}, _held_by_p9())
     assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
+    printed = capsys.readouterr().out
+    assert '"identity_persons": {"a": {"person_votes": 3' in printed
     assert [path for path, _ in api.posts] == [
         '/library/people/grouping/runs',
         '/library/exclusions',

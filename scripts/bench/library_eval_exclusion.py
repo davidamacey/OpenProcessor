@@ -330,30 +330,6 @@ def prepare(
 # ------------------------------------------------------------------ scoring against the API
 
 
-def person_of(api: Reader, image_ids: list[str]) -> str | None:
-    """The person most of ``image_ids`` hold, any face (the memories evaluation, whose manifest has no
-    main face box), or ``None`` when no person is a clear answer.
-
-    A person needs ``MIN_PERSON_FACES`` votes, half of the photos that hold a face, and a runner-up
-    under ``MAX_RUNNER_UP_SHARE`` of its votes; anything weaker would exclude a bystander."""
-    votes: dict[str, int] = {}
-    with_face = 0
-    for image_id in image_ids:
-        found = api.get(f'/library/photos/{image_id}')['people']
-        with_face += bool(found)
-        for person in found:
-            votes[person['person_id']] = votes.get(person['person_id'], 0) + 1
-    ranked = sorted(votes.items(), key=lambda kv: kv[1], reverse=True)
-    if not ranked:
-        return None
-    top = ranked[0][1]
-    if top < MIN_PERSON_FACES or 2 * top < with_face:
-        return None
-    if len(ranked) > 1 and ranked[1][1] > MAX_RUNNER_UP_SHARE * top:
-        return None
-    return ranked[0][0]
-
-
 def _iou(a: list[float], b: list[float]) -> float:
     wide = max(min(a[2], b[2]) - max(a[0], b[0]), 0.0)
     high = max(min(a[3], b[3]) - max(a[1], b[1]), 0.0)
