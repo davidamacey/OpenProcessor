@@ -52,6 +52,13 @@ def build() -> list[Any]:
             expects_failures=True,
         ),
     )
+
+    def collecting(stub: Any) -> None:
+        data = memories.serve_memories(stub)
+        data.cards[1].update(stage='draft')
+        data.cards[0].update(n_new_photos=3)
+
+    list_states += (State('collecting-and-kinds', collecting, card),)
     one = f'{memories.MEMORY_URL}/mem-1'
     player = '[data-testid=memory-player]'
 
@@ -143,6 +150,53 @@ def build() -> list[Any]:
             scripted('running', 'stale'),
             player,
             render_to('[data-testid=render-stale]'),
+        ),
+    )
+
+    def memory_with(**over: Any) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            data = memories.serve_memories(stub)
+            for row in (data.cards[0], data.details['mem-1']):
+                row.update(over)
+
+        return run
+
+    chapters = '[data-testid=memory-chapters]'
+    facts = [
+        {
+            'label': 'Photos chosen for memories',
+            'value': '1,204',
+            'person_id': None,
+            'place_key': None,
+        },
+        {'label': 'Most photographed', 'value': 'Ana', 'person_id': 'per-ana', 'place_key': None},
+    ]
+    memory_states += (
+        State('draft', memory_with(stage='draft', state='suggested'), chapters),
+        State('new-photos', memory_with(state='saved', n_new_photos=3), chapters),
+        State(
+            'shown-today',
+            memory_with(surfaced={'label': 'Shown today', 'value': '5 years ago this week'}),
+            chapters,
+        ),
+        State('note-and-facts', memory_with(note='Grandma came', facts=facts), chapters),
+        State(
+            'add-photos',
+            served(),
+            player,
+            lambda page: (
+                press('memory-edit', '[data-testid=memory-editor]')(page),
+                press('memory-add-photos', '[data-testid=add-photos-dialog]')(page),
+            ),
+        ),
+        State(
+            'add-photos-empty',
+            lambda stub: memories.serve_memories(stub).candidates.clear(),
+            player,
+            lambda page: (
+                press('memory-edit', '[data-testid=memory-editor]')(page),
+                press('memory-add-photos', '[data-testid=add-photos-empty]')(page),
+            ),
         ),
     )
     music = '[data-testid=music-page]'
