@@ -25,7 +25,7 @@
 <div>
   <button
     type="button"
-    class="btn btn-primary btn-sm"
+    class="btn btn-sm"
     disabled={!t.canRun}
     onclick={onrun}
     data-testid="test-run">{t.running ? 'Testing…' : 'Run test'}</button

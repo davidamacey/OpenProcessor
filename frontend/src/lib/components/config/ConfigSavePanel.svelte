@@ -54,7 +54,7 @@
     <div class="flex flex-wrap gap-2">
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="btn btn-sm {ed.canSave ? 'btn-primary' : ''}"
         disabled={!ed.canSave}
         onclick={onsave}
         data-testid="config-save">{ed.saving ? 'Saving…' : 'Save'}</button
@@ -118,7 +118,7 @@
     <div class="border-t border-line pt-2">
       <button
         type="button"
-        class="btn btn-sm"
+        class="btn btn-sm {ed.canSave ? '' : 'btn-primary'}"
         onclick={onactivate}
         data-testid="config-activate"
         >Activate{ed.doc.revision != null ? ` revision ${ed.doc.revision}` : ''}</button

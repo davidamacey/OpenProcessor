@@ -142,7 +142,7 @@
     <div>
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="btn btn-sm"
         disabled={!t.canRun}
         data-testid="ov-test-run"
         onclick={run}>{t.running ? 'Testing…' : 'Run test'}</button
