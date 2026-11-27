@@ -101,9 +101,10 @@ SIGNALS_SQL = text(
     'SELECT analyser_id, sharpness, exposure FROM photo_signals WHERE photo_key = :key'
 )
 TRACK_SQL = text(
-    'SELECT t.track_id FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    "WHERE t.project_id = :project AND tstzrange(t.start_utc, t.end_utc, '[]') @> CAST(:t AS timestamptz) "
-    'AND t.trashed_at IS NULL AND v.trashed_at IS NULL '
+    'SELECT t.track_id FROM public.op_tracks_spanning(CAST(:t AS timestamptz)) AS k(track_key) '
+    'JOIN media_tracks t ON t.track_key = k.track_key '
+    'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL '
     'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(
@@ -269,7 +270,9 @@ async def photo_signal_row(session: AsyncSession, photo_key: int) -> Mapping[str
 async def covering_track(
     session: AsyncSession, project_id: uuid.UUID, taken_utc: dt.datetime
 ) -> uuid.UUID | None:
-    """The latest-starting track whose time range holds ``taken_utc``: exact, through ``ix_media_tracks_span``."""
+    """The latest-starting track whose time range holds ``taken_utc``: exact, through
+    ``ix_media_tracks_span`` (read for the bound project by ``op_tracks_spanning``: ``@>`` is not
+    leakproof)."""
     result = await session.execute(TRACK_SQL, {'project': project_id, 't': taken_utc})
     return result.scalar_one_or_none()
 
