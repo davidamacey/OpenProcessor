@@ -386,7 +386,8 @@ def _write_truth(args: argparse.Namespace) -> int:
     from scripts.research.title_model import memories as mem
 
     coco = mem.load_coco()
-    truth = meaning_truth.caption_truth(coco.captions, coco.categories, coco.all_ids)
+    shares = meaning_truth.category_shares(json.loads(mem.instances_path().read_text()))
+    truth = meaning_truth.caption_truth(coco.captions, coco.categories, coco.all_ids, shares)
     photos = truth_from_library(json.loads(args.library.read_text()), truth)
     write_truth(args.out, photos)
     print(

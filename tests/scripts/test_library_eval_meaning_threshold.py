@@ -36,8 +36,12 @@ class SearchApi:
         }
 
 
-def _truth(captions: dict[int, list[str]], categories: dict[int, set[str]]) -> dict[str, set[int]]:
-    return mt.caption_truth(captions, categories, sorted(captions))
+def _truth(
+    captions: dict[int, list[str]],
+    categories: dict[int, set[str]],
+    shares: dict[int, dict[str, float]] | None = None,
+) -> dict[str, set[int]]:
+    return mt.caption_truth(captions, categories, sorted(captions), shares or {})
 
 
 # ------------------------------------------------------------------ caption truth
@@ -48,15 +52,42 @@ def test_caption_truth_matches_whole_words_and_proof_categories() -> None:
         {
             1: ['A skier on a snowy slope'],
             2: ['A man on a board'],
+            7: ['A man skiing in mid air over a ramp'],
             3: ['A pool table in a bar'],
             4: ['A child in a swimming pool'],
             5: ['A beachfront hotel'],
             6: ['People on the beach'],
         },
-        {2: {'snowboard'}},
+        {2: {'snowboard'}, 7: {'skis'}},
     )
-    assert truth['snow'] == {1, 2}  # a caption word, and a proof category with no caption word
+    assert truth['snow'] == {1}  # snow itself; a ski or snowboard object or word shows no snow
     assert truth['water'] == {4, 6}  # "pool table" and "beachfront" are not water
+
+
+def test_pets_need_a_cat_or_dog_that_fills_part_of_the_frame() -> None:
+    instances = {
+        'categories': [
+            {'id': 1, 'name': 'cat'},
+            {'id': 2, 'name': 'dog'},
+            {'id': 3, 'name': 'cup'},
+        ],
+        'images': [{'id': i, 'width': 100, 'height': 100} for i in (1, 2, 3, 4)],
+        'annotations': [
+            {'image_id': 1, 'category_id': 1, 'area': 900.0},
+            {'image_id': 2, 'category_id': 1, 'area': 100.0},  # a tiny cat: 1 % of the frame
+            {'image_id': 2, 'category_id': 2, 'area': 250.0},  # and a dog at 2.5 %
+            {'image_id': 3, 'category_id': 1, 'area': 190.0},  # 1.9 %: under the share
+            {'image_id': 4, 'category_id': 3, 'area': 9000.0},
+        ],
+    }
+    shares = mt.category_shares(instances)
+    assert shares[2] == {'cat': 0.01, 'dog': 0.025}
+    truth = _truth(
+        {1: ['a cat'], 2: ['a cat'], 3: ['A cat hides under blankets'], 4: ['A pet cat']},
+        {},
+        shares,
+    )
+    assert truth['pets'] == {1, 2}  # a caption naming a cat is no proof; only the box share is
 
 
 def test_water_definition_is_the_main_element_sentence() -> None:
