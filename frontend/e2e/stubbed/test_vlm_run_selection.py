@@ -180,7 +180,9 @@ def test_settings_disables_an_unacknowledged_external_entry(stub, page, app_url)
     expect(select.locator('option[value="local_vlm"]')).to_be_enabled()
     expect(select.locator('option[value="off"]')).to_be_enabled()
     assert page.get_by_test_id('settings-ack-hint').count() == 1
-    link = page.get_by_test_id('settings-ack-hint').get_by_role('link', name='Settings → Models')
+    link = page.get_by_test_id('settings-ack-hint').get_by_role(
+        'link', name='Models and VLM settings'
+    )
     assert link.get_attribute('href').endswith('/settings/models')
 
 
