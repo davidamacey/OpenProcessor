@@ -290,7 +290,8 @@ async def start(session: AsyncSession, project: uuid.UUID) -> str:
 
 async def start_after_pick(session: AsyncSession, project: uuid.UUID, slug: str) -> bool:
     """Queue a fit when the decisions grew by ten since the last one, at most once a day; whether a job was
-    queued (``False`` too while a fit runs)."""
+    queued (``False`` too while a fit runs); the day is the library's own, not the clock's UTC date."""
+    today = await library_settings.local_today(session, project)
     async with project_tx(session, project):
         body, _revision = await _read(session, project)
         decided = await reads.count_decisions(session, project, rules.MAX_DECISIONS)
@@ -302,7 +303,7 @@ async def start_after_pick(session: AsyncSession, project: uuid.UUID, slug: str)
             JOB_KIND,
             project,
             params={},
-            idempotency_key=f'{JOB_KIND}:{slug}:{dt.datetime.now(dt.UTC).date().isoformat()}',
+            idempotency_key=f'{JOB_KIND}:{slug}:{today.isoformat()}',
         )
     except RequestRejectedError as exc:
         if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':

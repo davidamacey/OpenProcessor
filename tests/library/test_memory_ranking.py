@@ -13,8 +13,9 @@ import datetime as dt
 import json
 import random
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
@@ -35,7 +36,12 @@ from src.routers.curation import router as curation_router
 from src.schemas.curation.library_today import RankingPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody, Surfacing
 from src.schemas.curation.memories_ranking import MemoriesRankingBody
+from src.services.library import settings as library_settings
 from src.services.library.memories import builder, eligibility, ranking, surfacing
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 DEFAULTS = MemoriesProfileBody().weights.model_dump()
@@ -138,6 +144,40 @@ async def test_the_persons_edit_of_the_profile_wins_over_the_fit_they_made_befor
     assert after['recently_shown'] == 3.0
     assert after['size'] == 1.4
     assert after['people'] == DEFAULTS['people'] * 1.5
+
+
+@pytest.mark.asyncio
+async def test_the_fit_is_queued_once_a_day_of_the_libraries_own_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At 03:00 UTC on 20 June it is still 19 June in Los Angeles: the day of the key is the 19th."""
+    now = dt.datetime(2026, 6, 20, 3, tzinfo=dt.UTC)
+    values = library_settings.LibraryValues(time_zone='America/Los_Angeles')
+    keys: list[str] = []
+
+    async def moment(*_a: Any, **_k: Any) -> Any:
+        return library_settings.moment_of(values, now)
+
+    async def read(*_a: Any, **_k: Any) -> tuple[MemoriesRankingBody, None]:
+        return MemoriesRankingBody(), None
+
+    async def count(*_a: Any, **_k: Any) -> int:
+        return rules.REFIT_EVERY
+
+    async def start(*_a: Any, idempotency_key: str, **_k: Any) -> None:
+        keys.append(idempotency_key)
+
+    @asynccontextmanager
+    async def in_tx(*_a: Any, **_k: Any) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(library_settings, 'local_moment', moment)
+    monkeypatch.setattr(ranking, '_read', read)
+    monkeypatch.setattr(ranking.reads, 'count_decisions', count)
+    monkeypatch.setattr(ranking, 'start_job', start)
+    monkeypatch.setattr(ranking, 'project_tx', in_tx)
+    assert await ranking.start_after_pick(None, uuid.uuid4(), 'holiday')  # type: ignore[arg-type]
+    assert keys == [f'{ranking.JOB_KIND}:holiday:2026-06-19']
 
 
 def test_scikit_learn_is_imported_only_inside_the_function_that_fits() -> None:
