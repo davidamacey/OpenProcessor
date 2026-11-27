@@ -72,9 +72,12 @@ _FIELDS: Final = ('dates', 'place', 'people', 'named', 'event', 'scene_words')
 
 
 async def calendar_source(candidate: Candidate, t: TitleFacts) -> tuple[str, str] | None:
-    """The accepted entry's own title; a private entry has none in the facts, so it never answers."""
+    """The entry's own title for an accepted entry or a repeating one (a tradition); a private entry has none
+    in the facts, so it never answers."""
     title = t.facts.get('calendar_title')
-    return (str(title), 'calendar') if candidate.kind == 'calendar' and title else None
+    return (
+        (str(title), 'calendar') if candidate.kind in ('calendar', 'tradition') and title else None
+    )
 
 
 def _named(kind: str, fact: str, candidate: Candidate, t: TitleFacts) -> tuple[str, str] | None:

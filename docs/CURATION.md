@@ -1036,8 +1036,19 @@ one memory of all its photos (`generic`), one for each named person who is in at
 thing already matched and searches nothing. A theme memory's mood and title are the thing's own `mood` and
 `title_family`.
 
+Two more kinds are built by the same job. A **rediscover** memory is made once a week (one per ISO week) from good
+photos at least two years old that the product has not shown and you have not opened for a year (the profile's
+`rediscover` block: `min_age_years`, `unseen_days`, `min_photos`, `per_year`); with fewer than `min_photos` there is
+none that week. Once it exists, showing its photos does not change it within its week. A **tradition** memory is made
+for a calendar entry that repeats ("Family reunion", every August): one memory through the years, a chapter per
+year, read from the entry's album windows. A yearly entry needs at least 8 photos in its window in at least three
+different years; one that repeats more often needs 6 such occurrences (the newest 12 are used). A calendar that is
+switched off, an entry you linked to a person (that is the birthday memory) and a yearly one-day all-day entry typed
+as a birthday that is not linked yet make none; a yearly all-day entry of several days is a tradition. A tradition is
+titled by the entry's own words, or "Year after year" when the entry is private.
+
 A memory's title comes from the first of these that has one: your own title (an edit is never replaced), the title
-of an accepted calendar entry that is not private, the name of the holiday, the name of the birthday person, a
+of an accepted calendar entry (or a repeating one, for a tradition) that is not private, the name of the holiday, the name of the birthday person, a
 hosted text model (only when the library setting `vlm_titles` is `hosted_text_only`; the default is `off`), then
 the shipped table. The hosted model is asked with text only, never a picture: the dates, the place, how many people
 there are (never their names), the event words and up to three scene words; a private calendar entry's text is

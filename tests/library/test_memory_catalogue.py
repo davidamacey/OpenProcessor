@@ -154,6 +154,7 @@ def test_the_slices_run_the_catalogue_order_first() -> None:
         'person',
         'rediscover',
         'theme',
+        'tradition',
     ]
 
 

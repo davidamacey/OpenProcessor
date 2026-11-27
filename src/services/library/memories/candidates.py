@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.services.config_store import research_kinds
 from src.services.library.meanings import document
-from src.services.library.memories import kinds_more, periods, rediscover, themes
+from src.services.library.memories import kinds_more, periods, rediscover, themes, traditions
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
     PAGE,
@@ -223,6 +223,7 @@ PRODUCERS: tuple[tuple[str, Producer], ...] = (
     ('person', people),
     ('theme', themes.theme_candidates),
     ('rediscover', rediscover.rediscover),
+    ('tradition', traditions.traditions),
     ('period', period_candidates),
 )
 """``(memory kind, producer)``; a build slices by kind, so a killed build resumes at the next kind. The kinds
