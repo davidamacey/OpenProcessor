@@ -958,6 +958,31 @@ never sent. Its answer is checked and asked for once more if it is not a title a
 then the table answers. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
 picnic), when the library has things on.
 
+## Albums from the calendar
+
+An entry of a connected calendar can have an album: the photos taken inside the entry's window, read when the
+album is opened, so a photo that arrives three days later is in it at once and a moved entry moves the album. The
+window is the entry's own, widened (2 hours before and 4 hours after a timed entry; from midnight to 04:00 of the
+day after an all-day entry), in the entry's time zone. Nothing is copied.
+
+An album is something the library makes, so it follows the rules for what is made: a person under a `block` or
+`hide` exclusion rule is never in it, not even when you add the photo by hand; a screenshot, a receipt or another
+utility photo is in it only when you add it; a photo you took out stays out. It keeps every shot (no sharpness or
+stack test).
+
+`GET {L}/calendar/albums` lists the suggestions, newest entry first. An entry is suggested once it has started
+(not when it ends, so an entry whose photos arrive during the trip is not missed), is not private, not cancelled,
+not a working-hours type and from a calendar that is switched on, and holds at least 8 photos. At most 50
+suggestions exist at once; the rest wait. `POST {L}/calendar/albums/{smart_album_id}/save` keeps one and
+`.../dismiss` drops it for good (the entry is never suggested again). `POST {L}/calendar/albums` makes the album of
+an entry at once and brings back a dismissed one; a second call answers the album that exists. Nothing is saved
+without you unless you set `auto_album_min_photos` on a calendar.
+
+`POST {L}/smart_albums/{smart_album_id}/photos` adds photos by hand and `.../photos/remove` takes them out (each
+is the other's undo); `PATCH .../mode` sets `sync` (the rule alone) or `add_only` (every photo the album holds
+when the mode is set, and every photo that arrives after, stays in it). The three routes answer `409` for an
+album that is not of a calendar entry. The list of smart albums leaves out suggested and dismissed ones.
+
 ## Featured photos
 
 `GET {L}/featured` answers up to six photos from earlier years, with `years_ago` for each. The job

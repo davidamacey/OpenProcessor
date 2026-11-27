@@ -13,8 +13,13 @@ from src.domain.calendar_albums import (
     ALBUM_TAIL,
     ALL_DAY_TAIL,
     MAX_TITLE_CHARS,
+    MIN_ALBUM_PHOTOS,
     album_window,
+    count_cap,
     during_entries,
+    during_rule,
+    has_started,
+    state_for,
     title_of,
 )
 from src.domain.calendar_matching import window_of
@@ -110,8 +115,9 @@ def test_the_album_window_contains_the_match_window_and_leaves_its_score_alone(
 
 
 def test_a_title_is_the_summary_cut_to_eighty_characters() -> None:
-    assert title_of('  Lisbon  ') == 'Lisbon'
-    assert len(title_of('x' * 200)) == MAX_TITLE_CHARS == 80
+    assert title_of('  Lisbon  ', wall(2026, 6, 13)) == 'Lisbon'
+    assert len(title_of('x' * 200, wall(2026, 6, 13))) == MAX_TITLE_CHARS == 80
+    assert title_of('  ', wall(2026, 6, 13, 9)) == '2026-06-13'
 
 
 def test_the_entries_a_rule_follows_are_its_during_conditions_in_order_once_each() -> None:
@@ -138,3 +144,36 @@ def test_the_entries_a_rule_follows_are_its_during_conditions_in_order_once_each
         )
         == []
     )
+
+
+def test_the_rule_of_an_album_is_one_during_condition_that_reads_back() -> None:
+    entry = str(uuid.uuid4())
+    assert during_entries(during_rule(entry)) == [entry]
+
+
+def test_an_entry_has_started_by_its_instant_or_by_its_day_in_its_own_zone() -> None:
+    now = dt.datetime(2026, 6, 13, 23, 30, tzinfo=UTC)
+    assert has_started(Entry(start_at=now), now)
+    assert not has_started(Entry(start_at=now + dt.timedelta(seconds=1)), now)
+    # 23:30 UTC is already the 14th in Lisbon in summer (UTC+1) and in Tokyo, still the 13th in New York
+    day = dt.date(2026, 6, 14)
+    assert has_started(Entry(start_date=day, time_zone='Asia/Tokyo'), now)
+    assert not has_started(Entry(start_date=day, time_zone='America/New_York'), now)
+    assert not has_started(Entry(), now)
+
+
+def test_the_state_of_a_new_album_follows_the_count_and_the_sources_threshold() -> None:
+    assert MIN_ALBUM_PHOTOS == 8
+    assert state_for(7, None) is None
+    assert state_for(7, 3) is None  # a source's threshold never lowers the minimum
+    assert state_for(8, None) == 'suggested'
+    assert state_for(30, None) == 'suggested'
+    assert state_for(19, 20) == 'suggested'
+    assert state_for(20, 20) == 'saved'
+    assert state_for(8, 1) == 'saved'
+
+
+def test_only_as_many_photos_are_counted_as_the_decision_needs() -> None:
+    assert count_cap(None) == MIN_ALBUM_PHOTOS
+    assert count_cap(3) == MIN_ALBUM_PHOTOS
+    assert count_cap(40) == 40

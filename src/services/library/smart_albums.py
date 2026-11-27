@@ -32,6 +32,7 @@ from src.db.queries.library_filter.collections import (
     smart_albums_page_sql,
 )
 from src.db.queries.totals import rows_in_budget
+from src.db.repos import calendar_albums as calendar_albums_repo, library_calendar as calendar_repo
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RULE_VERSION, validate_rule
@@ -49,6 +50,7 @@ from src.schemas.curation.library_rules import (
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, rule_holidays, timeline
+from src.services.library.calendar.events import entry_row
 from src.services.library.tiles import tiles_for
 
 
@@ -57,6 +59,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.schemas.curation.library_calendar import CalendarEventRow
     from src.schemas.curation.library_organise import PageQuery, TimelinePhotos, TimelinePhotosQuery
     from src.schemas.curation.library_rules import RulePreviewRequest, SmartAlbumWrite
 
@@ -115,27 +118,44 @@ def _id(smart_album_id: str) -> str:
         raise SmartAlbumNotFoundError(smart_album_id) from exc
 
 
-async def _counted(
+async def counted(
     session: AsyncSession, project_id: uuid.UUID, rows: Sequence[Mapping[str, Any]]
 ) -> list[SmartAlbum]:
-    """The wire rows of ``rows`` with their counts and covers, read in one statement."""
+    """The wire rows of ``rows`` with their counts and covers, read in one statement. An album of a
+    calendar entry is counted through its own test (the created-output rules and the person's adds and
+    removals), every other album through its stored rule."""
     if not rows:
         return []
-    rules = [r['rule'] for r in rows]
-    scope = await query.library_scope(session, project_id, rules=rules)
+    calendar_ids = [str(r['smart_album_id']) for r in rows if r['kind'] == 'calendar_album']
+    scope = await query.library_scope(
+        session,
+        project_id,
+        rules=[r['rule'] for r in rows if r['kind'] != 'calendar_album'],
+        smart_albums=calendar_ids,
+    )
     branches: list[tuple[str, ...]] = []
     params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
-    for i, rule in enumerate(rules):
-        built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule), prefix=f'sa{i}p')
+    for i, row in enumerate(rows):
+        spec = (
+            query.ListSpec(LibraryFilterSpec(smart_album=str(row['smart_album_id'])))
+            if row['kind'] == 'calendar_album'
+            else query.ListSpec(LibraryFilterSpec(), rule=row['rule'])
+        )
+        built = query.build(scope, spec, prefix=f'sa{i}p')
         branches.append(built.where)
         params.update(built.params)
     sql = smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap_plus')
     found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
     by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
+    events = await _entries_of(session, project_id, rows)
+    overrides = await calendar_albums_repo.override_counts(
+        session, [int(r['smart_album_key']) for r in rows if r['kind'] == 'calendar_album']
+    )
     prefix = project_api_base()
     out = []
     for i, row in enumerate(rows):
         n, cover = by_row.get(i, (0, None))
+        added, removed = overrides.get(int(row['smart_album_key']), (0, 0))
         out.append(
             SmartAlbum(
                 smart_album_id=str(row['smart_album_id']),
@@ -148,9 +168,24 @@ async def _counted(
                 count_unknown=found is None,
                 cover_url=None if cover is None else thumbnail_url(prefix, to_wire(cover)),
                 revision=int(row['revision']),
+                state=row['state'],
+                mode=row['mode'],
+                calendar_event=events.get(row['calendar_event_key']),
+                n_added=added,
+                n_removed=removed,
             )
         )
     return out
+
+
+async def _entries_of(
+    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> dict[int, CalendarEventRow]:
+    """The entry each calendar album of ``rows`` follows, as the calendar's list serves it, in one read
+    (an entry of a calendar that is switched off, or one that is gone, is left out)."""
+    keys = [int(r['calendar_event_key']) for r in rows if r['calendar_event_key'] is not None]
+    found = await calendar_repo.entries_by_keys(session, project_id, keys)
+    return {key: entry_row(entry) for key, entry in found.items()}
 
 
 def _after(cursor: str | None) -> str | None:
@@ -181,7 +216,7 @@ async def list_smart_albums(
             await session.execute(text(SMART_ALBUM_COUNT_SQL), {'project': project_id})
         ).scalar_one()
         kept = rows[: q.limit]
-        albums = await _counted(session, project_id, kept)
+        albums = await counted(session, project_id, kept)
     more = len(rows) > q.limit
     return SmartAlbums(
         smart_albums=albums,
@@ -196,7 +231,15 @@ async def _one(
     found = (await session.execute(text(sql), {'project': project_id, **params})).mappings().first()
     if found is None:
         raise SmartAlbumNotFoundError(params['smart_album_id'])
-    return (await _counted(session, project_id, [dict(found)]))[0]
+    return (await counted(session, project_id, [dict(found)]))[0]
+
+
+async def answer_of(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: uuid.UUID
+) -> SmartAlbum:
+    """One smart album with its count and cover, read inside the caller's ``project_tx``. Raises
+    :class:`SmartAlbumNotFoundError`."""
+    return await _one(session, project_id, SMART_ALBUM_SQL, {'smart_album_id': str(smart_album_id)})
 
 
 async def get_smart_album(
@@ -247,7 +290,7 @@ async def create_smart_album(
             .mappings()
             .one()
         )
-        return (await _counted(session, project_id, [dict(found)]))[0]
+        return (await counted(session, project_id, [dict(found)]))[0]
 
 
 async def save_smart_album(
@@ -313,9 +356,12 @@ async def preview_rule(
 
 
 __all__ = [
+    'RULE_STORED_VERSION',
     'SMART_ALBUM_PAGE_BUDGET_MS',
     'SmartAlbumNotFoundError',
+    'answer_of',
     'check_rule',
+    'counted',
     'create_smart_album',
     'delete_smart_album',
     'get_smart_album',

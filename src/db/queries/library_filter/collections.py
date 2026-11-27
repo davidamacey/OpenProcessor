@@ -137,7 +137,7 @@ def album_override(album_key: int, decision: str, b: Binder) -> str:
 # --- smart albums and saved searches: rows of ``smart_albums``, read and written by their key
 # ``uq_smart_albums_smart_album_id (project_id, smart_album_id)``; a page walks that index (the ids
 # are UUIDv7, so the page is oldest first) -------------------------------------------------------
-_SMART_COLUMNS = 'smart_album_id, title, kind, rule, pinned, revision'
+_SMART_COLUMNS = 'smart_album_id, title, kind, rule, pinned, revision, smart_album_key, state, mode, calendar_event_key'
 SMART_ALBUM_RULES_SQL = (
     'SELECT smart_album_id, rule, kind, smart_album_key FROM smart_albums '
     'WHERE project_id = :project AND smart_album_id = ANY(CAST(:ids AS uuid[]))'
@@ -146,7 +146,11 @@ SMART_ALBUM_SQL = (
     f'SELECT {_SMART_COLUMNS} FROM smart_albums '  # nosec B608  constant fragments; values are bound
     'WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid)'
 )
-SMART_ALBUM_COUNT_SQL = 'SELECT count(*) FROM smart_albums WHERE project_id = :project'
+# a suggested or dismissed calendar album is no smart album of the person's: the list and its total keep to
+# the saved ones (``ix_smart_albums_state``)
+SMART_ALBUM_COUNT_SQL = (
+    "SELECT count(*) FROM smart_albums WHERE project_id = :project AND state = 'saved'"
+)
 SMART_ALBUM_INSERT_SQL = (
     'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision) '  # nosec B608  constant fragments; values are bound
     'VALUES (:project, :title, :kind, CAST(:rule AS jsonb), :rule_version, :pinned, 1) '
@@ -155,7 +159,7 @@ SMART_ALBUM_INSERT_SQL = (
 SMART_ALBUM_UPDATE_SQL = (
     'UPDATE smart_albums SET title = :title, kind = :kind, rule = CAST(:rule AS jsonb), '  # nosec B608  constant fragments; values are bound
     'rule_version = :rule_version, pinned = :pinned, revision = revision + 1, updated_at = now() '
-    'WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid) '
+    "WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid) AND kind <> 'calendar_album' "
     f'RETURNING {_SMART_COLUMNS}'
 )
 SMART_ALBUM_DELETE_SQL = (
@@ -170,6 +174,18 @@ def smart_albums_page_sql(*, after: bool) -> str:
     ``after``."""
     keyset = ' AND smart_album_id > CAST(:after AS uuid)' if after else ''
     return (
-        f'SELECT {_SMART_COLUMNS} FROM smart_albums WHERE project_id = :project{keyset} '  # nosec B608  constant fragments; values are bound
+        f'SELECT {_SMART_COLUMNS} FROM smart_albums '  # nosec B608  constant fragments; values are bound
+        f"WHERE project_id = :project AND state = 'saved'{keyset} "
         'ORDER BY smart_album_id LIMIT :lim'
+    )
+
+
+def suggested_albums_page_sql(*, after: bool) -> str:
+    """Up to ``:lim`` suggested calendar albums of the project, newest first, after the key ``:after`` when
+    ``after``: a walk of ``ix_smart_albums_state`` ``(project_id, state, smart_album_key DESC)`` (K2)."""
+    keyset = ' AND smart_album_key < :after' if after else ''
+    return (
+        f'SELECT {_SMART_COLUMNS} FROM smart_albums '  # nosec B608  constant fragments; values are bound
+        f"WHERE project_id = :project AND state = 'suggested'{keyset} "
+        'ORDER BY smart_album_key DESC LIMIT :lim'
     )

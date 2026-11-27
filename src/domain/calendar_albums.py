@@ -13,6 +13,7 @@ import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from src.domain.calendar_events import zone_of
 from src.domain.calendar_matching import window_of
 from src.domain.library_rules import conditions
 
@@ -69,9 +70,45 @@ def album_window(entry: EntryTimes) -> tuple[dt.datetime, dt.datetime] | None:
     return lo - ALBUM_LEAD, hi + ALBUM_TAIL
 
 
-def title_of(summary: str) -> str:
-    """An album's title from its entry's summary: at most :data:`MAX_TITLE_CHARS` characters."""
-    return summary.strip()[:MAX_TITLE_CHARS]
+def title_of(summary: str, lo: dt.datetime) -> str:
+    """An album's title from its entry's summary, at most :data:`MAX_TITLE_CHARS` characters; the day the
+    album begins when the summary is empty."""
+    return summary.strip()[:MAX_TITLE_CHARS] or lo.date().isoformat()
+
+
+def during_rule(entry_id: str) -> dict[str, Any]:
+    """The stored rule of the album of the entry ``entry_id`` (its public id)."""
+    return {
+        'match': 'all',
+        'rules': [{'field': 'calendar_event', 'op': DURING, 'value': [entry_id]}],
+    }
+
+
+def has_started(entry: EntryTimes, now: dt.datetime) -> bool:
+    """Whether the entry starts at or before ``now`` (an instant): a timed entry by its instant, an all-day
+    entry by its date in its own zone. Started, not ended: an entry whose photos all arrive during the trip
+    must not wait for its end to be looked at."""
+    if entry.start_at is not None:
+        return entry.start_at <= now
+    if entry.start_date is not None:
+        return entry.start_date <= now.astimezone(zone_of(entry.time_zone)).date()
+    return False
+
+
+def count_cap(auto_min_photos: int | None) -> int:
+    """How many photos of an entry's window are worth counting: enough to tell whether it reaches the
+    suggestion minimum and, when its source saves albums by itself, that threshold."""
+    return max(MIN_ALBUM_PHOTOS, auto_min_photos or 0)
+
+
+def state_for(photos: int, auto_min_photos: int | None) -> str | None:
+    """The state a new album of an entry holding ``photos`` gets: ``None`` under :data:`MIN_ALBUM_PHOTOS`,
+    ``saved`` when its source's threshold is set and reached, else ``suggested``."""
+    if photos < MIN_ALBUM_PHOTOS:
+        return None
+    if auto_min_photos is not None and photos >= auto_min_photos:
+        return 'saved'
+    return 'suggested'
 
 
 def during_entries(rule: Mapping[str, Any]) -> list[str]:

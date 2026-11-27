@@ -292,6 +292,13 @@ async def _stored_rules(
     return found, calendar
 
 
+async def meanings_switch(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the library's meanings are on, for a statement inside ``project_tx`` (what a created output
+    passes to ``utility_clause``); the document is read first, on the config store's own connection."""
+    loaded = await meanings_document.load_set()
+    return (await meanings_status.current(session, project_id, loaded)).on
+
+
 async def _calendar_albums(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -307,7 +314,7 @@ async def _calendar_albums(
         session, project_id, [uuid.UUID(e) for e in sorted(wanted)]
     )
     windows = {str(t.calendar_event_id): w for t in times if (w := album_window(t)) is not None}
-    on = (await meanings_status.current(session, project_id, await meanings_document.load_set())).on
+    on = await meanings_switch(session, project_id)
     return {
         given: CalendarAlbumScope(
             key, {e: windows[e] for e in during_entries(rule) if e in windows}, on
