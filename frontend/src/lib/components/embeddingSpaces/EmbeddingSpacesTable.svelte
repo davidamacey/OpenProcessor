@@ -4,6 +4,7 @@
    * documents holding a vector, the run followed in this tab, and the writes a row offers. A
    * primary space offers neither promote nor retire; every other refusal is the server's.
    */
+  import CopyId from '$components/ui/CopyId.svelte';
   import ReindexRunProgress from '$components/embeddingSpaces/ReindexRunProgress.svelte';
   import { formatInstant } from '$lib/format/date';
   import type {
@@ -54,8 +55,17 @@
           data-testid="space-row"
           data-space={s.space_key}
         >
-          <td class="py-1.5 pr-3 text-meta"><code>{s.space_key}</code></td>
-          <td class="py-1.5 pr-3 text-meta">{s.model_key} v{s.model_version}</td>
+          <td class="py-1.5 pr-3 text-meta">
+            <span class="inline-flex items-center gap-1">
+              <code>{s.space_key}</code><CopyId what="Space key" value={s.space_key} />
+            </span>
+          </td>
+          <td class="py-1.5 pr-3 text-meta">
+            <span class="inline-flex items-center gap-1">
+              {s.model_key} v{s.model_version}
+              <CopyId what="Encoder" value="{s.model_key} v{s.model_version}" />
+            </span>
+          </td>
           <td class="py-1.5 pr-3 text-meta tabular-nums">{s.dim}</td>
           <td class="py-1.5 pr-3 text-meta" data-testid="space-role">{s.role}</td>
           <td class="py-1.5 pr-3 text-meta" data-testid="space-status">{s.status}</td>
@@ -86,12 +96,14 @@
               <button
                 type="button"
                 class="btn btn-sm"
+                aria-label="Restart or backfill {s.space_key}"
                 onclick={() => onaction('build', s)}>Restart or backfill</button
               >
               {#if st.isFollowing(s)}
                 <button
                   type="button"
                   class="btn btn-sm"
+                  aria-label="Cancel build of {s.space_key}"
                   onclick={() => onaction('cancel', s)}>Cancel build</button
                 >
               {/if}
@@ -100,16 +112,19 @@
                   type="button"
                   class="btn btn-sm"
                   data-testid="space-evaluation-open"
+                  aria-label="Evaluation, {s.space_key}"
                   onclick={() => onevaluation(s)}>Evaluation</button
                 >
                 <button
                   type="button"
                   class="btn btn-sm"
+                  aria-label="Promote {s.space_key}"
                   onclick={() => onaction('promote', s)}>Promote</button
                 >
                 <button
                   type="button"
                   class="btn btn-sm"
+                  aria-label="Retire {s.space_key}"
                   onclick={() => onaction('retire', s)}>Retire</button
                 >
               {/if}

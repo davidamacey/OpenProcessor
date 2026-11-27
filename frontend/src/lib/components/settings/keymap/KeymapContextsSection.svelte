@@ -57,6 +57,7 @@
                   <KeyChips
                     {ctl}
                     keys={ctl.keysOf(action.id)}
+                    label={action.label}
                     capturing={ctl.capturingActionId === action.id}
                     onremove={(k) => ctl.removeKey(action.id, k)}
                     onstart={() => ctl.startCapture(action.id)}

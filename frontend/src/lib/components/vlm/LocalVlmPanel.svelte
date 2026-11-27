@@ -189,6 +189,7 @@
                     class="btn btn-sm"
                     disabled={busy}
                     data-testid="local-vlm-switch"
+                    aria-label="Switch to {e.choice.label}"
                     onclick={() => openSwitch(e)}>Switch</button
                   >
                 {/if}

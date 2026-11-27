@@ -31,6 +31,7 @@
             <KeyChips
               {ctl}
               keys={canonical}
+              label={groupLabel(g)}
               capturing={ctl.capturingGroupId === g}
               onremove={(k) => ctl.removeGroupKey(g, k)}
               onstart={() => ctl.startCaptureGroup(g)}
@@ -69,6 +70,7 @@
                 <KeyChips
                   {ctl}
                   keys={ctl.keysOf(action.id)}
+                  label={action.label}
                   capturing={ctl.capturingActionId === action.id}
                   onremove={(k) => ctl.removeKey(action.id, k)}
                   onstart={() => ctl.startCapture(action.id)}

@@ -118,7 +118,7 @@ async function render(): Promise<void> {
 
 const card = (name: string) =>
   [...target.querySelectorAll('li')].find((li) =>
-    li.querySelector('p > code')?.textContent?.startsWith(name),
+    li.querySelector('h2')?.textContent?.trim().startsWith(name),
   )!;
 
 describe('/models VLM rows', () => {

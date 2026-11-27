@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyId from '$components/ui/CopyId.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { onMount, onDestroy } from 'svelte';
   import { getModelsStatus, unloadModel } from '$lib/api_models';
@@ -211,10 +212,11 @@
                 >
                   {pill(m).label}
                 </span>
+                <CopyId
+                  what="Model id"
+                  value="{m.name}{m.version ? ` (v${m.version})` : ''}"
+                />
               </div>
-              <p class="mt-1 truncate text-meta text-fg-3" title={m.name}>
-                <code>{m.name}{m.version ? ` (v${m.version})` : ''}</code>
-              </p>
             </div>
             <span
               class="rounded border border-line-strong bg-surface-0 px-2 py-0.5 text-caption text-fg-2"
