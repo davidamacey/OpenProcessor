@@ -115,13 +115,13 @@ class ProposedName(NamedTuple):
 _PROPOSAL_GROUPS = (
     'SELECT g.label, g.n, ids.crop_ids FROM ('
     'SELECT o.proposed_class AS label, count(*)::bigint AS n FROM class_opinions o '
-    'JOIN item_state s ON s.item_key = o.item_key '
+    'JOIN item_state s ON s.item_key = o.item_key AND s.project_id = :flt_project '
     "WHERE o.project_id = :flt_project AND o.outcome = 'new_class_pending' "
     'AND o.proposed_class IS NOT NULL{where} '
     'GROUP BY o.proposed_class ORDER BY count(*) DESC, o.proposed_class LIMIT :size) g '
     'CROSS JOIN LATERAL (SELECT coalesce(array_agg(c.crop_id ORDER BY c.crop_id), ARRAY[]::uuid[]) '
     'AS crop_ids FROM (SELECT s.crop_id FROM class_opinions o JOIN item_state s '
-    'ON s.item_key = o.item_key '
+    'ON s.item_key = o.item_key AND s.project_id = :flt_project '
     "WHERE o.project_id = :flt_project AND o.outcome = 'new_class_pending' "
     'AND o.proposed_class = g.label{where} ORDER BY s.crop_id LIMIT :samples) c) ids '
     'ORDER BY g.n DESC, g.label'
@@ -154,7 +154,7 @@ async def proposal_named_count(
             await session.execute(
                 text(
                     'SELECT count(*)::bigint FROM class_opinions o '  # nosec B608  fixed fragments
-                    'JOIN item_state s ON s.item_key = o.item_key '
+                    'JOIN item_state s ON s.item_key = o.item_key AND s.project_id = :flt_project '
                     "WHERE o.project_id = :flt_project AND o.outcome = 'new_class_pending' "
                     f'AND o.proposed_class IS NOT NULL{clause}'
                 ),
