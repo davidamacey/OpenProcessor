@@ -486,8 +486,8 @@ Tier 2, 300 families:
 | 0.98 | 183/300 0.610 (0.554-0.663) | 0.363 | 0.770 | 0.563 | 0 / 667 |
 | 0.975 | 232/300 0.773 (0.723-0.817) | 0.617 | 0.860 | 0.707 | 0 / 552 |
 | 0.97 | 261/300 0.870 (0.827-0.903) | 0.810 | 0.923 | 0.828 | 0 / 435 |
-| **0.965** | **287/300 0.957 (0.927-0.975)** | 0.907 | 0.960 | 0.908 | **0 / 357** |
-| 0.96 | 296/300 0.987 (0.966-0.995) | 0.953 | 0.980 | 0.946 | 0 / 323 |
+| 0.965 | 287/300 0.957 (0.927-0.975) | 0.907 | 0.960 | 0.908 | 0 / 357 |
+| **0.96** | **296/300 0.987 (0.966-0.995)** | 0.953 | 0.980 | 0.946 | **0 / 323** |
 | 0.955 | 299/300 0.997 (0.981-0.999) | 0.977 | 0.990 | 0.967 | 0 / 311 |
 | 0.95 | 300/300 1.000 (0.987-1.000) | 0.987 | 0.993 | 0.979 | 0 / 306 |
 
@@ -498,8 +498,8 @@ Fresh RW-4 sample, 400 families:
 | 0.98 | 247/400 0.618 (0.569-0.664) | 0.388 | 0.708 | 0.561 | 0 / 885 |
 | 0.975 | 313/400 0.782 (0.739-0.820) | 0.608 | 0.823 | 0.696 | 0 / 743 |
 | 0.97 | 364/400 0.910 (0.878-0.934) | 0.792 | 0.905 | 0.819 | 0 / 581 |
-| **0.965** | **386/400 0.965 (0.942-0.979)** | 0.887 | 0.950 | 0.896 | **0 / 486** |
-| 0.96 | 389/400 0.973 (0.951-0.985) | 0.950 | 0.973 | 0.937 | 0 / 447 |
+| 0.965 | 386/400 0.965 (0.942-0.979) | 0.887 | 0.950 | 0.896 | 0 / 486 |
+| **0.96** | **389/400 0.973 (0.951-0.985)** | 0.950 | 0.973 | 0.937 | **0 / 447** |
 | 0.955 | 394/400 0.985 (0.968-0.993) | 0.980 | 0.978 | 0.962 | 0 / 424 |
 | 0.95 | 398/400 0.995 (0.982-0.999) | 0.995 | 0.988 | 0.978 | 0 / 410 |
 
@@ -518,6 +518,6 @@ Copydays (strong edits, recall of the 229 copies; the set holds series of one tr
 ### 11.4 Findings
 
 1. **The cut is the problem, not the model.** At 0.98 MobileCLIP stacks 0.61 to 0.62 of JPEG q60 re-saves on both fresh samples, and 0.36 to 0.39 of half-size copies.
-2. **0.965 passes both gate bars on all three samples**: `T-q60` 0.957 and 0.965 (lower Wilson bounds 0.927 and 0.942, above the 0.90 bar) and 0 mixed stacks in 357, 486 and 5 groups. 0.97 clears 0.90 on the fresh sample only (tier 2: 0.870, passing just with the margin). 0.96 and below also pass; 0.965 is the highest cut that passes the `T-q60` bar with its whole interval on every sample, and it is the cut tier 1 chose (section 2.2) and tier 2 confirmed (section 8.1). It meets the other registered recall bars too except `T-half` on the fresh sample (0.887 against 0.90, interval 0.86 to 0.91); 0.96 meets every registered bar on every sample (`T-half` 0.953 and 0.950) if the owner prefers it.
-3. **Zero mixed stacks held at every cut down to 0.95 on all three samples**, including Copydays: unlike PE at 0.92 (section 10.3), MobileCLIP does not merge same-scene siblings in these sets in this range. The burst level of a real library was not measured here (section 9); the headroom between 0.965 and the first mixed stack is at least 0.015 on these samples.
-4. **Gate bar for MobileCLIP2-S2.** The 0.81 bar is withdrawn: it was one sample's control. The bar is the section 1.8 bar, `T-q60` recall at least 0.90 minus the Wilson margin, with 0 mixed stacks, judged at a run cut of 0.965 or lower; a run at 0.98 (an existing project that keeps its profile revision) reports INFO. Seed: a project whose frame encoder is `mobileclip2_s2` gets 0.965 for dedup and leak; PE keeps 0.98 (section 10.3 on its mixed stacks and the hash tier planned for chapter 7); existing projects keep their active revision.
+2. **0.96 meets every registered bar on every sample**: `T-q60` 0.987 (lower Wilson bound 0.966) and 0.973 (0.951), `T-half` 0.953 and 0.950, `T-crop90` 0.980 and 0.973, 0 mixed stacks in 323 and 447 groups and 0 of 6 on Copydays. It is the highest grid cut that does: 0.965 clears `T-q60` on both samples (0.957 and 0.965) but misses `T-half` on the fresh sample (0.887 against 0.90, interval 0.86 to 0.91), and 0.97 misses `T-q60` on tier 2 (0.870) and `T-half` on both. Tier 1 had chosen 0.965 (section 2.2) and tier 2 confirmed it on the point estimate (section 8.1); the third sample is why the seed is 0.96.
+3. **Zero mixed stacks held at every cut down to 0.95 on all three samples**, including Copydays: unlike PE at 0.92 (section 10.3), MobileCLIP does not merge same-scene siblings in these sets in this range. The burst level of a real library was not measured here (section 9); the headroom between 0.96 and the first mixed stack is at least 0.01 on these samples.
+4. **Gate bar for MobileCLIP2-S2.** The 0.81 bar is withdrawn: it was one sample's control. The bar is the section 1.8 bar, `T-q60` recall at least 0.90 minus the Wilson margin, with 0 mixed stacks, judged at a run cut of 0.96 or lower; a run at 0.98 (an existing project that keeps its profile revision) reports INFO. Seed: a project whose frame encoder is `mobileclip2_s2` gets 0.96 for dedup and leak; PE keeps 0.98 (section 10.3 on its mixed stacks and the hash tier planned for chapter 7); existing projects keep their active revision.

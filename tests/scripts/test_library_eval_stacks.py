@@ -37,7 +37,7 @@ class FakeApi:
         space: str = 'mobileclip2_s2_v2',
         same_bytes: dict[str, str] | None = None,
         status: str = 'current',
-        cut: float = 0.965,
+        cut: float = 0.96,
     ) -> None:
         self.groups = groups
         self.space = space
@@ -182,11 +182,11 @@ def test_main_with_shared_content_ids(tmp_path: Path) -> None:
 
 def test_mixed_bar_not_forced_too_few_by_empty_q60() -> None:
     report = {'per_transform': {}, 'mixed_groups': {'k': 0, 'n': 447}}
-    q60, mixed = ls.judged(report, 'mobileclip2_s2_v2', 0.965)
+    q60, mixed = ls.judged(report, 'mobileclip2_s2_v2', 0.96)
     assert q60['verdict'] == 'too_few'
     assert mixed['verdict'] == 'pass'
     only_q60 = {'per_transform': {'T-q60': {'k': 300, 'n': 300}}, 'mixed_groups': {'k': 0, 'n': 0}}
-    q60, mixed = ls.judged(only_q60, 'mobileclip2_s2_v2', 0.965)
+    q60, mixed = ls.judged(only_q60, 'mobileclip2_s2_v2', 0.96)
     assert (q60['verdict'], mixed['verdict']) == ('pass', 'too_few')
 
 
@@ -246,4 +246,4 @@ def test_pe_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
 
 
 def test_mobileclip_at_the_registered_cut_has_the_q60_bar(tmp_path: Path) -> None:
-    _bar_at_confirmed_cut(tmp_path, 'mobileclip2_s2_v2', 0.965)
+    _bar_at_confirmed_cut(tmp_path, 'mobileclip2_s2_v2', 0.96)

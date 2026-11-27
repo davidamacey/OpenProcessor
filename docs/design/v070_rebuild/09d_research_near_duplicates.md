@@ -799,7 +799,7 @@ tier 2. P0: product-engine parity passes (PE median cosine 0.99992). P1 tier 1 c
 the point estimate (copy recall 0.905 against 0.563 at 0.98, no mixed group in 357) and does **not** confirm PE
 0.925 (JPEG q60 recall 0.896, bar 0.90). Lane ND-A therefore seeds `near_dup_profile` with core 0.965 (labelled
 "tier 2, point estimate") and keeps PE at 0.98; 0.92 for PE is a post-tag RW-4 run. The seed is chosen by the
-project's frame encoder and a MobileCLIP project gets 0.965 (three samples, 0 mixed stacks:
+project's frame encoder and a MobileCLIP project gets 0.96 (three samples, 0 mixed stacks:
 [research note](../../research/near_duplicate_detection.md) section 11). Crop level, leak cut and `k`
 stay at today's values. P2: no hash tier (PDQ costs 12.8 ms per 640 px image against a 1.4 ms allowance);
 SHA-256 at about 319 MB/s single thread. Tier 2 also showed that today's core route groups copies far worse than

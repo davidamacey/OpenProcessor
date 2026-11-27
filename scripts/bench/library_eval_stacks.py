@@ -24,7 +24,7 @@ and ``CB-q60`` are the same bytes, so the product gives them one id). The two ba
 * no stack may hold photos of two families (mixed groups, point 0), in every encoder space;
 * ``T-q60`` recall must reach ``T_Q60_BAR`` (0.90, the note's section 1.8 bar) minus the half-width of its
   95 % Wilson interval, when the run's cut is at or below the cut the research confirmed for its space
-  (``CONFIRMED_CUT``: PE 0.92, section 10; MobileCLIP 0.965, section 11). At a higher cut no bar is registered
+  (``CONFIRMED_CUT``: PE 0.92, section 10; MobileCLIP 0.96, section 11). At a higher cut no bar is registered
   and the row is reported as INFO (the control at 0.98 recalls 0.000 of ``T-q60`` copies in PE and 0.61 in
   MobileCLIP, sections 8 and 11; the 0.81 once used for MobileCLIP was the control on one sample). Another
   space is refused.
@@ -72,7 +72,7 @@ MOBILECLIP_SPACE_PREFIX = 'mobileclip2_s2'
 PE_SPACE_PREFIX = 'pe_core_l14_336'
 T_Q60_BAR = 0.90  # ``docs/research/near_duplicate_detection.md`` section 1.8
 # The highest cut the research confirmed per encoder space (both bars met on every sample).
-CONFIRMED_CUT = {PE_SPACE_PREFIX: 0.92, MOBILECLIP_SPACE_PREFIX: 0.965}
+CONFIRMED_CUT = {PE_SPACE_PREFIX: 0.92, MOBILECLIP_SPACE_PREFIX: 0.96}
 GATE_TRANSFORM = 'T-q60'
 ORIGINAL = 'orig'
 JOB_TIMEOUT_SECONDS = 3600.0
