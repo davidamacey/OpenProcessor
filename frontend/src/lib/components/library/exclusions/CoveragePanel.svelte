@@ -4,6 +4,7 @@
    * result, and the audit of earlier runs (counts only). It never calls the rule finished while
    * photos wait for processing: the waiting count is shown first when it is not zero.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { AuditRow, ExclusionCoverage } from '$contracts/ts/libraryWire';
   import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
@@ -107,10 +108,8 @@
     {/if}
   </p>
   {#if Object.keys(coverage.thresholds).length > 0}
-    <details class="mt-2 text-body text-fg-2">
-      <summary class="min-h-6 cursor-pointer max-md:min-h-11"
-        >How strict the match is</summary
-      >
+    <Disclosure class="mt-2 text-body text-fg-2" summaryClass="min-h-6 max-md:min-h-11">
+      {#snippet summary()}How strict the match is{/snippet}
       <dl
         class="mt-1 grid max-w-sm grid-cols-[1fr_auto] gap-x-6"
         data-testid="coverage-thresholds"
@@ -120,7 +119,7 @@
           <dd class="text-right tabular-nums">{value}</dd>
         {/each}
       </dl>
-    </details>
+    </Disclosure>
   {/if}
   {#if coverage.audit.length > 0}
     <h3 class="mt-4 mb-2 text-body font-semibold text-fg-1">Earlier runs</h3>

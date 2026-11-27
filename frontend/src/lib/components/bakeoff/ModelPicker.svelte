@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * Contender picker for `/bakeoff`: finished training runs (with the
@@ -195,8 +196,11 @@
     </div>
   {/if}
 
-  <details class="rounded border border-line px-2 py-1 text-meta">
-    <summary class="cursor-pointer text-fg-2">Add a custom model</summary>
+  <Disclosure
+    class="rounded border border-line px-2 py-1 text-meta"
+    summaryClass="text-fg-2"
+  >
+    {#snippet summary()}Add a custom model{/snippet}
     <div class="mt-2 grid grid-cols-2 gap-2">
       <label class="flex flex-col gap-0.5"
         ><span class="text-fg-3">Name</span>
@@ -238,7 +242,7 @@
     </div>
     {#if customError}<p class="mt-1 text-danger-text">{customError}</p>{/if}
     <button type="button" class="btn mt-2" onclick={addCustom}>Add</button>
-  </details>
+  </Disclosure>
 </div>
 
 <style>

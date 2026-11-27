@@ -5,6 +5,7 @@
    * single-photo pins of the viewport. A cell click focuses it (its summary is in the details
    * panel); Shift+drag or the lasso turns an area into a filter chip for every view.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { untrack } from 'svelte';
   import Icon from '$components/ui/Icon.svelte';
   import MapCanvas from '$components/map/MapView.svelte';
@@ -166,11 +167,10 @@
       </p>
     {/if}
     {#if ctl.cells?.features.length}
+      {@const cellCount = ctl.cells.features.length}
       <!-- The canvas is a pointing device; this is the same cells for the keyboard and screen readers. -->
-      <details class="px-4 pb-1 text-meta text-fg-2" data-testid="map-cell-list">
-        <summary class="cursor-pointer">
-          Cells in view ({ctl.cells.features.length.toLocaleString()})
-        </summary>
+      <Disclosure data-testid="map-cell-list" class="px-4 pb-1 text-meta text-fg-2">
+        {#snippet summary()}Cells in view ({cellCount.toLocaleString()}){/snippet}
         <ul class="mt-1 flex max-h-40 flex-wrap gap-1 overflow-auto">
           {#each ctl.cells.features as f (f.properties.tile)}
             {@const p = f.properties}
@@ -197,7 +197,7 @@
             </li>
           {/each}
         </ul>
-      </details>
+      </Disclosure>
     {/if}
     <div class="relative flex min-h-[420px] flex-1 flex-col p-4 pt-2">
       <MapCanvas

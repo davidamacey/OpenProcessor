@@ -4,6 +4,7 @@
    * warnings, per-source counts, the target block, dedup counts and the
    * link/copy byte estimate. No count is computed here.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import CombineIssueList from '$components/combine/CombineIssueList.svelte';
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
@@ -121,15 +122,19 @@
         : `${dedup.near_duplicate_pairs_estimate} near-duplicate pairs (estimate)`}
     </p>
     {#if (dedup.conflict_samples ?? []).length > 0}
-      <details class="mt-1" data-testid="combine-conflict-samples">
-        <summary class="cursor-pointer text-fg-2">Conflict samples</summary>
+      <Disclosure
+        data-testid="combine-conflict-samples"
+        class="mt-1"
+        summaryClass="text-fg-2"
+      >
+        {#snippet summary()}Conflict samples{/snippet}
         <pre
           class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2">{JSON.stringify(
             dedup.conflict_samples,
             null,
             2,
           )}</pre>
-      </details>
+      </Disclosure>
     {/if}
   </div>
 

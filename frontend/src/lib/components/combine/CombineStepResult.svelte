@@ -4,6 +4,7 @@
    * generically: a `status` string becomes the chip, every other scalar is
    * a key/value row, nested or long values sit in a collapsed disclosure.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { combineLabel, reportCell } from '$lib/combine/combineText';
 
   interface Props {
@@ -52,12 +53,16 @@
     </dl>
   {/if}
   {#each collapsed as [k, v] (k)}
-    <details class="text-meta" data-testid="combine-step-result-detail">
-      <summary class="cursor-pointer text-fg-2">{combineLabel(k)}</summary>
+    <Disclosure
+      data-testid="combine-step-result-detail"
+      class="text-meta"
+      summaryClass="text-fg-2"
+    >
+      {#snippet summary()}{combineLabel(k)}{/snippet}
       <pre class="mt-1 overflow-x-auto text-fg-2">{typeof v === 'string'
           ? v
           : JSON.stringify(v, null, 2)}</pre>
-    </details>
+    </Disclosure>
   {/each}
   {#if obj === null}
     <p class="text-meta text-fg-2">{reportCell(result)}</p>

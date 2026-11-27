@@ -1,6 +1,7 @@
 <script lang="ts">
   /** /export's "Export to staging" section: options, registry downloads,
    *  and the served status of the latest export. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import Button from '$components/ui/Button.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
   import { formatInstant } from '$lib/format/date';
@@ -324,10 +325,9 @@
     {/if}
 
     {#if run.exportState.class_split_counts && run.exportState.class_split_counts.length > 0}
-      <details class="mt-3 text-meta">
-        <summary class="cursor-pointer text-fg-2 hover:text-fg-1">
-          Per-class object counts ({run.exportClassSplit.withObjects.length} classes with objects)
-        </summary>
+      <Disclosure class="mt-3 text-meta" summaryClass="text-fg-2 hover:text-fg-1">
+        {#snippet summary()}Per-class object counts ({run.exportClassSplit.withObjects
+            .length} classes with objects){/snippet}
         <ClassSplitTable class="mt-2 max-h-64" rows={run.exportClassSplit.withObjects} />
         {#if run.exportClassSplit.empty.length > 0}
           <p class="mt-1 text-fg-3" data-testid="export-empty-classes">
@@ -337,7 +337,7 @@
               : 'es'} with no objects in this export
           </p>
         {/if}
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </section>

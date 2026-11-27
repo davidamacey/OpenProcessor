@@ -12,6 +12,7 @@
    * window either way, the server now computes the same one every client
    * used to have to invent independently.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import AutoLabelPanel from '$components/AutoLabelPanel.svelte';
   import { formatTime } from '$lib/format/time';
   import type { IngestRunState } from '$lib/ingest/ingestRunController.svelte';
@@ -59,10 +60,12 @@
   {#if note}
     <p class="text-caption text-fg-3">{note}</p>
   {/if}
-  <details class="surface p-3" data-testid="auto-label-advanced">
-    <summary class="cursor-pointer text-control text-fg-1"
-      >Advanced: auto-label run</summary
-    >
+  <Disclosure
+    data-testid="auto-label-advanced"
+    class="surface p-3"
+    summaryClass="text-control text-fg-1"
+  >
+    {#snippet summary()}Advanced: auto-label run{/snippet}
     <div class="mt-3"><AutoLabelPanel {gate} /></div>
-  </details>
+  </Disclosure>
 </div>

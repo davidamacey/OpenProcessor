@@ -5,6 +5,7 @@
    * measured figures it rests on. Everything shown is the served value; nothing is
    * counted or estimated here.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { formatBytes } from '$lib/format/bytes';
   import { formatDuration } from '$lib/format/duration';
   import type { BulkPreview, BulkPreviewConfig } from '$lib/types_bulkIngest';
@@ -102,10 +103,8 @@
       <dd class="text-fg-1">{Math.round(est.vectors)}</dd>
     </div>
   </dl>
-  <details class="text-fg-2">
-    <summary class="cursor-pointer">
-      Basis: measured figures from {config.source_document}
-    </summary>
+  <Disclosure class="text-fg-2">
+    {#snippet summary()}Basis: measured figures from {config.source_document}{/snippet}
     <ul class="mt-1 list-disc space-y-1 pl-4">
       {#each config.rates as rate (rate.route)}
         <li>
@@ -124,5 +123,5 @@
         Another host or detector profile will differ.
       </li>
     </ul>
-  </details>
+  </Disclosure>
 </section>

@@ -4,6 +4,7 @@
    * piece; plus, for a job enqueued from this page, the enqueue-time class
    * mapping per model × dataset and the served warnings.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { BakeoffRunAccepted, BakeoffStatus } from '$lib/types_bakeoff';
   import { failureWhere, formatOverlap, hasOverlap, isTerminal } from '$lib/bakeoff/view';
 
@@ -92,12 +93,15 @@
   {/if}
 
   {#if mine}
-    <details class="mt-3 text-meta" open={hasNotes} data-testid="enqueue-summary">
-      <summary class="cursor-pointer text-fg-2">
-        Class mapping at enqueue{mine.warnings.length
+    <Disclosure
+      open={hasNotes}
+      data-testid="enqueue-summary"
+      class="mt-3 text-meta"
+      summaryClass="text-fg-2"
+    >
+      {#snippet summary()}Class mapping at enqueue{mine.warnings.length
           ? ` · ${mine.warnings.length} warning${mine.warnings.length === 1 ? '' : 's'}`
-          : ''}
-      </summary>
+          : ''}{/snippet}
       {#if mine.warnings.length}
         <ul class="mt-2 list-disc pl-5 text-warn-text">
           {#each mine.warnings as w, i (i)}<li>{w}</li>{/each}
@@ -147,6 +151,6 @@
           {/each}
         </tbody>
       </table>
-    </details>
+    </Disclosure>
   {/if}
 </section>

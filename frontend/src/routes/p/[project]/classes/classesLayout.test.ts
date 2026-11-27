@@ -27,12 +27,12 @@ describe('/classes layout', () => {
     expect(table).toBeGreaterThan(-1);
     expect(pageSrc.indexOf('<NewClassProposalsPanel')).toBeGreaterThan(table);
     const proposals = proposalsSrc.indexOf('data-testid="proposals-section"');
-    // A <details> without `open` starts collapsed.
+    // A Disclosure without `open` starts collapsed.
     const tag = proposalsSrc.slice(
-      proposalsSrc.lastIndexOf('<details', proposals),
+      proposalsSrc.lastIndexOf('<Disclosure', proposals),
       proposals,
     );
-    expect(tag).toMatch(/<details/);
+    expect(tag).toMatch(/<Disclosure/);
     expect(tag).not.toMatch(/\bopen\b/);
   });
 

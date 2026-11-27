@@ -4,6 +4,7 @@
   on `/settings/ingest-policy`.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { resolve } from '$app/paths';
   import { RESOLUTION_SHORT } from '$lib/detector/classResolution';
   import { projectHref } from '$lib/projectPaths';
@@ -58,8 +59,8 @@
       <dt class="text-fg-3">Confidence floor applies</dt>
       <dd class="text-fg-1">{detector.confidence_floor_applies ? 'yes' : 'no'}</dd>
     </dl>
-    <details class="text-meta">
-      <summary class="cursor-pointer text-fg-2">{detector.n_labels} labels</summary>
+    <Disclosure class="text-meta" summaryClass="text-fg-2">
+      {#snippet summary()}{detector.n_labels} labels{/snippet}
       <table class="mt-2 w-full text-left">
         <thead class="text-fg-3">
           <tr><th class="pr-3">id</th><th class="pr-3">name</th><th>slug</th></tr>
@@ -74,7 +75,7 @@
           {/each}
         </tbody>
       </table>
-    </details>
+    </Disclosure>
   {/if}
   {#if policy}
     <p class="text-meta text-fg-2" data-testid="detector-policy-summary">

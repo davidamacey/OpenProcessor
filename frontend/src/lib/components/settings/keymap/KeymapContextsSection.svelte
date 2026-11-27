@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import { formatShortcutKey } from '$lib/keyboardDisplay';
   import KeyChips from '$components/settings/keymap/KeyChips.svelte';
@@ -16,11 +17,13 @@
     ctl.matches(a.label, a.id, ctx.label),
   )}
   {#if rows.length > 0}
-    <details class="mb-3 rounded border border-line" open>
-      <summary class="cursor-pointer px-3 py-2 text-meta font-semibold text-fg-2">
-        {ctx.label}
-        <span class="ml-1 font-normal text-fg-3">{ctx.description}</span>
-      </summary>
+    <Disclosure
+      open
+      class="mb-3 rounded border border-line"
+      summaryClass="px-3 py-2 text-meta font-semibold text-fg-2"
+    >
+      {#snippet summary()}{ctx.label}
+        <span class="ml-1 font-normal text-fg-3">{ctx.description}</span>{/snippet}
       <table class="w-full text-meta">
         <tbody>
           {#each rows as action (action.id)}
@@ -75,6 +78,6 @@
           {/each}
         </tbody>
       </table>
-    </details>
+    </Disclosure>
   {/if}
 {/each}

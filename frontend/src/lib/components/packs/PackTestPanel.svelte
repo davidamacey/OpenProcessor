@@ -5,6 +5,7 @@
    * that ran, the prompt it built, the raw reply, each crop's parsed
    * answer (or served skip reason) and the preview item.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { createPackTest } from '$lib/packs/packTestController.svelte';
   import type { PackTestCall } from '$lib/types_configTest';
@@ -133,8 +134,8 @@
             showField
           />
         {/if}
-        <details>
-          <summary class="cursor-pointer text-meta text-fg-2">Prompt sent</summary>
+        <Disclosure summaryClass="text-meta text-fg-2">
+          {#snippet summary()}Prompt sent{/snippet}
           <p class="mt-1 text-caption text-fg-3">System</p>
           <pre
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
@@ -143,7 +144,7 @@
           <pre
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
             data-testid="test-prompt-user">{r.prompt.user_text ?? ''}</pre>
-        </details>
+        </Disclosure>
         <div>
           <p class="text-meta text-fg-3">Raw reply</p>
           <pre
@@ -184,17 +185,15 @@
             {#if res.preview}
               <p class="text-caption text-fg-3">The item as this reply would leave it</p>
               <TestPreviewItem preview={res.preview} />
-              <details>
-                <summary class="cursor-pointer text-caption text-fg-2"
-                  >preview_item</summary
-                >
+              <Disclosure summaryClass="text-caption text-fg-2">
+                {#snippet summary()}preview_item{/snippet}
                 <pre
                   class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption">{JSON.stringify(
                     res.preview_item,
                     null,
                     2,
                   )}</pre>
-              </details>
+              </Disclosure>
             {/if}
           </article>
         {/each}

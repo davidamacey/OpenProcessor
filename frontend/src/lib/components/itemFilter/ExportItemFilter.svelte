@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * `/export`: limit the export to the items a filter matches. Collapsed by
@@ -54,8 +55,13 @@
   });
 </script>
 
-<details class="mt-3 text-meta" open={active} data-testid="export-item-filter">
-  <summary class="cursor-pointer text-fg-2">Only items matching a filter</summary>
+<Disclosure
+  open={active}
+  data-testid="export-item-filter"
+  class="mt-3 text-meta"
+  summaryClass="text-fg-2"
+>
+  {#snippet summary()}Only items matching a filter{/snippet}
   <div class="mt-2 space-y-2">
     <ItemFilterBar state={filter} visible={withoutOpenVocab} {error} />
     {#if active}
@@ -68,4 +74,4 @@
       </p>
     {/if}
   </div>
-</details>
+</Disclosure>

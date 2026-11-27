@@ -6,6 +6,7 @@
   is frontend copy quoting the backend's documented behavior.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { RESOLUTION_HELP } from '$lib/detector/classResolution';
   import type { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
   import {
@@ -122,10 +123,12 @@
     </p>
   </section>
 
-  <details class="surface p-4" data-testid="policy-detect-section">
-    <summary class="cursor-pointer text-body font-semibold">
-      Detect filter (advanced)
-    </summary>
+  <Disclosure
+    data-testid="policy-detect-section"
+    class="surface p-4"
+    summaryClass="text-body font-semibold"
+  >
+    {#snippet summary()}Detect filter (advanced){/snippet}
     <div class="mt-3 space-y-3">
       <label class="flex items-center gap-2 text-meta">
         <input
@@ -199,5 +202,5 @@
         >
       </label>
     </div>
-  </details>
+  </Disclosure>
 </div>

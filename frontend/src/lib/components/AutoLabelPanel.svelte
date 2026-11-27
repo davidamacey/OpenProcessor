@@ -20,6 +20,7 @@
    * "Recluster now" is the same one-click, whole-dataset run it has
    * always been.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import AssistScopeBar from './AssistScopeBar.svelte';
   import { createAutoLabelController } from '$lib/autoLabelController.svelte';
   import { createAssistScope } from '$lib/assistScope.svelte';
@@ -313,10 +314,11 @@
           </div>
         {/if}
         {#if job.result?.stages}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer text-fg-2 hover:text-fg-1">
-              Last run summary
-            </summary>
+          <Disclosure
+            class="text-meta text-fg-2"
+            summaryClass="text-fg-2 hover:text-fg-1"
+          >
+            {#snippet summary()}Last run summary{/snippet}
             <!-- D5 (visual audit 2026-09-24): a per-stage table of the
                  served result instead of a raw JSON dump; the JSON stays
                  one click away for the nested details. -->
@@ -355,18 +357,19 @@
                 {/each}
               </tbody>
             </table>
-            <details class="mt-2">
-              <summary class="cursor-pointer text-caption text-fg-3 hover:text-fg-2">
-                Raw JSON
-              </summary>
+            <Disclosure
+              class="mt-2"
+              summaryClass="text-caption text-fg-3 hover:text-fg-2"
+            >
+              {#snippet summary()}Raw JSON{/snippet}
               <pre
                 class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2">{JSON.stringify(
                   job.result,
                   null,
                   2,
                 )}</pre>
-            </details>
-          </details>
+            </Disclosure>
+          </Disclosure>
         {/if}
       {/if}
     </div>
