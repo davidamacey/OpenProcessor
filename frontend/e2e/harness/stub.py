@@ -158,6 +158,8 @@ class Stub:
             ),
         )
         self.on('GET', r'(/events|/stream)(/|$|\?)', (204, '', 'text/plain'))
+        # The photo viewer's beacon posts on every opened photo; no page may fail closed on it.
+        self.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
         self.on('GET', r'/methods(\?|$)', {'strategies': [], 'flags': {}})
         # /clusters/[id] lists the assist runs for the viewed cluster on every visit.
         self.on('GET', r'/assist/runs(\?|$)', {'runs': []})
