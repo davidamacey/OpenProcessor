@@ -141,7 +141,7 @@ async def test_the_effective_choice_is_item_then_policy_then_vlm() -> None:
     def task(item: str | None, policy: str) -> Any:
         return _ItemTask(
             crop_id='c',
-            image_path='/x',
+            storage_key='/x',
             item_bbox_norm=(0, 0, 1, 1),
             region_status='pending_detection',
             class_name='',

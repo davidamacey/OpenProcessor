@@ -63,6 +63,8 @@ class _Record:
 
 
 IMAGE_ID = 'ab' * 16
+# The key ``photo_front`` gives ``frame.jpg`` (``tiny_image``): the engine reads the photo by it.
+FRAME_KEY = 'source/source_root/frame.jpg'
 
 
 @pytest.fixture
@@ -97,7 +99,7 @@ def _items(
                 'item_key': first_key + i,
                 'crop_id': f'crop-{image_id[:2]}-{i}',
                 'image_id': image_id,
-                'storage_key': 'source/photos/x.jpg',
+                'storage_key': FRAME_KEY,
                 'bbox': (0.0, 0.0, 0.5 + i / 10, 1.0),
                 'class_name': 'suv',
                 **over,
@@ -122,7 +124,7 @@ def _install_canned_predictor(
 def _photo_is(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
     from src.services.curation import probe_predictions as pp
 
-    monkeypatch.setattr(pp, '_resolve_image', lambda _storage_key: path)
+    monkeypatch.setattr(pp, '_resolve_image', lambda _storage_key: str(path))
 
 
 async def _run(record: _Record, **kw: Any) -> int:
@@ -429,7 +431,7 @@ async def test_a_photo_that_is_gone_is_skipped(
 
     _install_canned_predictor(monkeypatch, ('sedan', 0.8, 1.0, 0.4))
     monkeypatch.setattr(
-        pp, '_resolve_image', lambda key: tiny_image if key == 'source/photos/x.jpg' else None
+        pp, '_resolve_image', lambda key: str(tiny_image) if key == FRAME_KEY else None
     )
     record = _Record(
         monkeypatch,
@@ -476,7 +478,7 @@ def test_the_photo_file_is_opened_by_its_storage_key(
 
     monkeypatch.setattr('src.clients.photo_path.key_path', key_path)
 
-    assert pp._resolve_image('source/photos/frame.jpg') == frame
+    assert pp._resolve_image('source/photos/frame.jpg') == str(frame)
     assert asked == ['source/photos/frame.jpg']
 
 
@@ -493,3 +495,15 @@ def test_a_key_no_root_serves_or_a_missing_file_is_no_photo(
     assert pp._resolve_image('source/nowhere/x.jpg') is None
     monkeypatch.setattr('src.clients.photo_path.key_path', lambda _key: tmp_path / 'gone.jpg')
     assert pp._resolve_image('source/photos/gone.jpg') is None
+
+
+def test_a_photo_kept_in_a_bucket_store_is_named_by_its_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bucket object has no file to look at: the key names it and the engine reads it by the key
+    (and reports it missing when it is gone)."""
+    from src.services.curation import probe_predictions as pp
+
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    key = f'store/projects/3/originals/ab/{"ab" * 32}'
+    assert pp._resolve_image(key) == key

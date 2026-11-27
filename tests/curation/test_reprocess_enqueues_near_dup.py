@@ -14,6 +14,7 @@ from fixtures.job_rows import seed_default_spaces
 
 from curation.jobs_a.ctx import FakeCtx
 from curation.reprocess_fixtures import FakePE, FakeTriton, jpeg_bytes, make_service, servable_root
+from src.clients.photo_path import file_key
 from src.config.project_context import current_project
 from src.db.session import async_session_factory
 from src.services.config_store import bound_project
@@ -88,7 +89,7 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
         return [
             EmbedTarget(
                 image_id=image_id,
-                image_path=str(path),
+                storage_key=file_key(str(path)),
                 items=[(crop_id, {'bbox_norm': [0.1, 0.1, 0.5, 0.5]})],
             )
         ]

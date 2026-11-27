@@ -83,7 +83,7 @@ class ItemCuts:
 def cuts_of(task: _ItemTask) -> ItemCuts:
     """The cuts of ``task``'s object, made on first use and kept on the task."""
     if task.cuts is None:
-        task.cuts = ItemCuts(DerivedPhoto(task.image_id, task.image_path), task.item_bbox_norm)
+        task.cuts = ItemCuts(task.photo(), task.item_bbox_norm)
     return task.cuts
 
 

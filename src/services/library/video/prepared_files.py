@@ -14,13 +14,13 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.clients.photo_path import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.session import project_tx
 from src.domain import video_keys
-from src.services.library.job_scratch import in_bucket
 from src.services.library.video import lifecycle
 from src.services.library.video.transcode import INDEX_NAME
 

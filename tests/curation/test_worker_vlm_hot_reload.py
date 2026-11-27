@@ -419,7 +419,7 @@ def _task() -> _ItemTask:
     return _ItemTask(
         project=_record('alpha'),
         crop_id='c1',
-        image_path='/dev/null',
+        storage_key='/dev/null',
         item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
         region_status='pending_detection',
         class_name='',
