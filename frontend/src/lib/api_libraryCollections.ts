@@ -18,6 +18,8 @@ import type {
   RulePreviewRequest,
   RuleSchema,
   SmartAlbum,
+  SmartAlbumModePatch,
+  SmartAlbumPhotosRequest,
   SmartAlbumWrite,
   SmartAlbums,
   TrashEmptyRequest,
@@ -124,6 +126,34 @@ export function deleteSmartAlbum(smartAlbumId: string): Promise<void> {
   return apiFetch<void>(`${scoped()}/library/smart_albums/${id(smartAlbumId)}`, {
     method: 'DELETE',
   });
+}
+
+/** `POST {L}/smart_albums/{smart_album_id}/photos/remove`: the person takes these photos out. */
+export function removeFromSmartAlbum(
+  smartAlbumId: string,
+  imageIds: string[],
+): Promise<SmartAlbum> {
+  const body: SmartAlbumPhotosRequest = { image_ids: imageIds };
+  return apiFetch<SmartAlbum>(
+    `${scoped()}/library/smart_albums/${id(smartAlbumId)}/photos/remove`,
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+}
+
+/** `PATCH {L}/smart_albums/{smart_album_id}/mode`: `sync` follows the entry, `add_only` never
+ *  takes a photo out. */
+export function setSmartAlbumMode(
+  smartAlbumId: string,
+  mode: string,
+): Promise<SmartAlbum> {
+  const body: SmartAlbumModePatch = { mode };
+  return apiFetch<SmartAlbum>(
+    `${scoped()}/library/smart_albums/${id(smartAlbumId)}/mode`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 /** `POST {L}/smart_albums/preview`: the count and first photos of an unsaved rule. */

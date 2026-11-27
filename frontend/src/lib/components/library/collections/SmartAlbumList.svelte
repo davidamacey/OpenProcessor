@@ -14,6 +14,10 @@
   import { listSmartAlbums } from '$lib/api_libraryCollections';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import {
+    ALBUM_KIND_LABELS,
+    wordsOf,
+  } from '$components/library/calendar/calendarLabels';
   import CollectionCard from './CollectionCard.svelte';
   import CollectionGrid from './CollectionGrid.svelte';
 
@@ -97,9 +101,7 @@
             `/library/smart-albums/${encodeURIComponent(a.smart_album_id)}`,
           )}
           title={a.title}
-          detail="{count(a)} · {a.kind === 'saved_search'
-            ? 'Saved search'
-            : 'Smart album'}"
+          detail="{count(a)} · {wordsOf(ALBUM_KIND_LABELS, a.kind)}"
           coverUrl={a.cover_url}
           icon="smart-album"
           testid="smart-album-card"
