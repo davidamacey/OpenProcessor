@@ -193,6 +193,8 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
         return photos_page(lib, query)
 
     stub.on('GET', r'/library/timeline/photos$', photos)
+    # The viewer tells the server which photos were opened; the answer is empty.
+    stub.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
     return lib
 
 
