@@ -396,6 +396,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             await step(
+                'list kinds',
+                MEMBERS_OF_ENTITY,
+                views.kind_counts(
+                    session, project, state=None, stage='ready', where=where, params=params
+                ),
+            )
+            await step(
                 'list total of a state',
                 MEMBERS_OF_ENTITY,
                 views.total(
