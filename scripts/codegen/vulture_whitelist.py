@@ -230,10 +230,6 @@ _.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of 
 _.unseen_candidates  # src/db/repos/photo_exposure.py: the rediscover pool read, statement X2: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
 _.todays_birthdays  # src/services/library/people/birthdays.py: the named, visible people whose birthday is a day, with the age they reach: first caller lane L-M2 (chapter 8); entry removed by that lane
-_.suggest_calendar_albums  # src/services/library/calendar/albums.py: the suggestion of albums for calendar entries: first caller lane L-K2 (chapter 8); entry removed by that lane
-_.pin_matches  # src/services/library/calendar/albums.py: the pin of the add_only albums of the entries a matching tail names: first caller lane L-K2 (chapter 8); entry removed by that lane
 _.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
-_.pin_matches  # src/services/library/calendar/albums.py: the pin of an add_only album: first caller this lane's step 6 and lane L-K2 (chapter 8); entry removed by this lane
-_.auto_min_photos  # src/services/library/calendar/albums.py: the per-source auto-save threshold: first used this lane's step 4; entry removed there
