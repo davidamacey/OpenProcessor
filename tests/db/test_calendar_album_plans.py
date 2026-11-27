@@ -78,6 +78,9 @@ def planner(pg):
         _albums(conn, project, 2_000)
         _albums(conn, make_project(conn, f'nb-{uuid.uuid4().hex[:6]}'), 200_000)
         analyse(conn, 'smart_albums', 'smart_album_overrides')
+        # the visibility map of the new rows: without it the count of the saved albums is not an index-only
+        # scan of ix_smart_albums_state and the planner may take the project's unique index instead
+        conn.execute('VACUUM smart_albums')
         yield conn, project, keys[0]
 
 
