@@ -95,6 +95,7 @@ SURFACE_CASES = {
     'albums/{album_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
+    'events/{event_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'featured': 'test_memory_featured_db: test_a_hide_rule_added_after_the_pick_removes_the_photo',
     'stacks': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
     'stacks/{group_id}': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
