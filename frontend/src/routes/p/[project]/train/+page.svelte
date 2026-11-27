@@ -17,6 +17,8 @@
    * The controllers in `$lib/train/` hold the state and requests; the
    * sections in `$lib/components/train/` render them.
    */
+  import { resolve } from '$app/paths';
+  import { projectHref } from '$lib/projectPaths';
   import { onDestroy, onMount } from 'svelte';
   import { getTestHoldoutStats } from '$lib/api_export';
   import { getTrainPresets, getTrainProfiles, tailTrainLog } from '$lib/api_train';
@@ -114,7 +116,7 @@
 <PageShell class="space-y-4">
   <PageHeader
     title="Train model"
-    description="YOLO26 detector training over the frozen export. Submits a job to the curation-trainer container and tails progress until it finishes."
+    description="Train a detector on the training set you exported. Progress shows here until the run finishes."
   >
     {#snippet actions()}
       <ResourceLinksRow />
@@ -179,7 +181,8 @@
     <p
       class="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-meta text-warn-text"
     >
-      Form disabled until a frozen export is available.
+      Training needs an exported training set. Export one on the
+      <a class="underline" href={resolve(projectHref('/export'))}>Export page</a> first.
     </p>
   {:else}
     <TrainForm
