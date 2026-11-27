@@ -98,19 +98,6 @@ def build() -> list[Any]:
                 '[data-testid=google-not-configured]',
             ),
             State('many', served(n_matches=40), accounts),
-            State('suggestions-many', served(n_albums=14), '[data-testid=suggestion-row]'),
-            State('suggestions-empty', served(n_albums=0), '[data-testid=album-suggestions]'),
-            State(
-                'suggestions-loading',
-                held(r'/library/calendar/albums$', fail=False),
-                '[data-testid=suggestions-loading]',
-            ),
-            State(
-                'suggestions-failed',
-                held(r'/library/calendar/albums$', fail=True),
-                '[data-testid=album-suggestions] [data-testid=error-state]',
-                expects_failures=True,
-            ),
             State(
                 'switches-on',
                 served(),
@@ -155,6 +142,27 @@ def build() -> list[Any]:
                 served(),
                 accounts,
                 press('account-disconnect', '[data-testid=disconnect-confirm]'),
+            ),
+        ),
+    )
+
+    suggestions = View(
+        'library-calendars-suggestions',
+        f'{url}/calendars',
+        (
+            State('full', served(), '[data-testid=suggestion-row]'),
+            State('many', served(n_albums=14), '[data-testid=suggestion-row]'),
+            State('empty', served(n_albums=0), '[data-testid=album-suggestions]'),
+            State(
+                'loading',
+                held(r'/library/calendar/albums$', fail=False),
+                '[data-testid=suggestions-loading]',
+            ),
+            State(
+                'failed',
+                held(r'/library/calendar/albums$', fail=True),
+                '[data-testid=album-suggestions] [data-testid=error-state]',
+                expects_failures=True,
             ),
         ),
     )
@@ -299,4 +307,4 @@ def build() -> list[Any]:
             State('change-refused', stale, form, switch, expects_failures=True),
         ),
     )
-    return [calendars, events, event, calendar_album, settings]
+    return [calendars, suggestions, events, event, calendar_album, settings]
