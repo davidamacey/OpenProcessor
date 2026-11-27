@@ -142,11 +142,10 @@ EVENT_MEDIAN_FACTOR = _MINIMUMS.event_median_factor
 # An event series holds this many photos, face photos of its author filled up with face-free ones, so it
 # still has ``EVENT_ELIGIBLE`` eligible photos when every face photo is excluded.
 EVENT_SERIES_PHOTOS = EVENT_PHOTOS + EVENT_ELIGIBLE
-# Photos of one identity in the library before it can be excluded. With fewer, the product's grouping
-# often leaves the identity without a person (measured: 14 of 50 identities of 6 to 32 photos formed none),
-# and an identity that never formed a person cannot be excluded by anyone. On the public set 10 keeps 37
-# identities after the eligibility drops.
-MIN_PHOTOS_PER_EXCLUDED = 10
+# Photos of one identity in the library before it can be excluded. 5 keeps the pool at 50 identities on the
+# public set; the product's grouping left 14 of them without a person (27 Nov), so 36 were scored, above
+# MIN_EXCLUDED_SCORED. A floor of 10 would keep only 37 identities, too close to that minimum.
+MIN_PHOTOS_PER_EXCLUDED = 5
 # Excluded identities that must have a person for the leak row to be scored. An identity with no person
 # after a full grouping run is not excluded (nobody could exclude it) and is listed, not scored; grouping
 # quality is measured by the people rows. At 30 scored identities with no leak, the 95 % Wilson upper
