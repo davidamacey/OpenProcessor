@@ -258,9 +258,12 @@ async def test_every_theme_and_occasion_statement_names_its_index_and_scans_no_l
                 'ix_photo_state_taken',
                 occasions.range_counts(session, project, windows, where, params, 5_000),
             )
+            # birthday_days runs two statements since 9685fedff (L-P): the birth dates (ix_person_details_birthday;
+            # its plan is proven in test_memories8_plans) and the linked entries
             await step(
                 'linked birthdays',
-                'ix_calendar_events_person_entity_key|ix_calendar_events_date',
+                'ix_calendar_events_person_entity_key|ix_calendar_events_date'
+                '|ix_person_details_birthday',
                 occasions.birthday_days(session, project, BIRTHDAY),
             )
             await step(

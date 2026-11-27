@@ -54,6 +54,7 @@ class World:
         self.written: list[tuple[dt.date, list[int]]] = []
         self.asked: dict[str, Any] = {}
         self.pooled: list[int] = []
+        self.shown: list[list[int]] = []
         self.monkeypatch = monkeypatch
         self._install()
 
@@ -96,8 +97,9 @@ class World:
         async def lock(_s: Any, keys: list[int]) -> list[int]:
             return list(keys)
 
-        async def mark_shown(*_a: Any) -> int:
-            return 0
+        async def mark_shown(_s: Any, _p: Any, keys: list[int], _now: dt.datetime) -> int:
+            self.shown.append(sorted(keys))
+            return len(keys)
 
         patch(featured.photo_exposure, 'mark_shown', mark_shown)
         patch(featured, 'async_session_factory', lambda: _Session)
@@ -127,6 +129,7 @@ def test_a_day_records_six_photos(world: World) -> None:
     assert day == DAY
     assert len(keys) == 6
     assert set(keys) <= set(world.candidates)
+    assert world.shown == [keys]  # the picks are marked shown (32a5cfac2, lane L-X)
 
 
 def test_a_photo_shown_in_the_last_90_days_is_never_picked(world: World) -> None:
