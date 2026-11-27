@@ -36,15 +36,18 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shutil
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.bench import library_eval_memories as lm
-from scripts.bench._eval_api import Bar
+from scripts.bench import _eval_life_data as data, library_eval_memories as lm
+from scripts.bench._eval_api import Bar, write_exif_time
 
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable
 
 
 # Window of a calendar album (INTERFACE section 6): registered here, not imported, so a bar never moves with the
@@ -139,6 +142,113 @@ def registered() -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ the library
+
+MANIFEST = 'manifest.json'
+LIFE_MANIFEST = 'life_manifest.json'
+LATE_DIR = 'late'
+EXTRA_DIR = 'extra'
+
+
+def life_photos(photos: list[dict[str, Any]], late: set[str]) -> list[dict[str, Any]]:
+    """Every photo of chapter 5's manifest with its capture time and group; held-back files move to ``late/``."""
+    times = data.times_of(photos)
+    return [
+        {
+            **{k: p[k] for k in ('series', 'kind', 'identity', 'excluded', 'main_box')},
+            'file': f'{LATE_DIR}/{p["file"]}' if p['file'] in late else p['file'],
+            'taken': times[p['file']],
+            'group': 'late' if p['file'] in late else 'base',
+        }
+        for p in photos
+    ]
+
+
+def extra_photos(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The edge photos and the repeating series' photos, each with the fill photo it is a copy of."""
+    out = [
+        {
+            'series': p['series'],
+            'kind': 'edge',
+            'group': 'edge',
+            'taken': p['taken'],
+            'fill': p['fill'],
+        }
+        for p in plan['edge_photos']
+    ]
+    out += [
+        {'series': -1, 'kind': 'fill', 'group': 'tradition', 'taken': p['taken'], 'fill': p['fill']}
+        for t in plan['traditions']
+        for p in t['photos']
+    ]
+    for n, p in enumerate(out):
+        p.update(
+            file=f'{EXTRA_DIR}/{n:04d}{Path(p["fill"]).suffix}',
+            identity=None,
+            excluded=False,
+            main_box=None,
+        )
+    return out
+
+
+def prepare_life(
+    work: Path,
+    fill_root: Path,
+    fill_names: list[str],
+    seed: int,
+    writer: Callable[[Path, str], None] = write_exif_time,
+) -> dict[str, Any]:
+    """Add this chapter's parts to the library ``lm.prepare`` wrote into ``work``.
+
+    Held-back files move to ``work/late/`` and leave ``manifest.json``, so chapter 5's kit and this script ingest only
+    what arrives first; edge and repeating-series photos are copies of unused fill photos with new capture times in
+    ``work/extra/``; ``calendar.ics`` gets the new titles and the repeating entries; ``life_manifest.json`` holds the
+    plan and every photo with its time, so expected sets never come from the product.
+    """
+    manifest = json.loads((work / MANIFEST).read_text())
+    photos = manifest['photos']
+    ics = (work / 'calendar.ics').read_text()
+    used = sum(p['kind'] == 'fill' for p in photos)
+    plan = data.plan_life(photos, data.windows_of(ics), fill_names[used:], seed)
+    late = set(plan['late'])
+    full = life_photos(photos, late)
+    extra = extra_photos(plan)
+    for folder in (LATE_DIR, EXTRA_DIR):
+        shutil.rmtree(work / folder, ignore_errors=True)
+        (work / folder).mkdir()
+    for name in sorted(late):
+        shutil.move(work / name, work / LATE_DIR / name)
+    for p in extra:
+        shutil.copyfile(fill_root / p['fill'], work / p['file'])
+        writer(work / p['file'], p['taken'])
+    manifest['photos'] = [p for p in photos if p['file'] not in late]
+    (work / MANIFEST).write_text(json.dumps(manifest))
+    (work / 'calendar.ics').write_text(data.rewrite_ics(ics, plan))
+    (work / LIFE_MANIFEST).write_text(json.dumps({'plan': plan, 'photos': full + extra}))
+    return {
+        'held_back': len(late),
+        'series_held_back_entirely': len(plan['all_late']),
+        'named_titles': len(plan['named']),
+        'private_entries': len(plan['private']),
+        'repeating_series': len(plan['traditions']),
+        'extra_photos': len(extra),
+        'utility_photos_to_add_by_hand': len(plan['by_hand']),
+    }
+
+
+def strip_own_flags(argv: list[str]) -> list[str]:
+    """``argv`` without this script's own options, for chapter 5's parser."""
+    out, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg in ('--row', '--window'):
+            skip = True
+        elif arg != '--bars':
+            out.append(arg)
+    return out
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = lm.build_parser()
     ap.description = __doc__
@@ -149,9 +259,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
     if args.bars:
         print(json.dumps(registered()))
+        return 0
+    if args.prepare:
+        code = lm.main(strip_own_flags(argv))
+        if code:
+            return code
+        names = lm.fill_paths(args.fill, args.fill_annotations, args.seed)
+        print(json.dumps(prepare_life(args.work, args.fill, names, args.seed)))
         return 0
     return lm.EXIT_TOO_FEW
 
