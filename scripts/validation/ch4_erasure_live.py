@@ -44,6 +44,9 @@ import re
 import shlex
 import subprocess  # nosec B404  the command is the operator's own psql line, run without a shell
 import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
@@ -54,8 +57,9 @@ from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
 
 API_PREFIX: Final = '/curation'
 PSQL_TIMEOUT_S: Final = 300
+BATCH_TIMEOUT_S: Final = 1_800
+END_MARK: Final = '__END__'
 MAX_KEYS: Final = 20_000
-CHUNK: Final = 2_000
 NEIGHBOURS: Final = 50
 API_SAMPLE: Final = 20
 MAX_STORE_ENTRIES: Final = 5_000_000
@@ -99,18 +103,48 @@ class Psql:
     def __init__(self, command: list[str]) -> None:
         self.command = command
 
-    def rows(self, sql: str) -> list[list[str]]:
+    def _run(self, sql: str, timeout: int) -> str:
         # the query goes on stdin: a big trash names thousands of ids, past the kernel's argument limit
-        argv = [*self.command, '-X', '-A', '-t', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-f', '-']
+        argv = [
+            *self.command,
+            '-X',
+            '-q',
+            '-A',
+            '-t',
+            '-F',
+            '\t',
+            '-v',
+            'ON_ERROR_STOP=1',
+            '-f',
+            '-',
+        ]
         try:
             done = subprocess.run(  # nosec B603  argv list, no shell
-                argv, input=sql, capture_output=True, text=True, timeout=PSQL_TIMEOUT_S, check=False
+                argv, input=sql, capture_output=True, text=True, timeout=timeout, check=False
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AccessError(f'psql did not run: {exc}') from exc
         if done.returncode != 0:
             raise AccessError(f'psql failed: {done.stderr.strip()[:300]}')
-        return [line.split('\t') for line in done.stdout.splitlines() if line]
+        return done.stdout
+
+    def rows(self, sql: str) -> list[list[str]]:
+        return [line.split('\t') for line in self._run(sql, PSQL_TIMEOUT_S).splitlines() if line]
+
+    def batch(self, statements: list[str]) -> list[list[list[str]]]:
+        """The rows of each statement, all run in ONE psql process and session (so temp tables made by
+        the first statements are there for the later ones)."""
+        script = ''.join(f"{sql};\nSELECT '{END_MARK}';\n" for sql in statements)
+        results: list[list[list[str]]] = [[]]
+        for line in self._run(script, BATCH_TIMEOUT_S).splitlines():
+            if line == END_MARK:
+                results.append([])
+            elif line:
+                results[-1].append(line.split('\t'))
+        results.pop()
+        if len(results) != len(statements):
+            raise AccessError(f'psql answered {len(results)} of {len(statements)} statements')
+        return results
 
 
 def literal(values: list[Any], cast: str) -> str:
@@ -238,52 +272,75 @@ def discover(psql: Psql) -> list[dict[str, str]]:
     ]
 
 
-def _count(psql: Psql, table: str, column: str, values: list[Any], cast: str) -> int:
-    schema, _, name = table.partition('.')
-    total = 0
-    for start in range(0, len(values), CHUNK):
-        keys = literal(values[start : start + CHUNK], cast)
-        sql = f'SELECT count(*) FROM {_ident(schema)}.{_ident(name)} WHERE {_ident(column)} = ANY({keys})'  # nosec B608
-        total += int(psql.rows(sql)[0][0])
-    return total
+def over_subject(
+    psql: Psql,
+    subject: dict[str, list[Any]],
+    jobs: list[tuple[str, str, Callable[[str], str]]],
+) -> list[list[list[str]]]:
+    """Run every job in one psql session, the subject's keys shipped once.
+
+    A job is `(kind, cast, build)`: `build(keys_table)` returns its SQL, which names the subject's keys
+    as `IN (SELECT k FROM <keys_table>)`. Each (kind, cast) becomes one temp table, so a table is
+    read once however many keys the subject has. Results line up with `jobs` (`[]` for a job whose
+    kind has no keys)."""
+    live = [i for i, (kind, _cast, _build) in enumerate(jobs) if subject.get(kind)]
+    setup: list[str] = []
+    for kind, cast in sorted({(jobs[i][0], jobs[i][1]) for i in live}):
+        name = f's_{kind}_{cast}'
+        setup += [
+            f'CREATE TEMP TABLE {name} (k {cast})',
+            f'INSERT INTO {name} SELECT DISTINCT unnest({literal(subject[kind], cast)})',  # nosec B608
+            f'ANALYZE {name}',
+        ]
+    results: list[list[list[str]]] = [[] for _ in jobs]
+    if live:
+        done = psql.batch([*setup, *(jobs[i][2](f's_{jobs[i][0]}_{jobs[i][1]}') for i in live)])
+        for i, rows in zip(live, done[len(setup) :], strict=True):
+            results[i] = rows
+    return results
+
+
+def _table(hit: dict[str, str]) -> str:
+    schema, _, name = hit['table'].partition('.')
+    return f'{_ident(schema)}.{_ident(name)}'
+
+
+def _count_job(hit: dict[str, str]) -> tuple[str, str, Callable[[str], str]]:
+    table, column = _table(hit), _ident(hit['column'])
+    return (
+        hit['kind'],
+        hit['cast'],
+        lambda keys: f'SELECT count(*) FROM {table} WHERE {column} IN (SELECT k FROM {keys})',  # nosec B608
+    )
+
+
+def _by_project_job(hit: dict[str, str]) -> tuple[str, str, Callable[[str], str]]:
+    table, column = _table(hit), f'x.{_ident(hit["column"])}'
+
+    def build(keys: str) -> str:
+        if hit['scope'] == 'project_id':
+            return (
+                f'SELECT p.slug, count(*) FROM {table} x JOIN public.projects p '  # nosec B608  names and keys validated above
+                f'ON p.id = x.project_id WHERE {column} IN (SELECT k FROM {keys}) GROUP BY 1'
+            )
+        scope = _ident(hit['scope'])
+        return (
+            f"SELECT coalesce(x.{scope}, ''), count(*) FROM {table} x "  # nosec B608  names and keys validated above
+            f'WHERE {column} IN (SELECT k FROM {keys}) GROUP BY 1'
+        )
+
+    return hit['kind'], hit['cast'], build
 
 
 def count_hits(
     psql: Psql, hits: list[dict[str, str]], subject: dict[str, list[Any]]
 ) -> dict[str, int]:
     """Rows per `table.column` that name the subject."""
-    counts: dict[str, int] = {}
-    for hit in hits:
-        values = subject.get(hit['kind']) or []
-        if values:
-            counts[f'{hit["table"]}.{hit["column"]}'] = _count(
-                psql, hit['table'], hit['column'], values, hit['cast']
-            )
-    return counts
-
-
-def _count_by_project(psql: Psql, hit: dict[str, str], values: list[Any]) -> dict[str, int]:
-    """Rows of a scoped image-id column per project slug ('' when the row names no project)."""
-    schema, _, name = hit['table'].partition('.')
-    table = f'{_ident(schema)}.{_ident(name)}'
-    column = f'x.{_ident(hit["column"])}'
-    totals: dict[str, int] = {}
-    for start in range(0, len(values), CHUNK):
-        keys = literal(values[start : start + CHUNK], hit['cast'])
-        if hit['scope'] == 'project_id':
-            sql = (
-                f'SELECT p.slug, count(*) FROM {table} x JOIN public.projects p '  # nosec B608  names and keys validated above
-                f'ON p.id = x.project_id WHERE {column} = ANY({keys}) GROUP BY 1'
-            )
-        else:
-            scope = _ident(hit['scope'])
-            sql = (
-                f"SELECT coalesce(x.{scope}, ''), count(*) FROM {table} x "  # nosec B608  names and keys validated above
-                f'WHERE {column} = ANY({keys}) GROUP BY 1'
-            )
-        for slug, n in psql.rows(sql):
-            totals[slug] = totals.get(slug, 0) + int(n)
-    return totals
+    live = [h for h in hits if subject.get(h['kind'])]
+    done = over_subject(psql, subject, [_count_job(h) for h in live])
+    return {
+        f'{h["table"]}.{h["column"]}': int(rows[0][0]) for h, rows in zip(live, done, strict=True)
+    }
 
 
 def split_hits(
@@ -295,17 +352,18 @@ def split_hits(
     erase must leave none of. The second is, per `table.column`, the rows of other projects that name
     the same content-derived id, by project slug: a separate library's own copy of the same file is
     not touched by an erase here, and a copy sent from here is judged by the kept check instead."""
+    live = [h for h in hits if subject.get(h['kind'])]
+    done = over_subject(
+        psql, subject, [_by_project_job(h) if h.get('scope') else _count_job(h) for h in live]
+    )
     own: dict[str, int] = {}
     elsewhere: dict[str, dict[str, int]] = {}
-    for hit in hits:
-        values = subject.get(hit['kind']) or []
-        if not values:
-            continue
+    for hit, rows in zip(live, done, strict=True):
         label = f'{hit["table"]}.{hit["column"]}'
         if not hit.get('scope'):
-            own[label] = _count(psql, hit['table'], hit['column'], values, hit['cast'])
+            own[label] = int(rows[0][0])
             continue
-        by_project = _count_by_project(psql, hit, values)
+        by_project = {slug: int(n) for slug, n in rows}
         own[label] = by_project.pop(project, 0) + by_project.pop('', 0)
         if by_project:
             elsewhere[label] = dict(sorted(by_project.items()))
@@ -329,20 +387,25 @@ def vector_samples(
     psql: Psql, tables: list[dict[str, str]], subject: dict[str, list[Any]]
 ) -> list[dict[str, Any]]:
     """For each vector table with a row of the subject: the vectors of up to three of them, as text."""
-    samples = []
-    for entry in tables:
-        keys = subject.get(entry['kind']) or []
-        if not keys:
-            continue
+    live = [e for e in tables if subject.get(e['kind'])]
+
+    def job(entry: dict[str, str]) -> tuple[str, str, Callable[[str], str]]:
         schema, _, name = entry['table'].partition('.')
-        sql = (
-            f'SELECT subject_key, embedding::text FROM {_ident(schema)}.{_ident(name)} '  # nosec B608
-            f'WHERE subject_key = ANY({literal(keys[:CHUNK], "bigint")}) ORDER BY 1 LIMIT 3'
+        return (
+            entry['kind'],
+            'bigint',
+            lambda keys: (
+                f'SELECT subject_key, embedding::text FROM {_ident(schema)}.{_ident(name)} '  # nosec B608
+                f'WHERE subject_key IN (SELECT k FROM {keys}) ORDER BY 1 LIMIT 3'
+            ),
         )
-        rows = psql.rows(sql)
-        if rows:
-            samples.append({**entry, 'vectors': [r[1] for r in rows]})
-    return samples
+
+    done = over_subject(psql, subject, [job(e) for e in live])
+    return [
+        {**entry, 'vectors': [r[1] for r in rows]}
+        for entry, rows in zip(live, done, strict=True)
+        if rows
+    ]
 
 
 def copies_of(psql: Psql, project: str, image_ids: list[str]) -> list[dict[str, Any]]:
@@ -375,13 +438,28 @@ def served_answer(api: LiveApi, prefix: str, trash: bool, person: str | None) ->
     return dict(answer['kept_for_models'])
 
 
+@contextmanager
+def phase(timings: dict[str, float], name: str) -> Iterator[None]:
+    """Time a phase into `timings` and say so on stderr, so a timeout shows where the time went."""
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        timings[name] = round(time.monotonic() - start, 2)
+        sys.stderr.write(f'ch4_erasure_live: {name} {timings[name]} s\n')
+
+
 def take_snapshot(psql: Psql, api: LiveApi, args: argparse.Namespace) -> dict[str, Any]:
-    subject = collect_subject(psql, args.project, args.trash, args.person)
+    timings: dict[str, float] = {}
+    with phase(timings, 'collect'):
+        subject = collect_subject(psql, args.project, args.trash, args.person)
     if not any(subject.values()):
         raise AccessError('the subject is empty: nothing in the trash, or no such person')
-    hits = discover(psql)
-    tables = vector_tables(psql)
-    before, before_elsewhere = split_hits(psql, hits, subject, args.project)
+    with phase(timings, 'discover'):
+        hits = discover(psql)
+        tables = vector_tables(psql)
+    with phase(timings, 'split'):
+        before, before_elsewhere = split_hits(psql, hits, subject, args.project)
     row = next(
         (
             p
@@ -392,6 +470,21 @@ def take_snapshot(psql: Psql, api: LiveApi, args: argparse.Namespace) -> dict[st
     )
     if row is None:
         raise AccessError(f'the API serves no project {args.project!r}')
+    with phase(timings, 'vectors'):
+        vector_before = count_hits(
+            psql,
+            [
+                {'table': t['table'], 'column': 'subject_key', 'kind': t['kind'], 'cast': 'bigint'}
+                for t in tables
+            ],
+            subject,
+        )
+    with phase(timings, 'samples'):
+        samples = vector_samples(psql, tables, subject)
+    with phase(timings, 'served'):
+        served = served_answer(api, row['prefix'], args.trash, args.person)
+    with phase(timings, 'copies'):
+        copies = copies_of(psql, args.project, subject['image_id'])
     return {
         'project': args.project,
         'prefix': row['prefix'],
@@ -400,17 +493,11 @@ def take_snapshot(psql: Psql, api: LiveApi, args: argparse.Namespace) -> dict[st
         'subject': subject,
         'before': before,
         'before_elsewhere': before_elsewhere,
-        'vector_before': count_hits(
-            psql,
-            [
-                {'table': t['table'], 'column': 'subject_key', 'kind': t['kind'], 'cast': 'bigint'}
-                for t in tables
-            ],
-            subject,
-        ),
-        'vector_samples': vector_samples(psql, tables, subject),
-        'served_kept': served_answer(api, row['prefix'], args.trash, args.person),
-        'copies': copies_of(psql, args.project, subject['image_id']),
+        'vector_before': vector_before,
+        'vector_samples': samples,
+        'served_kept': served,
+        'copies': copies,
+        'timings_s': timings,
     }
 
 

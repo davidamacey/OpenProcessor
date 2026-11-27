@@ -450,8 +450,20 @@ class FakePsql:
     def __init__(self, rules: list[tuple[str, Any]]) -> None:
         self.rules = rules
         self.queries: list[str] = []
+        self.calls = 0  # psql processes the tool would start
+
+    def batch(self, statements: list[str]) -> list[list[list[str]]]:
+        self.calls += 1
+        return [
+            [] if sql.startswith(('CREATE TEMP', 'INSERT INTO', 'ANALYZE')) else self._answer(sql)
+            for sql in statements
+        ]
 
     def rows(self, sql: str) -> list[list[str]]:
+        self.calls += 1
+        return self._answer(sql)
+
+    def _answer(self, sql: str) -> list[list[str]]:
         self.queries.append(sql)
         for needle, answer in self.rules:
             if needle in sql:
@@ -685,13 +697,86 @@ def test_the_discovery_maps_each_column_to_its_key_kind_and_skips_types_it_canno
     }
 
 
-def test_counts_are_taken_in_chunks_so_a_large_subject_is_not_one_statement(monkeypatch):
-    monkeypatch.setattr(erase, 'CHUNK', 2)
-    psql = FakePsql([('SELECT count(*)', [['1']])])
-    hit = {'table': 'public.photos', 'column': 'photo_key', 'kind': 'photo_key', 'cast': 'bigint'}
-    counts = erase.count_hits(psql, [hit], {'photo_key': [1, 2, 3, 4, 5]})
-    assert counts == {'public.photos.photo_key': 3}
-    assert len(psql.queries) == 3
+@pytest.mark.parametrize('n_keys', [7_000, 20_000])
+def test_the_number_of_psql_runs_does_not_grow_with_the_number_of_keys(n_keys):
+    subject = {
+        **snapshot_of()['subject'],
+        'photo_key': list(range(n_keys)),
+        'item_key': list(range(n_keys)),
+        'image_id': [f'{i:08x}-0000-0000-0000-000000000000' for i in range(n_keys)],
+    }
+    psql = clean_psql(**{'SELECT subject_key, embedding': [['20', '[0.1]']]})
+    hits = erase.discover(psql)
+    tables = [
+        {'table': 'vec.v1_i_pe', 'column': 'subject_key', 'kind': 'item_key', 'cast': 'bigint'}
+    ]
+    before = psql.calls
+    erase.split_hits(psql, hits, subject, 'lib')
+    erase.count_hits(psql, tables, subject)
+    erase.vector_samples(psql, [{'table': 'vec.v1_i_pe', 'kind': 'item_key'}], subject)
+    assert psql.calls - before <= 3
+
+
+def test_the_keys_are_sent_once_and_each_table_is_read_with_a_set_query():
+    psql = clean_psql()
+    erase.split_hits(psql, erase.discover(psql), snapshot_of()['subject'], 'lib')
+    counts = [q for q in psql.queries if q.startswith('SELECT count(*)')]
+    assert counts
+    assert all('ARRAY[' not in q and 'IN (SELECT k FROM s_' in q for q in counts)
+
+
+def test_a_batch_returns_the_rows_of_each_statement_from_one_process(monkeypatch):
+    runs: list[str] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        runs.append(kwargs['input'])
+        return subprocess.CompletedProcess(argv, 0, stdout='\n__END__\n1\t2\n__END__\n', stderr='')
+
+    monkeypatch.setattr(erase.subprocess, 'run', run)
+    assert erase.Psql(['psql']).batch(['CREATE TEMP TABLE t (k int)', 'SELECT 1, 2']) == [
+        [],
+        [['1', '2']],
+    ]
+    assert len(runs) == 1
+
+
+def test_a_batch_that_lost_a_statement_is_an_access_error(monkeypatch):
+    def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, stdout='__END__\n', stderr='')
+
+    monkeypatch.setattr(erase.subprocess, 'run', run)
+    with pytest.raises(erase.AccessError):
+        erase.Psql(['psql']).batch(['SELECT 1', 'SELECT 2'])
+
+
+def test_the_snapshot_names_the_time_of_each_phase(monkeypatch, capsys):
+    psql = FakePsql(
+        [
+            ('FROM photo_state ps', [['10', IMAGE]]),
+            ('FROM items', [['20']]),
+            ('FROM faces', []),
+            ('FROM region_boxes', []),
+            ('information_schema.columns', [['public', 'items', 'item_key', 'bigint']]),
+            ('information_schema.tables', []),
+            ('SELECT count(*)', [['1']]),
+            ('FROM photo_provenance', []),
+        ]
+    )
+
+    class Api:
+        def get(self, _path: str) -> dict[str, Any]:
+            return {'projects': [{'slug': 'lib', 'prefix': PREFIX}]}
+
+        def post(self, _path: str, _body: dict[str, Any]) -> dict[str, Any]:
+            return {'kept_for_models': {'n_photos': 0, 'projects': [], 'sentence': ''}}
+
+    args = erase.parse_args(
+        ['snapshot', '--psql', 'p', '--api', 'u', '--project', 'lib', '--trash']
+    )
+    snap = erase.take_snapshot(psql, Api(), args)
+    phases = ['collect', 'discover', 'split', 'vectors', 'samples', 'served', 'copies']
+    assert list(snap['timings_s']) == phases
+    assert all(f'ch4_erasure_live: {name} ' in capsys.readouterr().err for name in phases[:1])
 
 
 def test_the_subject_of_a_trash_is_read_with_its_items_faces_and_boxes():
