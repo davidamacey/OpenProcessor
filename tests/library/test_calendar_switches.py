@@ -316,3 +316,31 @@ def test_the_album_limits_are_those_of_the_calendars_of_the_entries(seeded: Any)
     entries = [seeded.match(a, score=0.9), seeded.match(a, score=0.9), seeded.match(b, score=0.9)]
     got = seeded.w.run(lambda s: repo.album_limits(s, seeded.w.project, entries))
     assert got == {a: 20, b: None}
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_dismissed_offer_is_stored_beside_the_limits_and_a_column_not_named_stays(
+    seeded: Any,
+) -> None:
+    from src.db.repos import library_calendar as calendars
+
+    a = seeded.source(auto_album_min_photos=20)
+    source_id = seeded.w.sql('SELECT source_id FROM calendar_sources WHERE source_key = %s', a)[0][
+        0
+    ]
+    seeded.w.run(
+        lambda s: calendars.set_enabled(
+            s,
+            seeded.w.project,
+            seeded.account,
+            [source_id],
+            True,
+            limits={'trust_offer_dismissed': 'disable'},
+        )
+    )
+    row = seeded.w.sql(
+        'SELECT trust_offer_dismissed, auto_album_min_photos FROM calendar_sources WHERE source_key = %s',
+        a,
+    )[0]
+    assert tuple(row) == ('disable', 20)

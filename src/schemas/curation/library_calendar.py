@@ -227,6 +227,11 @@ class CalendarSourceToggle(LibraryWire):
     auto_accept_min_score: float | None = Field(
         default=None, ge=0.5, le=1, description='Left out: unchanged. Null: off.'
     )
+    trust_offer_dismissed: TrustOffer | None = Field(
+        default=None,
+        description='"Not now": the offer the person turned down, so it is not made again. '
+        'Left out: unchanged. Null: forget the answer.',
+    )
 
 
 class CalendarSourcesPatch(LibraryWire):

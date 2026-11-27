@@ -160,15 +160,32 @@ def test_a_limit_outside_the_served_range_is_not_sent(stub, page, app_url):
     assert _writes(stub, 'PATCH') == []
 
 
-def test_the_trust_offer_is_a_banner_with_its_served_sentence_and_no_not_now(stub, page, app_url):
+def test_the_trust_offer_is_a_banner_with_its_served_sentence_and_two_acts(stub, page, app_url):
     data = serve_calendar(stub, offer='disable')
     _open_family(page, app_url)
     offer = page.get_by_test_id('trust-offer')
     expect(offer).to_contain_text('You rejected 9 of 10 matches')
-    expect(offer.get_by_role('button')).to_have_count(1)
+    expect(offer.get_by_role('button')).to_have_count(2)
     offer.get_by_role('button', name='Turn this calendar off').click()
     expect(page.get_by_text('Family is off')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert data.sources['acct-google'][0]['enabled'] is False
+
+
+def test_not_now_stores_the_answer_and_the_banner_goes_with_a_toast_that_undoes_it(
+    stub, page, app_url
+):
+    data = serve_calendar(stub, offer='disable')
+    _open_family(page, app_url)
+    page.get_by_test_id('trust-later').click()
+    expect(page.get_by_text('this offer will not be made again')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('trust-offer')).to_have_count(0)
+    assert data.dismissed == ['disable']
+    assert data.sources['acct-google'][0]['enabled'] is True
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_test_id('trust-offer')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.dismissed == ['disable', None]
 
 
 def test_accepting_its_matches_opens_the_limit_and_writes_nothing_yet(stub, page, app_url):

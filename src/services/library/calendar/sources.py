@@ -30,6 +30,7 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+Limits = tuple[tuple[str, int | float | str | None], ...]
 SYNC_KIND = 'library_calendar_sync'
 SYNC_LABEL = 'Calendar sync'
 
@@ -109,13 +110,14 @@ async def patch_sources(
 ) -> CalendarSources:
     """Switch calendars on or off; every id must be a calendar of this account or nothing changes.
 
-    The two limits (``auto_album_min_photos``, ``auto_accept_min_score``) travel in the same rows: one left out
-    is unchanged, an explicit null turns it off.
+    The two limits (``auto_album_min_photos``, ``auto_accept_min_score``) and the answer to the trust offer
+    (``trust_offer_dismissed``, "Not now") travel in the same rows: one left out is unchanged, an explicit null
+    turns a limit off or forgets the answer.
 
     Raises:
         RequestRejectedError: ``404 not_found`` for the account or for any calendar id it does not hold.
     """
-    wanted: dict[uuid.UUID, tuple[bool, tuple[tuple[str, int | float | None], ...]]] = {}
+    wanted: dict[uuid.UUID, tuple[bool, Limits]] = {}
     for toggle in body.sources:
         limits = tuple(
             sorted((c, getattr(toggle, c)) for c in LIMIT_COLUMNS if c in toggle.model_fields_set)
@@ -130,7 +132,7 @@ async def patch_sources(
         unknown = sorted(str(i) for i in wanted if i not in held)
         if unknown:
             raise rejection(404, 'not_found', f'no calendar {unknown[0]} in this account')
-        groups: dict[tuple[bool, tuple[tuple[str, int | float | None], ...]], list[uuid.UUID]] = {}
+        groups: dict[tuple[bool, Limits], list[uuid.UUID]] = {}
         for source_id, change in wanted.items():
             groups.setdefault(change, []).append(source_id)
         for (enabled, limits), ids in groups.items():

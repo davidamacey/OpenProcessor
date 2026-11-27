@@ -239,6 +239,7 @@ export interface CalendarSourceToggle {
   enabled: boolean;
   auto_album_min_photos: number | null;
   auto_accept_min_score: number | null;
+  trust_offer_dismissed: string | null;
 }
 
 export interface CalendarSources {

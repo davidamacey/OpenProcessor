@@ -799,7 +799,8 @@ sentence. With at least 10 decisions a rate of accepted of 0.2 or less offers `d
 from this calendar. Turn it off?") and 0.9 or more offers `auto_accept` (accept its matches of 85% or more without
 asking). Nothing is done until you take it: turning the calendar off is `enabled: false`, and the automatic accept is
 `auto_accept_min_score` in the same patch. A calendar already off is not offered to be turned off, nor one that already
-accepts offered that. Every
+accepts offered that. "Not now" is `trust_offer_dismissed` (`disable` or `auto_accept`) in the same patch: the offer is
+not made again, the other one still can be, a field left out is unchanged and `null` forgets the answer. Every
 15 minutes a job
 (`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
 read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`

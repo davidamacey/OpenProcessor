@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from _calendar_fakes import NO_SESSION, PROJECT
 from _calendar_sources_fake import SourcesRepo, Tx
+from pydantic import ValidationError
 
 from src.db.repos import calendar_matches as matches_repo
 from src.domain import calendar_matching as cm
@@ -190,3 +191,47 @@ def test_only_the_persons_own_decisions_count_for_each_calendar_of_the_account(
     seeded.match(elsewhere.source(), score=0.9, state='rejected', decided_by='person')
     got = seeded.w.run(lambda s: matches_repo.trust_counts(s, seeded.w.project, seeded.account))
     assert got == {a: (3, 2), b: (0, 1)}
+
+
+def _patch(world: SourcesRepo, source: uuid.UUID, **fields: Any) -> Any:
+    body = CalendarSourcesPatch.model_validate(
+        {'sources': [{'source_id': str(source), 'enabled': True, **fields}]}
+    )
+    return asyncio.run(
+        sources.patch_sources(NO_SESSION, PROJECT, str(world.account.account_id), body)
+    )
+
+
+def test_not_now_stores_the_dismissed_offer_and_the_offer_goes_away(
+    world: SourcesRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = world.add()
+    _counts(monkeypatch, {0: (1, 9)})
+    assert _listed(world)[0].trust.offer == 'disable'
+    done = _patch(world, first, trust_offer_dismissed='disable')
+    assert world.rows[first]['dismissed'] == 'disable'
+    assert done.sources[0].trust.offer is None
+    assert world.writes[-1][2] == {'trust_offer_dismissed': 'disable'}
+
+
+def test_a_patch_without_the_answer_leaves_a_dismissed_offer_and_null_clears_it(
+    world: SourcesRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = world.add(dismissed='disable')
+    _counts(monkeypatch, {0: (1, 9)})
+    _patch(world, first)
+    assert world.rows[first]['dismissed'] == 'disable'
+    done = _patch(world, first, trust_offer_dismissed=None)
+    assert world.rows[first]['dismissed'] is None
+    assert done.sources[0].trust.offer == 'disable'
+
+
+def test_an_answer_that_is_not_an_offer_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        CalendarSourcesPatch.model_validate(
+            {
+                'sources': [
+                    {'source_id': str(uuid.uuid4()), 'enabled': True, 'trust_offer_dismissed': 'x'}
+                ]
+            }
+        )

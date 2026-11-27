@@ -1835,6 +1835,23 @@
           "source_id": {
             "title": "Source Id",
             "type": "string"
+          },
+          "trust_offer_dismissed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "disable",
+                  "auto_accept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "\"Not now\": the offer the person turned down, so it is not made again. Left out: unchanged. Null: forget the answer.",
+            "title": "Trust Offer Dismissed"
           }
         },
         "required": [

@@ -14,7 +14,7 @@
     CalendarSourceToggle,
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { getSources, patchSources } from '$lib/api_libraryCalendar';
+  import { getSources, patchSources, type SourceSwitch } from '$lib/api_libraryCalendar';
   import { plural } from '$lib/format/plural';
   import { formatMoment } from './calendarLabels';
   import { toastStore } from '$stores/toast.svelte';
@@ -54,7 +54,10 @@
     return () => ctrl.abort();
   });
 
-  const toggleOf = (s: CalendarSource, over: Partial<CalendarSourceToggle>) => ({
+  const toggleOf = (
+    s: CalendarSource,
+    over: Partial<CalendarSourceToggle>,
+  ): SourceSwitch => ({
     source_id: s.source_id,
     enabled: s.enabled,
     auto_album_min_photos: s.auto_album_min_photos,
@@ -72,7 +75,11 @@
   ): Promise<boolean> {
     if (busy) return false;
     busy = true;
-    const before = toggleOf(source, {});
+    // A dismissed offer is not on the source: undoing "Not now" forgets the answer.
+    const before = toggleOf(
+      source,
+      'trust_offer_dismissed' in change ? { trust_offer_dismissed: null } : {},
+    );
     try {
       sources = (
         await patchSources(account.account_id, { sources: [toggleOf(source, change)] })
@@ -104,6 +111,13 @@
 
   const setEnabled = (source: CalendarSource, enabled: boolean): Promise<boolean> =>
     write(source, { enabled }, `${source.title} is ${enabled ? 'on' : 'off'}`);
+
+  const notNow = (source: CalendarSource): Promise<boolean> =>
+    write(
+      source,
+      { trust_offer_dismissed: source.trust?.offer ?? null },
+      `${source.title}: this offer will not be made again`,
+    );
 
   function setLimit(source: CalendarSource, change: Partial<Limits>): Promise<boolean> {
     const [field, value] = Object.entries(change)[0] as [keyof Limits, number | null];
@@ -161,6 +175,7 @@
                   {busy}
                   onturnoff={() => void setEnabled(s, false)}
                   onaccept={() => (accepting = s.source_id)}
+                  onlater={() => void notNow(s)}
                 />
               {/if}
               <SourceSwitches

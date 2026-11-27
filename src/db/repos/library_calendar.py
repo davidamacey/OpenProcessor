@@ -427,8 +427,11 @@ _SOURCE = (
     CalendarSource.auto_accept_min_score,
     CalendarSource.trust_offer_dismissed,
 )
-LIMIT_COLUMNS = frozenset({'auto_album_min_photos', 'auto_accept_min_score'})
-"""The two switches a toggle may write with ``enabled``: a column left out of ``limits`` is unchanged."""
+LIMIT_COLUMNS = frozenset(
+    {'auto_album_min_photos', 'auto_accept_min_score', 'trust_offer_dismissed'}
+)
+"""The columns a toggle may write with ``enabled``: the two switches and the answer to the trust offer. A
+column left out of ``limits`` is unchanged."""
 
 
 def _source(values: Sequence[object]) -> SourceRow:
@@ -473,10 +476,11 @@ async def set_enabled(
     source_ids: Sequence[uuid.UUID],
     enabled: bool,
     *,
-    limits: Mapping[str, int | float | None] | None = None,
+    limits: Mapping[str, int | float | str | None] | None = None,
 ) -> None:
     """Switch calendars of one account on or off, by set, and set the ``limits`` (the columns of
-    :data:`LIMIT_COLUMNS`, ``None`` for off) of the same calendars; a limit not named is left as it is."""
+    :data:`LIMIT_COLUMNS`, ``None`` for off or forgotten) of the same calendars; a column not named is
+    left as it is."""
     if not source_ids:
         return
     unknown = set(limits or ()) - LIMIT_COLUMNS

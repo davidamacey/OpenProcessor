@@ -223,6 +223,8 @@ class CalendarData:
     answered: list[tuple[str, str]] = field(default_factory=list)
     created: list[dict[str, Any]] = field(default_factory=list)
     album_writes: list[tuple[str, Any]] = field(default_factory=list)
+    offer: str | None = None
+    dismissed: list[str | None] = field(default_factory=list)
     google_client_configured: bool = True
     browser_hint: str = 'loopback'
     next_account: int = 1
@@ -280,6 +282,7 @@ def serve_calendar(
         things=things_status(things_on),
         google_client_configured=google_client_configured,
         browser_hint=browser_hint,
+        offer=offer,
     )
     data.albums = [album_card(i) for i in range(n_albums)]
     data.album = calendar_album()
@@ -377,7 +380,19 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
         for change in request.post_data_json['sources']:
             for row in data.sources[match['id']]:
                 if row['source_id'] == change['source_id']:
-                    row.update({k: v for k, v in change.items() if k != 'source_id'})
+                    answered = 'trust_offer_dismissed' in change
+                    row.update(
+                        {
+                            k: v
+                            for k, v in change.items()
+                            if k not in ('source_id', 'trust_offer_dismissed')
+                        }
+                    )
+                    if answered:
+                        data.dismissed.append(change['trust_offer_dismissed'])
+                        row['trust'] = trust(
+                            None if change['trust_offer_dismissed'] is not None else data.offer
+                        )
         _find(data, match['id'])['sources_enabled'] = sum(
             1 for r in data.sources[match['id']] if r['enabled']
         )

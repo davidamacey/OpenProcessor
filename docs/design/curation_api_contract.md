@@ -3256,7 +3256,7 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 | `MemoryCard.stage`, `n_new_photos`, `surfaced`; `Memory.note`, `facts`, `n_added`; `Memories.kinds`; `MemoriesQuery.stage` | the lifecycle (`draft` or `ready`), served `kinds` with counts | `GET {L}/memories` |
 | `Event.note`, `note_suggestion`, `revision` | the note and the revision `EventPatch` edits against | `GET {L}/events/{event_id}` |
 | `LibrarySettings.time_zone`, `time_zone_options`, `LibrarySettingsPatch.time_zone` | the library's day starts in this IANA zone; `null` is UTC | `GET`, `PATCH {L}/settings` |
-| `CalendarSource.auto_album_min_photos`, `auto_accept_min_score`, `trust`; the same two on `CalendarSourceToggle`; `CalendarMatch.decided_by` | in a toggle a switch left out is unchanged and `null` is off | `PATCH {L}/calendar/accounts/{account_id}/sources` |
+| `CalendarSource.auto_album_min_photos`, `auto_accept_min_score`, `trust`; the same two and `trust_offer_dismissed` on `CalendarSourceToggle`; `CalendarMatch.decided_by` | in a toggle a switch left out is unchanged and `null` is off (`null` forgets a dismissed offer) | `PATCH {L}/calendar/accounts/{account_id}/sources` |
 | `SmartAlbum.kind` (`calendar_album` added), `state`, `mode`, `calendar_event`, `n_added`, `n_removed` | `SmartAlbumWrite.kind` stays `smart_album` or `saved_search`, so a hand `PUT` of a `calendar_album` is 422 | the smart album routes |
 
 `MemoryKind` gains `rediscover` and `tradition`; `MemoryLifecycleStage` (`draft`, `ready`) is the stage of a memory (the name
