@@ -118,6 +118,11 @@ CATALOGUE: tuple[Entry, ...] = (
         'meaning_details',
         'event_meanings',
     ),
+    # chapter 8: a person's birth date and a memory's surfacing log follow their entity (a note is the
+    # ``entity_state.note`` column and goes with ``entity_state``); the photos stay
+    *_entries('cascade', 'entities', 'entity_key', 'person_details', 'memory_surfaced'),
+    # chapter 8: a photo's views and a calendar album's overrides naming it
+    *_entries('cascade', 'photos', 'photo_key', 'photo_exposure', 'smart_album_overrides'),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes

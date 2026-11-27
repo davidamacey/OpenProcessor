@@ -15,6 +15,7 @@ from functools import cache
 from pathlib import Path
 
 import _library_advanced_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+import _memories8_plan as chapter8
 import pytest
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
@@ -76,7 +77,10 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        later = chapter8.ADDED_COLUMNS.get(
+            table, ()
+        )  # revision 0024 appends to some of these tables
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
         assert names[-len(added) :] == list(added), table
@@ -139,11 +143,15 @@ MODEL_LISTS = {
 }
 
 
+# values revision 0024 added to a closed list of 0020 (the revision's own render keeps the old list)
+LATER_VALUES = {('config_documents', 'ck_config_documents_kind'): ('memories_ranking',)}
+
+
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
-    assert MODEL_LISTS[table, name] == expected
+    assert MODEL_LISTS[table, name] == expected + LATER_VALUES.get((table, name), ())
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.TABLE_CHECKS))

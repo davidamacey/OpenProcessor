@@ -13,7 +13,6 @@ from src.db.models.library import (
     PLAYABLE_FAILURES,
     PLAYABLE_MODES,
     PLAYABLE_STATES,
-    SMART_ALBUM_KINDS,
     TRACK_POLICIES,
     TRACK_SOURCE_KINDS,
     VIDEO_ROTATIONS,
@@ -21,6 +20,9 @@ from src.db.models.library import (
 )
 from src.db.models.photos import SOURCE_STATES
 
+
+# the closed list as 0019 made it; ``0024`` widens it (the model's list grows with the chapters)
+SMART_ALBUM_KINDS_0019 = ('smart_album', 'saved_search')
 
 SMART_ALBUMS = Table(
     'smart_albums',
@@ -40,7 +42,7 @@ SMART_ALBUMS = Table(
     (
         pk('smart_album_key'),
         uq('uq_smart_albums_smart_album_id', 'project_id', 'smart_album_id'),
-        ck('kind', closed_set('kind', SMART_ALBUM_KINDS)),
+        ck('kind', closed_set('kind', SMART_ALBUM_KINDS_0019)),
     ),
 )
 

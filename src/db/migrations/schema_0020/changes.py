@@ -17,7 +17,7 @@ from src.db.migrations.schema_0010.security import PROJECT_EXPRESSION
 from src.db.migrations.schema_0019.changes import ANALYSER_KINDS_0019
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.boxes import READERS, TEXT_TIERS
-from src.db.models.config import CONFIG_KINDS, PROJECT_STATE_KEYS
+from src.db.models.config import PROJECT_STATE_KEYS
 from src.db.models.gallery import ENTITY_KINDS
 from src.db.models.region_text import RUN_TRIGGERS
 
@@ -29,6 +29,8 @@ PREVIOUS_CONFIG_KINDS = (
     'serving_profile', 'cluster_profile', 'assist_loop_preset', 'near_dup_profile',
 )  # fmt: skip
 PREVIOUS_READERS = ('ocr', 'vlm')
+# the closed list as 0020 made it; ``0024`` widens it (the model's list grows with the chapters)
+CONFIG_KINDS_0020 = (*PREVIOUS_CONFIG_KINDS, 'culling_profile', 'memories_profile', 'meaning_set')
 OLD_MARKER = 'region_text_consensus_marker'
 NEW_MARKER = 'region_text_vote_marker'
 PREVIOUS_STATE_KEYS = tuple(OLD_MARKER if k == NEW_MARKER else k for k in PROJECT_STATE_KEYS)
@@ -104,7 +106,7 @@ def swap_check(
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ('box_texts', 'reader', 'reader', READERS, PREVIOUS_READERS),
-    ('config_documents', 'kind', 'kind', CONFIG_KINDS, PREVIOUS_CONFIG_KINDS),
+    ('config_documents', 'kind', 'kind', CONFIG_KINDS_0020, PREVIOUS_CONFIG_KINDS),
     ('analysers', 'kind', 'kind', ANALYSER_KINDS, ANALYSER_KINDS_0019),
     ('entities', 'kind', 'kind', ENTITY_KINDS, ENTITY_KINDS_0010),
 )

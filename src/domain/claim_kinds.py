@@ -90,6 +90,8 @@ class ClaimKind(StrEnum):
     STACK_PICK_SET = 'stack_pick_set'
     MEMORY_STATE_SET = 'memory_state_set'
     MEMORY_TIMELINE_SET = 'memory_timeline_set'
+    ENTITY_NOTE_SET = 'entity_note_set'
+    PERSON_BIRTH_DATE_SET = 'person_birth_date_set'
 
 
 class Layer(StrEnum):
@@ -156,6 +158,8 @@ _ENTITY_KINDS = (
     ClaimKind.MEMBER_REMOVED,
     ClaimKind.MEMORY_STATE_SET,
     ClaimKind.MEMORY_TIMELINE_SET,
+    ClaimKind.ENTITY_NOTE_SET,
+    ClaimKind.PERSON_BIRTH_DATE_SET,
 )
 KINDS: dict[ClaimKind, KindInfo] = dict(
     (
@@ -257,6 +261,8 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.STACK_PICK_SET: False,
     ClaimKind.MEMORY_STATE_SET: False,
     ClaimKind.MEMORY_TIMELINE_SET: False,
+    ClaimKind.ENTITY_NOTE_SET: False,
+    ClaimKind.PERSON_BIRTH_DATE_SET: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

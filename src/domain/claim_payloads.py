@@ -7,6 +7,7 @@ in ``[0, 1]``) in the frame of the photo's decode (``subject_frame`` on the clai
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import uuid
 from typing import Annotated, Any, Literal, Self
@@ -16,6 +17,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -28,6 +30,9 @@ from src.domain.wire_ids import to_uuid
 
 
 Box4 = tuple[float, float, float, float]
+
+NOTE_MAX_CHARS = 2000
+BIRTH_YEAR_MIN, BIRTH_YEAR_MAX = 1850, 2200
 
 # The strings a person's class write can carry (class_sources.HUMAN_LABEL_SOURCES plus the bulk
 # accept's and the import's). The services module keeps its own copy until the claim-writing lane
@@ -376,6 +381,42 @@ class EntitySortSet(Payload):
     sort: AlbumSort
 
 
+class EntityNoteSet(Payload):
+    """A person's note on an event, trip or memory; ``None`` clears it. The text is trimmed and holds 1 to
+    :data:`NOTE_MAX_CHARS` characters."""
+
+    note: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX_CHARS)
+        ]
+        | None
+    )
+
+
+class PersonBirthDateSet(Payload):
+    """A person's birth date, with or without the year; all three ``None`` clears it. A day needs its month
+    (and the month its day), a year needs both, and the month has the day (29 February is allowed)."""
+
+    month: int | None = Field(default=None, ge=1, le=12)
+    day: int | None = Field(default=None, ge=1, le=31)
+    year: int | None = Field(default=None, ge=BIRTH_YEAR_MIN, le=BIRTH_YEAR_MAX)
+
+    @model_validator(mode='after')
+    def _a_whole_date(self) -> Self:
+        if (self.month is None) != (self.day is None):
+            msg = 'give month and day together or neither'
+            raise ValueError(msg)
+        if self.month is None:
+            if self.year is not None:
+                msg = 'a year needs its month and day'
+                raise ValueError(msg)
+            return self
+        if self.day is not None and self.day > calendar.monthrange(2000, self.month)[1]:
+            msg = f'month {self.month} has no day {self.day}'
+            raise ValueError(msg)
+        return self
+
+
 class MemberChange(Payload):
     """``member_added``, ``member_removed``: the member photo, also on the row as ``photo_key``."""
 
@@ -471,6 +512,8 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.STACK_PICK_SET: StackPickSet,
     ClaimKind.MEMORY_STATE_SET: MemoryStateSet,
     ClaimKind.MEMORY_TIMELINE_SET: MemoryTimelineSet,
+    ClaimKind.ENTITY_NOTE_SET: EntityNoteSet,
+    ClaimKind.PERSON_BIRTH_DATE_SET: PersonBirthDateSet,
 }
 
 

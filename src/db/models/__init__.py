@@ -125,6 +125,12 @@ from src.db.models.library_advanced import (
     Render,
     RenderMember,
 )
+from src.db.models.library_memories import (
+    MemorySurfaced,
+    PersonDetail,
+    PhotoExposure,
+    SmartAlbumOverride,
+)
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
     NearDupEdge,
@@ -255,6 +261,7 @@ __all__ = [
     'MembershipState',
     'MemoryChapter',
     'MemoryDetail',
+    'MemorySurfaced',
     'MemoryTimeline',
     'Model',
     'ModelEngine',
@@ -267,11 +274,13 @@ __all__ = [
     'NearDupRun',
     'OrphanFile',
     'PartitionCluster',
+    'PersonDetail',
     'Photo',
     'PhotoCapture',
     'PhotoCounts',
     'PhotoDerivative',
     'PhotoExclusion',
+    'PhotoExposure',
     'PhotoFile',
     'PhotoPlace',
     'PhotoProvenance',
@@ -296,6 +305,7 @@ __all__ = [
     'RenderMember',
     'ServingReport',
     'SmartAlbum',
+    'SmartAlbumOverride',
     'StreamWorkerClaim',
     'SumBox',
     'SumCluster',

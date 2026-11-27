@@ -33,7 +33,9 @@ from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, Polygon, check, in_list
 
 
-SMART_ALBUM_KINDS = ('smart_album', 'saved_search')
+SMART_ALBUM_KINDS = ('smart_album', 'saved_search', 'calendar_album')
+SMART_ALBUM_STATES = ('suggested', 'saved', 'dismissed')
+SMART_ALBUM_MODES = ('sync', 'add_only')
 TRACK_SOURCE_KINDS = ('video_embedded', 'gpx_file', 'gpx_upload')
 TRACK_POLICIES = ('store', 'store_coarse')
 VIDEO_TRANSFERS = ('sdr', 'hlg', 'pq')
@@ -84,10 +86,25 @@ Index('ix_photo_search_doc', PhotoSearch.project_id, PhotoSearch.doc, postgresql
 
 
 class SmartAlbum(Base):
+    """A saved rule over the library. A calendar album (kind ``calendar_album``) is made from a
+    calendar entry: ``uq_smart_albums_calendar_event`` is the idempotent upsert of an entry's album (K1)
+    and ``ix_smart_albums_state`` serves the suggestions list and its cap (K2)."""
+
     __tablename__ = 'smart_albums'
     __table_args__ = (
         UniqueConstraint('project_id', 'smart_album_id', name='uq_smart_albums_smart_album_id'),
+        Index(
+            'uq_smart_albums_calendar_event',
+            'project_id',
+            'calendar_event_key',
+            unique=True,
+            postgresql_where=text('calendar_event_key IS NOT NULL'),
+        ),
+        Index('ix_smart_albums_state', 'project_id', 'state', text('smart_album_key DESC')),
+        fk_index('smart_albums', 'calendar_event_key', partial=True),
         check('kind', in_list('kind', SMART_ALBUM_KINDS)),
+        check('state', in_list('state', SMART_ALBUM_STATES)),
+        check('mode', in_list('mode', SMART_ALBUM_MODES)),
     )
 
     smart_album_key: Mapped[int] = mapped_column(
@@ -103,6 +120,11 @@ class SmartAlbum(Base):
     revision: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    state: Mapped[str] = mapped_column(server_default=text("'saved'"))
+    mode: Mapped[str] = mapped_column(server_default=text("'sync'"))
+    calendar_event_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('calendar_events.calendar_event_key', ondelete='SET NULL')
+    )
 
 
 class LibraryVideo(Base):
