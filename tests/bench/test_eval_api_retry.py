@@ -187,7 +187,8 @@ class _Refusing:
 
 def _manifest(work: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
-    photos = [{'file': 'a.jpg'}, {'file': 'b.jpg'}]
+    # a manifest of today's --prepare: the exclusion tool refuses one without the main face boxes
+    photos = [{'file': f, 'main_box': [0.1, 0.1, 0.4, 0.5]} for f in ('a.jpg', 'b.jpg')]
     (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
 
 

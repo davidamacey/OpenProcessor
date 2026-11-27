@@ -236,6 +236,22 @@ def refuse(message: str) -> NoReturn:
     raise SystemExit(EXIT_PRECONDITION)
 
 
+def post_when_free(api: Api, path: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """POST a job route, waiting out ``409 job_busy`` while a job of the same kind runs.
+
+    The product starts some jobs by itself (an events rebuild after a photo run, a grouping run after a
+    bulk ingest), so a tool's own request can meet one in flight; it is retried every
+    ``BUSY_RETRY_SECONDS`` until ``timeout``. Any other answer, or a busy job past the deadline, raises."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return dict(api.post(path, body))
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != HTTP_CONFLICT or time.monotonic() >= deadline:
+                raise
+            time.sleep(BUSY_RETRY_SECONDS)
+
+
 def group_people(api: Api, timeout: float) -> None:
     """Run a full people-grouping run of the library and wait for it (``POST {L}/people/grouping/runs``).
 
@@ -245,14 +261,7 @@ def group_people(api: Api, timeout: float) -> None:
     waited out, then the run is started; the whole wait is bounded by ``timeout``.
     """
     deadline = time.monotonic() + timeout
-    while True:
-        try:
-            ref = api.post('/library/people/grouping/runs', {'mode': 'full'})
-            break
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code != HTTP_CONFLICT or time.monotonic() >= deadline:
-                raise
-            time.sleep(BUSY_RETRY_SECONDS)
+    ref = post_when_free(api, '/library/people/grouping/runs', {'mode': 'full'}, timeout)
     status = wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
     if status != 'completed':
         refuse(f'the full people-grouping run ended {status}: no person can be looked up')
