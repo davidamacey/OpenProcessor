@@ -790,7 +790,14 @@ suggestion that holds at least that many photos, and `auto_accept_min_score` (0.
 least that, recorded as decided automatically (`decided_by: auto`). A field left out of a row is unchanged, an explicit
 null turns the switch off, and a value out of range is `422`. The machine accepts only a match that is still
 suggested: one you accepted or rejected is never touched. Both run whenever matching runs, after a sync of the calendar
-and after the events job, so an entry added before the trip gets its album suggestion when the photos arrive. Every
+and after the events job, so an entry added before the trip gets its album suggestion when the photos arrive.
+Each calendar in the answer also carries `trust` once you have decided any of its matches: the matches you accepted and
+rejected yourself (never the machine's, never ones decided before this was recorded), the rate, and an `offer` with its
+sentence. With at least 10 decisions a rate of accepted of 0.2 or less offers `disable` ("You rejected 9 of 10 matches
+from this calendar. Turn it off?") and 0.9 or more offers `auto_accept` (accept its matches of 85% or more without
+asking). Nothing is done until you take it: turning the calendar off is `enabled: false`, and the automatic accept is
+`auto_accept_min_score` in the same patch. A calendar already off is not offered to be turned off, nor one that already
+accepts offered that. Every
 15 minutes a job
 (`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
 read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`

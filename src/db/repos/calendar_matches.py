@@ -374,6 +374,27 @@ async def album_limits(
     return {r.source_key: r.auto_album_min_photos for r in rows}
 
 
+_TRUST_COUNTS = text(
+    "SELECT e.source_key, count(*) FILTER (WHERE m.state = 'accepted') AS accepted, "
+    "count(*) FILTER (WHERE m.state = 'rejected') AS rejected "
+    'FROM calendar_sources s JOIN calendar_events e ON e.source_key = s.source_key '
+    'JOIN calendar_matches m ON m.calendar_event_key = e.calendar_event_key '
+    "WHERE s.project_id = :p AND s.account_key = :account AND m.decided_by = 'person' "
+    'GROUP BY e.source_key'
+)
+
+
+async def trust_counts(
+    session: AsyncSession, project: uuid.UUID, account_key: int
+) -> dict[int, tuple[int, int]]:
+    """``{source_key: (accepted, rejected)}`` of the matches a person decided (never the machine's, and never a
+    match decided before ``decided_by`` was recorded) for each calendar of an account that has any: one
+    statement, from the account's calendars by ``uq_calendar_sources_account_external`` to their entries by
+    ``uq_calendar_events_source_external`` and their matches by ``uq_calendar_matches_pair``."""
+    rows = await session.execute(_TRUST_COUNTS, {'p': project, 'account': account_key})
+    return {r.source_key: (r.accepted, r.rejected) for r in rows}
+
+
 @dataclass(frozen=True)
 class Suggestion:
     calendar_event_key: int

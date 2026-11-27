@@ -15,7 +15,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from src.domain.calendar_events import zone_of
 
@@ -35,7 +35,15 @@ MIN_NAME_CHARS: Final = 3
 TIME_LABEL: Final = 'Photos inside the entry'
 PLACE_LABEL: Final = 'Place agrees'
 PEOPLE_LABEL: Final = 'Named in the title'
+TRUST_MIN_DECISIONS: Final = 10
+"""Decisions by the person on one calendar's matches before it is offered anything."""
+TRUST_DISABLE_AT: Final = 0.2
+TRUST_AUTO_AT: Final = 0.9
+DEFAULT_AUTO_ACCEPT_SCORE: Final = 0.85
+"""The score limit that taking the ``auto_accept`` offer sets."""
 _WORD: Final = re.compile(r'\w+', re.UNICODE)
+
+TrustOffer = Literal['disable', 'auto_accept']
 
 
 @dataclass(frozen=True)
@@ -145,3 +153,21 @@ def score_of(
         )
         bonus += PEOPLE_BONUS
     return Scored(round(min(1.0, share * SHARE_WEIGHT + bonus), 4), reasons)
+
+
+def trust_offer(accepted: int, rejected: int, dismissed: str | None) -> TrustOffer | None:
+    """What a calendar is offered from the person's own decisions: ``disable`` when they nearly always
+    rejected, ``auto_accept`` when they nearly always accepted, and nothing under
+    :data:`TRUST_MIN_DECISIONS` or for an offer they already dismissed (the other one can still come)."""
+    decided = accepted + rejected
+    if decided < TRUST_MIN_DECISIONS:
+        return None
+    rate = accepted / decided
+    offer: TrustOffer
+    if rate <= TRUST_DISABLE_AT:
+        offer = 'disable'
+    elif rate >= TRUST_AUTO_AT:
+        offer = 'auto_accept'
+    else:
+        return None
+    return None if offer == dismissed else offer

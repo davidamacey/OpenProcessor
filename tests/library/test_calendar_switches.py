@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from _calendar_fakes import NO_SESSION, PROJECT
+from _calendar_sources_fake import SourcesRepo, Tx
 from pydantic import ValidationError
 
 from src.db.repos import calendar_matches as repo
@@ -30,14 +31,6 @@ class Calls:
         self.pinned: list[list[int]] = []
         self.accepted_for: list[list[int]] = []
         self.limits: dict[int, int | None] = {}
-
-
-class _Tx:
-    async def __aenter__(self) -> None:
-        return None
-
-    async def __aexit__(self, *exc: object) -> None:
-        return None
 
 
 def _entry(key: int) -> repo.EntryWindow:
@@ -108,7 +101,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
             ListSpec=lambda f: f,
         ),
     )
-    monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
+    monkeypatch.setattr(matching, 'project_tx', lambda s, p: Tx())
     monkeypatch.setattr(
         matching,
         'albums',
@@ -165,69 +158,27 @@ def test_a_large_run_asks_once_for_all_its_entries(
 # --- the patch ---------------------------------------------------------------------------------------------
 
 
-class Repo:
-    """The sources of one account, with the limits the switches write."""
-
-    def __init__(self) -> None:
-        self.account = SimpleNamespace(account_key=1, account_id=uuid.uuid4())
-        self.rows: dict[uuid.UUID, dict[str, Any]] = {
-            uuid.uuid4(): {'enabled': True, 'album': 20, 'accept': 0.9},
-            uuid.uuid4(): {'enabled': True, 'album': None, 'accept': None},
-        }
-        self.writes: list[tuple[list[uuid.UUID], bool, dict[str, Any]]] = []
-
-    async def get_account(self, session: Any, project: Any, account_id: Any) -> Any:
-        return self.account
-
-    async def sources_of(self, session: Any, project: Any, account_key: int) -> list[Any]:
-        return [
-            SimpleNamespace(
-                source_key=i,
-                source_id=sid,
-                title=f't{i}',
-                enabled=v['enabled'],
-                time_zone='UTC',
-                full_synced_at=None,
-                auto_album_min_photos=v['album'],
-                auto_accept_min_score=v['accept'],
-                trust_offer_dismissed=None,
-            )
-            for i, (sid, v) in enumerate(self.rows.items())
-        ]
-
-    async def set_enabled(
-        self,
-        session: Any,
-        project: Any,
-        account_key: int,
-        ids: list[uuid.UUID],
-        enabled: bool,
-        *,
-        limits: dict[str, Any] | None = None,
-    ) -> None:
-        self.writes.append((list(ids), enabled, dict(limits or {})))
-        for sid in ids:
-            self.rows[sid]['enabled'] = enabled
-            for column, value in (limits or {}).items():
-                self.rows[sid]['album' if column == 'auto_album_min_photos' else 'accept'] = value
-
-
 @pytest.fixture
-def patch_world(monkeypatch: pytest.MonkeyPatch) -> Repo:
-    made = Repo()
+def patch_world(monkeypatch: pytest.MonkeyPatch) -> SourcesRepo:
+    made = SourcesRepo()
+
+    async def no_counts(*a: Any, **k: Any) -> dict[int, tuple[int, int]]:
+        return {}
+
+    monkeypatch.setattr(repo, 'trust_counts', no_counts)
     monkeypatch.setattr(sources, 'repo', made)
-    monkeypatch.setattr(sources, 'project_tx', lambda s, p: _Tx())
+    monkeypatch.setattr(sources, 'project_tx', lambda s, p: Tx())
     return made
 
 
-def _patch(world: Repo, *rows: dict[str, Any]) -> Any:
+def _patch(world: SourcesRepo, *rows: dict[str, Any]) -> Any:
     body = CalendarSourcesPatch.model_validate({'sources': list(rows)})
     return asyncio.run(
         sources.patch_sources(NO_SESSION, PROJECT, str(world.account.account_id), body)
     )
 
 
-def test_the_list_serves_both_switches(patch_world: Repo) -> None:
+def test_the_list_serves_both_switches(patch_world: SourcesRepo) -> None:
     served = asyncio.run(
         sources.list_sources(NO_SESSION, PROJECT, str(patch_world.account.account_id))
     )
@@ -238,7 +189,7 @@ def test_the_list_serves_both_switches(patch_world: Repo) -> None:
 
 
 def test_a_switch_left_out_is_unchanged_and_an_explicit_null_turns_it_off(
-    patch_world: Repo,
+    patch_world: SourcesRepo,
 ) -> None:
     first, second = list(patch_world.rows)
     done = _patch(
@@ -246,15 +197,25 @@ def test_a_switch_left_out_is_unchanged_and_an_explicit_null_turns_it_off(
         {'source_id': str(first), 'enabled': True, 'auto_accept_min_score': None},
         {'source_id': str(second), 'enabled': True, 'auto_album_min_photos': 8},
     )
-    assert patch_world.rows[first] == {'enabled': True, 'album': 20, 'accept': None}
-    assert patch_world.rows[second] == {'enabled': True, 'album': 8, 'accept': None}
+    assert patch_world.rows[first] == {
+        'enabled': True,
+        'album': 20,
+        'accept': None,
+        'dismissed': None,
+    }
+    assert patch_world.rows[second] == {
+        'enabled': True,
+        'album': 8,
+        'accept': None,
+        'dismissed': None,
+    }
     assert [(s.auto_album_min_photos, s.auto_accept_min_score) for s in done.sources] == [
         (20, None),
         (8, None),
     ]
 
 
-def test_a_toggle_that_names_no_switch_writes_no_limit(patch_world: Repo) -> None:
+def test_a_toggle_that_names_no_switch_writes_no_limit(patch_world: SourcesRepo) -> None:
     first, second = list(patch_world.rows)
     _patch(
         patch_world,
@@ -273,7 +234,7 @@ def test_a_toggle_that_names_no_switch_writes_no_limit(patch_world: Repo) -> Non
     ],
 )
 def test_a_value_out_of_range_is_refused_before_anything_is_written(
-    patch_world: Repo, bad: dict[str, Any]
+    patch_world: SourcesRepo, bad: dict[str, Any]
 ) -> None:
     with pytest.raises(ValidationError):
         CalendarSourcesPatch.model_validate(

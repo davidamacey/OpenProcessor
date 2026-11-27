@@ -35,6 +35,10 @@ class World:
             self.started.append((kind, project, params, requested_by))
             return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=7)))
 
+        async def no_counts(*a: Any, **k: Any) -> dict[int, tuple[int, int]]:
+            return {}
+
+        monkeypatch.setattr(sources.matches_repo, 'trust_counts', no_counts)
         monkeypatch.setattr(sources, 'repo', self.repo)
         monkeypatch.setattr(sources, 'project_tx', FakeTx())
         monkeypatch.setattr(sources, 'start_job', start)

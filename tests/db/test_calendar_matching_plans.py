@@ -128,6 +128,10 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ('ix_entity_state_list', 'entity_state', _sql(repo._NAMED_PEOPLE)),
     # L-K2: the automatic accept of the entries of a run, by their pairs, and their calendars' album limits
     ('uq_calendar_matches_pair', 'calendar_matches', _sql(repo._AUTO_ACCEPT)),
+    # L-K2: the matches a person decided, per calendar of an account (trust)
+    ('uq_calendar_sources_account_external', 'calendar_sources', _sql(repo._TRUST_COUNTS)),
+    ('uq_calendar_matches_pair', 'calendar_matches', _sql(repo._TRUST_COUNTS)),
+    ('uq_calendar_events_source_external', 'calendar_events', _sql(repo._TRUST_COUNTS)),
     ('pk_calendar_events|calendar_events_pkey', 'calendar_events', _sql(repo._ALBUM_LIMITS)),
 )  # fmt: skip
 
@@ -237,6 +241,9 @@ def planner(pg):
         source = _first(
             conn, 'SELECT min(source_key) FROM calendar_sources WHERE project_id = %s', project
         )
+        account = _first(
+            conn, 'SELECT min(account_key) FROM calendar_accounts WHERE project_id = %s', project
+        )
         low = _first(
             conn,
             'SELECT min(calendar_event_key) FROM calendar_events WHERE project_id = %s',
@@ -271,6 +278,7 @@ def planner(pg):
                 'evs': events,
                 'photo': base_photo + 5000,
                 'entry_ids': entry_ids,
+                'account': account,
                 'exclude': [-1],
                 'limit': repo.NAMED_PEOPLE_LIMIT,
                 'persons': [40_001 + i for i in range(ASK)],

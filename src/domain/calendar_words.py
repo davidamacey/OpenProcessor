@@ -26,6 +26,14 @@ MATCH_STATE_LABELS: Final = {
     'accepted': 'Accepted',
     'rejected': 'Rejected',
 }
+TRUST_OFFER_SENTENCES: Final = {
+    'disable': 'You rejected {rejected} of {decided} matches from this calendar. Turn it off?',
+    'auto_accept': (
+        'You accepted {accepted} of {decided} matches from this calendar. '
+        'Accept its matches of {score}% or more without asking?'
+    ),
+}
+"""The offer a calendar's record earns, by offer name; the counts and the limit taking it sets fill the braces."""
 PRIVATE_SUMMARY: Final = 'Private'
 """What the list of calendar entries shows for the title of a private or confidential entry."""
 PRIVATE_VISIBILITIES: Final = frozenset({'private', 'confidential'})
