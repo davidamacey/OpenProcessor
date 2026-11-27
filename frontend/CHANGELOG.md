@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A note box (`NoteBox`): a labelled text area for a person's note that saves when the field is left or on Ctrl+Enter, shows the count near the 2,000-character limit and the served refusal, and offers Undo after a save. Memories and events use it.
 - Library settings has a Search model row (`GET {L}/encoder`, `POST {L}/encoder/re_embed`): the model the library's photos were embedded with, a state chip, the served sentence, and a Re-embed button when a switch is needed or the last re-embed failed. While a re-embed runs the row shows `done / total` and reads the status every five seconds, only then. A refused start shows the served message; "old vectors still being cleared" adds "Try again shortly". Search and Things, when the server answers `encoder_mismatch`, show its message with a link to this row.
 
 ### Fixed
