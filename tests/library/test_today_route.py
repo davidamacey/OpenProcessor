@@ -141,6 +141,28 @@ async def test_a_rule_added_after_the_pick_leaves_the_memory_out_at_once(
     assert ana not in {m.memory.memory_id for m in (await read(world)).memories}
 
 
+async def test_the_card_counts_the_photos_the_person_added_like_the_list_does(
+    world: dict[str, Any],
+) -> None:
+    """Two machine photos and a screenshot the person added: the Today card says three, as the list and the
+    detail do; a memory of nothing but an added screenshot is still on Today."""
+    keys = world['keys']
+    _sql(
+        world['pg'],
+        'UPDATE photo_state SET utility_by_metadata = true WHERE photo_key = ANY(%s)',
+        keys[2:4],
+    )
+    _k, mixed = seed_memory(
+        world, 'trip', dt.date(2020, 1, 1), dt.date(2020, 1, 3), keys[:2], added=[keys[2]]
+    )
+    _k, only = seed_memory(
+        world, 'event', dt.date(2020, 2, 1), dt.date(2020, 2, 3), [], added=[keys[3]]
+    )
+    assert await pick(world) == 2
+    got = {m.memory.memory_id: m.memory.photo_count for m in (await read(world)).memories}
+    assert got == {wire(mixed): 3, wire(only): 1}
+
+
 async def test_a_memory_dismissed_since_the_pick_is_left_out(world: dict[str, Any]) -> None:
     ana, other = three(world)
     await pick(world)

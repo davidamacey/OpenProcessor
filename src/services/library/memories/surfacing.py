@@ -157,7 +157,7 @@ async def pick_day(project: uuid.UUID, day: dt.date) -> int:
         recent = await repo.recent_picks(
             session, project, day - dt.timedelta(days=surfacing.shown_days)
         )
-        best = await _best(session, project, day, profile, recent, e.where, e.params)
+        best = await _best(session, project, day, profile, recent, e.member_where, e.params)
         sets = await repo.photo_sets(session, project, [*(s.entity_key for s in best), *recent])
         seen_since = dt.datetime.combine(
             day - dt.timedelta(days=surfacing.shown_days), dt.time.min, tzinfo=dt.UTC
