@@ -18,7 +18,7 @@ timeline", "Music and slideshow renders", "Events and trips".
 | Calendar accounts | `GET {L}/calendar/accounts`; `POST .../accounts/google/start`, `.../google/complete`, `.../caldav`, `.../ics`; `DELETE .../accounts/{account_id}`; `POST .../accounts/{account_id}/sync`; `GET`/`PATCH .../accounts/{account_id}/sources` |
 | Calendar matches | `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `.../reject`, `PUT {L}/calendar/events/{calendar_event_id}/person` |
 | Holidays | `GET {L}/holidays` |
-| Memories | `GET {L}/memories`; `POST {L}/memories/build`; `POST {L}/memories/from_prompt`; `GET`/`PATCH {L}/memories/{memory_id}`; `POST {L}/memories/{memory_id}/photos/remove`; `GET {L}/featured` |
+| Memories | `GET {L}/memories`; `POST {L}/memories/build`; `POST {L}/memories/from_prompt`; `GET`/`PATCH {L}/memories/{memory_id}`; `POST {L}/memories/{memory_id}/photos/remove`; `POST {L}/memories/{memory_id}/ready`; `POST {L}/memories/{memory_id}/refresh`; `GET {L}/featured` |
 | Slideshow | `GET`/`PUT {L}/memories/{memory_id}/timeline`; `GET {L}/memories/{memory_id}/music/suggested`; `POST {L}/memories/{memory_id}/renders`; `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` |
 | Music | `GET`/`POST {L}/music`; `DELETE {L}/music/{track_id}` |
 | Places, map | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`; tracks: `GET {L}/tracks`, `POST {L}/tracks/gpx`, `GET {L}/tracks/{track_id}`, `POST {L}/tracks/{track_id}/geotag`, `GET {L}/tracks/{track_id}/videos`; trash and restore under `/tracks` |

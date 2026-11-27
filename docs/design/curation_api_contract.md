@@ -3081,6 +3081,8 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `/reject` | `CalendarEventsQuery` (`from`, `to`), `CalendarMatchesQuery` | `CalendarEvents`, `CalendarMatches`, `CalendarMatchResult` |
 | `GET {L}/memories`, `GET`, `PATCH {L}/memories/{memory_id}`, `POST .../photos/remove` | `MemoriesQuery`, `MemoryPatch`, `MemoryPhotosRemoveRequest` | `Memories`, `Memory` (`mood`, `meanings`, `revision`) |
 | `POST {L}/memories/build`, `POST {L}/memories/from_prompt` | `MemoriesBuildRequest`, `MemoryFromPromptRequest` | `JobRefWire` |
+| `POST {L}/memories/{memory_id}/ready` | none | `Memory` (the person's "Finish now": `stage` `ready`; 404 for an unknown memory) |
+| `POST {L}/memories/{memory_id}/refresh` | none | `JobRefWire` of `library_memory_refresh` (404 unknown; `409 job_busy` while a build runs; `409 invalid_transition` when no candidate makes the memory any more) |
 | `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
 | `GET {L}/featured` | | `Featured` |
 | `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |

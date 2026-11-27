@@ -96,6 +96,10 @@ class World:
         async def lock(_s: Any, keys: list[int]) -> list[int]:
             return list(keys)
 
+        async def mark_shown(*_a: Any) -> int:
+            return 0
+
+        patch(featured.photo_exposure, 'mark_shown', mark_shown)
         patch(featured, 'async_session_factory', lambda: _Session)
         patch(featured, 'project_tx', tx)
         patch(featured, 'eligibility', eligibility)
@@ -272,6 +276,10 @@ def test_nothing_featured_today_serves_an_empty_strip(monkeypatch: pytest.Monkey
 # --- the job --------------------------------------------------------------------------------
 
 
+async def _today(_project: Any) -> dt.date:
+    return DAY
+
+
 def _ctx(*, cancelled: bool = False, slug: str | None = 'holiday') -> Any:
     return SimpleNamespace(project_id=PROJECT, project_slug=slug, cancelled=lambda: cancelled)
 
@@ -284,7 +292,7 @@ def _start(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     monkeypatch.setattr(featured, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(featured, 'start_job', fake)
-    monkeypatch.setattr(featured, 'today_utc', lambda: DAY)
+    monkeypatch.setattr(featured, 'today_of', _today)
     return started
 
 
@@ -344,7 +352,7 @@ def test_the_job_picks_today_in_the_bound_project(
         yield PROJECT
 
     monkeypatch.setattr(featured, 'bound_job_project', bound)
-    monkeypatch.setattr(featured, 'today_utc', lambda: DAY)
+    monkeypatch.setattr(featured, 'today_of', _today)
     result = asyncio.run(featured.run_featured_job(_ctx()))
     assert result == {'day': '2026-06-04', 'picked': 6}
 
@@ -361,3 +369,22 @@ def test_no_file_of_this_lane_writes_a_rule_of_its_own() -> None:
                 assert word not in text, f'{name} names {word}: the rule lives in eligibility.py'
     one_place = Path(elig_module.__file__).read_text(encoding='utf-8')
     assert 'created_clauses' in one_place  # the scan looks for a word that the one place holds
+
+
+def test_the_strip_of_no_given_day_is_the_day_the_library_scope_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch, stored=[1], eligible={1})
+    asked: list[dt.date] = []
+
+    async def scope(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(today=dt.date(2026, 6, 15))
+
+    async def photos_of_day(_s: Any, _p: Any, day: dt.date) -> list[int]:
+        asked.append(day)
+        return []
+
+    monkeypatch.setattr(featured.query, 'library_scope', scope)
+    monkeypatch.setattr(featured.reads, 'photos_of_day', photos_of_day)
+    asyncio.run(featured.get_featured(None, PROJECT))  # type: ignore[arg-type]
+    assert asked == [dt.date(2026, 6, 15)]

@@ -371,7 +371,13 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'list page',
                 'ix_memory_details_period',
                 views.list_page(
-                    session, project, state='suggested', kind='period', after=None, limit=51
+                    session,
+                    project,
+                    state='suggested',
+                    kind='period',
+                    stage='ready',
+                    after=None,
+                    limit=51,
                 ),
             )
             # memory_details holds only this project's memories in the fixture, so its project predicate
@@ -380,13 +386,27 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step(
                 'list total',
                 MEMBERS_OF_ENTITY,
-                views.total(session, project, state=None, kind=None, where=where, params=params),
+                views.total(
+                    session,
+                    project,
+                    state=None,
+                    kind=None,
+                    stage='ready',
+                    where=where,
+                    params=params,
+                ),
             )
             await step(
                 'list total of a state',
                 MEMBERS_OF_ENTITY,
                 views.total(
-                    session, project, state='suggested', kind='period', where=where, params=params
+                    session,
+                    project,
+                    state='suggested',
+                    kind='period',
+                    stage='draft',
+                    where=where,
+                    params=params,
                 ),
             )
             await step(
@@ -409,6 +429,23 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'eligible covers',
                 'pk_membership_state',
                 views.eligible_covers(session, project, keys, where, params),
+            )
+            await step(
+                'mark ready',
+                'pk_memory_details',
+                writes.mark_ready(session, project, keys[0], dt.datetime.now(dt.UTC)),
+            )
+            await step(
+                'set new photo count',
+                'pk_memory_details',
+                writes.set_new_photo_count(session, project, keys[0], 3),
+            )
+            await step(
+                'photos that arrived after a build',
+                'pk_photos|ix_photos_project_photo',
+                reads.arrived_after(
+                    session, project, photos, dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+                ),
             )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)

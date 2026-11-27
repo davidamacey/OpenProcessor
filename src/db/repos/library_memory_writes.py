@@ -15,7 +15,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   leads with ``project_id``); in ``kind_history`` and ``kept_photo_sets`` ``entity_state`` is bounded by
   ``project_id`` and ``kind = 'memory'`` in the join (``ix_entity_state_list``), never read whole; ``entities`` and ``memory_member_details`` by their
   primary keys.
-* ``mark_seen``: the primary key of ``memory_details``.
+* ``mark_seen``, ``mark_ready``, ``set_new_photo_count``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
   ``replace_members``: the primary keys of ``memory_chapters`` and ``memory_member_details`` (both lead
@@ -50,6 +50,9 @@ class StoredMemory:
     period_end: dt.date
     state: str
     seen_at: dt.datetime | None
+    stage: str = 'ready'
+    ready_at: dt.datetime | None = None
+    built_at: dt.datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,7 @@ async def stored_page(
     rows = await session.execute(
         text(
             "SELECT d.entity_key, d.kind, d.reasons->>'subject' AS subject, d.period_start, "
-            'd.period_end, s.state, d.seen_at FROM memory_details d '
+            'd.period_end, s.state, d.seen_at, d.stage, d.ready_at, d.built_at FROM memory_details d '
             'JOIN entity_state s ON s.entity_key = d.entity_key '
             'WHERE d.project_id = :project AND d.kind = :kind '
             'AND (CAST(:after_start AS date) IS NULL '
@@ -157,6 +160,37 @@ async def mark_seen(
         {'now': now, 'project': project, 'keys': sorted(set(entity_keys))},
     )
     return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def set_new_photo_count(
+    session: AsyncSession, project: uuid.UUID, entity_key: int, n: int
+) -> bool:
+    """Set ``n_new_photos`` of a saved memory (the only column the nightly build writes of it); ``False``
+    when it already held ``n``. The primary key of ``memory_details``."""
+    result = await session.execute(
+        text(
+            'UPDATE memory_details SET n_new_photos = :n WHERE project_id = :project '
+            'AND entity_key = :key AND n_new_photos IS DISTINCT FROM :n'
+        ),
+        {'n': n, 'project': project, 'key': entity_key},
+    )
+    return bool(getattr(result, 'rowcount', 0))
+
+
+async def mark_ready(
+    session: AsyncSession, project: uuid.UUID, entity_key: int, now: dt.datetime
+) -> bool:
+    """Make the memory ready now (a person's "Finish now", or a saved draft whose quiet days have
+    passed): ``stage`` ``ready`` and ``ready_at`` set once. ``False`` when it already was (the stored
+    ``ready_at`` is kept). The primary key of ``memory_details``."""
+    result = await session.execute(
+        text(
+            "UPDATE memory_details SET stage = 'ready', ready_at = :now WHERE project_id = :project "
+            'AND entity_key = :key AND ready_at IS NULL'
+        ),
+        {'now': now, 'project': project, 'key': entity_key},
+    )
+    return bool(getattr(result, 'rowcount', 0))
 
 
 async def edge_photos(session: AsyncSession, entity_key: int) -> list[tuple[int, int]]:

@@ -1,9 +1,10 @@
 """Building the memories of one kind: which candidates to make, which photos each holds, how it is titled.
 
 A build slice is one memory kind (:data:`~src.services.library.memories.candidates.PRODUCERS`). It reads
-the candidates under the eligibility rules as they stand now, rebuilds every memory it stored before
-(matched by its subject, so a person's edits stay folded over the new base and a killed run resumes), and
-makes new ones: the periods newest first up to the cap of suggested ones, every other kind by score, the
+the candidates under the eligibility rules as they stand now, rebuilds each suggested memory it stored
+before (matched by its subject, so a person's edits stay folded over the new base and a killed run
+resumes), only counts the new photos that could join a saved one (``n_new_photos``; the person's
+"Refresh" rebuilds it), leaves a dismissed one alone, and makes new ones: the periods newest first up to the cap of suggested ones, every other kind by score, the
 best offer first, none that overlaps a saved or recently seen memory, within the day's budget of new
 memories. Each memory is read, planned and written on its own, so a run killed between two leaves only
 whole memories.
@@ -16,11 +17,19 @@ import logging
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from src.db.repos import config as config_repo, library_memory_writes as writes, meaning_reads
+from src.db.repos import (
+    config as config_repo,
+    library_memory_reads as reads,
+    library_memory_views as views,
+    library_memory_writes as writes,
+    meaning_reads,
+)
 from src.db.repos.analysers import memories_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain import memory_mood, memory_scoring as scoring
+from src.domain.library_day import local_midnight
 from src.domain.memory_selection import Selection, select
+from src.domain.memory_stage import DRAFT, READY, stage_of
 from src.domain.memory_titles import (
     GROUP_SHARE,
     PERSON_SHARE,
@@ -409,44 +418,98 @@ class _Targets:
     analyser_id: int
     stored: Mapping[str, writes.StoredMemory]
     todo: Sequence[Candidate]
+    counting: Sequence[Candidate]
     n_candidates: int
+    quiet_days: int
+
+
+def _split(
+    candidates: Sequence[Candidate], stored: Mapping[str, writes.StoredMemory]
+) -> tuple[list[Candidate], list[Candidate], list[Candidate]]:
+    """``(rebuild, counting, fresh)``: a suggested memory is rebuilt every night, a saved one is only
+    counted (the person owns it; a refresh rebuilds it), a dismissed one is left out altogether, and a
+    candidate with no stored memory is new."""
+    rebuild: list[Candidate] = []
+    counting: list[Candidate] = []
+    fresh: list[Candidate] = []
+    for c in candidates:
+        known = stored.get(c.subject)
+        if known is None:
+            fresh.append(c)
+        elif known.state == 'suggested':
+            rebuild.append(c)
+        elif known.state == 'saved':
+            counting.append(c)
+    return rebuild, counting, fresh
+
+
+async def _context(
+    session: AsyncSession, project: uuid.UUID, now: dt.datetime, e: Eligibility
+) -> tuple[BuildContext, library_settings.LibraryValues]:
+    """The build context (profile, the library's day, eligibility ``e``) and the library's settings; the
+    session is inside ``project_tx``."""
+    profile = await load_profile(session, project)
+    values = await library_settings.read_values(session, project)
+    return BuildContext(project, profile, library_settings.day_of(values, now), e), values
+
+
+async def _new_candidates(
+    session: AsyncSession,
+    ctx: BuildContext,
+    kind: str,
+    fresh: Sequence[Candidate],
+    stored: Mapping[str, writes.StoredMemory],
+    *,
+    history: writes.KindHistory,
+    zone: str | None,
+    now: dt.datetime,
+) -> list[Candidate]:
+    """The candidates with no stored memory that this build makes: the periods the cap allows, every other
+    kind by score within the day's budget."""
+    profile = ctx.profile
+    if kind == 'period':
+        return _periods_to_make(fresh, stored, profile.period_max_suggested)
+    spent = await writes.created_since(session, ctx.project, local_midnight(ctx.today, zone))
+    return await _offered_by_score(
+        session,
+        ctx,
+        fresh,
+        budget=profile.surfacing.max_new_per_day - spent,
+        history=history,
+        now=now,
+    )
 
 
 async def _targets(
     project: uuid.UUID,
     kind: str,
     producer: Producer,
-    today: dt.date,
     now: dt.datetime,
+    *,
+    only: str | None = None,
 ) -> _Targets:
-    """Read what a slice needs and decide which candidates it makes: every stored one (a rebuild) and the
-    new ones the offer rules allow."""
+    """Read what a slice needs and decide which candidates it makes: each suggested stored one (a rebuild),
+    the saved ones it counts, and the new ones the offer rules allow. With ``only`` (a refresh) the one
+    stored memory of that subject, whatever its state, and nothing else."""
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):
-        profile = await load_profile(session, project)
-        values = await library_settings.read_values(session, project)
+        ctx, values = await _context(session, project, now, e)
+        profile = ctx.profile
         analyser_id = await memories_analyser(
             session, version=GENERATOR_VERSION, params=profile.model_dump(mode='json')
         )
-        ctx = BuildContext(project, profile, today, e)
         candidates = await producer(session, ctx)
         stored = await _stored(session, project, kind)
         history = await writes.kind_history(session, project, kind)
-        rebuild = [c for c in candidates if c.subject in stored]
-        fresh = [c for c in candidates if c.subject not in stored]
-        if kind == 'period':
-            new = _periods_to_make(fresh, stored, profile.period_max_suggested)
+        if only is not None:
+            rebuild = [c for c in candidates if c.subject == only and c.subject in stored]
+            counting: list[Candidate] = []
+            new: list[Candidate] = []
         else:
-            day_start = dt.datetime.combine(today, dt.time.min, tzinfo=dt.UTC)
-            spent = await writes.created_since(session, project, day_start)
-            new = await _offered_by_score(
-                session,
-                ctx,
-                fresh,
-                budget=profile.surfacing.max_new_per_day - spent,
-                history=history,
-                now=now,
+            rebuild, counting, fresh = _split(candidates, stored)
+            new = await _new_candidates(
+                session, ctx, kind, fresh, stored, history=history, zone=values.time_zone, now=now
             )
         return _Targets(
             ctx,
@@ -457,8 +520,97 @@ async def _targets(
             analyser_id,
             stored,
             [*rebuild, *new],
+            counting,
             len(candidates),
+            profile.lifecycle.quiet_days,
         )
+
+
+def _lifecycle(
+    plan: MemoryPlan,
+    existing: writes.StoredMemory | None,
+    *,
+    today: dt.date,
+    quiet_days: int,
+    now: dt.datetime,
+) -> MemoryPlan:
+    """The plan with its stage and times: a memory stored as ready (or with ``ready_at``) stays ready for
+    good, ``ready_at`` is set the first time the memory is ready, and ``built_at`` is this write."""
+    c = plan.candidate
+    kept = None
+    if existing is not None:
+        kept = existing.ready_at or (now if existing.stage == READY else None)
+    stage = stage_of(c.kind, c.period_end, today, quiet_days, kept)
+    ready_at = kept if kept is not None else (now if stage == READY else None)
+    return replace(plan, stage=stage, ready_at=ready_at, built_at=now)
+
+
+async def _write_one(
+    project: uuid.UUID,
+    t: _Targets,
+    c: Candidate,
+    existing: writes.StoredMemory | None,
+    *,
+    loaded: LoadedSet | None,
+    now: dt.datetime,
+) -> bool:
+    """Plan, finish and write the memory of one candidate (new, or the rebuild of ``existing``); ``False``
+    when no eligible photo is left for it."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        draft = await _plan(
+            session,
+            t.ctx,
+            c,
+            existing,
+            history=t.history,
+            loaded=loaded,
+            templates=t.templates,
+            language=t.language,
+            vlm_titles=t.vlm_titles,
+            now=now,
+        )
+    if draft is None:
+        return False
+    plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
+    plan = _lifecycle(plan, existing, today=t.ctx.today, quiet_days=t.quiet_days, now=now)
+    await write_memory(
+        project,
+        plan,
+        None if existing is None else existing.entity_key,
+        t.analyser_id,
+        GENERATOR_VERSION,
+    )
+    return True
+
+
+async def _count_new(
+    project: uuid.UUID,
+    t: _Targets,
+    c: Candidate,
+    existing: writes.StoredMemory,
+    *,
+    now: dt.datetime,
+) -> None:
+    """The nightly build's only write of a saved memory: how many eligible photos of its pool, not members
+    and not taken out by the person, arrived after it was built (``n_new_photos``). A saved draft whose
+    quiet days have passed becomes ready (the stage is not the person's content)."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = 0
+        if existing.built_at is not None:
+            keys = await shots.pool_keys(session, project, c, t.ctx.eligibility)
+            gone = (
+                await shots.removed_by_person(session, existing.entity_key, keys) if keys else set()
+            )
+            inside = await views.members_among(session, existing.entity_key, keys)
+            waiting = [k for k in keys if k not in gone and k not in inside]
+            found = len(await reads.arrived_after(session, project, waiting, existing.built_at))
+        await writes.set_new_photo_count(session, project, existing.entity_key, found)
+        if (
+            existing.stage == DRAFT
+            and stage_of(c.kind, c.period_end, t.ctx.today, t.quiet_days, existing.ready_at)
+            == READY
+        ):
+            await writes.mark_ready(session, project, existing.entity_key, now)
 
 
 async def build_kind(
@@ -471,40 +623,58 @@ async def build_kind(
     cancelled: Callable[[], bool],
 ) -> KindResult:
     """Build the memories of one kind: rebuild the stored ones, make the new ones the rules offer."""
-    t = await _targets(project, kind, producer, now.date(), now)
+    t = await _targets(project, kind, producer, now)
     created = rebuilt = 0
     for c in t.todo:
         if cancelled():
             break
         existing = t.stored.get(c.subject)
-        async with async_session_factory()() as session, project_tx(session, project):
-            draft = await _plan(
-                session,
-                t.ctx,
-                c,
-                existing,
-                history=t.history,
-                loaded=loaded,
-                templates=t.templates,
-                language=t.language,
-                vlm_titles=t.vlm_titles,
-                now=now,
-            )
-        if draft is None:
+        if not await _write_one(project, t, c, existing, loaded=loaded, now=now):
             continue
-        plan = await finish(draft, loaded=loaded, templates=t.templates, language=t.language)
-        await write_memory(
-            project,
-            plan,
-            None if existing is None else existing.entity_key,
-            t.analyser_id,
-            GENERATOR_VERSION,
-        )
         if existing is None:
             created += 1
         else:
             rebuilt += 1
+    for c in t.counting:
+        if cancelled():
+            break
+        await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
-        'memories %s: %d candidates, %d new, %d rebuilt', kind, t.n_candidates, created, rebuilt
+        'memories %s: %d candidates, %d new, %d rebuilt, %d saved counted',
+        kind,
+        t.n_candidates,
+        created,
+        rebuilt,
+        len(t.counting),
     )
     return KindResult(kind, t.n_candidates, created, rebuilt)
+
+
+async def refresh_one(
+    project: uuid.UUID,
+    kind: str,
+    producer: Producer,
+    subject: str,
+    *,
+    loaded: LoadedSet | None,
+    now: dt.datetime,
+) -> bool:
+    """The person's "Refresh": run the same plan, finish and write as the build for the one stored memory of
+    ``subject`` (any state), so its title, note, removed and added photos and state are kept as every rebuild
+    keeps them and ``n_new_photos`` returns to 0. ``False`` when its candidate does not exist any more or no
+    eligible photo is left for it."""
+    t = await _targets(project, kind, producer, now, only=subject)
+    for c in t.todo:
+        return await _write_one(project, t, c, t.stored[c.subject], loaded=loaded, now=now)
+    return False
+
+
+async def has_candidate(
+    project: uuid.UUID, producer: Producer, subject: str, now: dt.datetime
+) -> bool:
+    """Whether the candidate of ``subject`` exists as the library stands now (a read: nothing is stored)."""
+    async with async_session_factory()() as session:
+        e = await eligibility(session, project)
+    async with async_session_factory()() as session, project_tx(session, project):
+        ctx, _values = await _context(session, project, now, e)
+        return any(c.subject == subject for c in await producer(session, ctx))

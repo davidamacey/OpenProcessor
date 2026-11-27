@@ -44,6 +44,7 @@ def test_the_count_probes_one_eligible_photo_per_memory_with_the_engines_conjunc
             PROJECT,
             state='suggested',
             kind=None,
+            stage='ready',
             where=RULES.where,
             params=RULES.params,
         )
@@ -60,7 +61,7 @@ def test_the_count_probes_one_eligible_photo_per_memory_with_the_engines_conjunc
 def test_a_count_past_the_cap_is_a_lower_bound() -> None:
     session = FakeSession(views.TOTAL_CAP + 1)
     counted = asyncio.run(
-        views.total(session, PROJECT, state=None, kind=None, where=(), params={})  # type: ignore[arg-type]
+        views.total(session, PROJECT, state=None, kind=None, stage='ready', where=(), params={})  # type: ignore[arg-type]
     )
     assert counted == (views.TOTAL_CAP, True)
 
@@ -78,6 +79,8 @@ def _row(key: int) -> Any:
         mood=None,
         state='suggested',
         seen_at=None,
+        stage='ready',
+        n_new_photos=0,
     )
 
 
@@ -103,7 +106,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         return {100: 'a' * 32}
 
     async def total(
-        _s: Any, _p: Any, *, state: Any, kind: Any, where: Any, params: Any
+        _s: Any, _p: Any, *, state: Any, kind: Any, stage: Any, where: Any, params: Any
     ) -> tuple[int, bool]:
         seen['total'] = (tuple(where), dict(params))
         return 1, False

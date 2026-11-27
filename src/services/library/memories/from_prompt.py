@@ -16,7 +16,6 @@ again after it was killed finds its memory and makes no second one.
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import statistics
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -53,6 +52,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Awaitable, Callable, Mapping
 
@@ -239,7 +239,7 @@ async def _stored(
     after = None
     while True:
         page = await views.list_page(
-            session, project, state=None, kind='prompt', after=after, limit=PAGE
+            session, project, state=None, kind='prompt', stage='ready', after=after, limit=PAGE
         )
         for row in page:
             if isinstance(row.reasons, dict) and row.reasons.get('subject') == subject:
@@ -278,10 +278,12 @@ async def make_memory(
     today: dt.date | None = None,
 ) -> dict[str, Any]:
     """Make the memory of ``prompt`` (once per ``subject``); the job's result."""
-    day = today or dt.datetime.now(dt.UTC).date()
+    if today is None:
+        async with async_session_factory()() as session:
+            today = await library_settings.local_today(session, project)
     space = await search.frame_space()
     vector = await search.encode_query_text(tower.pe_encoder, tower.executor, prompt, space)
-    rule = await ask(prompt, day)
+    rule = await ask(prompt, today)
     async with async_session_factory()() as session:
         e = await eligibility(session, project)
     async with async_session_factory()() as session, project_tx(session, project):

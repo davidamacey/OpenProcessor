@@ -40,25 +40,27 @@ LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
-LIBRARY_MEMORIES_HOUR_UTC = 3
-LIBRARY_MEANINGS_AT_UTC = (1, 30)
-"""Before the memories build, which reads the stored matches."""
-LIBRARY_EXCLUSION_HOUR_UTC = 2
-DAILY_EXPIRES_S = 6 * 60 * 60
+LIBRARY_MEMORIES_MINUTE = 0
+LIBRARY_MEANINGS_MINUTE = 30
+LIBRARY_EXCLUSION_MINUTE = 0
+"""The three library ticks run every hour at these minutes. Each tick starts a library's job once its
+local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
+exclusion check come before the memories build, which reads their results, in every time zone."""
+HOURLY_EXPIRES_S = 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
     return {'task': task, 'schedule': float(seconds), 'options': {'expires': seconds}}
 
 
-def _daily_at(task: str, hour: int, minute: int = 0) -> dict[str, Any]:
-    """A task at ``hour``:``minute`` UTC every day (Celery's ``crontab``, periodic tasks guide). A message
-    that waits longer than :data:`DAILY_EXPIRES_S` for a consumer is dropped, so a night is never
-    replayed in the morning."""
+def _hourly_at(task: str, minute: int) -> dict[str, Any]:
+    """A task at ``minute`` past every hour (Celery's ``crontab``, periodic tasks guide). A message that
+    waits longer than :data:`HOURLY_EXPIRES_S` for a consumer is dropped: the next hour's tick takes
+    its place."""
     return {
         'task': task,
-        'schedule': crontab(hour=hour, minute=minute),
-        'options': {'expires': DAILY_EXPIRES_S},
+        'schedule': crontab(minute=minute),
+        'options': {'expires': HOURLY_EXPIRES_S},
     }
 
 
@@ -118,14 +120,14 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_render_sweep'] = _every(
         'op.periodic.library_render_sweep', LIBRARY_RENDER_SWEEP_INTERVAL_S
     )
-    schedule['library_meanings'] = _daily_at(
-        'op.periodic.library_meanings', *LIBRARY_MEANINGS_AT_UTC
+    schedule['library_meanings'] = _hourly_at(
+        'op.periodic.library_meanings', LIBRARY_MEANINGS_MINUTE
     )
-    schedule['library_memories'] = _daily_at(
-        'op.periodic.library_memories', LIBRARY_MEMORIES_HOUR_UTC
+    schedule['library_memories'] = _hourly_at(
+        'op.periodic.library_memories', LIBRARY_MEMORIES_MINUTE
     )
-    schedule['library_exclusion'] = _daily_at(
-        'op.periodic.library_exclusion', LIBRARY_EXCLUSION_HOUR_UTC
+    schedule['library_exclusion'] = _hourly_at(
+        'op.periodic.library_exclusion', LIBRARY_EXCLUSION_MINUTE
     )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S

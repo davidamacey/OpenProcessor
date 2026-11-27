@@ -15,6 +15,7 @@ import pytest
 
 from src.config.advisory_locks import LIBRARY_MEMORIES_NIGHTLY
 from src.core.exceptions import RequestRejectedError
+from src.services.library import settings
 from src.services.library.memories import job
 from src.services.library.memories.builder import KindResult
 from src.services.periodic import library_memories as tick_module
@@ -155,15 +156,16 @@ def _tick(
             await body(p)
         return TickReport()
 
-    async def enabled(_session: Any, project_id: uuid.UUID) -> bool:
-        return project_id in {uuid.uuid5(PROJECT, s) for s in on}
+    async def moment(_session: Any, project_id: uuid.UUID, at: dt.datetime) -> Any:
+        on_now = project_id in {uuid.uuid5(PROJECT, s) for s in on}
+        return settings.moment_of(settings.values_of({'memories_enabled': on_now}), at)
 
     async def start(project_id: Any, kind: str, key: str) -> bool:
         started.append((kind, key))
         return True
 
     monkeypatch.setattr(tick_module, 'for_each_project', for_each)
-    monkeypatch.setattr(tick_module, 'memories_enabled', enabled)
+    monkeypatch.setattr(tick_module.library_settings, 'local_moment', moment)
     monkeypatch.setattr(tick_module, 'start_job_or_busy', start)
     monkeypatch.setattr(tick_module, 'async_session_factory', lambda: _Session)
     return started, asyncio.run(tick_module.tick(now))

@@ -13,6 +13,7 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``taken_bounds``: the same index, read as a min and a max.
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset), or the project's
   events read and sorted when a page holds all of them; ``median_event_size`` reads every event once.
+* ``arrived_after``: the primary key of ``photos`` (a pool's photos by key).
 * ``photo_facts``, ``photo_weights``, ``people_of_photos``: primary keys of ``photos``, ``photo_state``
   (``photo_weights`` may read ``ix_photo_state_added``, ``(project_id, photo_key)``, the same lookup),
   ``photo_signals`` and ``ix_faces_photo_key`` with the primary key of ``face_state``.
@@ -198,6 +199,23 @@ async def photos_in_ranges(
         },
     )
     return [int(k) for k in rows.scalars()]
+
+
+async def arrived_after(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int], since: dt.datetime
+) -> set[int]:
+    """The photos among ``photo_keys`` that entered the library after ``since`` (``photos.created_at``):
+    a saved memory's count of photos that could join it. Never decides a memory's stage."""
+    if not photo_keys:
+        return set()
+    rows = await session.execute(
+        text(
+            'SELECT photo_key FROM photos WHERE project_id = :project '
+            'AND photo_key = ANY(CAST(:keys AS bigint[])) AND created_at > :since'
+        ),
+        {'project': project, 'keys': sorted(set(photo_keys)), 'since': since},
+    )
+    return {int(k) for k in rows.scalars()}
 
 
 async def month_counts(
