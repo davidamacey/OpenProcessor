@@ -877,6 +877,52 @@ mobileclip_need_gb() {
     echo $(( (MOBILECLIP_MIB * 2 + 1024) / 2048 ))
 }
 
+# export_need_gb GROUP: whole GB of free VRAM the engine builds of a model group need on the Triton card, the
+# floor the plan checks before it lets the API run the exports there. It is the TensorRT workspace pool of the
+# group's largest engine at the default build target (scripts/lib/trt_settings.sh, the one workspace table) plus
+# what the builder holds beside it: 2 GB (CUDA context, the engine being timed), 8 GB for the PE group (the
+# L/14-336 tower at its largest batch), which with its 8 GB workspace is the 16 GB floor of #111. A group
+# that builds no engine (preflight, base) needs 0; the default target is used on purpose, the small target's
+# 2 GB workspace is a rebuild the user asks for. Returns 1 when a workspace setting is invalid.
+export_need_gb() {
+    local group="$1" m w ws=0
+    for m in $(model_setup_group_models "$group"); do
+        w="$(OP_TRT_BUILD_TARGET=default OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$m")" || return 1
+        (( w > ws )) && ws=$w
+    done
+    (( ws == 0 )) && { echo 0; return 0; }
+    case "$group" in
+        pe) echo $(( ws + 8 )) ;;
+        *) echo $(( ws + 2 )) ;;
+    esac
+}
+
+# _export_group_label GROUP: the words a refusal uses for a group that builds engines.
+_export_group_label() {
+    case "$1" in
+        pe) echo "the PE encoders (pe group)" ;;
+        mobileclip) echo "the MobileCLIP2-S2 encoder (mobileclip group)" ;;
+        ocr) echo "the OCR models (ocr group)" ;;
+        faces) echo "the face models (faces group)" ;;
+        yolo) echo "the detector (yolo group)" ;;
+        *) echo "the ${1} group" ;;
+    esac
+}
+
+# _plan_export_floor TIERS SETS ACTIVE: "GB GROUP" of the group that needs the most free VRAM on the Triton
+# card to build, among the groups this plan installs (the tiers, the encoder sets, faces on or off). SETS
+# `ask` is planned as MobileCLIP2-S2, the only set it can turn into. "0 none" when nothing builds.
+_plan_export_floor() {
+    local tiers="$1" sets="$2" active="$3" both=0 g n need=0 who=none
+    [[ "$sets" == both ]] && both=1
+    [[ -n "$active" && "$sets" != ask ]] || active=mobileclip
+    for g in $(OP_CORE_ENCODER="$active" MODEL_SETUP_BOTH_ENCODERS="$both" model_setup_groups_for_tiers "$tiers"); do
+        n="$(export_need_gb "$g")" || return 1
+        if (( n > need )); then need=$n; who=$g; fi
+    done
+    echo "$need $who"
+}
+
 # Labels and licences of the two library encoders (the ENC line of the plan, the consent words).
 ENCODER_PE_LABEL="PE-Core L/14-336 (Apache-2.0)"
 ENCODER_MOBILECLIP_LABEL="MobileCLIP2-S2 (apple-amlr)"
@@ -1052,23 +1098,6 @@ recommend_plan() {
     fi
     [[ -n "$profile_ovr" ]] && profile="$profile_ovr"
 
-    # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID
-    # == TRITON_GPU_ID). Triton loads existing engines first, so on a card with
-    # little free VRAM the builder hits CUDA out-of-memory (#111). An explicit
-    # --gpu-plan onto such a card is refused unless --force; the automatic plan
-    # only warns (a fresh install has no engines loaded yet).
-    local export_floor_gb=16
-    if (( free[tri] < export_floor_gb )); then
-        local share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; exports need about ${export_floor_gb} GB there and fail with out-of-GPU-memory once Triton has engines loaded"
-        if (( tri_explicit == 1 )) && [[ "$force" != 1 ]]; then
-            echo "gpu_count=${n}"
-            echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N) or pass --force to try anyway"
-            for kv in "${warns[@]}"; do echo "warn=${kv}"; done
-            return 1
-        fi
-        warns+=("${share_msg}; if an export step reports out of GPU memory, re-run with --gpu-plan triton=<card with >= ${export_floor_gb} GB free> (or --force to keep this placement)")
-    fi
-
     # Frame encoder 1536 MiB plus the crop encoder (768 MiB at 224, 1024 at 336): this gate works
     # in whole GB, and `gpu plan` checks the exact figure in MiB.
     local tn pe_need
@@ -1231,6 +1260,28 @@ recommend_plan() {
             fi
             warns+=("${enc_msg}$([[ "$force" == 1 ]] && echo '; forced')")
         fi
+    fi
+
+    # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID == TRITON_GPU_ID).
+    # Triton loads existing engines first, so on a card with little free VRAM the builder hits CUDA
+    # out-of-memory (#111). The floor is the biggest build among the groups this plan installs
+    # (export_need_gb). An explicit --gpu-plan onto a card below it is refused unless --force; the
+    # automatic plan only warns (a fresh install has no engines loaded yet).
+    local export_floor_gb export_group export_floor
+    export_floor="$(_plan_export_floor "${final//,/ }" "$enc_sets" "$enc_active")" \
+        || { _plan_refuse "$n" "the engine export memory could not be worked out (a TensorRT workspace setting is invalid)"; return 1; }
+    read -r export_floor_gb export_group <<< "$export_floor"
+    if (( free[tri] < export_floor_gb )); then
+        local share_msg group_label
+        group_label="$(_export_group_label "$export_group")"
+        share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; building ${group_label} needs about ${export_floor_gb} GB there and fails with out-of-GPU-memory once Triton has engines loaded"
+        if (( tri_explicit == 1 )) && [[ "$force" != 1 ]]; then
+            echo "gpu_count=${n}"
+            echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N), install fewer groups, or pass --force to try anyway"
+            for kv in "${warns[@]}"; do echo "warn=${kv}"; done
+            return 1
+        fi
+        warns+=("${share_msg}; if an export step reports out of GPU memory, re-run with --gpu-plan triton=<card with >= ${export_floor_gb} GB free> (or --force to keep this placement)")
     fi
 
     if [[ ",$final," == *",vlm,"* ]] && (( single == 1 || tri == vlm )); then

@@ -146,6 +146,13 @@ The profile follows the free memory of the Triton card (`full` at 40 GB or more 
 (below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
 library encoder; plate text needs the `curation` tier.
 
+**Engine builds on the Triton card.** The API container builds the TensorRT engines on Triton's own card, so
+`--gpu-plan triton=N` is refused when that card has less free memory than the biggest build the plan installs
+needs, and the sentence names the group: the PE encoders 16 GB, OCR 10 GB, the detector, the face models and
+MobileCLIP2-S2 6 GB each (the TensorRT workspace of the group's largest engine, 4 GB or 8 GB, plus what the
+builder holds beside it). A library-only plan with `--encoder mobileclip` therefore builds on a 12 GB card;
+one that builds PE does not. `--force` keeps the placement anyway; the automatic placement only warns.
+
 **Encoders.** The library (the built-in `core` library and every library) searches, groups and finds
 near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.
 `--encoder pe` is PE-Core L/14-336 (Apache-2.0 weights, needs about 2 GB more card memory than MobileCLIP2-S2).
