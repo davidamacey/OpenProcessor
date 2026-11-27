@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from dataclasses import dataclass
 
 import pytest
@@ -13,6 +14,7 @@ from src.domain.calendar_albums import (
     ALL_DAY_TAIL,
     MAX_TITLE_CHARS,
     album_window,
+    during_entries,
     title_of,
 )
 from src.domain.calendar_matching import window_of
@@ -110,3 +112,29 @@ def test_the_album_window_contains_the_match_window_and_leaves_its_score_alone(
 def test_a_title_is_the_summary_cut_to_eighty_characters() -> None:
     assert title_of('  Lisbon  ') == 'Lisbon'
     assert len(title_of('x' * 200)) == MAX_TITLE_CHARS == 80
+
+
+def test_the_entries_a_rule_follows_are_its_during_conditions_in_order_once_each() -> None:
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    rule = {
+        'match': 'any',
+        'rules': [
+            {'field': 'calendar_event', 'op': 'during', 'value': [first, 'junk']},
+            {'field': 'calendar_event', 'op': 'in', 'value': [str(uuid.uuid4())]},
+            {
+                'group': {
+                    'match': 'all',
+                    'rules': [
+                        {'field': 'calendar_event', 'op': 'during', 'value': [second, first]}
+                    ],
+                }
+            },
+        ],
+    }
+    assert during_entries(rule) == [first, second]
+    assert (
+        during_entries(
+            {'match': 'all', 'rules': [{'field': 'year', 'op': 'in', 'value': ['2020']}]}
+        )
+        == []
+    )

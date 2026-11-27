@@ -10,11 +10,18 @@ first day to :data:`ALL_DAY_TAIL` into the day after its last. Both ends are wal
 from __future__ import annotations
 
 import datetime as dt
-from typing import Final, Protocol
+import uuid
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.domain.calendar_matching import window_of
+from src.domain.library_rules import conditions
 
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+DURING: Final = 'during'
+"""The operator of the rule field ``calendar_event`` whose value is the entries an album follows."""
 ALBUM_LEAD: Final = dt.timedelta(hours=2)
 """How long before a timed entry's start its album begins."""
 ALBUM_TAIL: Final = dt.timedelta(hours=4)
@@ -65,3 +72,21 @@ def album_window(entry: EntryTimes) -> tuple[dt.datetime, dt.datetime] | None:
 def title_of(summary: str) -> str:
     """An album's title from its entry's summary: at most :data:`MAX_TITLE_CHARS` characters."""
     return summary.strip()[:MAX_TITLE_CHARS]
+
+
+def during_entries(rule: Mapping[str, Any]) -> list[str]:
+    """The canonical public ids of the entries a valid ``rule`` follows (its ``during`` conditions), in order,
+    each once; a value that is not an id is left out (the compiler refuses it by name)."""
+    out: dict[str, None] = {}
+    for item in conditions(rule):
+        if (
+            item['field'] == 'calendar_event'
+            and item['op'] == DURING
+            and isinstance(item['value'], list)
+        ):
+            for value in item['value']:
+                try:
+                    out[str(uuid.UUID(str(value)))] = None
+                except ValueError:
+                    continue
+    return list(out)

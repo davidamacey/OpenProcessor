@@ -11,6 +11,12 @@ uncorrelated subquery on the stored ``calendar_matches`` (an entry by ``uq_calen
 ``uq_calendar_matches_pair``), and the photos by the primary key of ``membership_state``, as the events family does,
 so no photo is probed against an entry's window. A phrase is looked for in the title of an entry that is not private
 or confidential (a rule must not read what a list hides) with ``position``, so no wildcard of a phrase is special.
+
+``calendar_event`` with ``during`` (an album of kind ``calendar_album`` only, see :data:`ALBUM_EVENT_FIELD`): the photos
+taken inside the entries' album windows. The windows were read with the album's rule into the scope
+(``LibraryScope.calendar_albums``), so the test is plain ranges on ``s.taken_local`` (OR-ed for several entries) and
+the list walks ``ix_photo_state_taken``; the photos are not looked up through any match. An entry that no longer
+exists has no window and keeps no photo.
 """
 
 from __future__ import annotations
@@ -19,6 +25,8 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.library_filter.exclusions import annual_condition
+from src.db.queries.library_filter.objects import LibraryScope
+from src.domain.calendar_albums import DURING
 from src.domain.holidays import parse_holiday_token
 from src.domain.library_rules_schema import RuleFieldSpecRow
 
@@ -32,6 +40,11 @@ RULE_FIELDS = (
     RuleFieldSpecRow('holiday', 'Holiday', 'string_list', ('in',)),
     RuleFieldSpecRow('calendar_event', 'Calendar entry', 'string_list', ('in', 'summary_contains')),
 )
+ALBUM_EVENT_FIELD = RuleFieldSpecRow(
+    'calendar_event', 'During the entry', 'string_list', ('in', 'summary_contains', DURING)
+)
+"""The row of ``calendar_event`` a rule of kind ``calendar_album`` is checked against: the served row plus ``during``.
+No other kind may name ``during``, so the served rule schema (which is for those kinds) does not list it."""
 MAX_VALUES = 50
 HIDDEN_VISIBILITIES = ('private', 'confidential')
 
@@ -82,10 +95,32 @@ def _accepted_events(op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     )
 
 
+def _window(scope: FilterScope, entry_id: uuid.UUID) -> tuple[Any, Any] | None:
+    if not isinstance(scope, LibraryScope):
+        return None
+    wanted = str(entry_id)
+    return next(
+        (a.windows[wanted] for a in scope.calendar_albums.values() if wanted in a.windows), None
+    )
+
+
+def _during(value: Any, scope: FilterScope, b: Binder) -> str:
+    windows = [w for i in _entry_ids(value) if (w := _window(scope, i)) is not None]
+    if not windows:
+        return 'FALSE'
+    ranges = ' OR '.join(
+        f's.taken_local >= {b.bind(lo, cast="timestamp")} AND s.taken_local < {b.bind(hi, cast="timestamp")}'
+        for lo, hi in windows
+    )
+    return f'(s.taken_local IS NOT NULL AND ({ranges}))'
+
+
 def _calendar_event(op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     if scope.project_id is None:
         msg = 'calendar_event: a calendar rule needs the bound project'
         raise ValueError(msg)
+    if op == DURING:
+        return _during(value, scope, b)
     keys = _accepted_events(op, value, scope, b)
     return (
         'EXISTS (SELECT 1 FROM membership_state m WHERE m.project_id = s.project_id '  # nosec B608  constant fragments; values are bound

@@ -230,7 +230,6 @@ _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of
 _.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
 _.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of persons, by keys: first caller lane L-P (chapter 8); entry removed by that lane
 _.suggest_calendar_albums  # src/services/library/calendar/albums.py: the suggestion of albums for calendar entries: first caller lane L-K2 (chapter 8); entry removed by that lane
-_.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there
 _.pin_matches  # src/services/library/calendar/albums.py: the pin of an add_only album: first caller this lane's step 6 and lane L-K2 (chapter 8); entry removed by this lane

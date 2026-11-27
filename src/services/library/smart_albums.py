@@ -22,6 +22,7 @@ from sqlalchemy import text
 
 from src.config.project_context import project_api_base
 from src.db.queries.library_filter import ORDERS, rule_fields, smart_album_page_sql
+from src.db.queries.library_filter.calendar import ALBUM_EVENT_FIELD
 from src.db.queries.library_filter.collections import (
     SMART_ALBUM_COUNT_SQL,
     SMART_ALBUM_DELETE_SQL,
@@ -92,13 +93,18 @@ def rule_schema() -> RuleSchema:
 
 
 def check_rule(rule: LibraryRule, kind: str) -> dict[str, Any]:
-    """The plain form of ``rule`` once it follows the served schema for a row of ``kind``.
+    """The plain form of ``rule`` once it follows the served schema for a row of ``kind``. A rule of kind
+    ``calendar_album`` may also say ``during`` of a calendar entry; any other kind refuses it as an operator
+    the field does not have.
 
     Raises:
         RuleError: the first fault with its JSON path (``422 rule_invalid``).
     """
     plain: dict[str, Any] = rule.model_dump(mode='json')
-    validate_rule(plain, rule_fields(), kind=kind)
+    fields = rule_fields()
+    if kind == 'calendar_album':
+        fields = {**fields, ALBUM_EVENT_FIELD.field: ALBUM_EVENT_FIELD}
+    validate_rule(plain, fields, kind=kind)
     return plain
 
 

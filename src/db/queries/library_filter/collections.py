@@ -129,7 +129,7 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
 # are UUIDv7, so the page is oldest first) -------------------------------------------------------
 _SMART_COLUMNS = 'smart_album_id, title, kind, rule, pinned, revision'
 SMART_ALBUM_RULES_SQL = (
-    'SELECT smart_album_id, rule FROM smart_albums '
+    'SELECT smart_album_id, rule, kind, smart_album_key FROM smart_albums '
     'WHERE project_id = :project AND smart_album_id = ANY(CAST(:ids AS uuid[]))'
 )
 SMART_ALBUM_SQL = (
