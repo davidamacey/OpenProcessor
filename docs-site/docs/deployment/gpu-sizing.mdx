@@ -105,6 +105,34 @@ The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` 
 profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). On a 12 GB
 card set one instance each in their `config.pbtxt` and count about 1.2 GB; the whole `small` stack has not been measured.
 
+### Each model alone
+
+Measured on an RTX A6000 (2026-11-27, `standard` profile, one instance each): every model was unloaded,
+then each one loaded alone and the Triton process read through NVML. Triton with no model holds 390 MiB.
+
+| Model | Engine file | Batch up to | GPU MiB alone |
+|---|---|---|---|
+| `yolov11_small_trt_end2end` (detector) | 28 MB | 32 | 2,470 |
+| `scrfd_10g_bnkps` / `_uint8` (faces) | 9 MB | 64 | 1,738 / 1,508 |
+| `mobileclip2_s2_image_encoder` | 75 MB | 32 | 1,654 |
+| `paddleocr_rec_trt_uint8` | 24 MB | 16 | 1,550 |
+| `pe_image_encoder` | 644 MB | 32 | 952 |
+| `paddleocr_det_trt_uint8` | 12 MB | 1 | 862 |
+| `pe_crop_encoder` | 645 MB | 32 | 750 |
+| `mobileclip2_s2_text_encoder` | 255 MB | 32 | 746 |
+| `pe_text_encoder` | 714 MB | 32 | 726 |
+| `arcface_w600k_r50` / `_uint8` | 88 MB | 128 | 714 / 700 |
+
+The engine file is not the card memory. A model's share is its weights plus the working memory
+TensorRT reserves for the largest batch of its optimisation profile, and that working memory grows with
+the input size and the batch. MobileCLIP2-S2's image tower has few weights (75 MB) but keeps
+high-resolution feature maps in its early convolution stages at batch 32, so it takes more than PE's
+644 MB ViT. Each "alone" figure also holds that model's own share of the TensorRT runtime, so the sum
+of the column is more than all models take when loaded together. Unloading one model from a full
+server frees less than its "alone" figure, because the runtime stays loaded for the others. A smaller
+batch profile is the lever for a tight card, at some throughput cost; no change is planned without a
+measured reason.
+
 The values are in `config_templates/profiles/*.json`. We have not measured a throughput
 figure per profile; the measured rows are on [Measured performance](../reference/performance.mdx).
 
