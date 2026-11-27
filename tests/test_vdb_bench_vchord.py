@@ -9,7 +9,7 @@ import pytest
 
 from scripts.bench.vectordb import run
 from scripts.bench.vectordb.adapters.pgvector import PgvectorAdapter
-from scripts.bench.vectordb.adapters.vchord import VchordAdapter, lists_for
+from scripts.bench.vectordb.adapters.vchord import VchordAdapter, immich_lists_for, lists_for
 from scripts.bench.vectordb.arms import ARMS
 from scripts.bench.vectordb.vdb_lib import FilterSpec
 
@@ -53,6 +53,48 @@ def _adapter(**arm: Any) -> VchordAdapter:
 )
 def test_lists_follow_the_documented_rows_table(rows: int, lists: list[int]) -> None:
     assert lists_for(rows) == lists
+
+
+@pytest.mark.parametrize(
+    ('rows', 'lists'),
+    [
+        (50_000, 1),
+        (127_999, 1),
+        (128_000, 256),
+        (957_196, 1024),
+        (2_047_999, 2048),
+        (2_048_000, 4096),
+        (10_000_000, 8192),
+        (100_000_000, 32768),
+    ],
+)
+def test_immich_lists_match_its_target_list_count(rows: int, lists: int) -> None:
+    assert immich_lists_for(rows) == [lists]
+
+
+def test_immich_grid_holds_its_probe_count_at_957k_rows() -> None:
+    """Immich searches ceil(lists / 8) probes: 128 of the 1,024 lists."""
+    assert {'probes': -(-immich_lists_for(957_196)[0] // 8)} in ARMS['vchord_immich']['grid']
+
+
+def test_immich_arm_index_has_its_options_and_no_residual_quantization() -> None:
+    arm = ARMS['vchord_immich']
+    adapter = VchordAdapter(arm, '127.0.0.1:4707')
+    adapter.rows = 957_196
+    sql = adapter.index_sql()
+    assert 'residual_quantization = false' in sql
+    assert 'lists = [1024]' in sql
+    assert 'sampling_factor = 1024' in sql
+    assert 'spherical_centroids = true' in sql
+
+
+def test_docs_arm_index_has_residual_quantization_and_the_docs_lists() -> None:
+    adapter = VchordAdapter(ARMS['vchord_docs'], '127.0.0.1:4707')
+    adapter.rows = 957_196
+    sql = adapter.index_sql()
+    assert 'residual_quantization = true' in sql
+    assert 'lists = [1914]' in sql
+    assert 'sampling_factor' not in sql
 
 
 def test_cosine_index_uses_residual_quantization_and_spherical_centroids() -> None:
@@ -132,10 +174,16 @@ def test_runner_lists_the_candidate_and_builds_its_adapter() -> None:
         'VchordAdapter',
     )
     arms = {n: a for n, a in ARMS.items() if a['store'] == 'vchord'}
-    assert {'vchord_halfvec', 'vchord_halfvec_prefilter'} <= set(arms)
+    assert {
+        'vchord_immich',
+        'vchord_immich_prefilter',
+        'vchord_docs',
+        'vchord_docs_prefilter',
+    } <= set(arms)
     for name, arm in arms.items():
         assert arm['half'] is True
         assert all('probes' in p for p in arm['grid']), name
+        assert arm.get('prefilter', False) == name.endswith('_prefilter')
         assert isinstance(run.make_adapter(name, '127.0.0.1:4707'), VchordAdapter)
 
 

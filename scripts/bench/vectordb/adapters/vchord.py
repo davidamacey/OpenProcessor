@@ -4,12 +4,18 @@ Everything but the extension, the index and the query-time settings is the pgvec
 (``halfvec`` columns, COPY load, B-tree filter indexes, the search SQL). Docs read for the pinned
 release (image tag in ``docker/bench/vectordb/compose.yml``):
 
-* https://docs.vectorchord.ai/vectorchord/usage/indexing.html: ``vchordrq`` options, the cosine
-  advice (``residual_quantization`` and ``build.internal.spherical_centroids``), ``lists``.
-* https://docs.vectorchord.ai/vectorchord/usage/partitioning-tuning.html: ``lists`` by row count.
-* https://docs.vectorchord.ai/vectorchord/usage/prefilter.html: ``vchordrq.prefilter``, for strict
-  and cheap filters only.
-* The query-time settings are ``vchordrq.probes`` and ``vchordrq.epsilon`` (default 1.9).
+* The maintained fork's docs (https://vchord.pgsty.com/docs/vchord/usage/indexing/,
+  .../partitioning-tuning/, .../prefilter/): ``vchordrq`` options, the cosine advice
+  (``residual_quantization`` and ``build.internal.spherical_centroids``), ``lists`` by row count,
+  ``vchordrq.prefilter`` (for strict and cheap filters only). Query-time settings are
+  ``vchordrq.probes`` and ``vchordrq.epsilon`` (default 1.9).
+* Immich's settings (``server/src/utils/database.ts`` ``vectorIndexQuery``,
+  ``server/src/repositories/database.repository.ts`` ``targetListCount`` and ``targetProbeCount``):
+  ``residual_quantization = false``, ``spherical_centroids = true``, ``sampling_factor = 1024``,
+  lists from the row count, probes ``ceil(lists / 8)``.
+
+An arm picks the recipe: ``lists_rule`` is ``immich`` or ``docs``; ``residual_quantization``,
+``sampling_factor``, ``build_threads`` and ``lists`` override single options.
 """
 
 from __future__ import annotations
@@ -38,6 +44,18 @@ def lists_for(rows: int) -> list[int]:
     return [round(12 * math.sqrt(rows))]
 
 
+def immich_lists_for(rows: int) -> list[int]:
+    """Immich's ``targetListCount``: one list below 128,000 rows, then powers of two."""
+    if rows < 128_000:
+        return [1]
+    if rows < 2_048_000:
+        return [1 << int(rows / 1000).bit_length()]
+    return [1 << (math.isqrt(rows).bit_length() + 1)]
+
+
+LISTS_RULES = {'docs': lists_for, 'immich': immich_lists_for}
+
+
 class VchordAdapter(PgvectorAdapter):
     engine = 'vchord'
     container = 'vchord'
@@ -52,10 +70,14 @@ class VchordAdapter(PgvectorAdapter):
         return ['SET vchordrq.prefilter = on'] if self.arm.get('prefilter') else []
 
     def index_sql(self) -> str:
-        self.lists = list(self.arm.get('lists') or lists_for(self.rows))
+        self.lists = list(
+            self.arm.get('lists') or LISTS_RULES[self.arm.get('lists_rule', 'docs')](self.rows)
+        )
         ops = 'halfvec_cosine_ops' if self.vtype == 'halfvec' else 'vector_cosine_ops'
         quantization = 'true' if self.arm.get('residual_quantization', True) else 'false'
         threads = int(self.arm.get('build_threads', DEFAULT_BUILD_THREADS))
+        factor = self.arm.get('sampling_factor')
+        sampling = f'sampling_factor = {int(factor)}\n' if factor else ''
         return (
             f'CREATE INDEX vchordrq_idx ON {TABLE} USING vchordrq (embedding {ops}) '
             f'WITH (options = $$\n'
@@ -64,6 +86,7 @@ class VchordAdapter(PgvectorAdapter):
             f'lists = [{", ".join(str(n) for n in self.lists)}]\n'
             f'spherical_centroids = true\n'
             f'build_threads = {threads}\n'
+            f'{sampling}'
             f'$$)'
         )
 
