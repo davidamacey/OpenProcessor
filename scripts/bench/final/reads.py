@@ -162,29 +162,30 @@ def bar_for(name: str, column: str) -> float | None:
 def discover(api: Any, prefix: str) -> dict[str, Any]:
     """The values the rows need, read from the library itself: its busiest month and its date range."""
     buckets = api.get(f'{prefix}/library/timeline/buckets?granularity=month')
-    months = [b for b in buckets['buckets'] if b['count'] > 0]
-    if not months:
-        raise ReadsError('the library has no dated photo: nothing to time')
-    busiest = max(months, key=lambda b: b['count'])
+    listed = [b for b in buckets['buckets'] if b['count'] > 0]
+    if not listed:
+        raise ReadsError('the library has no photo: nothing to time')
+    dated = [b for b in listed if b['first_taken_local'] is not None]
+    # an undated library (a COCO group) is timed on its "No date" list and searched with no date range
+    busiest = max(dated or listed, key=lambda b: b['count'])
     return {
         'rows': int(buckets['total']) + int(buckets['undated_count']),
         'month': busiest['key'],
-        'taken_from': min(b['first_taken_local'] for b in months),
-        'taken_to': max(b['last_taken_local'] for b in months),
+        'taken_from': min(b['first_taken_local'] for b in dated) if dated else None,
+        'taken_to': max(b['last_taken_local'] for b in dated) if dated else None,
     }
 
 
 def row_paths(ctx: Mapping[str, Any], search_text: str, zoom: int) -> dict[str, str]:
     """The route and query of each row, as the frontend sends them."""
-    search = urlencode(
-        {
-            'q': search_text,
-            'limit': SEARCH_PAGE,
-            'taken_from': ctx['taken_from'],
-            'taken_to': ctx['taken_to'],
-            'has_location': 'true',
-        }
-    )
+    query = {
+        'q': search_text,
+        'limit': SEARCH_PAGE,
+        'taken_from': ctx['taken_from'],
+        'taken_to': ctx['taken_to'],
+        'has_location': 'true',
+    }
+    search = urlencode({k: v for k, v in query.items() if v is not None})
     return {
         'timeline_buckets': '/library/timeline/buckets?granularity=month',
         'timeline_photos': '/library/timeline/photos?'

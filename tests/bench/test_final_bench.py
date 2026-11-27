@@ -775,3 +775,31 @@ def test_the_data_size_leaves_out_the_private_database_folder(tmp_path: Path) ->
     finally:
         private.chmod(0o700)
     assert 5000 <= size < 9000
+
+
+class UndatedLibraryApi:
+    def get(self, path: str) -> dict[str, Any]:
+        return {
+            'total': 2000,
+            'undated_count': 2000,
+            'buckets': [
+                {
+                    'key': 'undated',
+                    'label': 'No date',
+                    'count': 2000,
+                    'first_taken_local': None,
+                    'last_taken_local': None,
+                }
+            ],
+        }
+
+
+def test_an_undated_library_times_its_undated_list_and_a_search_with_no_date_range() -> None:
+    # a COCO group has no capture dates: the "No date" bucket is the list a person scrolls, and a date
+    # filter would be asked with the text None (the API answers 400)
+    ctx = reads.discover(UndatedLibraryApi(), '/p')
+    assert ctx['month'] == 'undated'
+    paths = reads.row_paths(ctx, 'a person', 8)
+    assert 'None' not in paths['search']
+    assert 'taken_' not in paths['search']
+    assert paths['timeline_photos'] == '/library/timeline/photos?bucket=undated&limit=200'
