@@ -58,6 +58,9 @@
 #                                    bucket takes --storage-url s3://NAME, optional --storage-endpoint URL
 #                                    and --storage-access-key-id-file / --storage-secret-key-file (both or
 #                                    neither); local-s3 adds the local S3 server (compose profile s3local)
+#   --upload-direct | --no-upload-direct   OP_UPLOAD_DIRECT: the browser and the upload tool send photos
+#                                    straight to the bucket (needs --storage bucket or local-s3);
+#                                    --s3-public-endpoint URL is the S3 address the browser reaches
 #   OP_WITH_MONITORING / --with-monitoring, OP_SAMPLE_DATA / --sample-data
 #   OP_UNATTENDED / --unattended     no prompts (auto when /dev/tty is unusable)
 #   OP_DRY_RUN / --dry-run           print every mutating command, run none
@@ -877,6 +880,52 @@ mobileclip_need_gb() {
     echo $(( (MOBILECLIP_MIB * 2 + 1024) / 2048 ))
 }
 
+# export_need_gb GROUP: whole GB of free VRAM the engine builds of a model group need on the Triton card, the
+# floor the plan checks before it lets the API run the exports there. It is the TensorRT workspace pool of the
+# group's largest engine at the default build target (scripts/lib/trt_settings.sh, the one workspace table) plus
+# what the builder holds beside it: 2 GB (CUDA context, the engine being timed), 8 GB for the PE group (the
+# L/14-336 tower at its largest batch), which with its 8 GB workspace is the 16 GB floor of #111. A group
+# that builds no engine (preflight, base) needs 0; the default target is used on purpose, the small target's
+# 2 GB workspace is a rebuild the user asks for. Returns 1 when a workspace setting is invalid.
+export_need_gb() {
+    local group="$1" m w ws=0
+    for m in $(model_setup_group_models "$group"); do
+        w="$(OP_TRT_BUILD_TARGET=default OP_TRT_WORKSPACE_GB='' trt_workspace_gb "$m")" || return 1
+        (( w > ws )) && ws=$w
+    done
+    (( ws == 0 )) && { echo 0; return 0; }
+    case "$group" in
+        pe) echo $(( ws + 8 )) ;;
+        *) echo $(( ws + 2 )) ;;
+    esac
+}
+
+# _export_group_label GROUP: the words a refusal uses for a group that builds engines.
+_export_group_label() {
+    case "$1" in
+        pe) echo "the PE encoders (pe group)" ;;
+        mobileclip) echo "the MobileCLIP2-S2 encoder (mobileclip group)" ;;
+        ocr) echo "the OCR models (ocr group)" ;;
+        faces) echo "the face models (faces group)" ;;
+        yolo) echo "the detector (yolo group)" ;;
+        *) echo "the ${1} group" ;;
+    esac
+}
+
+# _plan_export_floor TIERS SETS ACTIVE: "GB GROUP" of the group that needs the most free VRAM on the Triton
+# card to build, among the groups this plan installs (the tiers, the encoder sets, faces on or off). SETS
+# `ask` is planned as MobileCLIP2-S2, the only set it can turn into. "0 none" when nothing builds.
+_plan_export_floor() {
+    local tiers="$1" sets="$2" active="$3" both=0 g n need=0 who=none
+    [[ "$sets" == both ]] && both=1
+    [[ -n "$active" && "$sets" != ask ]] || active=mobileclip
+    for g in $(OP_CORE_ENCODER="$active" MODEL_SETUP_BOTH_ENCODERS="$both" model_setup_groups_for_tiers "$tiers"); do
+        n="$(export_need_gb "$g")" || return 1
+        if (( n > need )); then need=$n; who=$g; fi
+    done
+    echo "$need $who"
+}
+
 # Labels and licences of the two library encoders (the ENC line of the plan, the consent words).
 ENCODER_PE_LABEL="PE-Core L/14-336 (Apache-2.0)"
 ENCODER_MOBILECLIP_LABEL="MobileCLIP2-S2 (apple-amlr)"
@@ -1052,23 +1101,6 @@ recommend_plan() {
     fi
     [[ -n "$profile_ovr" ]] && profile="$profile_ovr"
 
-    # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID
-    # == TRITON_GPU_ID). Triton loads existing engines first, so on a card with
-    # little free VRAM the builder hits CUDA out-of-memory (#111). An explicit
-    # --gpu-plan onto such a card is refused unless --force; the automatic plan
-    # only warns (a fresh install has no engines loaded yet).
-    local export_floor_gb=16
-    if (( free[tri] < export_floor_gb )); then
-        local share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; exports need about ${export_floor_gb} GB there and fail with out-of-GPU-memory once Triton has engines loaded"
-        if (( tri_explicit == 1 )) && [[ "$force" != 1 ]]; then
-            echo "gpu_count=${n}"
-            echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N) or pass --force to try anyway"
-            for kv in "${warns[@]}"; do echo "warn=${kv}"; done
-            return 1
-        fi
-        warns+=("${share_msg}; if an export step reports out of GPU memory, re-run with --gpu-plan triton=<card with >= ${export_floor_gb} GB free> (or --force to keep this placement)")
-    fi
-
     # Frame encoder 1536 MiB plus the crop encoder (768 MiB at 224, 1024 at 336): this gate works
     # in whole GB, and `gpu plan` checks the exact figure in MiB.
     local tn pe_need
@@ -1231,6 +1263,28 @@ recommend_plan() {
             fi
             warns+=("${enc_msg}$([[ "$force" == 1 ]] && echo '; forced')")
         fi
+    fi
+
+    # The API container runs the TensorRT exports on Triton's own card (API_GPU_ID == TRITON_GPU_ID).
+    # Triton loads existing engines first, so on a card with little free VRAM the builder hits CUDA
+    # out-of-memory (#111). The floor is the biggest build among the groups this plan installs
+    # (export_need_gb). An explicit --gpu-plan onto a card below it is refused unless --force; the
+    # automatic plan only warns (a fresh install has no engines loaded yet).
+    local export_floor_gb export_group export_floor
+    export_floor="$(_plan_export_floor "${final//,/ }" "$enc_sets" "$enc_active")" \
+        || { _plan_refuse "$n" "the engine export memory could not be worked out (a TensorRT workspace setting is invalid)"; return 1; }
+    read -r export_floor_gb export_group <<< "$export_floor"
+    if (( free[tri] < export_floor_gb )); then
+        local share_msg group_label
+        group_label="$(_export_group_label "$export_group")"
+        share_msg="Triton and the API (which runs the engine exports) share GPU ${ids[tri]} with only ${free[tri]} GB free; building ${group_label} needs about ${export_floor_gb} GB there and fails with out-of-GPU-memory once Triton has engines loaded"
+        if (( tri_explicit == 1 )) && [[ "$force" != 1 ]]; then
+            echo "gpu_count=${n}"
+            echo "refuse=--gpu-plan triton=${ids[tri]}: ${share_msg}; put Triton on a card with at least ${export_floor_gb} GB free (--gpu-plan triton=N), install fewer groups, or pass --force to try anyway"
+            for kv in "${warns[@]}"; do echo "warn=${kv}"; done
+            return 1
+        fi
+        warns+=("${share_msg}; if an export step reports out of GPU memory, re-run with --gpu-plan triton=<card with >= ${export_floor_gb} GB free> (or --force to keep this placement)")
     fi
 
     if [[ ",$final," == *",vlm,"* ]] && (( single == 1 || tri == vlm )); then
@@ -1845,6 +1899,87 @@ storage_resolve() {
             ;;
     esac
     log_info "storage: ${STORAGE_MODE}"
+}
+
+# --- Direct upload to the bucket: --upload-direct, --s3-public-endpoint ---
+# Both are settings of the storage choice: OP_UPLOAD_DIRECT (src/config/direct_upload.py refuses the start
+# when it is on without a bucket) and OP_STORAGE_S3_PUBLIC_ENDPOINT, the S3 address the browser signs for.
+
+# validate_upload_direct_flags: the options that need no install state (called by parse_args).
+validate_upload_direct_flags() {
+    if [[ -n "$S3_PUBLIC_ENDPOINT_FLAG" ]]; then
+        url_host "$S3_PUBLIC_ENDPOINT_FLAG" >/dev/null \
+            || die "--s3-public-endpoint must be an http(s) URL (got '${S3_PUBLIC_ENDPOINT_FLAG}')" "$EXIT_USAGE"
+        [[ "$UPLOAD_DIRECT_FLAG" != off ]] \
+            || die "--s3-public-endpoint is the address of a direct upload and cannot go with --no-upload-direct" "$EXIT_USAGE"
+    fi
+    if [[ "$UPLOAD_DIRECT_FLAG" == on && "$STORAGE_FLAG" == local ]]; then
+        die "--upload-direct needs a bucket: use --storage bucket or --storage local-s3 (local folders have nothing to send photos to)" "$EXIT_USAGE"
+    fi
+}
+
+# upload_direct_on -> 0 when direct upload will be on: the flag, else what .env holds.
+upload_direct_on() {
+    case "$UPLOAD_DIRECT_FLAG" in
+        on) return 0 ;;
+        off) return 1 ;;
+    esac
+    [[ "$(read_env_var "$ENV_FILE" OP_UPLOAD_DIRECT 2>/dev/null || true)" =~ ^([Tt]rue|1|[Yy]es|[Oo]n)$ ]]
+}
+
+# _storage_allows_http -> 0 when the product runs with OP_STORAGE_S3_ALLOW_HTTP=true (a plain http
+# public endpoint is refused by the API without it).
+_storage_allows_http() {
+    case "$STORAGE_MODE" in
+        local-s3) return 0 ;;
+        bucket)
+            if [[ -n "$STORAGE_FLAG" ]]; then
+                [[ "$STORAGE_ENDPOINT_FLAG" == http://* ]]
+            else
+                [[ "$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ALLOW_HTTP 2>/dev/null || true)" == true ]]
+            fi ;;
+        *) return 1 ;;
+    esac
+}
+
+# upload_direct_resolve: after storage_resolve (STORAGE_MODE is known). Refuses a direct upload the storage
+# cannot serve with one sentence, before anything is written; then writes the flags' .env lines.
+upload_direct_resolve() {
+    if [[ "$STORAGE_MODE" == local ]] && upload_direct_on; then
+        die "direct upload needs a bucket and this install keeps its files in local folders (the storage of an installed product cannot be switched; install fresh with --storage bucket or --storage local-s3)" "$EXIT_USAGE"
+    fi
+    if [[ -n "$S3_PUBLIC_ENDPOINT_FLAG" ]]; then
+        upload_direct_on || die "--s3-public-endpoint goes with direct upload: add --upload-direct" "$EXIT_USAGE"
+        if [[ "$S3_PUBLIC_ENDPOINT_FLAG" == [Hh][Tt][Tt][Pp]://* ]]; then
+            _storage_allows_http \
+                || die "--s3-public-endpoint ${S3_PUBLIC_ENDPOINT_FLAG} is plain http but the storage endpoint is not: use an https:// address" "$EXIT_USAGE"
+            if [[ "$STORAGE_MODE" != local-s3 ]] || ! is_private_url "$S3_PUBLIC_ENDPOINT_FLAG"; then
+                require_http_storage_consent "$S3_PUBLIC_ENDPOINT_FLAG"
+            fi
+        fi
+        _storage_set OP_STORAGE_S3_PUBLIC_ENDPOINT "$S3_PUBLIC_ENDPOINT_FLAG"
+    fi
+    case "$UPLOAD_DIRECT_FLAG" in
+        on)
+            _storage_set OP_UPLOAD_DIRECT true
+            log_info "direct upload: on. The bucket's CORS rule must allow your frontend's origin (INSTALLATION.md, Where the product keeps its own files)"
+            ;;
+        off) _storage_set OP_UPLOAD_DIRECT false ;;
+    esac
+}
+
+# upload_direct_default_endpoint: after plan_ports. The local S3 server is published on the bind address
+# at S3_LOCAL_PORT, which is the address the browser reaches (the CORS rule the s3local profile sets
+# names the frontend's loopback origins); a bucket needs none, its own endpoint is signed.
+upload_direct_default_endpoint() {
+    local port host
+    [[ "$STORAGE_MODE" == local-s3 && -z "$S3_PUBLIC_ENDPOINT_FLAG" ]] || return 0
+    upload_direct_on || return 0
+    [[ "$PORTS_SUMMARY" =~ S3_LOCAL_PORT=([0-9]+) ]] || return 0
+    port="${BASH_REMATCH[1]}"
+    host="$(_health_host)"
+    env_set_default OP_STORAGE_S3_PUBLIC_ENDPOINT "http://${host}:${port}"
+    [[ "$OP_DRY_RUN" != 1 ]] || echo "DRY: set OP_STORAGE_S3_PUBLIC_ENDPOINT=http://${host}:${port}"
 }
 
 # _storage_put_secret FILE VALUE: a credential file at mode 600; the value never reaches argv or a log.
@@ -2703,6 +2838,12 @@ Usage: setup-openprocessor.sh [options]
   --storage-access-key-id-file PATH | --storage-secret-key-file PATH
                           the bucket's keys as files (mode 600), both or neither (neither: an instance
                           role); never given on the command line
+  --upload-direct         the browser and the upload tool send photos straight to the bucket
+                          (OP_UPLOAD_DIRECT=true; needs --storage bucket or local-s3; --no-upload-direct
+                          turns it off); the bucket's CORS must allow your frontend's origin
+  --s3-public-endpoint URL
+                          the S3 address the browser reaches when it is not the storage endpoint
+                          (with --upload-direct; local-s3 defaults to http://<bind address>:<S3_LOCAL_PORT>)
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
@@ -2750,6 +2891,7 @@ parse_args() {
     SERVE_FLAG=""
     STORAGE_FLAG=""; STORAGE_URL_FLAG=""; STORAGE_ENDPOINT_FLAG=""
     STORAGE_KEY_ID_FILE=""; STORAGE_SECRET_FILE=""
+    UPLOAD_DIRECT_FLAG=""; S3_PUBLIC_ENDPOINT_FLAG=""
     OP_VLM_URL="${OP_VLM_URL:-}"
     OP_VLM_MODEL="${OP_VLM_MODEL:-}"
     OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
@@ -2800,6 +2942,9 @@ parse_args() {
             --with-monitoring) mon=1; shift ;;
             --sample-data) sample=1; shift ;;
             --no-faces) OP_FACES_ENABLED=false; shift ;;
+            --upload-direct) UPLOAD_DIRECT_FLAG=on; shift ;;
+            --no-upload-direct) UPLOAD_DIRECT_FLAG=off; shift ;;
+            --s3-public-endpoint) need_arg "$@"; S3_PUBLIC_ENDPOINT_FLAG="$2"; shift 2 ;;
             --skip-models) OP_SKIP_MODELS=1; shift ;;
             --no-start) OP_NO_START=1; shift ;;
             --unattended) unattended=1; shift ;;
@@ -2858,6 +3003,7 @@ parse_args() {
         fi
     fi
     validate_storage_flags
+    validate_upload_direct_flags
     if [[ -n "$OP_IMAGE_TAG" && ! "$OP_IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
         die "--image-tag is not a valid Docker tag" "$EXIT_USAGE"
     fi
@@ -3372,6 +3518,7 @@ do_install() {
     require_bind_consent "$OP_BIND_ADDRESS"
     env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
     storage_resolve "$existing"
+    upload_direct_resolve
     # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
     # recorded by an earlier run) is left alone.
     [[ -z "$OP_DATA_DIR" ]] || env_set OP_DATA_DIR "$OP_DATA_DIR"
@@ -3551,6 +3698,7 @@ do_install() {
 
     ensure_hf_token
     plan_ports
+    upload_direct_default_endpoint
     apply_image_pins
     if _has_tier cropwright; then
         choose_cropwright_access

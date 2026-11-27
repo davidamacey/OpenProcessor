@@ -578,6 +578,20 @@ _config_storage_line() {
     fi
 }
 
+# _config_upload_line: the one line that says how photos reach the product's storage. It reads the switch and
+# the two addresses only, never a credential.
+_config_upload_line() {
+    local direct public endpoint
+    direct="$(_env_value OP_UPLOAD_DIRECT)"
+    if [[ ! "$direct" =~ ^([Tt]rue|1|[Yy]es|[Oo]n)$ ]]; then
+        echo "upload: through the API"
+        return 0
+    fi
+    public="$(_env_value OP_STORAGE_S3_PUBLIC_ENDPOINT)"
+    endpoint="$(_env_value OP_STORAGE_S3_ENDPOINT)"
+    echo "upload: direct to the bucket, the browser reaches it at ${public:-${endpoint:-the default S3 endpoint}}"
+}
+
 cmd_config() {
     local sub="${1:-show}"
     case "$sub" in
@@ -585,6 +599,7 @@ cmd_config() {
             local env_file="${PROJECT_DIR}/.env"
             [[ -f "$env_file" ]] || { log_error "no .env at ${env_file}"; return 1; }
             _config_storage_line
+            _config_upload_line
             # Redact every token/key/secret/password/credential/auth value, with or
             # without a leading `export`.
             sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)=.*/\1=***/' "$env_file"

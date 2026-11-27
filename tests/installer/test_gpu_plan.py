@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 
 
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'vlm_catalog.sh'
+# the libraries model_setup.sh sources before the installer calls recommend_plan
+EXPORT_LIBS = ' '.join(
+    f'source "{REPO_ROOT / "scripts" / "lib" / name}";'
+    for name in ('trt_settings.sh', 'model_groups.sh')
+)
 
 
 def gb(n: int) -> int:
@@ -38,7 +43,7 @@ def plan(
             'bash',
             '-c',
             (
-                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; '
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; {EXPORT_LIBS} '
                 f'recommend_plan "$1" "$2" {quoted}'
             ),
             '_',
@@ -261,6 +266,55 @@ def test_explicit_triton_on_a_small_card_is_refused_unless_forced() -> None:
     assert rc == 0
     assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '1'
     assert any('share GPU 1' in w for w in warns)
+
+
+def test_the_library_only_plan_builds_on_a_12gb_card_without_force() -> None:
+    # MobileCLIP2-S2 only (no PE): the biggest build left is OCR, far under the old 16 GB floor.
+    gpus = [(0, 49140, 0), (1, 12288, 577), (2, 49140, 0)]
+    rc, kv, warns = plan(gpus, 'core cropwright render', 'gpu_plan=triton=1', 'encoder=mobileclip')
+    assert rc == 0, kv
+    assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '1'
+    assert not any('engine exports' in w for w in warns)
+
+
+def test_a_plan_that_builds_pe_on_a_12gb_card_is_refused_naming_pe() -> None:
+    gpus = [(0, 49140, 0), (1, 12288, 577), (2, 49140, 0)]
+    for tiers, encoder in (
+        ('core cropwright render', 'encoder=pe'),
+        ('core curation', 'encoder=mobileclip'),
+    ):
+        rc, kv, _ = plan(gpus, tiers, 'gpu_plan=triton=1', encoder)
+        assert rc == 1, (tiers, kv)
+        assert 'PE encoders' in kv['refuse']
+        assert 'needs about 16 GB' in kv['refuse']
+        assert '--force' in kv['refuse']
+
+
+def test_the_export_floor_of_each_group_is_its_workspace_plus_builder_overhead() -> None:
+    def need(group: str) -> str:
+        return subprocess.run(
+            [
+                'bash',
+                '-c',
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {EXPORT_LIBS} export_need_gb {group}',
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
+
+    assert {
+        g: need(g) for g in ('preflight', 'base', 'yolo', 'faces', 'mobileclip', 'ocr', 'pe')
+    } == {
+        'preflight': '0',
+        'base': '0',
+        'yolo': '6',
+        'faces': '6',
+        'mobileclip': '6',
+        'ocr': '10',
+        'pe': '16',
+    }
 
 
 def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
@@ -503,7 +557,7 @@ def printed_plan(gpus: list[tuple[int, int, int]], tiers: str = '', *opts: str) 
             'bash',
             '-c',
             (
-                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; '
+                f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{LIB}"; {EXPORT_LIBS} '
                 f'p="$(recommend_plan "$1" "$2" {quoted})" || exit 1; print_gpu_plan "$p" 2>&1'
             ),
             '_',

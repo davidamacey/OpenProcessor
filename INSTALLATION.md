@@ -146,6 +146,13 @@ The profile follows the free memory of the Triton card (`full` at 40 GB or more 
 (below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
 library encoder; plate text needs the `curation` tier.
 
+**Engine builds on the Triton card.** The API container builds the TensorRT engines on Triton's own card, so
+`--gpu-plan triton=N` is refused when that card has less free memory than the biggest build the plan installs
+needs, and the sentence names the group: the PE encoders 16 GB, OCR 10 GB, the detector, the face models and
+MobileCLIP2-S2 6 GB each (the TensorRT workspace of the group's largest engine, 4 GB or 8 GB, plus what the
+builder holds beside it). A library-only plan with `--encoder mobileclip` therefore builds on a 12 GB card;
+one that builds PE does not. `--force` keeps the placement anyway; the automatic placement only warns.
+
 **Encoders.** The library (the built-in `core` library and every library) searches, groups and finds
 near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.
 `--encoder pe` is PE-Core L/14-336 (Apache-2.0 weights, needs about 2 GB more card memory than MobileCLIP2-S2).
@@ -209,6 +216,8 @@ Every flag also has an environment variable (the flag wins).
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
 | `--storage-endpoint URL` | `OP_STORAGE_S3_ENDPOINT` | the S3 server address when the bucket is not AWS; a plain `http://` one needs your consent (type `http`, or `OP_ALLOW_HTTP_STORAGE=1` unattended) |
 | `--storage-access-key-id-file PATH`, `--storage-secret-key-file PATH` | | the bucket's keys as mode-600 files, both or neither (neither: an instance role); stored under `secrets/storage_s3/`, never in `.env` or argv |
+| `--upload-direct`, `--no-upload-direct` | `OP_UPLOAD_DIRECT` | the browser and the upload tool send photos straight to the bucket, not through the API; needs `--storage bucket` or `--storage local-s3` (refused with local folders). `--no-upload-direct` turns it off on a re-run |
+| `--s3-public-endpoint URL` | `OP_STORAGE_S3_PUBLIC_ENDPOINT` | with `--upload-direct`: the S3 address the browser reaches when it is not the storage endpoint. With `--storage local-s3` it defaults to `http://127.0.0.1:<S3_LOCAL_PORT>` (the bind address when you set one); a plain `http://` one needs the storage endpoint to be plain `http://` too |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
@@ -260,7 +269,10 @@ cloud bucket instead, or in the local S3 server of the compose profile `s3local`
 ./setup-openprocessor.sh --storage local-s3
 ```
 
-`./openprocessor config show` starts with one `storage:` line. The storage of an installed product cannot
+`./openprocessor config show` starts with one `storage:` line and one `upload:` line (`through the API`, or
+`direct to the bucket` with the address the browser reaches). Direct upload is a second choice on top of a
+bucket: add `--upload-direct` (and `--s3-public-endpoint URL` when the browser reaches the bucket at another
+address than the product does). The storage of an installed product cannot
 be switched: export your datasets, install fresh, import them. The bucket must be private and never
 versioned, needs a lifecycle rule for `incoming/` and for unfinished multipart uploads, and, only for
 direct upload, a CORS rule with the origin of your frontend, the methods `POST` and `PUT` and

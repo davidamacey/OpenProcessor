@@ -76,7 +76,9 @@ the trainer's own run folder, the slideshow render and music folders, and logs a
 - **Lifecycle rules.** Expire `incoming/` after one day, and abort incomplete multipart uploads
   ([S3 lifecycle: abort incomplete multipart uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)).
   The `s3local` profile sets the first rule for you.
-- **CORS, only for direct upload.** With `OP_UPLOAD_DIRECT=true` the browser sends photos straight to the
+- **CORS, only for direct upload.** With `OP_UPLOAD_DIRECT=true` (install option `--upload-direct`, with
+  `--s3-public-endpoint <url>` when the browser reaches the bucket at another address; `--storage local-s3`
+  sets that address and the CORS rule itself) the browser sends photos straight to the
   bucket ([S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors.html)). Allow the origin of
   your frontend, the methods `POST` and `PUT`, and `ExposeHeaders: ETag`: the browser must read each
   part's `ETag`, and the upload stops without it.

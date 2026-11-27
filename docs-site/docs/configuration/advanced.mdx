@@ -126,9 +126,9 @@ settings it writes. An installed product's storage is not switched.
 | `OP_STORAGE_S3_ENDPOINT` | empty (AWS) | The S3 server address when the bucket is not AWS (`http://s3-local:9000` for the `s3local` profile) |
 | `OP_STORAGE_S3_ALLOW_HTTP` | `false` | Allow a plain `http://` endpoint |
 | `OP_STORAGE_S3_REGION` | `us-east-1` | Region |
-| `OP_STORAGE_S3_PUBLIC_ENDPOINT` | the endpoint | The S3 address the browser reaches, when it differs, for direct upload |
+| `OP_STORAGE_S3_PUBLIC_ENDPOINT` | the endpoint | Installer option `--s3-public-endpoint`; `http://127.0.0.1:<S3_LOCAL_PORT>` with `--storage local-s3 --upload-direct`. The S3 address the browser reaches, when it differs, for direct upload |
 | `OP_STORAGE_SCRATCH_ROOT` | set by compose | The local folder for tools and transfers; required with a bucket |
-| `OP_UPLOAD_DIRECT` | `false` | `true` lets the browser and the upload tool send photos straight to the bucket; needs a bucket and its CORS rule |
+| `OP_UPLOAD_DIRECT` | `false` | Installer option `--upload-direct`. `true` lets the browser and the upload tool send photos straight to the bucket; needs a bucket and its CORS rule |
 
 The bucket's keys are the files `secrets/storage_s3/access_key_id` and `secret_access_key` (mode 600): both with
 text use them, both empty use the machine's role. They are not `.env` values.
