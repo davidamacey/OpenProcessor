@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/presets/<kind>`: the documents of one research preset kind (serving profiles,
@@ -162,9 +164,22 @@
           </tbody>
         </table>
         {#if items.length === 0}
-          <p class="mt-2 text-body text-fg-2" data-testid="preset-empty">
-            No {kind.title.toLowerCase()} yet.
-          </p>
+          <div class="mt-3" data-testid="preset-empty">
+            <EmptyState
+              title="No {kind.title.toLowerCase()} yet"
+              description="Create the first {kind.noun} to start from; it is saved as a new revision you can edit and activate."
+            >
+              {#snippet action()}
+                <Button
+                  variant="primary"
+                  onclick={() => {
+                    list.createError = null;
+                    creating = true;
+                  }}>New {kind.noun}</Button
+                >
+              {/snippet}
+            </EmptyState>
+          </div>
         {/if}
       </section>
     {/if}
