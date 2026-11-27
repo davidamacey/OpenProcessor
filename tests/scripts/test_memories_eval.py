@@ -17,6 +17,7 @@ from scripts.bench import (
     library_eval_framing as fr,
     library_eval_memories as mem,
 )
+from scripts.bench._eval_stats import wilson
 from src.schemas.curation.memories_profile import CandidateMinimums
 
 
@@ -153,6 +154,7 @@ def test_prepare_writes_times_days_apart_and_utility_photos_inside_the_series(
         mem, 'MIN_MEMORY_PHOTOS', 0
     )  # two series are far below the registered sample
     monkeypatch.setattr(mem, 'MIN_EVENT_MEMORIES', 0)
+    monkeypatch.setattr(mem, 'MIN_PHOTOS_PER_EXCLUDED', 5)  # the fixture's identities have 5 photos
     _commons(tmp_path / 'c', 5, 10)
     _utility(tmp_path / 'u', 6)
     _fill(tmp_path / 'f', 200)
@@ -401,7 +403,8 @@ def _identity_photos(n: int, who: str = 'a') -> list[dict[str, Any]]:
 
 def test_exclusion_posts_the_person_wire_subject() -> None:
     api = Library({}, _held_by_p9())
-    persons, split = mem.exclude(api, _identity_photos(3), 1.0)
+    persons, split, ungrouped = mem.exclude(api, _identity_photos(3), 1.0, minimum=1)
+    assert ungrouped == set()
     assert persons == {'p9'}
     assert split['a']['person_votes'] == 3
     assert api.posts == [
@@ -417,7 +420,7 @@ def test_the_person_is_the_one_of_the_identitys_own_face_not_a_bystander() -> No
     details = {
         f'f{i}': {'faces': [bystander, {'box': MAIN_BOX, 'person_id': 'own'}]} for i in range(20)
     }
-    persons, split = mem.exclude(Library({}, details), _identity_photos(20), 1.0)
+    persons, split, _ = mem.exclude(Library({}, details), _identity_photos(20), 1.0, minimum=1)
     assert persons == {'own'}
     assert split['a']['person_votes'] == 20
 
@@ -425,7 +428,7 @@ def test_the_person_is_the_one_of_the_identitys_own_face_not_a_bystander() -> No
 def test_a_split_identity_is_scored_and_its_split_is_reported() -> None:
     links = ['own'] * 14 + ['other'] * 6 + [None] * 11
     details = {f'f{i}': {'faces': [{'box': MAIN_BOX, 'person_id': w}]} for i, w in enumerate(links)}
-    persons, split = mem.exclude(Library({}, details), _identity_photos(31), 1.0)
+    persons, split, _ = mem.exclude(Library({}, details), _identity_photos(31), 1.0, minimum=1)
     assert persons == {'own'}
     assert split['a'] == {
         'person_votes': 14,
@@ -441,6 +444,98 @@ def test_an_excluded_identity_with_no_person_refuses_before_any_rule_is_written(
         mem.exclude(api, _identity_photos(1), 1.0)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.posts == []
+
+
+def _crowd(
+    n: int, grouped: int, per: int = 3, leaks: tuple[str, ...] = ()
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """``n`` excluded identities of ``per`` face photos; the first ``grouped`` have their main faces linked to a
+    person, the others none. Photos in ``leaks`` carry a face of the person of their identity."""
+    photos, details = [], {}
+    for k in range(n):
+        for i in range(per):
+            image_id = f'x{k}_{i}'
+            photos.append(
+                {
+                    'image_id': image_id,
+                    'identity': f'id{k}',
+                    'excluded': True,
+                    'main_box': MAIN_BOX,
+                    'kind': 'face',
+                    'series': 0,
+                }
+            )
+            person = f'p{k}' if k < grouped else None
+            details[image_id] = {'faces': [{'box': MAIN_BOX, 'person_id': person}]}
+    return photos, details
+
+
+def test_identities_with_no_person_are_listed_and_the_rest_are_scored() -> None:
+    photos, details = _crowd(50, 36)
+    api = Library({}, details)
+    persons, reports, ungrouped = mem.exclude(api, photos, 1.0)
+    assert len(persons) == 36
+    assert ungrouped == {f'id{k}' for k in range(36, 50)}
+    assert reports['id40']['person_votes'] == 0
+    assert len(api.posts) == 36  # a rule for each identity that has a person, none for the others
+
+
+def test_fewer_than_the_minimum_scored_refuses_naming_both_counts_before_any_rule(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    photos, details = _crowd(50, 25)
+    api = Library({}, details)
+    with pytest.raises(SystemExit) as stopped:
+        mem.exclude(api, photos, 1.0)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    err = capsys.readouterr().err
+    assert 'only 25 of 50' in err
+    assert 'at least 30' in err
+    assert api.posts == []
+
+
+def test_the_floor_keeps_the_leak_bound_meaningful() -> None:
+    assert mem.MIN_EXCLUDED_SCORED == 30
+    assert wilson(0, mem.MIN_EXCLUDED_SCORED)[1] == pytest.approx(0.1135, abs=1e-4)
+
+
+def _run_crowd(tmp_path: Path, grouped: int, leak_image: str | None) -> int:
+    """``mem.main`` over 36 identities of 3 photos, ``grouped`` of them with a person; memories place the
+    photos of the identities with no person and ``leak_image`` (a photo of a scored identity whose face is
+    linked to no person), if any."""
+    photos, details = _crowd(36, grouped, per=4)
+    if leak_image:
+        details[leak_image] = {'faces': [{'box': MAIN_BOX, 'person_id': None}], 'excluded_by': []}
+    for n in range(500):
+        photos.append(
+            {'image_id': f'o{n}', 'identity': None, 'excluded': False, 'main_box': None,
+             'kind': 'face', 'series': 0}
+        )  # fmt: skip
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    placed = [f'o{n}' for n in range(500)] + [f'x{k}_0' for k in range(grouped, 36)]
+    if leak_image:
+        placed.append(leak_image)
+    api = Library({'m': placed}, details)
+    return mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
+
+
+def test_a_run_with_unassigned_identities_scores_the_rest_and_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _run_crowd(tmp_path, 30, None)
+    printed = capsys.readouterr().out
+    assert (
+        code == 0
+    )  # the 6 identities with no person are not excluded, so their photos are not leaks
+    assert '"excluded_identities_scored": 30' in printed
+    assert '"identities_not_grouped": {"id30": {"person_votes": 0' in printed
+    assert '"identity_leak_wilson_upper95_at_zero": 0.113' in printed
+
+
+def test_a_photo_of_a_scored_identity_in_a_memory_fails_even_when_its_face_has_no_person(
+    tmp_path: Path,
+) -> None:
+    assert _run_crowd(tmp_path, 30, 'x3_3') == 1
 
 
 def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no_person(
@@ -521,15 +616,15 @@ def test_the_profile_is_created_when_none_is_saved_and_laid_over_a_saved_one() -
 def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    photos = [{**p, 'series': 0, 'kind': 'face'} for p in _identity_photos(3)]
+    photos, details = _crowd(mem.MIN_EXCLUDED_SCORED, mem.MIN_EXCLUDED_SCORED)
     (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
-    api = Library({}, _held_by_p9())
+    api = Library({}, details)
     assert mem.main(['--project', 'p', '--work', str(tmp_path)], api=api) == ea.EXIT_TOO_FEW
     printed = capsys.readouterr().out
-    assert '"identity_persons": {"a": {"person_votes": 3' in printed
+    assert '"identity_persons": {"id0": {"person_votes": 3' in printed
     assert [path for path, _ in api.posts] == [
         '/library/people/grouping/runs',
-        '/library/exclusions',
+        *['/library/exclusions'] * mem.MIN_EXCLUDED_SCORED,
         '/library/events/rebuild',
         '/library/memories/build',
     ]
@@ -831,7 +926,7 @@ def test_an_identity_that_cannot_become_a_person_is_never_excluded_and_the_drops
 
 
 def test_an_identity_missing_from_the_face_set_is_not_excluded() -> None:
-    series = [[{'identity': 'x', 'path': f'p{i}'} for i in range(6)]]
+    series = [[{'identity': 'x', 'path': f'p{i}'} for i in range(mem.MIN_PHOTOS_PER_EXCLUDED)]]
     assert mem.excluded_identities(series, 0, {}) == (set(), {'not_in_face_set': 1})
 
 
