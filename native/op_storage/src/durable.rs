@@ -15,7 +15,7 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use object_store::aws::{AmazonS3Builder, Checksum, S3ConditionalPut};
+use object_store::aws::{AmazonS3Builder, Checksum, S3ConditionalPut, S3CopyIfNotExists};
 use object_store::local::LocalFileSystem;
 use object_store::{
     ClientOptions, ObjectStore, ObjectStoreExt, PutMode, PutPayload, WriteMultipart,
@@ -427,6 +427,10 @@ fn configure_s3(
         .with_bucket_name(bucket)
         .with_checksum_algorithm(Checksum::SHA256)
         .with_conditional_put(S3ConditionalPut::ETagMatch)
+        // A combine's copy of another project's original must never overwrite: object_store has no
+        // S3 default for it, and `Multipart` (one copied part, completed with `If-None-Match`) is the
+        // documented mode for Amazon S3 (object_store 0.14.2 `S3CopyIfNotExists::Multipart`).
+        .with_copy_if_not_exists(S3CopyIfNotExists::Multipart)
         .with_client_options(client_options())
         .with_allow_http(allow_http);
     if !endpoint.is_empty() {
@@ -544,6 +548,15 @@ mod tests {
             b.get_config_value(&AmazonS3ConfigKey::AccessKeyId),
             b.get_config_value(&AmazonS3ConfigKey::SecretAccessKey),
         )
+    }
+
+    #[test]
+    fn a_bucket_copies_without_overwriting_through_a_conditional_multipart_completion() {
+        let b = build(&[]).unwrap();
+        assert_eq!(
+            b.get_config_value(&AmazonS3ConfigKey::CopyIfNotExists),
+            Some(S3CopyIfNotExists::Multipart.to_string())
+        );
     }
 
     #[test]
