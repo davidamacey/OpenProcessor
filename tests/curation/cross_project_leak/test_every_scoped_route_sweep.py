@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
 from _route_helpers import api_routes
 from fastapi.testclient import TestClient
@@ -65,9 +66,11 @@ from curation.cross_project_leak._library_world import (
 from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
+    CALENDAR_ALBUM_ROUTES,
     EXPECTED_5XX,
     LIBRARY_NO_WRITE,
     LIBRARY_PREFIX,
+    LIBRARY_QUEUES_FIRST,
     LIBRARY_REQUESTS,
     NO_WRITE,
     PG_ROW_IDS,
@@ -93,6 +96,7 @@ from curation.cross_project_leak._store_scope import (
 
 
 if TYPE_CHECKING:
+    import uuid
     from pathlib import Path
 
     from curation.cross_project_leak._env_types import LeakEnv
@@ -516,11 +520,23 @@ def _library_url(template: str, params: dict[str, str]) -> str:
 def _library_request(client: TestClient, method: str, template: str, world: LibraryWorld) -> Any:
     key = (method, template[len(SCOPED) :])
     params = world.params()
+    if key in CALENDAR_ALBUM_ROUTES:
+        params = {**params, 'smart_album_id': params['calendar_album_id']}
     make = LIBRARY_REQUESTS.get(key)
     kwargs = make(params) if make is not None else {}
     if not kwargs and method not in ('GET', 'DELETE'):
         kwargs = {'json': {}}
     return client.request(method, _library_url(template, params), **kwargs)
+
+
+def _cancel_queued(conninfo: str, project: uuid.UUID, kind: str) -> None:
+    """The queued jobs of ``kind`` end ``cancelled``, the statement of ``repo.cancel`` for a queued job."""
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE jobs SET cancel_requested_at = now(), cancel_requested_by = 'sweep', status = 'cancelled', "
+            "finished_at = now(), updated_at = now() WHERE project_id = %s AND kind = %s AND status = 'queued'",
+            (project, kind),
+        )
 
 
 def test_every_library_route_stays_inside_the_library(
@@ -537,16 +553,19 @@ def test_every_library_route_stays_inside_the_library(
     assert library_rows(conninfo, library_world.project)[0] > 0, 'the library world has no photos'
     routes = [(m, p) for m, p in _scoped_routes(leak_env.app) if _is_library((m, p[len(SCOPED) :]))]
     keys = {(m, p[len(SCOPED) :]) for m, p in routes}
-    stale = sorted((set(LIBRARY_REQUESTS) | set(LIBRARY_NO_WRITE)) - keys)
+    stale = sorted((set(LIBRARY_REQUESTS) | set(LIBRARY_NO_WRITE) | CALENDAR_ALBUM_ROUTES) - keys)
     assert not stale, f'library entries for routes that no longer exist: {stale}'
     workspace_markers = [m for slug in SLUGS for m in _markers(slug)]
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     foreign = ForeignWitness.open(conninfo, leak_env.pg_app_conninfo, LIBRARY_SLUG)
     leaks: list[str] = []
     writes = 0
-    # Reads first; deletes last, so every route that acts on a row (a stack's pick, its keep-top) runs
-    # before the delete that breaks it.
-    for method, template in sorted(routes, key=lambda r: (r[0] != 'GET', r[0] == 'DELETE', r[1])):
+    # Reads first, then the writes that queue a job another write would hold the group of; deletes last, so
+    # every route that acts on a row (a stack's pick, its keep-top) runs before the delete that breaks it.
+    first = {(m, SCOPED + t) for m, t in LIBRARY_QUEUES_FIRST}
+    for method, template in sorted(
+        routes, key=lambda r: (r[0] != 'GET', r not in first, r[0] == 'DELETE', r[1])
+    ):
         key = (method, template[len(SCOPED) :])
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
         before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)
@@ -566,6 +585,8 @@ def test_every_library_route_stays_inside_the_library(
             leaks.append(f'{tag}: answered {response.status_code} {response.text[:200]}')
         if method == 'GET':
             continue
+        if key in LIBRARY_QUEUES_FIRST:
+            _cancel_queued(conninfo, library_world.project, LIBRARY_QUEUES_FIRST[key])
         writes += 1
         leaks.extend(foreign.unchanged(before[0], tag))
         if (

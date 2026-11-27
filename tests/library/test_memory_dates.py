@@ -109,13 +109,13 @@ def test_a_scope_that_is_not_a_librarys_keeps_the_database_clock() -> None:
 
 @pytest.fixture
 def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
-    """Three photos taken on 15 June, 14 June and 13 June of 2021 (local wall-clock times)."""
+    """Three photos taken on 15 June, 14 June and 13 June of 2026 (local wall-clock times)."""
     project = library_project(pg, 'md')
     keys = asyncio.run(library_photos(project, 3))
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        for key, day in zip(keys, ('2021-06-15', '2021-06-14', '2021-06-13'), strict=True):
+        for key, day in zip(keys, ('2026-06-15', '2026-06-14', '2026-06-13'), strict=True):
             conn.execute(
-                'UPDATE photo_state SET taken_local = %s::timestamp + interval %s WHERE photo_key = %s',
+                'UPDATE photo_state SET taken_local = %s::timestamp + %s::interval WHERE photo_key = %s',
                 (day, '12 hours', key),
             )
     return {'project': project, 'keys': keys}
