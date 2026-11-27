@@ -130,6 +130,23 @@ BUDGETS: Final = (
         group='people',
         needs=('person',),
     ),
+    Budget(
+        'today', '{L}/today (the picks of the day and the day before)', 60, 120,
+        'SELECT s.surfaced_on, s.entity_key, s.slot, s.reason, s.years FROM memory_surfaced s '
+        'WHERE s.project_id = :p AND s.surfaced_on = ANY(ARRAY[CURRENT_DATE, CURRENT_DATE - 1]) '
+        'ORDER BY s.surfaced_on DESC, s.slot',
+    ),
+    Budget(
+        'today_pick', 'the daily pick: one page of 500 candidate memories', 250, 500,
+        'SELECT d.entity_key, d.kind, d.period_start, d.period_end, d.stage, es.state, d.score_terms '
+        'FROM memory_details d JOIN entity_state es ON es.entity_key = d.entity_key '
+        "AND es.project_id = :p AND es.kind = 'memory' "
+        'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+        "WHERE m.entity_key = d.entity_key AND m.project_id = :p AND m.subject_kind = 'photo' "
+        'AND NOT s.hidden AND NOT s.archived AND s.trashed_at IS NULL LIMIT 1) shown ON true '
+        "WHERE d.project_id = :p AND d.stage = 'ready' AND es.state <> 'dismissed' "
+        'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT 500',
+    ),
 )  # fmt: skip
 
 # one probe: the statement that finds the value, and the names it gives (None rows mean "not there")
