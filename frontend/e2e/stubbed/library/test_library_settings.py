@@ -5,11 +5,23 @@ and the holiday country, and the line that says whether things in photos are on.
 from __future__ import annotations
 
 import pytest
-from calendar_stub import SENTENCE_STALE_SETTINGS, serve_calendar
+from calendar_stub import SENTENCE_STALE_SETTINGS, serve_calendar as serve_library_calendar
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL
+from stub_data import LIBRARY_URL, serve_ranking
 from stub_places_search import hold
+
+
+TIME_ZONES = ['Europe/Lisbon', 'Europe/London', 'America/New_York']
+
+
+def serve_calendar(stub, **scenario):
+    """The calendar stub, with the settings' time zone and its options, and the ranking read the
+    settings screen makes."""
+    data = serve_library_calendar(stub, **scenario)
+    data.settings.update(time_zone='Europe/Lisbon', time_zone_options=TIME_ZONES)
+    serve_ranking(stub)
+    return data
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -198,3 +210,34 @@ def test_at_430_px_nothing_scrolls_sideways_and_the_controls_are_44_px_high(stub
     for test_id in ('setting-language', 'setting-vlm-titles', 'use-suggested-home'):
         box = page.get_by_test_id(test_id).bounding_box()
         assert box and box['height'] >= 44, (test_id, box)
+
+
+def test_the_time_zone_is_picked_from_the_served_options_and_can_be_undone(stub, page, app_url):
+    data = serve_calendar(stub)
+    _open(page, app_url)
+    field = page.get_by_test_id('setting-time-zone')
+    expect(field).to_have_value('Europe/Lisbon')
+    expect(page.locator('#time-zone-options option')).to_have_count(len(TIME_ZONES))
+    expect(page.get_by_text('Decides when a day starts for memories.')).to_be_visible()
+    field.fill('America/New_York')
+    field.blur()
+    expect(page.get_by_text('Time zone is America/New_York')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    assert _patches(stub)[-1] == {'time_zone': 'America/New_York', 'expected_revision': 3}
+    assert data.settings['time_zone'] == 'America/New_York'
+    page.get_by_role('button', name='Undo').click()
+    expect(field).to_have_value('Europe/Lisbon', timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_time_zone_that_is_not_served_is_refused_without_a_write(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    field = page.get_by_test_id('setting-time-zone')
+    field.fill('Mars/Olympus')
+    field.blur()
+    expect(page.get_by_test_id('settings-error')).to_contain_text(
+        'Choose a time zone from the list'
+    )
+    expect(field).to_have_value('Europe/Lisbon')
+    assert _patches(stub) == []

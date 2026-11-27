@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A named person's page offers "Add birth date" (day, month, optional year); the dialog shows the server's own sentence when it refuses a date and offers "Remove birth date". The page shows the date with the served age, and the photo viewer shows the served age beside a name ("Ana, 3"). These read the new `birth_date` and `age_years` fields; until the generated contract carries them they are typed in `$lib/library/wireStage0`.
+- Library settings has a Time zone field (a searchable list of the served options; "Decides when a day starts for memories") and a "Memories that learn" section (`GET`/`PATCH {L}/memories_ranking`): the served state word, reason and numbers, "Turn on" only when the state is offered and "Reset" when it is on.
+- Search lists a "Collections" section above the photos (the served kind word, title and the matching line of a note), each a link to the event, trip, album or memory.
+- The photo viewer reports the photos opened (`POST {L}/photos/viewed`, `$lib/library/viewBeacon`): at most 200 ids in a post, at most one post every 10 seconds, and what is left when the page hides.
 - Library settings has a Search model row (`GET {L}/encoder`, `POST {L}/encoder/re_embed`): the model the library's photos were embedded with, a state chip, the served sentence, and a Re-embed button when a switch is needed or the last re-embed failed. While a re-embed runs the row shows `done / total` and reads the status every five seconds, only then. A refused start shows the served message; "old vectors still being cleared" adds "Try again shortly". Search and Things, when the server answers `encoder_mismatch`, show its message with a link to this row.
 
 ### Fixed

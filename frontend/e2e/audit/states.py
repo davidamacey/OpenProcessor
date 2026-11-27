@@ -29,6 +29,7 @@ import exclusions_views
 import export_views
 import identity_text_views
 import memories_views
+import people_settings_views
 import project_views
 import stacks_views
 import things_views
@@ -1420,6 +1421,7 @@ def all_views() -> list[View]:
         + things_views.build()
         + calendar_views.build()
         + memories_views.build()
+        + people_settings_views.build()
         + stacks_views.build()
     )
 
