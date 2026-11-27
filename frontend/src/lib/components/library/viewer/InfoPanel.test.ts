@@ -3,6 +3,7 @@
  * with a filler each draws it, with the photo, inside the panel.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PhotoPersonWire } from '$contracts/ts/libraryWire';
 
 vi.mock('$lib/api_libraryMetadata', () => ({
   getMediaMetadata: vi.fn().mockResolvedValue({
@@ -111,5 +112,25 @@ describe('the info panel mount points', () => {
         '[aria-label="More about this photo"] [data-testid=slot-probe]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('the info panel people', () => {
+  const withAna = (age: number | null) => ({
+    ...photo,
+    faces: [{ face_id: 'f1', box: [0, 0, 1, 1], person_id: 'p9', name: 'Ana' }],
+    people: [{ person_id: 'p9', name: 'Ana', age_years: age } as PhotoPersonWire],
+  });
+
+  it('writes the served age beside the name', () => {
+    const panel = mountUi(InfoPanel, { photo: withAna(3) });
+    expect(panel.querySelector('[data-testid=info-face]')?.textContent).toContain(
+      'Ana, 3',
+    );
+  });
+
+  it('shows no age when none is served', () => {
+    const panel = mountUi(InfoPanel, { photo: withAna(null) });
+    expect(panel.querySelector('[data-testid=info-face-age]')).toBeNull();
   });
 });

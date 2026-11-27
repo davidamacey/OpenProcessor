@@ -4,6 +4,7 @@
  * it (someone changed the person since) the served reason is shown and the person is read again.
  */
 import type { Person, PersonPatch } from '$contracts/ts/libraryWire';
+import type { BirthDate, PersonBirth } from '$lib/library/wireStage0';
 import { apiErrorText } from '$lib/api_errors';
 import { getPerson, patchPerson } from '$lib/api_libraryPeople';
 import { toastStore } from '$stores/toast.svelte';
@@ -13,10 +14,13 @@ export type PersonChange = Partial<
   Pick<PersonPatch, 'name' | 'hidden' | 'cover_face_id'>
 >;
 
+/** The date that clears a birth date: every field null. */
+export const NO_BIRTH_DATE: BirthDate = { month: null, day: null, year: null };
+
 export class PersonStore {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
   error = $state<unknown>(null);
-  person = $state.raw<Person | null>(null);
+  person = $state.raw<(Person & PersonBirth) | null>(null);
 
   readonly #id: string;
   #ctrl = new AbortController();
@@ -60,6 +64,28 @@ export class PersonStore {
       toastStore.error(apiErrorText(e));
       void this.load(true);
       return false;
+    }
+  }
+
+  /** Sets or clears the birth date. The server's own sentence when it refuses a date (a day the
+   *  month lacks, a date in the future) comes back as `error`; the card stays as it was. */
+  async setBirthDate(
+    birth: BirthDate,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const current = this.person;
+    if (!current) return { ok: false, error: 'The person is not loaded.' };
+    try {
+      this.person = await patchPerson(this.#id, {
+        name: null,
+        hidden: null,
+        cover_face_id: null,
+        birth_date: birth,
+        expected_revision: current.revision,
+      });
+      return { ok: true };
+    } catch (e) {
+      void this.load(true);
+      return { ok: false, error: apiErrorText(e) };
     }
   }
 

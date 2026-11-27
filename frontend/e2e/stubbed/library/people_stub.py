@@ -91,6 +91,7 @@ class Person:
     hidden: bool = False
     revision: int = 1
     cover_face_id: str | None = None
+    birth: dict[str, int | None] | None = None
 
 
 @dataclass
@@ -146,6 +147,36 @@ def card(p: Person) -> dict[str, Any]:
     }
 
 
+STUB_YEAR = 2026
+SENTENCE_NO_SUCH_DAY = 'That month has no such day. Check the day and the month.'
+SENTENCE_FUTURE_BIRTH = 'A birth date cannot be in the future.'
+DAYS_IN_MONTH = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def age_of(birth: dict[str, int | None] | None) -> int | None:
+    """The age the server would serve: whole years, none without a year."""
+    if not birth or birth.get('year') is None:
+        return None
+    return STUB_YEAR - int(birth['year'])  # type: ignore[arg-type]
+
+
+def birth_refusal(birth: dict[str, int | None]) -> str | None:
+    """The sentence the server answers a bad date with (422), or None when it is fine."""
+    month, day, year = birth['month'], birth['day'], birth['year']
+    if month is None and day is None and year is None:
+        return None
+    if (
+        month is None
+        or day is None
+        or not 1 <= month <= 12
+        or not 1 <= day <= DAYS_IN_MONTH[month - 1]
+    ):
+        return SENTENCE_NO_SUCH_DAY
+    if year is not None and year > STUB_YEAR:
+        return SENTENCE_FUTURE_BIRTH
+    return None
+
+
 def full(p: Person) -> dict[str, Any]:
     return {
         **card(p),
@@ -153,6 +184,8 @@ def full(p: Person) -> dict[str, Any]:
         'suggested_count': sum(1 for f in p.faces if f.state == 'suggested'),
         'state': 'named' if p.name else 'unnamed',
         'revision': p.revision,
+        'birth_date': p.birth,
+        'age_years': age_of(p.birth),
     }
 
 
@@ -250,6 +283,12 @@ def serve_people(
             p.hidden = body['hidden']
         if body.get('cover_face_id') is not None:
             p.cover_face_id = body['cover_face_id']
+        if body.get('birth_date') is not None:
+            refusal = birth_refusal(body['birth_date'])
+            if refusal:
+                return (422, {'detail': refusal})
+            cleared = all(v is None for v in body['birth_date'].values())
+            p.birth = None if cleared else body['birth_date']
         p.revision += 1
         return full(p)
 

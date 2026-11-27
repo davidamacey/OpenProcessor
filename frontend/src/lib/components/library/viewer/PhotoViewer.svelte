@@ -27,6 +27,7 @@
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
+  import { viewBeacon } from '$lib/library/viewBeacon';
   import { keymapStore } from '$stores/keymap.svelte';
 
   interface Props {
@@ -70,7 +71,8 @@
 
   // A new photo starts unzoomed; its faces are asked for again.
   $effect(() => {
-    void detail?.image_id;
+    const opened = detail?.image_id;
+    if (opened) viewBeacon.note(opened);
     zoom = 1;
     showFaces = false;
     showOriginal = false;

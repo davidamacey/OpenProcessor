@@ -17,6 +17,7 @@
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import { clearPadding } from '$lib/library/barClearance.svelte';
+  import CollectionHits from '$components/library/search/CollectionHits.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -29,6 +30,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import type { LibraryFilter, SearchTile, SuggestItem } from '$contracts/ts/libraryWire';
   import { getSearch } from '$lib/api_libraryPlaces';
+  import type { CollectionHit } from '$lib/library/wireStage0';
   import {
     applySuggestion,
     filterTerms,
@@ -82,6 +84,8 @@
   const searching = $derived(search.q !== '' || terms.length > 0);
 
   let echo = $state<string | null>(null);
+  // The collections whose words match, served with the first page only.
+  let collections = $state.raw<CollectionHit[]>([]);
   // The served sentence when the library's photos are of another search model than the install's.
   let mismatch = $state<string | null>(null);
   const results = createPager<SearchTile>({
@@ -97,7 +101,10 @@
         mismatch = encoderMismatchMessage(e);
         throw e;
       });
-      if (cursor === null) echo = res.query_echo;
+      if (cursor === null) {
+        echo = res.query_echo;
+        collections = res.collections ?? [];
+      }
       return {
         items: res.photos,
         total: res.total,
@@ -250,6 +257,9 @@
       style:padding-bottom={clearPadding()}
       data-testid="search-results"
     >
+      {#if searching && !results.loading && !results.error}
+        <CollectionHits hits={collections} />
+      {/if}
       {#if !searching}
         <EmptyState
           icon="search"

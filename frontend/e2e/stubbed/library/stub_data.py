@@ -193,6 +193,10 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
         return photos_page(lib, query)
 
     stub.on('GET', r'/library/timeline/photos$', photos)
+    # The viewer tells the server which photos were opened; the answer is empty.
+    stub.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
+    # Library settings read the ranking that learns; a library starts with it off.
+    serve_ranking(stub, 'off')
     return lib
 
 
@@ -291,3 +295,48 @@ def serve_report(stub: Any, report: dict[str, Any] | None = None) -> dict[str, A
         job('job-sidecars', 'completed', kind='library_sidecar_export'),
     )
     return served
+
+
+RANKING_REASONS = {
+    'off': 'Not enough saved or dismissed memories yet to learn from.',
+    'offered': 'Your choices so far would order memories better than the default.',
+    'on': 'Memories are ordered by what you saved and dismissed.',
+}
+RANKING_WORDS = {'off': 'Off', 'offered': 'Ready to turn on', 'on': 'On'}
+
+
+def ranking_status(state: str, revision: int = 1) -> dict[str, Any]:
+    """A `RankingStatus` in one state, with the served words."""
+    return {
+        'state': state,
+        'state_word': RANKING_WORDS[state],
+        'reason': RANKING_REASONS[state],
+        'numbers': [
+            {'label': 'Memories you decided on', 'value': '64'},
+            {'label': 'Better than the default order', 'value': '0.07'},
+        ],
+        'revision': revision,
+    }
+
+
+def serve_ranking(stub: Any, state: str = 'offered') -> dict[str, Any]:
+    """Serve the ranking that learns: read it, turn it on (only when offered) and reset it.
+    Returns the live status, so a test sees what the screen changed."""
+    live = ranking_status(state)
+
+    def read(_request: Any, _match: Any) -> Any:
+        return live
+
+    def patch(request: Any, _match: Any) -> Any:
+        body = request.post_data_json
+        if body['expected_revision'] != live['revision']:
+            return (409, {'detail': 'This changed since you opened it. Reload and try again.'})
+        if body['action'] == 'turn_on' and live['state'] != 'offered':
+            return (409, {'detail': 'It can only be turned on when it is offered.'})
+        live.update(ranking_status('on' if body['action'] == 'turn_on' else 'off'))
+        live['revision'] = body['expected_revision'] + 1
+        return live
+
+    stub.on('GET', r'/library/memories_ranking$', read)
+    stub.on('PATCH', r'/library/memories_ranking$', patch)
+    return live
