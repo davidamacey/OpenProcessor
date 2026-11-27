@@ -121,6 +121,10 @@ EVENT_SIZE = 8  # photos of one identity written into one made-up event
 EVENT_GAP_MINUTES = 3  # minutes between the photos of an event
 EVENT_SPACING_DAYS = 2  # days between events
 FIRST_EVENT = '2019-01-05 10:00:00'
+# A kept identity's photos are taken in the same events as an excluded identity's, this long after its
+# photo of the same slot: the exclusion's context link (a photo within 10 minutes of one of the person's own)
+# is only measured when other people's photos sit in those windows, as at a real party.
+SHARED_EVENT_OFFSET_SECONDS = 60
 
 # An identity can become a person only with enough gated faces to leave room for losses (twice the
 # group size) and a linked group of at least the group size; the rest cannot be scored as a person.
@@ -303,19 +307,41 @@ def split_identities(identities: list[str], seed: int) -> tuple[list[str], list[
     return [str(x) for x in held[order[:cut]]], [str(x) for x in held[order[cut:]]]
 
 
-def capture_times(n_photos: int, first_event: int) -> list[str]:
-    """EXIF times for the photos of one identity: events of ``EVENT_SIZE`` a few minutes apart, days apart."""
+def event_seconds(n_photos: int, first_event: int) -> list[float]:
+    """Capture times (epoch seconds) of one identity: events of ``EVENT_SIZE`` a few minutes apart, days apart."""
     start = time.mktime(time.strptime(FIRST_EVENT, '%Y-%m-%d %H:%M:%S'))
     out = []
     for i in range(n_photos):
         event, slot = divmod(i, EVENT_SIZE)
-        t = (
+        out.append(
             start
             + (first_event + event) * EVENT_SPACING_DAYS * 86400
             + slot * EVENT_GAP_MINUTES * 60
         )
-        out.append(time.strftime('%Y:%m:%d %H:%M:%S', time.localtime(t)))
     return out
+
+
+def _exif_time(seconds: float) -> str:
+    return time.strftime('%Y:%m:%d %H:%M:%S', time.localtime(seconds))
+
+
+def shared_event_seconds(
+    own: list[float], partner: list[float], turn: int = 0
+) -> tuple[list[float], int]:
+    """A kept identity's times moved into the events of its excluded partner where the partner has them.
+
+    The photo of event ``e``, slot ``s`` is taken ``SHARED_EVENT_OFFSET_SECONDS`` (times ``turn`` + 1, so two
+    kept identities of one partner never share a second) after the partner's photo of that slot (the partner's last photo of the event when it has fewer); events the partner has no photo for
+    keep their own times. Returns the times and how many photos moved."""
+    out = list(own)
+    moved = 0
+    for i in range(len(own)):
+        event, slot = divmod(i, EVENT_SIZE)
+        if event * EVENT_SIZE < len(partner):
+            partner_photo = min(event * EVENT_SIZE + slot, len(partner) - 1)
+            out[i] = partner[partner_photo] + SHARED_EVENT_OFFSET_SECONDS * (turn + 1)
+            moved += 1
+    return out, moved
 
 
 def prepare(
@@ -329,7 +355,8 @@ def prepare(
     """Copy the held-out identities' photos into ``work`` with capture times; write ``manifest.json``.
 
     An identity ``eligibility`` marks ineligible is dropped after the seeded cut (the fit half and the
-    cut of the others do not move); the manifest counts the dropped per reason."""
+    cut of the others do not move); the manifest counts the dropped per reason. The kept identities' photos
+    are taken in the excluded identities' events (``shared_event_seconds``), counted in the manifest."""
     import shutil
 
     excluded, kept = split_identities([r['identity'] for r in records], seed)
@@ -342,17 +369,32 @@ def prepare(
     excluded = [w for w in excluded if not reasons.get(w)]
     kept = [w for w in kept if not reasons.get(w)]
     work.mkdir(parents=True, exist_ok=True)
-    photos: list[dict[str, Any]] = []
+    mine = {who: [r for r in records if r['identity'] == who] for who in sorted(excluded + kept)}
+    seconds: dict[str, list[float]] = {}
     event_base = 0
-    for who in sorted(excluded + kept):
-        mine = [r for r in records if r['identity'] == who]
-        for r, taken in zip(mine, capture_times(len(mine), event_base), strict=True):
+    for who, photos_of in mine.items():
+        seconds[who] = event_seconds(len(photos_of), event_base)
+        event_base += len(photos_of) // EVENT_SIZE + 1
+    shared = 0
+    for i, who in enumerate(sorted(kept) if excluded else []):
+        partner = sorted(excluded)[i % len(excluded)]
+        seconds[who], moved = shared_event_seconds(
+            seconds[who], seconds[partner], i // len(excluded)
+        )
+        shared += moved
+    photos: list[dict[str, Any]] = []
+    for who, photos_of in mine.items():
+        for r, taken in zip(photos_of, seconds[who], strict=True):
             name = f'{len(photos):06d}{Path(r["file"]).suffix}'
             shutil.copyfile(images / r['file'], work / name)
-            writer(work / name, taken)
+            writer(work / name, _exif_time(taken))
             photos.append({**r, 'file': name, 'excluded': who in excluded})
-        event_base += len(mine) // EVENT_SIZE + 1
-    manifest = {'seed': seed, 'identities_dropped': dropped, 'photos': photos}
+    manifest = {
+        'seed': seed,
+        'identities_dropped': dropped,
+        'kept_photos_in_excluded_events': shared,
+        'photos': photos,
+    }
     (work / 'manifest.json').write_text(json.dumps(manifest))
     return manifest
 
@@ -700,6 +742,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
                 {
                     'photos': len(manifest['photos']),
                     'identities_dropped': manifest['identities_dropped'],
+                    'kept_photos_in_excluded_events': manifest['kept_photos_in_excluded_events'],
                 }
             )
         )

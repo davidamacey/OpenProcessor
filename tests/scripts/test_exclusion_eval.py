@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -134,11 +135,11 @@ def test_prepare_copies_only_held_out_identities_with_capture_times(tmp_path: Pa
         json.loads((work / 'manifest.json').read_text())['photos'][0]['file']
         == manifest['photos'][0]['file']
     )
-    times = ev.capture_times(20, 0)
+    times = ev.event_seconds(20, 0)
     assert (
         times[0] < times[1] < times[7] < times[8]
     )  # minutes apart, then the next event days later
-    assert times[8][:10] != times[7][:10]
+    assert times[8] - times[7] > 86400
 
 
 class FakeApi:
@@ -643,3 +644,41 @@ def test_kept_photos_not_judged_are_counted_and_read_as_no_excluded_identity(
     result, _ = ev.score(FakeApi(photos, cover=_hidden_kept(photos, 3, 'id0')), photos, 5.0)
     assert result['kept_photos_not_judged'] == 400
     assert {r['bar']: r for r in result['bars']}['false_exclusion_other_photos']['k'] == 3
+
+
+def _epoch(taken: str) -> float:
+    return time.mktime(time.strptime(taken, '%Y:%m:%d %H:%M:%S'))
+
+
+def test_kept_photos_share_ten_minute_windows_with_excluded_photos(tmp_path: Path) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    records: list[dict[str, Any]] = []
+    for i in range(10):
+        for j in range(20):
+            name = f'p{i}_{j}.jpg'
+            (images / name).write_bytes(b'x')
+            records.append({'file': name, 'identity': f'id{i}', 'face_side_px': 80.0})
+    written: dict[str, str] = {}
+    manifest = ev.prepare(
+        records, images, tmp_path / 'work', 0, lambda p, t: written.__setitem__(p.name, t)
+    )
+    excluded = [_epoch(written[p['file']]) for p in manifest['photos'] if p['excluded']]
+    kept = [p for p in manifest['photos'] if not p['excluded']]
+    assert excluded
+    assert kept
+    window = 600  # the context link looks this far (seconds) around the person's own photos
+    for p in kept:
+        t = _epoch(written[p['file']])
+        assert any(abs(t - e) <= window for e in excluded), p['file']
+    assert manifest['kept_photos_in_excluded_events'] == len(kept)
+    assert len({written[p['file']] for p in manifest['photos']}) == len(manifest['photos'])
+
+
+def test_a_kept_event_the_partner_has_no_photo_for_keeps_its_own_time() -> None:
+    own = ev.event_seconds(20, 100)
+    partner = ev.event_seconds(8, 0)  # one event
+    moved, count = ev.shared_event_seconds(own, partner)
+    assert count == 8
+    assert moved[:8] == [t + ev.SHARED_EVENT_OFFSET_SECONDS for t in partner]
+    assert moved[8:] == own[8:]
