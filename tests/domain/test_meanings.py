@@ -95,6 +95,24 @@ def test_require_classes_needs_at_least_one_and_forbid_classes_none() -> None:
     assert guards_hold(guards, facts).tolist() == [True, True, False, False]
 
 
+def test_require_class_min_share_wants_the_class_in_a_box_that_fills_enough_of_the_frame() -> None:
+    guards = Guards(require_classes=frozenset({'dog', 'cat'}), require_class_min_share=0.05)
+    facts = [
+        _facts(class_names=frozenset({'cat'}), class_shares={'cat': 0.05}),  # inclusive
+        _facts(class_names=frozenset({'cat'}), class_shares={'cat': 0.049}),  # a tiny cat
+        _facts(class_names=frozenset({'cat', 'dog'}), class_shares={'cat': 0.01, 'dog': 0.3}),
+        _facts(class_names=frozenset({'person'}), class_shares={'person': 0.9}),
+        _facts(),
+    ]
+    assert guards_hold(guards, facts).tolist() == [True, False, True, False, False]
+
+
+def test_require_classes_without_a_share_ignores_how_small_the_box_is() -> None:
+    guards = Guards(require_classes=frozenset({'cat'}))
+    tiny = _facts(class_names=frozenset({'cat'}), class_shares={'cat': 0.001})
+    assert guards_hold(guards, [tiny]).tolist() == [True]
+
+
 def test_no_require_classes_means_no_class_is_needed() -> None:
     guards = Guards(forbid_classes=frozenset({'person'}))
     assert guards_hold(guards, [_facts(), _facts(class_names=frozenset({'person'}))]).tolist() == [

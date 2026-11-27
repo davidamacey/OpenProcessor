@@ -334,3 +334,25 @@ def test_closing_a_page_of_judging_rows_probes_by_photo_key_whatever_the_backlog
     plan = explain(conn, _psycopg(judging._CLOSE), params)
     assert 'photo_key = s.k' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
+
+
+def test_the_class_guard_reads_the_largest_box_share_of_each_class(planner) -> None:
+    """A class's share is its largest box over the frame: a dog with a big and a small box answers the big one."""
+    conn, params, _table = planner
+    found = conn.execute(
+        'SELECT photo_key, item_key FROM items WHERE project_id = %s ORDER BY photo_key LIMIT 1',
+        (params['project'],),
+    ).fetchone()
+    assert found is not None
+    photo, item = found
+    for name, box in (('guard-big', '{0.1,0.1,0.3,0.4}'), ('guard-small', '{0.0,0.0,0.1,0.1}')):
+        conn.execute(
+            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name) '
+            "VALUES (%s, %s, %s, %s, %s, 'dog')",
+            (params['project'], photo, item, analyser(conn, 'detector', name), box),
+        )
+    rows = conn.execute(_psycopg(reads._GUARD_CLASSES), {**params, 'keys': [photo]}).fetchall()
+    shares = {r[1]: r[2] for r in rows}
+    assert shares['cat'] == 1.0
+    assert shares['dog'] == pytest.approx(0.06, abs=1e-5)  # 0.2 x 0.3, not the 0.01 box
+    assert len(rows) == 2
