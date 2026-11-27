@@ -275,16 +275,17 @@ def _clusters(api: Any, prefix: str) -> dict[str, Any]:
     return _json(api.get(f'{prefix}/clusters?max_clusters=1000&per_cluster=0'), 'clusters', 200)
 
 
-def wait_job(api: Any, prefix: str, job_id: str) -> None:
-    """Follow a job (`GET /jobs/{id}`) to a clean end; a failed, cancelled or interrupted one fails."""
+def wait_job(api: Any, prefix: str, job_id: str) -> dict[str, Any]:
+    """Follow a job (`GET /jobs/{id}`) to a clean end and return it; a failed, cancelled or
+    interrupted one fails."""
 
-    def ended() -> bool:
-        doc = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
+    def ended() -> dict[str, Any] | None:
+        doc: dict[str, Any] = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
         if doc['status'] in ('failed', 'cancelled', 'interrupted'):
             raise AssertionError(f'job {job_id} ended {doc["status"]}: {doc["error_message"]}')
-        return doc['status'] in ('completed', 'completed_with_errors')
+        return doc if doc['status'] in ('completed', 'completed_with_errors') else None
 
-    poll(f'job {job_id} to end', ended)
+    return dict(poll(f'job {job_id} to end', ended))
 
 
 def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
@@ -294,8 +295,10 @@ def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
 def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> dict[str, Any]:
     """The served cluster list once it has clusters.
 
-    The periodic refresh makes a partition; when it has not within `refresh_wait_s`, one run is
-    queued (`POST /clusters/runs`) and followed to its end.
+    The periodic refresh makes a partition; when none serves within `refresh_wait_s`, one run is
+    queued (`POST /clusters/runs`) and followed to its end. A workspace's cluster profile defaults
+    to `activation: human`, so the run's partition is then activated (`PUT /clusters/activation`,
+    a first activation) as the cluster screen's first load does.
     """
     with_clusters = poll(
         'the periodic refresh to serve clusters',
@@ -306,7 +309,17 @@ def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> 
     if with_clusters is not None:
         return with_clusters
     queued = _json(api.post(f'{prefix}/clusters/runs', data={'target': 'item'}), 'cluster run', 202)
-    wait_job(api, prefix, queued['job_id'])
+    result = wait_job(api, prefix, queued['job_id'])['result']
+    if not result['serving']:
+        accepted = _json(
+            api.put(
+                f'{prefix}/clusters/activation',
+                data={'target': 'item', 'level': 'class', 'partition_id': result['partition_id']},
+            ),
+            'cluster activation',
+            202,
+        )
+        wait_job(api, prefix, accepted['job_id'])
     return poll(
         'the served partition to have clusters', lambda: _with_items(_clusters(api, prefix))
     )
