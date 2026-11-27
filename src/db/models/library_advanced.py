@@ -216,7 +216,10 @@ class EventDetail(Base):
 class MemoryDetail(Base):
     """The generator's facts of a memory (an ``entities`` row of kind ``memory``).
 
-    ``ix_memory_details_period`` serves the memories list (project, newest period first, keyset)."""
+    ``ix_memory_details_period`` serves the memories list (project, newest period first, keyset).
+    ``event_entity_key`` is the event or trip an event or trip memory is made from (null for every other kind,
+    and once that event is gone); ``ix_memory_details_event`` serves the pin of the events job and the
+    ``SET NULL`` of a deleted event."""
 
     __tablename__ = 'memory_details'
     __table_args__ = (
@@ -225,6 +228,11 @@ class MemoryDetail(Base):
             'project_id',
             text('period_start DESC'),
             text('entity_key DESC'),
+        ),
+        Index(
+            'ix_memory_details_event',
+            'event_entity_key',
+            postgresql_where=text('event_entity_key IS NOT NULL'),
         ),
         check('kind', in_list('kind', MEMORY_KINDS)),
         check('mood', 'mood IS NULL OR ' + in_list('mood', MOODS)),
@@ -250,6 +258,9 @@ class MemoryDetail(Base):
     built_at: Mapped[dt.datetime | None]
     n_new_photos: Mapped[int] = mapped_column(Integer, server_default=text('0'))
     score_terms: Mapped[Any | None] = mapped_column(JSONB)
+    event_entity_key: Mapped[int | None] = mapped_column(
+        BigInteger, _entity_fk(ondelete='SET NULL')
+    )
 
 
 class MemoryChapter(Base):

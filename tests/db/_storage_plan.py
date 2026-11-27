@@ -10,6 +10,7 @@ from __future__ import annotations
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
+import _memory_event_plan as memory_event
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -325,6 +326,8 @@ ADDED_COLUMNS_0020A = {'photo_state': ('utility_by_metadata',)}
 DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
 # revision 0024 (chapter 8, B8): the columns it appends to existing tables; written out in _memories8_plan.py
 ADDED_COLUMNS_0024 = memories8.ADDED_COLUMNS
+# revision 0027 (lane FX4): the event reference of a memory; written out in _memory_event_plan.py
+ADDED_COLUMNS_0027 = memory_event.ADDED_COLUMNS
 
 _COLUMNS_BEFORE_0024 = {
     **{
@@ -347,7 +350,10 @@ _COLUMNS_BEFORE_0024 = {
     **advanced.COLUMNS,
 }
 COLUMNS_NOW = {
-    **{t: (*c, *ADDED_COLUMNS_0024.get(t, ())) for t, c in _COLUMNS_BEFORE_0024.items()},
+    **{
+        t: (*c, *ADDED_COLUMNS_0024.get(t, ()), *ADDED_COLUMNS_0027.get(t, ()))
+        for t, c in _COLUMNS_BEFORE_0024.items()
+    },
     **memories8.COLUMNS,
 }
 TABLES_NOW = (
