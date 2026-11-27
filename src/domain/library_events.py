@@ -301,7 +301,7 @@ def match_kept(
     """Which new group keeps which old entity: ``{old_key: index in new}``. The pairs are taken best
     first and each old key and each new group at most once.
 
-    The ``pinned`` entities (a person's note or accepted match hangs on them) go first, over every
+    The ``pinned`` entities (a person's claim or accepted match hangs on them) go first, over every
     group that holds any of their photos, by the share of their own photos in the group: late photos
     only add, so no minimum applies and an entity whose best group went to another pinned one takes
     its next best. The others follow over the groups still free: overlap (:func:`jaccard`) of at

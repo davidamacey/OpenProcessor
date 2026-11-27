@@ -286,14 +286,21 @@ async def decide(
     """A person's decision on a match: ``accepted`` or ``rejected`` (either can be changed later).
 
     Raises:
-        RequestRejectedError: ``404 not_found`` for an unknown id or another library's.
+        RequestRejectedError: ``404 not_found`` for an unknown id or another library's, or for a match
+            an events run or a sync deleted while the decision waited.
     """
     try:
         wanted = uuid.UUID(match_id)
     except ValueError as exc:
         raise rejection(404, 'not_found', f'no calendar match {match_id}') from exc
     async with project_tx(session, project):
-        if await repo.match_by_id(session, project, wanted) is None:
+        found = await repo.match_by_id(session, project, wanted)
+        # the event is locked first, as every person's write does: an events run that deletes it cascades the
+        # match away, and an update of the match row alone would answer for a row that is gone
+        if (
+            found is None
+            or not await repo.lock_event(session, found.event_entity_key)
+            or not await repo.set_state(session, project, wanted, state)
+        ):
             raise rejection(404, 'not_found', f'no calendar match {match_id}')
-        await repo.set_state(session, project, wanted, state)
     return CalendarMatchResult(state=state)

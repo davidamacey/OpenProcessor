@@ -20,6 +20,7 @@ import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
 
+from src.db.repos.library_events import PINNED_SQL
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.person_details import BIRTHDAYS_ON_SQL, BY_PERSON_ID_SQL
 
@@ -175,17 +176,23 @@ def test_the_people_with_a_birth_date_are_read_without_a_sequential_scan(planner
     assert 'Seq Scan on entity_state' not in found, found
 
 
-def test_e1_the_pinned_events_of_a_window_read_the_entity_key_and_the_match_index(planner) -> None:
+@seeded('claims')
+def _event_claims(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A person's claim (a note, later cleared or not) on one event in seven."""
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, subject_entity_key, payload) '
+        "SELECT %(p)s, 'human', 'human', 'entity_note_set', 'entity', %(base)s + g, "
+        '\'{"note": null}\'::jsonb FROM generate_series(1, %(n)s, 7) g',
+        {'p': project, 'base': base + EVENT_KEYS, 'n': EVENTS},
+    )
+
+
+def test_e1_the_pinned_events_of_a_window_read_the_claim_entity_and_match_indexes(planner) -> None:
     conn, base = planner
     params = {**base, 'keys': list(range(EVENT_KEYS + 2_000, EVENT_KEYS + 2_300))}
-    found = explain(
-        conn,
-        'SELECT entity_key FROM entity_state WHERE entity_key = ANY(%(keys)s) AND note IS NOT NULL '
-        'UNION SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(%(keys)s) '
-        "AND state = 'accepted'",
-        params,
-    )
+    found = explain(conn, PINNED_SQL.text.replace(':keys', '%(keys)s'), params)
     for table, index in (
+        ('claims', 'ix_claims_entity'),
         ('entity_state', 'pk_entity_state'),
         ('calendar_matches', 'ix_calendar_matches_event_entity_key'),
     ):

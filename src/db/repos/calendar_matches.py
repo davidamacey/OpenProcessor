@@ -31,6 +31,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library_advanced import CalendarEvent, CalendarMatch, CalendarSource
+from src.db.repos.entities import lock_entities
 from src.db.repos.library_event_reads import EventRow
 from src.db.repos.library_memory_reads import OWNING
 from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
@@ -532,15 +533,24 @@ async def match_by_id(
     return None if found is None else MatchRow(*found)
 
 
+async def lock_event(session: AsyncSession, event_entity_key: int) -> bool:
+    """Take the event's row lock (``FOR NO KEY UPDATE``, rank 4) before a person writes a match on it, so
+    an events run that deletes the event waits for the write or the write waits for the delete; ``False``
+    when the event is gone."""
+    return bool(await lock_entities(session, [event_entity_key]))
+
+
 async def set_state(
     session: AsyncSession, project: uuid.UUID, match_id: uuid.UUID, state: str
-) -> None:
-    """A person's decision on a match, by ``uq_calendar_matches_match_id``; it records who decided and when."""
-    await session.execute(
+) -> bool:
+    """A person's decision on a match, by ``uq_calendar_matches_match_id``; it records who decided and when.
+    ``False`` when the match row is gone (a stale-match drop or an events run deleted it)."""
+    done = await session.execute(
         update(CalendarMatch)
         .where(CalendarMatch.project_id == project, CalendarMatch.match_id == match_id)
         .values(state=state, decided_by='person', decided_at=func.now())
     )
+    return int(done.rowcount) > 0  # type: ignore[attr-defined]  # a DML result
 
 
 async def event_rows(
