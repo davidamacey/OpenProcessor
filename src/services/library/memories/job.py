@@ -5,6 +5,10 @@ Both do nothing while the library setting ``memories_enabled`` is off (the tick 
 refuses with 409 ``memories_disabled``, and a job that starts anyway returns at once). The build is sliced
 per memory kind: each slice commits whole memories, so a job that is killed or paused (``ctx.cancelled()``)
 and started again finds what it made already stored, matched by subject, and goes on with the next.
+
+After the slices, a build that saw every slice it was asked for to the end cleans the catalogue
+(:mod:`~src.services.library.memories.cleanup`) for those kinds only. A stopped or cancelled build cleans
+nothing: it does not know tonight's candidates.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories.builder import KindResult, build_kind
 from src.services.library.memories.candidates import PRODUCERS
+from src.services.library.memories.cleanup import clean_memories
 from src.services.rejections import rejection
 
 
@@ -66,15 +71,18 @@ async def start_build(
 
 
 async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
-    """``library_memories_build``: one slice per kind in :data:`PRODUCERS` order."""
+    """``library_memories_build``: one slice per kind in :data:`PRODUCERS` order, then the clean-up.
+    The result counts what was made and rebuilt, the kinds that stopped at the bound of new memories
+    (``bounded``) and the memories cleaned per kind (``cleaned``, left out when nothing was cleaned)."""
     wanted = set(ctx.params.get('kinds') or [kind for kind, _producer in PRODUCERS])
-    totals: dict[str, Any] = {'created': 0, 'rebuilt': 0, 'kinds': []}
+    totals: dict[str, Any] = {'created': 0, 'rebuilt': 0, 'kinds': [], 'bounded': []}
     async with bound_job_project(ctx) as project:
         async with async_session_factory()() as session:
             if not await memories_enabled(session, project):
                 return {**totals, 'skipped': 'memories_disabled'}
         loaded = await document.load_set()
         slices = [(kind, producer) for kind, producer in PRODUCERS if kind in wanted]
+        results: list[KindResult] = []
         for done, (kind, producer) in enumerate(slices):
             if ctx.cancelled():
                 break
@@ -89,5 +97,15 @@ async def run_memories_job(ctx: JobContext) -> dict[str, Any]:
             totals['created'] += result.created
             totals['rebuilt'] += result.rebuilt
             totals['kinds'].append(kind)
+            if result.bounded:
+                totals['bounded'].append(kind)
+            results.append(result)
             await ctx.progress(done + 1, len(slices), 'memories', totals)
+        if len(results) == len(slices) and all(r.finished for r in results) and not ctx.cancelled():
+            totals['cleaned'] = await clean_memories(
+                project,
+                [r.kind for r in results],
+                [s for r in results for s in r.present],
+                now=dt.datetime.now(dt.UTC),
+            )
     return totals

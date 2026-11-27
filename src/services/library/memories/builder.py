@@ -92,6 +92,10 @@ class KindResult:
     twins: int = 0
     """Candidates not made (or not rebuilt) tonight: a stored memory of an earlier kind of the catalogue order
     already holds their photos."""
+    finished: bool = True
+    """Every candidate of the slice was seen (no cancel): only then does the clean-up know tonight's."""
+    present: frozenset[str] = frozenset()
+    """The subjects of tonight's candidates, twins left out: the clean-up keeps their memories."""
 
 
 class ProfileError(RuntimeError):
@@ -426,6 +430,8 @@ class _Targets:
     quiet_days: int
     earlier: Sequence[writes.EarlierSet] = ()
     """The stored, not dismissed memories of the kinds that win over this slice's twins."""
+    subjects: frozenset[str] = frozenset()
+    """The subjects of every candidate the producer answered."""
 
 
 def _split(
@@ -530,6 +536,7 @@ async def _targets(
             len(candidates),
             profile.lifecycle.quiet_days,
             earlier,
+            frozenset(c.subject for c in candidates),
         )
 
 
@@ -634,10 +641,13 @@ async def build_kind(
     """Build the memories of one kind: rebuild the stored ones, then make the new ones best first, at most
     :data:`MAX_NEW_PER_BUILD` of them."""
     t = await _targets(project, kind, producer, now)
-    created = rebuilt = twins = 0
+    created = rebuilt = 0
+    twins: set[str] = set()
     bounded = False
+    finished = True
     for c in t.todo:
         if cancelled():
+            finished = False
             break
         existing = t.stored.get(c.subject)
         if existing is None and created >= MAX_NEW_PER_BUILD:
@@ -645,7 +655,7 @@ async def build_kind(
             break
         outcome = await _write_one(project, t, c, existing, loaded=loaded, now=now)
         if outcome == TWIN:
-            twins += 1
+            twins.add(c.subject)
         if outcome != WRITTEN:
             continue
         if existing is None:
@@ -654,6 +664,7 @@ async def build_kind(
             rebuilt += 1
     for c in t.counting:
         if cancelled():
+            finished = False
             break
         await _count_new(project, t, c, t.stored[c.subject], now=now)
     _LOG.info(
@@ -663,10 +674,19 @@ async def build_kind(
         created,
         ' (the bound: the rest next night)' if bounded else '',
         rebuilt,
-        twins,
+        len(twins),
         len(t.counting),
     )
-    return KindResult(kind, t.n_candidates, created, rebuilt, bounded, twins)
+    return KindResult(
+        kind,
+        t.n_candidates,
+        created,
+        rebuilt,
+        bounded,
+        len(twins),
+        finished,
+        frozenset(t.subjects - twins),
+    )
 
 
 async def refresh_one(

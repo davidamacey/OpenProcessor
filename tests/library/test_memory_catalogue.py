@@ -26,7 +26,7 @@ from src.domain.memory_catalogue import CATALOGUE_ORDER
 from src.domain.memory_selection import Shot
 from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.memories_profile import MemoriesProfileBody
-from src.services.library.memories import builder, detail, edits, shots
+from src.services.library.memories import builder, detail, edits, job, shots
 from src.services.library.memories.candidates import PRODUCERS, BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
 
@@ -119,7 +119,9 @@ def test_every_fresh_candidate_is_made_best_first_not_one_a_kind(
 
 def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     fresh = [trip(i) for i in range(builder.MAX_NEW_PER_BUILD + 3)]
-    targets = SimpleNamespace(todo=fresh, stored={}, counting=[], n_candidates=len(fresh))
+    targets = SimpleNamespace(
+        todo=fresh, stored={}, counting=[], n_candidates=len(fresh), subjects=frozenset()
+    )
     written: list[str] = []
 
     async def fake_targets(*_a: Any, **_k: Any) -> Any:
@@ -136,7 +138,9 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
     )
     assert result.created == len(written) == builder.MAX_NEW_PER_BUILD
     assert result.bounded is True
-    small = SimpleNamespace(todo=fresh[:5], stored={}, counting=[], n_candidates=5)
+    small = SimpleNamespace(
+        todo=fresh[:5], stored={}, counting=[], n_candidates=5, subjects=frozenset()
+    )
     monkeypatch.setattr(builder, '_targets', lambda *_a, **_k: asyncio.sleep(0, small))
     again = asyncio.run(
         builder.build_kind(PROJECT, 'trip', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
@@ -181,6 +185,7 @@ def test_a_twin_is_neither_written_nor_counted(monkeypatch: pytest.MonkeyPatch) 
         stored={},
         counting=[],
         n_candidates=1,
+        subjects=frozenset({'event:9'}),
     )
 
     async def pool(*_a: Any) -> shots.Pool:
@@ -333,3 +338,116 @@ async def test_a_calendar_memory_has_no_event_twin_unless_it_was_dismissed(
         made = await _make(world, 'event', stand_in('event', [JUNE_WEEK]))
     assert (made.created, made.twins) == (1, 0)
     assert _kinds(world) == ['calendar', 'event']
+
+
+# --- the clean-up step of the job (faked slices; the database path is tests/db/test_memory_cleanup.py) ---
+
+
+def _job_world(
+    monkeypatch: pytest.MonkeyPatch, results: dict[str, builder.KindResult]
+) -> list[tuple[Any, ...]]:
+    cleaned: list[tuple[Any, ...]] = []
+
+    async def enabled(*_a: Any) -> bool:
+        return True
+
+    @contextlib.asynccontextmanager
+    async def bound_project(_ctx: Any) -> Any:
+        yield PROJECT
+
+    async def no_meanings() -> None:
+        return None
+
+    async def build(_project: Any, kind: str, _producer: Any, **_k: Any) -> builder.KindResult:
+        return results[kind]
+
+    async def clean(project: Any, kinds: Any, present: Any, *, now: dt.datetime) -> dict[str, int]:
+        cleaned.append((project, list(kinds), sorted(present)))
+        return {'trip': 2}
+
+    monkeypatch.setattr(job, 'memories_enabled', enabled)
+    monkeypatch.setattr(job, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(job, 'bound_job_project', bound_project)
+    monkeypatch.setattr(job.document, 'load_set', no_meanings)
+    monkeypatch.setattr(job, 'build_kind', build)
+    monkeypatch.setattr(job, 'clean_memories', clean)
+    return cleaned
+
+
+def _job_ctx(kinds: list[str], cancelled: Any) -> Any:
+    async def progress(*_a: Any, **_k: Any) -> None:
+        return None
+
+    return SimpleNamespace(params={'kinds': kinds}, cancelled=cancelled, progress=progress)
+
+
+def _result(kind: str, *subjects: str, finished: bool = True) -> builder.KindResult:
+    return builder.KindResult(
+        kind, len(subjects), 0, 0, finished=finished, present=frozenset(subjects)
+    )
+
+
+def test_the_job_cleans_the_kinds_it_ran_with_tonights_subjects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cleaned = _job_world(
+        monkeypatch,
+        {'trip': _result('trip', 'trip:1', 'trip:2'), 'event': _result('event', 'event:7')},
+    )
+    totals = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
+    assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'])]
+    assert totals['cleaned'] == {'trip': 2}
+
+
+def test_a_stopped_or_unfinished_build_cleans_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    results = {'trip': _result('trip', 'trip:1'), 'event': _result('event', 'event:7')}
+    cleaned = _job_world(monkeypatch, results)
+    asked = {'n': 0}
+
+    def after_the_first() -> bool:
+        asked['n'] += 1
+        return asked['n'] > 1
+
+    stopped = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], after_the_first)))
+    assert 'cleaned' not in stopped
+    results['event'] = _result('event', 'event:7', finished=False)  # cancelled inside its slice
+    unfinished = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
+    assert 'cleaned' not in unfinished
+    assert cleaned == []
+
+
+def test_a_slice_hands_the_clean_up_its_subjects_without_the_twins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trip_june = _earlier(dt.date(2019, 6, 1), dt.date(2019, 6, 8), range(1, 41))
+    twin = Candidate('event', 'event:9', dt.date(2019, 6, 3), dt.date(2019, 6, 4), 10)
+    apart = Candidate('event', 'event:10', dt.date(2018, 1, 3), dt.date(2018, 1, 4), 10)
+    ctx = BuildContext(PROJECT, MemoriesProfileBody(), TODAY, Eligibility((), {}))
+    t = SimpleNamespace(
+        ctx=ctx,
+        history=writes.KindHistory(0, None),
+        earlier=[trip_june],
+        todo=[twin, apart],
+        stored={},
+        counting=[],
+        n_candidates=3,
+        subjects=frozenset({'event:9', 'event:10', 'event:11'}),
+    )
+
+    async def fake_targets(*_a: Any, **_k: Any) -> Any:
+        return t
+
+    async def write(_p: Any, _t: Any, c: Candidate, *_a: Any, **_k: Any) -> str:
+        return builder.TWIN if c is twin else builder.WRITTEN
+
+    monkeypatch.setattr(builder, '_targets', fake_targets)
+    monkeypatch.setattr(builder, '_write_one', write)
+    result = asyncio.run(
+        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+    )
+    assert result.present == {'event:10', 'event:11'}
+    assert result.finished is True
+    stopped = asyncio.run(
+        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: True)  # type: ignore[arg-type]
+    )
+    assert stopped.finished is False

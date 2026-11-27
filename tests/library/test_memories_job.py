@@ -73,7 +73,11 @@ def _builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         made.append(kind)
         return KindResult(kind, 3, 1, 2)
 
+    async def no_clean(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {}  # the clean-up's own tests: tests/library/test_memory_catalogue.py, tests/db/test_memory_cleanup.py
+
     monkeypatch.setattr(job, 'build_kind', build)
+    monkeypatch.setattr(job, 'clean_memories', no_clean)
     return made
 
 
