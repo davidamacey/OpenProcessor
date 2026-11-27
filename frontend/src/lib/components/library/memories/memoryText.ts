@@ -14,7 +14,8 @@ export function cardDetail(card: {
   period_end: string;
   photo_count: number;
 }): string {
-  return `${periodText(card.period_start, card.period_end)}, ${plural(card.photo_count, 'photo')}`;
+  // A no-break space keeps "photos" with its number when the line wraps.
+  return `${periodText(card.period_start, card.period_end)}, ${plural(card.photo_count, 'photo').replace(' ', '\u00a0')}`;
 }
 
 /** "1 year ago", "3 years ago" for a featured photo. */

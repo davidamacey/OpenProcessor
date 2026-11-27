@@ -71,7 +71,7 @@ describe('/settings deployment-defaults page', () => {
   });
 
   it('the deployment-wide banner copy is present', () => {
-    expect(src).toMatch(/no per-user setting/);
+    expect(src).toMatch(/apply to every project/);
     expect(src).toMatch(/no undo/);
   });
 

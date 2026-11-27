@@ -92,8 +92,8 @@
   <div
     class="rounded border border-line-strong bg-surface-1/60 px-4 py-3 text-body text-fg-2"
   >
-    These are deployment-wide. There is no per-user setting and no undo. Every operator on
-    this Cropwright instance gets what you save here.
+    These apply to every project and every person who uses this installation. There is no
+    undo. Everyone gets what you save here.
   </div>
 
   {#if curationSettingsStore.loading && !curationSettingsStore.loaded}
@@ -142,12 +142,13 @@
           class="flex flex-col gap-1.5 border-t border-line pt-4 first:border-0 first:pt-0"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <span class="w-44 shrink-0 text-body font-medium">{copy.label}</span>
+            <span class="w-full shrink-0 text-body font-medium sm:w-44">{copy.label}</span
+            >
             {#if options.length === 0}
               <span class="text-body text-fg-3">no options advertised</span>
             {:else}
               <select
-                class="select"
+                class="select max-sm:w-full"
                 aria-label={copy.label}
                 value={selected ?? ''}
                 onchange={(e) =>
@@ -192,33 +193,35 @@
                   0 coverage — pinning this sorts by tie-break only
                 </span>
               {/if}
-              <button
-                type="button"
-                class="btn"
-                disabled={selected == null ||
-                  selected === effective ||
-                  curationSettingsStore.saving === spec.axis}
-                onclick={() => openConfirm(spec)}
-              >
-                {curationSettingsStore.saving === spec.axis && confirmMode === 'set'
-                  ? 'Saving…'
-                  : 'Save'}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                disabled={!pinned || curationSettingsStore.saving === spec.axis}
-                onclick={() => openConfirmClear(spec)}
-              >
-                {curationSettingsStore.saving === spec.axis && confirmMode === 'clear'
-                  ? 'Clearing…'
-                  : 'Clear'}
-              </button>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={selected == null ||
+                    selected === effective ||
+                    curationSettingsStore.saving === spec.axis}
+                  onclick={() => openConfirm(spec)}
+                >
+                  {curationSettingsStore.saving === spec.axis && confirmMode === 'set'
+                    ? 'Saving…'
+                    : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={!pinned || curationSettingsStore.saving === spec.axis}
+                  onclick={() => openConfirmClear(spec)}
+                >
+                  {curationSettingsStore.saving === spec.axis && confirmMode === 'clear'
+                    ? 'Clearing…'
+                    : 'Clear'}
+                </button>
+              </div>
             {/if}
           </div>
           <p class="text-meta text-fg-2">{copy.blurb}</p>
           <p class="text-meta text-fg-3">
-            {pinned ? 'pinned' : "inherited from the backend's built-in default"}
+            {pinned ? 'Set here for every project' : 'Using the built-in default'}
           </p>
           {#if options.some((o) => settingsOptionView(spec, o).disabled)}
             <p class="text-meta text-fg-2" data-testid="settings-ack-hint">
@@ -226,7 +229,7 @@
               is activated.
               <a
                 class="text-accent-text hover:underline"
-                href={resolve(projectHref('/settings/models'))}>Settings → Models</a
+                href={resolve(projectHref('/settings/models'))}>Models and VLM settings</a
               >
             </p>
           {/if}
@@ -239,7 +242,8 @@
               {#if ackRefused[spec.axis]}
                 <a
                   class="ml-1 text-accent-text hover:underline"
-                  href={resolve(projectHref('/settings/models'))}>Settings → Models</a
+                  href={resolve(projectHref('/settings/models'))}
+                  >Models and VLM settings</a
                 >
               {/if}
             </p>
