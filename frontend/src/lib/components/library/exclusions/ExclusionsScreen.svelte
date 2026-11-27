@@ -87,7 +87,7 @@
   }
 </script>
 
-<PageShell width="wide" data-testid="exclusions-screen">
+<PageShell data-testid="exclusions-screen">
   <PageHeader
     title="Exclusions"
     description={status === 'ready' && rules.length > 0

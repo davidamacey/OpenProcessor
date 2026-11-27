@@ -68,7 +68,7 @@
   }
 </script>
 
-<PageShell width="wide">
+<PageShell>
   <PageHeader
     title="Metadata"
     description="What your files say about their cameras, dates and locations."

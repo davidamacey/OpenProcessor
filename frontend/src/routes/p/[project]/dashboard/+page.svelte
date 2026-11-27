@@ -79,7 +79,7 @@
   });
 </script>
 
-<PageShell width="wide" class="space-y-6">
+<PageShell class="space-y-6">
   <PageHeader
     title="Dashboard"
     description="Where the dataset stands and what to do next."

@@ -54,7 +54,7 @@
   });
 </script>
 
-<PageShell width="wide" data-testid="event-page">
+<PageShell data-testid="event-page">
   <p class="mb-2">
     <a
       class="btn-sm btn-ghost max-md:min-h-11"

@@ -6,11 +6,11 @@ import PageShell from './PageShell.svelte';
 import Section from './Section.svelte';
 
 describe('PageShell', () => {
-  it('uses one width per size: 6xl by default, 7xl wide, none for full', () => {
-    const w = (width?: 'default' | 'wide' | 'full') =>
+  it('has one content column width, 7xl, and none for full', () => {
+    const w = (width?: 'default' | 'full') =>
       mountUi(PageShell, { width, children: snip('<p>x</p>') }).firstElementChild!;
-    expect(w().className).toContain('max-w-6xl');
-    expect(w('wide').className).toContain('max-w-7xl');
+    expect(w().className).toContain('max-w-7xl');
+    expect(w().className).not.toContain('max-w-6xl');
     expect(w('full').className).not.toMatch(/max-w-/);
     expect(w().className).toContain('px-4');
     expect(w().className).toContain('md:px-gutter');

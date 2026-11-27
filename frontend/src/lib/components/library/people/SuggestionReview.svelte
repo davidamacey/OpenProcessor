@@ -146,7 +146,7 @@
   }
 </script>
 
-<PageShell width="wide" data-testid="suggestion-review">
+<PageShell data-testid="suggestion-review">
   <PageHeader
     title="Same person?"
     description={person.person ? `Check each face against ${who}.` : undefined}

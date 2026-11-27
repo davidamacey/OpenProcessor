@@ -79,7 +79,7 @@
   });
 </script>
 
-<PageShell width="wide" data-testid="exclusion-review">
+<PageShell data-testid="exclusion-review">
   <PageHeader
     title="Review photos"
     description={rule

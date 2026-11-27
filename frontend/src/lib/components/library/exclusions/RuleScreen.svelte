@@ -132,7 +132,7 @@
   );
 </script>
 
-<PageShell width="wide" data-testid="rule-screen">
+<PageShell data-testid="rule-screen">
   {#if status === 'loading'}
     <PageHeader title="Loading the rule" titleLoading describing />
     <div data-testid="rule-loading"><Skeleton lines={6} /></div>
