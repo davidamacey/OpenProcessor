@@ -557,7 +557,8 @@ def exclude(
 
     An identity with no person after the grouping run cannot be excluded, so it gets no rule and is returned
     in the third set. Fewer than ``minimum`` identities with a person refuses the run before any rule is
-    written: the leak row would rest on too few identities.
+    written: the leak row would rest on too few identities. A person that already has an enabled ``LEVEL``
+    rule (an earlier attempt in the same project) gets no second one; the gate uses a fresh project slug per attempt.
     """
     found = {
         who: main_face_person(api, [p for p in photos if p['identity'] == who])
@@ -570,7 +571,14 @@ def exclude(
             f'only {len(persons)} of {len(found)} excluded identities have a person in the library '
             f'after a full grouping run; at least {minimum} are needed, so nothing is scored'
         )
+    ruled = {
+        r['subject'].get('person_id')
+        for r in api.get('/library/exclusions')['rules']
+        if r['subject_kind'] == 'person' and r['level'] == LEVEL and r['enabled']
+    }
     for person in persons.values():
+        if person in ruled:
+            continue
         rule = api.post(
             '/library/exclusions',
             {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': LEVEL},

@@ -461,8 +461,11 @@ class Library:
         self.posts: list[tuple[str, dict[str, Any]]] = []
         self.puts: list[tuple[str, dict[str, Any]]] = []
         self.profile: dict[str, Any] | None = None
+        self.rules: list[dict[str, Any]] = []
 
     def get(self, path: str, **params: Any) -> Any:
+        if path == '/library/exclusions':
+            return {'rules': self.rules}
         if path == '/memories_profiles/default':
             if self.profile is None:
                 request = httpx.Request('GET', 'http://stack' + path)
@@ -489,6 +492,8 @@ class Library:
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         self.posts.append((path, body))
+        if path == '/library/exclusions':
+            self.rules.append({**body, 'enabled': True})
         return {'sweep_job_id': None, 'id': 'j'}
 
     def put(self, path: str, body: dict[str, Any]) -> Any:
@@ -578,6 +583,26 @@ def test_exclusion_posts_the_person_wire_subject() -> None:
             {'subject_kind': 'person', 'subject': {'person_id': 'p9'}, 'level': 'block'},
         )
     ]
+
+
+def test_a_person_that_already_has_a_block_rule_gets_no_second_one() -> None:
+    api = Library({}, _held_by_p9())
+    mem.exclude(api, _identity_photos(3), 1.0, minimum=1)
+    persons, _, _ = mem.exclude(api, _identity_photos(3), 1.0, minimum=1)  # the same project again
+    assert persons == {'p9'}  # still excluded
+    assert [path for path, _ in api.posts] == ['/library/exclusions']
+    assert len(api.rules) == 1
+
+
+def test_a_rule_at_another_level_or_switched_off_does_not_count_as_a_block_rule() -> None:
+    api = Library({}, _held_by_p9())
+    person = {'subject_kind': 'person', 'subject': {'person_id': 'p9'}}
+    api.rules = [
+        {**person, 'level': 'hide', 'enabled': True},
+        {**person, 'level': 'block', 'enabled': False},
+    ]
+    mem.exclude(api, _identity_photos(3), 1.0, minimum=1)
+    assert [path for path, _ in api.posts] == ['/library/exclusions']
 
 
 def test_the_person_is_the_one_of_the_identitys_own_face_not_a_bystander() -> None:
