@@ -25,6 +25,7 @@ from src.db.repos import (
     photo_reads,
 )
 from src.db.session import project_tx
+from src.domain.calendar_words import UTILITY_MARK
 from src.domain.memory_stage import READY
 from src.schemas.curation.library_create import (
     Memories,
@@ -36,10 +37,12 @@ from src.schemas.curation.library_create import (
     MemoryPhoto,
     ReasonItem,
 )
+from src.schemas.curation.library_today import MemoryCandidate, MemoryCandidates
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, settings as library_settings
 from src.services.library.meanings import answers as meaning_answers
+from src.services.library.memories.candidate_types import midnight
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
 from src.services.library.tiles import keyed_tiles_for
@@ -49,7 +52,11 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+
 SORT_ID = 'memories'
+CANDIDATES_SORT_ID = 'memory_candidates'
+PERIOD_POOL_KINDS = frozenset({'trip', 'event', 'calendar', 'holiday', 'birthday', 'period'})
+"""The memory kinds whose photos are those taken in their own period."""
 MAX_DETAIL_PHOTOS = 500
 """The photos one memory answer holds: the generator's choice is at most 200, and a person adds a few."""
 
@@ -141,8 +148,10 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         )
         page = rows[: q.limit]
         keys = [r.entity_key for r in page]
-        counts = await eligible_reads.eligible_counts(session, project, keys, e.where, e.params)
-        covers = await views.eligible_covers(session, project, keys, e.where, e.params)
+        counts = await eligible_reads.eligible_counts(
+            session, project, keys, e.member_where, e.params
+        )
+        covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
         ids = await photo_reads.pin_image_ids(session, list(covers.values()))
         total, capped = await views.total(
             session,
@@ -150,11 +159,11 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             state=q.state,
             kind=q.kind,
             stage=stage,
-            where=e.where,
+            where=e.member_where,
             params=e.params,
         )
         by_kind = await views.kind_counts(
-            session, project, state=q.state, stage=stage, where=e.where, params=e.params
+            session, project, state=q.state, stage=stage, where=e.member_where, params=e.params
         )
         language = (await library_settings.read_values(session, project)).language
         shown = [r for r in page if counts.get(r.entity_key) and covers.get(r.entity_key) in ids]
@@ -198,7 +207,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         if row is None:
             raise not_found(memory_id)
         members = await views.member_page(
-            session, project, row.entity_key, e.where, e.params, MAX_DETAIL_PHOTOS
+            session, project, row.entity_key, e.member_where, e.params, MAX_DETAIL_PHOTOS
         )
         if not members:
             raise not_found(memory_id)
@@ -206,12 +215,15 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         scope = await query.library_scope(session, project, positions=False)
         tiles = dict(await keyed_tiles_for(session, scope, [m.photo_key for m in members]))
         counts = await eligible_reads.eligible_counts(
-            session, project, [row.entity_key], e.where, e.params
+            session, project, [row.entity_key], e.member_where, e.params
         )
-        covers = await views.eligible_covers(session, project, [row.entity_key], e.where, e.params)
+        covers = await views.eligible_covers(
+            session, project, [row.entity_key], e.member_where, e.params
+        )
         cover_ids = await photo_reads.pin_image_ids(session, list(covers.values()))
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
+        n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)
     meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
@@ -250,5 +262,86 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'revision': row.revision,
             'note': note,
             'facts': [f.model_dump() for f in facts],
+            'n_added': n_added,
         }
+    )
+
+
+def _candidate_after(cursor: str | None) -> tuple[dt.datetime, int] | None:
+    if cursor is None:
+        return None
+    taken, key = decode_cursor(cursor, sort_id=CANDIDATES_SORT_ID)
+    try:
+        return dt.datetime.fromisoformat(str(taken)), int(key)
+    except (TypeError, ValueError) as exc:
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg) from exc
+
+
+async def _candidate_ranges(
+    session: AsyncSession, project: uuid.UUID, row: views.MemoryRow
+) -> list[tuple[dt.datetime, dt.datetime]]:
+    """Where a memory's candidates are read: its own period when its photos are the ones of its period, else
+    the days its members were taken on (a memory of this day, of a tradition or of rediscovered photos has no
+    one period)."""
+    if row.kind in PERIOD_POOL_KINDS:
+        return [(midnight(row.period_start), midnight(row.period_end + dt.timedelta(days=1)))]
+    return [
+        (midnight(day), midnight(day + dt.timedelta(days=1)))
+        for day in await views.member_days(session, project, row.entity_key)
+    ]
+
+
+async def candidates(
+    session: AsyncSession, project: uuid.UUID, memory_id: str, cursor: str | None, limit: int
+) -> MemoryCandidates:
+    """One page of the photos a person could add to a memory: those taken on the days of its members that
+    it does not hold and that pass the rule of an added photo (``Eligibility.where_added``), newest first.
+    A utility photo is listed, with the served mark: a person may choose it.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for an unknown id or another library's memory.
+        CursorError: a cursor this list did not serve (400).
+    """
+    after = _candidate_after(cursor)
+    try:
+        wanted = uuid.UUID(memory_id)
+    except ValueError as exc:
+        raise not_found(memory_id) from exc
+    e = await eligibility(session, project)
+    async with project_tx(session, project):
+        row = await views.memory_row(session, project, wanted)
+        if row is None:
+            raise not_found(memory_id)
+        ranges = await _candidate_ranges(session, project, row)
+        found = await views.candidate_page(
+            session,
+            project,
+            row.entity_key,
+            ranges,
+            where=e.where_added,
+            utility=e.utility,
+            params=e.params,
+            after=after,
+            limit=limit + 1,
+        )
+        page = found[:limit]
+        scope = await query.library_scope(session, project, positions=False)
+        tiles = await keyed_tiles_for(session, scope, [c.photo_key for c in page])
+    marks = {c.photo_key: c.utility for c in page}
+    last = page[-1] if len(found) > limit else None
+    return MemoryCandidates(
+        memory_id=str(wanted),
+        photos=[
+            MemoryCandidate(**tile.model_dump(), mark=UTILITY_MARK if marks[key] else None)
+            for key, tile in tiles
+        ],
+        next_cursor=(
+            None
+            if last is None
+            else encode_cursor(
+                CANDIDATES_SORT_ID,
+                [last.taken_local.isoformat(timespec='microseconds'), last.photo_key],
+            )
+        ),
     )

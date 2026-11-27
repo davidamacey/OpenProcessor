@@ -395,7 +395,9 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
     stub.on(
         'GET',
         r'/library/memories/([^/]+)/candidates$',
-        lambda _r, _m: model('MemoryCandidates', memory_id='mem-1', photos=data.candidates),
+        lambda _r, _m: model(
+            'MemoryCandidates', memory_id='mem-1', photos=data.candidates, next_cursor=None
+        ),
     )
 
     def add_photos(request: Any, m: Any) -> Any:

@@ -1012,6 +1012,16 @@ Both are undoable and both stay when the memory is rebuilt: a rebuild never rena
 never puts a removed photo back. Send the `revision` you read as `expected_revision`; a stale one answers `409
 revision_conflict`.
 
+You can put photos into a memory: `POST {L}/memories/{memory_id}/photos` (at most 200 ids, one operation
+`memory_photos_add` that undo takes back; a photo already in it writes nothing, one you took out comes back).
+`GET {L}/memories/{memory_id}/candidates` lists, newest first and paged by cursor, the photos you could add: those
+taken in the memory's own period, or on the days of its photos for a memory with no one period, that it does not
+hold; a screenshot or a document is listed with a served mark, because you may choose it. A photo you add stays
+in the memory though it looks like a screenshot or a document, is blurry, or lies under another photo of its stack,
+because you chose it; it is never shown while it is in the trash, hidden or archived, has no capture time, is not
+yet processed, or is left out by an exclusion rule. `n_added` on the memory counts the photos you added that are
+shown. An added photo is in the slideshow and its render, and a rebuild or a refresh keeps it.
+
 ### Holidays, birthdays, calendar entries and themes
 
 Four more kinds are built by the same job. A **holiday** memory holds the photos of a public holiday of the

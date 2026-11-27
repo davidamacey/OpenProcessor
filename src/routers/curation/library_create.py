@@ -39,6 +39,8 @@ from src.schemas.curation.library_create import (
     RenderRequest,
     RenderStarted,
 )
+from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
+from src.schemas.curation.library_today import MemoryCandidates, MemoryPhotosAddRequest
 from src.services.curation.list_cursor import CursorError
 from src.services.library import memory_music, music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, featured, from_prompt, job, refresh
@@ -132,6 +134,39 @@ async def remove_memory_photos(memory_id: str, body: MemoryPhotosRemoveRequest) 
     """Take photos out of a memory, as one operation `memory_photos_remove` that undo takes back. A
     photo that is not in the memory is left alone; a rebuild never puts a removed photo back."""
     return await edits.remove_photos(current_project_id(), memory_id, body)
+
+
+@router.post(
+    '/library/memories/{memory_id}/photos', response_model=Memory, tags=[TAG], dependencies=LIBRARY
+)
+async def add_memory_photos(memory_id: str, body: MemoryPhotosAddRequest) -> Memory:
+    """Put photos into a memory, as one operation `memory_photos_add` that undo takes back. A photo that is
+    already in it is left alone; one taken out earlier comes back. A photo you add stays in the memory
+    though it looks like a screenshot or a document, or is blurry; it is still never shown while it is in the
+    trash, hidden, or left out by an exclusion rule."""
+    return await edits.add_photos(current_project_id(), memory_id, body)
+
+
+@router.get(
+    '/library/memories/{memory_id}/candidates',
+    response_model=MemoryCandidates,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_memory_candidates(
+    session: DbSessionDep,
+    memory_id: str,
+    cursor: Annotated[
+        str | None, Query(description='The `next_cursor` of the previous page.')
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+) -> MemoryCandidates:
+    """The photos taken on the days of the memory that it does not hold, newest first, paged; a utility
+    photo is listed with the served mark. 404 for an unknown memory."""
+    try:
+        return await detail.candidates(session, current_project_id(), memory_id, cursor, limit)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc
 
 
 @router.get(

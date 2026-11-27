@@ -8,7 +8,8 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``eligible_counts`` and ``eligible_members``: ``membership_state`` by ``entity_key`` (its primary key, or
   the partial index ``ix_membership_state_weight``, which leads with it and carries ``subject_kind =
   'photo'``), then ``photo_state`` primary key.
-* ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key).
+* ``eligible_among``: the ``photo_state`` primary key (a timeline's or a render's photos by key), with the
+  primary key of ``membership_state`` probed per photo when it is read as one memory's members.
 * ``photos_in_ranges`` and ``month_counts``: ``ix_photo_state_taken (project_id, taken_local DESC, ...)``.
 * ``taken_bounds``: the same index, read as a min and a max.
 * ``event_rows``: ``ix_event_details_range`` (project, newest start first, keyset), or the project's
@@ -129,20 +130,62 @@ async def eligible_among(
     photo_keys: Sequence[int],
     where: Sequence[str],
     params: Mapping[str, Any],
+    *,
+    memory_key: int | None = None,
 ) -> set[int]:
     """The keys of ``photo_keys`` that pass the eligibility conjuncts now: a slideshow, a timeline and
-    a render keep exactly the photos a memory may hold."""
+    a render keep exactly the photos a memory may hold. With ``memory_key`` the photos are read as that
+    memory's members (``where`` is then the one member conjunct of the eligibility, over
+    ``membership_state m``, left joined: a photo that is no member reads as a machine one)."""
     if not photo_keys:
         return set()
+    join = (
+        'LEFT JOIN membership_state m ON m.entity_key = :memory_key '
+        "AND m.subject_kind = 'photo' AND m.subject_key = s.photo_key "
+        if memory_key is not None
+        else ''
+    )
     sql = (
-        'SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'SELECT s.photo_key FROM photo_state s {join}'  # nosec B608  constant fragments; values are bound
         'WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) AND s.project_id = :project'
         f'{and_conjuncts(where)}'
     )
-    rows = await session.execute(
-        text(sql), {**params, 'keys': sorted(set(photo_keys)), 'project': project}
-    )
+    bound = {**params, 'keys': sorted(set(photo_keys)), 'project': project}
+    if memory_key is not None:
+        bound['memory_key'] = memory_key
+    rows = await session.execute(text(sql), bound)
     return {int(k) for k in rows.scalars()}
+
+
+async def eligible_render_members(
+    session: AsyncSession,
+    project: uuid.UUID,
+    render_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[int, set[int]]:
+    """For each render of ``render_keys`` the photos among its member rows that its memory may still hold
+    (``where`` is the one member conjunct of the eligibility, over ``membership_state m`` left joined to the
+    render's memory), in one statement: ``render_members`` by its primary key, ``renders`` and ``photo_state``
+    by theirs, ``membership_state`` by its primary key."""
+    if not render_keys:
+        return {}
+    sql = (
+        'SELECT rm.render_key, rm.photo_key FROM render_members rm '  # nosec B608  constant fragments; values are bound
+        'JOIN renders r ON r.render_key = rm.render_key '
+        'JOIN photo_state s ON s.photo_key = rm.photo_key '
+        'LEFT JOIN membership_state m ON m.entity_key = r.memory_entity_key '
+        "AND m.subject_kind = 'photo' AND m.subject_key = rm.photo_key "
+        'WHERE rm.render_key = ANY(CAST(:renders AS bigint[])) AND s.project_id = :project'
+        f'{and_conjuncts(where)}'
+    )
+    rows = await session.execute(
+        text(sql), {**params, 'renders': sorted(set(render_keys)), 'project': project}
+    )
+    found: dict[int, set[int]] = {}
+    for r in rows:
+        found.setdefault(int(r.render_key), set()).add(int(r.photo_key))
+    return found
 
 
 async def eligible_members(

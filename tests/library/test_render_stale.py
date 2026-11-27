@@ -22,7 +22,7 @@ from src.services.library.render import stale, sweep
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
 pytestmark = (
     pytest.mark.unbound
@@ -62,12 +62,17 @@ class World:
         self.member_reads.append(list(keys))
         return {k: self.members[k] for k in keys if k in self.members}
 
-    async def eligible_photo_keys(
-        self, _session: Any, _project: uuid.UUID, e: Eligibility, keys: Iterable[int]
-    ) -> set[int]:
-        assert e is ELIGIBILITY
-        self.eligible_reads.append(list(keys))
-        return set(keys) & self.eligible
+    async def eligible_render_members(
+        self,
+        _session: Any,
+        _project: uuid.UUID,
+        render_keys: Sequence[int],
+        where: Sequence[str],
+        _params: Any,
+    ) -> dict[int, set[int]]:
+        assert where == ELIGIBILITY.member_where  # read as the memory's members, not as bare photos
+        self.eligible_reads.append(list(render_keys))
+        return {k: set(self.members[k]) & self.eligible for k in render_keys if k in self.members}
 
     async def mark_swept(self, _session: Any, keys: Sequence[int]) -> list[int]:
         self.swept.append(list(keys))
@@ -80,7 +85,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(renders, 'files_page', state.files_page)
     monkeypatch.setattr(renders, 'member_keys', state.member_keys)
     monkeypatch.setattr(renders, 'mark_swept', state.mark_swept)
-    monkeypatch.setattr(stale, 'eligible_photo_keys', state.eligible_photo_keys)
+    monkeypatch.setattr(
+        stale.library_memory_reads, 'eligible_render_members', state.eligible_render_members
+    )
     return state
 
 
@@ -110,7 +117,7 @@ def test_a_page_is_judged_with_two_reads_not_one_per_render(world: World) -> Non
     found = asyncio.run(stale.stale_render_keys(None, PROJECT, ELIGIBILITY, world.files))  # type: ignore[arg-type]
     assert found == {3}
     assert world.member_reads == [[1, 2, 3]]
-    assert world.eligible_reads == [[10, 11, 12]]
+    assert world.eligible_reads == [[1, 2, 3]]
 
 
 def test_a_rule_added_after_a_render_is_found_through_the_members(world: World) -> None:

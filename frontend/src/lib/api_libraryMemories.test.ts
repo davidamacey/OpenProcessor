@@ -146,10 +146,11 @@ describe('the memory lifecycle routes', () => {
   });
 
   it('reads candidates and adds and removes photos with their ids as JSON', async () => {
-    await getMemoryCandidates('m1');
+    await getMemoryCandidates('m1', 'c9');
     await addMemoryPhotos('m1', ['p1', 'p2']);
     await removeMemoryPhotos('m1', ['p3']);
     expect(call(0).url.pathname).toBe(`${L}/memories/m1/candidates`);
+    expect(call(0).url.searchParams.get('cursor')).toBe('c9');
     expect(call(1).url.pathname).toBe(`${L}/memories/m1/photos`);
     expect(JSON.parse(call(1).init.body as string)).toEqual({ image_ids: ['p1', 'p2'] });
     expect(call(2).url.pathname).toBe(`${L}/memories/m1/photos/remove`);

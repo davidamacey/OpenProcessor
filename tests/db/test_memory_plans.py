@@ -259,10 +259,11 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'SELECT entity_id FROM entities WHERE entity_key = %s', (keys[0],)
             ).fetchone()[0]
             where, params = e.where, e.params
+            members_where = e.member_where  # how every read of a memory's members applies the rules
             await step(
                 'eligible counts',
                 MEMBERS_OF_ENTITY,
-                reads.eligible_counts(session, project, events, where, params),
+                reads.eligible_counts(session, project, keys, members_where, params),
             )
             await step(
                 'eligible members',
@@ -305,6 +306,18 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 # (project_id, photo_key DESC); the planner picks either, as for 'photo weights'
                 'pk_photo_state|ix_photo_state_added',
                 reads.eligible_among(session, project, photos, where, params),
+            )
+            await step(
+                "eligible among a memory's members",
+                'pk_photo_state|ix_photo_state_added',
+                reads.eligible_among(
+                    session, project, photos, members_where, params, memory_key=keys[0]
+                ),
+            )
+            await step(
+                'eligible render members',
+                None,
+                reads.eligible_render_members(session, project, [1, 2], members_where, params),
             )
             await step(
                 'people of photos',
@@ -391,7 +404,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     state=None,
                     kind=None,
                     stage='ready',
-                    where=where,
+                    where=members_where,
                     params=params,
                 ),
             )
@@ -399,7 +412,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 'list kinds',
                 MEMBERS_OF_ENTITY,
                 views.kind_counts(
-                    session, project, state=None, stage='ready', where=where, params=params
+                    session, project, state=None, stage='ready', where=members_where, params=params
                 ),
             )
             await step(
@@ -411,7 +424,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                     state='suggested',
                     kind='period',
                     stage='draft',
-                    where=where,
+                    where=members_where,
                     params=params,
                 ),
             )
@@ -424,7 +437,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step(
                 'member page',
                 'pk_membership_state',
-                views.member_page(session, project, keys[0], where, params, 500),
+                views.member_page(session, project, keys[0], members_where, params, 500),
             )
             await step(
                 'members among',
@@ -434,7 +447,49 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await step(
                 'eligible covers',
                 'pk_membership_state',
-                views.eligible_covers(session, project, keys, where, params),
+                views.eligible_covers(session, project, keys, members_where, params),
+            )
+            await step(
+                'added count',
+                MEMBERS_OF_ENTITY,
+                views.added_count(session, project, keys[0], e.added_where, params),
+            )
+            await step(
+                'member days',
+                MEMBERS_OF_ENTITY,
+                views.member_days(session, project, keys[0]),
+            )
+            candidates = await step(
+                'candidate page',
+                'ix_photo_state_taken',
+                views.candidate_page(
+                    session,
+                    project,
+                    keys[0],
+                    window,
+                    where=e.where_added,
+                    utility=e.utility,
+                    params=params,
+                    after=None,
+                    limit=201,
+                ),
+            )
+            await step(
+                'candidate page after a key',
+                'ix_photo_state_taken',
+                views.candidate_page(
+                    session,
+                    project,
+                    keys[0],
+                    window,
+                    where=e.where_added,
+                    utility=e.utility,
+                    params=params,
+                    after=(candidates[-1].taken_local, candidates[-1].photo_key)
+                    if candidates
+                    else (first, 1),
+                    limit=201,
+                ),
             )
             await step(
                 'mark ready',

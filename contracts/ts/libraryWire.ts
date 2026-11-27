@@ -1251,6 +1251,7 @@ export interface MemoryCandidate {
 export interface MemoryCandidates {
   memory_id: string;
   photos: MemoryCandidate[];
+  next_cursor: string | null;
 }
 
 export interface MemoryCard {

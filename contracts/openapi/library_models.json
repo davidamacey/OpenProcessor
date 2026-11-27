@@ -11246,10 +11246,11 @@
       },
       "MemoryCandidates": {
         "additionalProperties": false,
-        "description": "``GET {L}/memories/{memory_id}/candidates``: at most 200, not paged.",
+        "description": "``GET {L}/memories/{memory_id}/candidates``: the photos of the days of the memory that it does not hold\n(and that a photo a person adds may be: not trashed, hidden or left out by a rule), newest first, paged\nby cursor.",
         "examples": [
           {
             "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "next_cursor": null,
             "photos": [
               {
                 "alt": "Photo of 14 June 2019 in Lisbon",
@@ -11275,18 +11276,30 @@
             "title": "Memory Id",
             "type": "string"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/MemoryCandidate"
             },
-            "maxItems": 200,
+            "maxItems": 500,
             "title": "Photos",
             "type": "array"
           }
         },
         "required": [
           "memory_id",
-          "photos"
+          "photos",
+          "next_cursor"
         ],
         "title": "MemoryCandidates",
         "type": "object"

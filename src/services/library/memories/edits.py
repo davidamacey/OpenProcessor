@@ -4,7 +4,10 @@ Every edit is a claim over the generator's base, so a rebuild keeps it and the l
 back: a title is an ``entity_named`` claim, a subtitle an ``entity_described`` claim, a save or dismissal
 a ``memory_state_set`` claim (all in one ``memory_edit`` operation, checked against the memory's
 ``expected_revision`` under its lock), a removal one ``member_removed`` claim per photo that is in the
-memory (one ``memory_photos_remove`` operation; a photo that is not in it writes nothing).
+memory (one ``memory_photos_remove`` operation; a photo that is not in it writes nothing), adding one a
+``member_added`` claim per photo that is not in it (``memory_photos_add``, the mirror image: a photo already
+in it writes nothing, a photo taken out earlier comes back because the newest claim decides). A photo a person
+added is read by the second rule of ``eligibility.py``, not the generator's.
 """
 
 from __future__ import annotations
@@ -17,7 +20,12 @@ from src.db.repos.entities import lock_entities
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
-from src.domain.claim_builders_entity import entity_described, entity_named, member_removed
+from src.domain.claim_builders_entity import (
+    entity_described,
+    entity_named,
+    member_added,
+    member_removed,
+)
 from src.domain.claim_builders_library_advanced import memory_state_set
 from src.domain.wire_ids import WireIdError
 from src.services.library import notes
@@ -28,15 +36,17 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claims import ClaimDraft
     from src.schemas.curation.library_create import Memory, MemoryPatch, MemoryPhotosRemoveRequest
+    from src.schemas.curation.library_today import MemoryPhotosAddRequest
 
 EDIT = 'memory_edit'
 REMOVE = 'memory_photos_remove'
+ADD = 'memory_photos_add'
 
 
 def _not_found(memory_id: str) -> Exception:
@@ -98,6 +108,48 @@ async def patch_memory(project: uuid.UUID, memory_id: str, body: MemoryPatch) ->
         return await get_memory(session, project, memory_id)
 
 
+async def _change_members(
+    project: uuid.UUID,
+    memory_id: str,
+    image_ids: Sequence[str],
+    *,
+    kind: str,
+    in_memory: bool,
+    claim: Callable[[int, int, str, str], ClaimDraft],
+) -> Memory:
+    """One operation ``kind`` over the photos of ``image_ids`` that are (``in_memory``) or are not in the
+    memory, one claim each (``claim(memory key, photo key, photo id, op id)``); the others are left alone."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await _memory(session, project, memory_id)
+        try:
+            found = await photo_keys_by_image_id(session, project, image_ids)
+        except WireIdError as exc:
+            raise rejection(422, 'validation_failed', str(exc)) from exc
+        inside = await views.members_among(session, row.entity_key, list(found.values()))
+    keys = sorted(k for k in found.values() if (k in inside) == in_memory)
+    if keys:
+
+        async def load(session: AsyncSession, page: list[int]) -> dict[int, str]:
+            # the memory may have been cleaned since it was read: hold it, or answer 404
+            if not await lock_entities(session, [row.entity_key]):
+                raise not_found(memory_id)
+            return await pin_image_ids(session, page)
+
+        def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
+            return [claim(row.entity_key, k, ids[k], op_id) for k in page if k in ids]
+
+        await human.run_gallery_act(
+            project,
+            kind=kind,
+            params={'memory': memory_id, 'n_photos': len(keys)},
+            photo_keys=keys,
+            entity_keys=[row.entity_key],
+            build_for=paged_builder_for(keys, load, claims),
+        )
+    async with async_session_factory()() as session:
+        return await get_memory(session, project, memory_id)
+
+
 async def remove_photos(
     project: uuid.UUID, memory_id: str, body: MemoryPhotosRemoveRequest
 ) -> Memory:
@@ -108,36 +160,33 @@ async def remove_photos(
         RequestRejectedError: 404 ``not_found``; 422 ``validation_failed`` for an id that is not a photo
             id.
     """
-    async with async_session_factory()() as session, project_tx(session, project):
-        row = await _memory(session, project, memory_id)
-        try:
-            found = await photo_keys_by_image_id(session, project, body.image_ids)
-        except WireIdError as exc:
-            raise rejection(422, 'validation_failed', str(exc)) from exc
-        inside = await views.members_among(session, row.entity_key, list(found.values()))
-    keys = sorted(k for k in found.values() if k in inside)
-    if keys:
+    return await _change_members(
+        project,
+        memory_id,
+        body.image_ids,
+        kind=REMOVE,
+        in_memory=True,
+        claim=lambda memory, photo, photo_id, op_id: member_removed(
+            memory, photo_key=photo, photo_id=photo_id, op_id=op_id
+        ),
+    )
 
-        async def load(session: AsyncSession, page: list[int]) -> dict[int, str]:
-            # the memory may have been cleaned since it was read: hold it, or answer 404
-            if not await lock_entities(session, [row.entity_key]):
-                raise not_found(memory_id)
-            return await pin_image_ids(session, page)
 
-        def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
-            return [
-                member_removed(row.entity_key, photo_key=k, photo_id=ids[k], op_id=op_id)
-                for k in page
-                if k in ids
-            ]
+async def add_photos(project: uuid.UUID, memory_id: str, body: MemoryPhotosAddRequest) -> Memory:
+    """Put photos into a memory, as one operation ``memory_photos_add``; a photo that is already in it is
+    left alone. The memory is then read by the second rule for these photos (``eligibility.py``).
 
-        await human.run_gallery_act(
-            project,
-            kind=REMOVE,
-            params={'memory': memory_id, 'n_photos': len(keys)},
-            photo_keys=keys,
-            entity_keys=[row.entity_key],
-            build_for=paged_builder_for(keys, load, claims),
-        )
-    async with async_session_factory()() as session:
-        return await get_memory(session, project, memory_id)
+    Raises:
+        RequestRejectedError: 404 ``not_found``; 422 ``validation_failed`` for an id that is not a photo
+            id.
+    """
+    return await _change_members(
+        project,
+        memory_id,
+        body.image_ids,
+        kind=ADD,
+        in_memory=False,
+        claim=lambda memory, photo, photo_id, op_id: member_added(
+            memory, photo_key=photo, photo_id=photo_id, op_id=op_id
+        ),
+    )
