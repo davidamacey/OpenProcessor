@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.repos import meaning_reads as reads
+from src.db.repos.photo_state import store_photo_states
 
 
 pytestmark = pytest.mark.db
@@ -74,6 +75,8 @@ def _mark(
             ),
             {'k': key, 'project': w.project, 'a': analyser, 'make': make, 'software': software},
         )
+        # The verdict is stored on photo_state by its writer, as an ingest or a rescan would.
+        await store_photo_states(session, w.project, [key])
 
     w.run(put)
 
