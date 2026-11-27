@@ -518,7 +518,9 @@ async def freeze_albums_of(
     calendar album of them keeps its photos as the rule ``taken_at between`` its last window and stays a
     calendar album (so it is still a created output, with its overrides; ``calendar_event_key`` goes null by
     the foreign key), and the suggested and dismissed ones are deleted. Every statement below that deletes
-    entries calls this first, in the same transaction, so a caller cannot forget it."""
+    entries calls this first, in the same transaction, so a caller cannot forget it. It holds the
+    ``LIBRARY_CALENDAR_ALBUMS`` lock, so an album made meanwhile is either read here or made after the delete."""
+    await calendar_albums.lock(session, project)
     found = await calendar_albums.albums_of_entries(session, project, where)
     frozen: dict[int, str] = {}
     for key, state, entry in found:

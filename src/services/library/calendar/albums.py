@@ -229,7 +229,8 @@ async def make_album(
     session: AsyncSession, project: uuid.UUID, body: CalendarAlbumCreate
 ) -> SmartAlbum:
     """The saved album of an entry, made at once; a second call for the same entry answers the album that
-    exists (a suggested or dismissed one becomes saved, in ``body.mode``).
+    exists (a suggested or dismissed one becomes saved, in ``body.mode``). Runs under the advisory lock
+    ``LIBRARY_CALENDAR_ALBUMS``, so a sync that deletes the entry never misses the album.
 
     Raises:
         RequestRejectedError: ``404 not_found`` for an entry the library does not hold, ``422`` for an entry
@@ -240,6 +241,7 @@ async def make_album(
     except ValueError:
         raise _no_entry(body.calendar_event_id) from None
     async with project_tx(session, project):
+        await repo.lock(session, project)
         entry = await repo.entry_by_id(session, project, entry_id)
         if entry is None:
             raise _no_entry(body.calendar_event_id)
