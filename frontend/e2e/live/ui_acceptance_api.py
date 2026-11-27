@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 API_PREFIX = '/curation'
 DEFAULT_MANIFEST_NAME = 'manifests/setp200.txt'
 UPLOAD_CHUNK = 10
+UPLOAD_TIMEOUT_S = 300.0
 MAX_SHEETS = 20
 SHEET_CROPS = 24
 PHASE_TIMEOUT_S = 900.0
@@ -207,16 +209,29 @@ def create_project(api: Any, slug: str) -> str:
     return prefix
 
 
-def upload_photos(api: Any, prefix: str, files: Sequence[Path]) -> dict[str, int]:
-    """Upload ten photos a call to the ingest front; the summed batch summaries."""
+def upload_photos(
+    base_url: str, headers: dict[str, str], prefix: str, files: Sequence[Path]
+) -> dict[str, int]:
+    """Upload ten photos a call to the ingest front; the summed batch summaries.
+
+    Sent with `urllib`, not the `APIRequestContext`: Playwright 1.64's request body path grows
+    quadratically with size (8 MB 4.6 s, 32 MB 90 s, measured 27 Nov 2026), so a ten-photo
+    chunk of about 70 MB took seven minutes against 2.5 s on the server.
+    """
     total = {'successful': 0, 'duplicates': 0, 'failed': 0, 'crops_indexed': 0}
     for i in range(0, len(files), UPLOAD_CHUNK):
         chunk = [(f.name, f.read_bytes()) for f in files[i : i + UPLOAD_CHUNK]]
         body, content_type = multipart_body(chunk, {'source': 'ui-acceptance'})
-        resp = api.post(
-            f'{prefix}/ingest/upload', data=body, headers={'Content-Type': content_type}
+        request = urllib.request.Request(
+            f'{base_url}{prefix}/ingest/upload',
+            data=body,
+            headers={**headers, 'Content-Type': content_type},
+            method='POST',
         )
-        summary = _json(resp, 'ingest upload', 200)['summary']
+        with urllib.request.urlopen(request, timeout=UPLOAD_TIMEOUT_S) as resp:
+            if resp.status != 200:
+                raise AssertionError(f'ingest upload: HTTP {resp.status}')
+            summary = json.loads(resp.read())['summary']
         for key in total:
             total[key] += int(summary[key])
     return total

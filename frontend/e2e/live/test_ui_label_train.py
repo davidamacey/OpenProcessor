@@ -144,7 +144,7 @@ def _write_sheets(
     return sheets
 
 
-def test_prepare(prepare_config: RunConfig, api: Any) -> None:
+def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
     cfg, clock = prepare_config, Clock()
     files = sample_files(cfg)
     slug = f'ui-acc-{uuid.uuid4().hex[:8]}'
@@ -153,7 +153,7 @@ def test_prepare(prepare_config: RunConfig, api: Any) -> None:
     prepared = False
     try:
         with clock('ingest'):
-            uploaded = upload_photos(api, prefix, files)
+            uploaded = upload_photos(live_url, _auth_headers(), prefix, files)
             assert uploaded['failed'] == 0, uploaded
             boxes = wait_ingested(api, prefix, len(files) - uploaded['duplicates'])
         with clock('cluster'):
