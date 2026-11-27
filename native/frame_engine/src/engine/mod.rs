@@ -17,6 +17,7 @@
 mod gpu;
 
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -152,6 +153,20 @@ pub struct GpuPipeline {
     registrations: [AtomicU64; 3],
     /// nvJPEG's device peak last logged, in steps of [`NVJPEG_LOG_STEP`].
     nvjpeg_logged: AtomicU64,
+    /// The registration failure last logged, so a check that fails the same way every tick logs
+    /// it once.
+    registration_logged: StdMutex<Option<String>>,
+}
+
+/// `now` when it differs from the failure last seen (and remembers it); None when it repeats or
+/// the failure is gone, so a failure that comes back is logged again.
+fn new_failure(seen: &StdMutex<Option<String>>, now: Option<String>) -> Option<String> {
+    let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *seen == now {
+        return None;
+    }
+    seen.clone_from(&now);
+    now
 }
 
 /// The nvJPEG device peak is logged each time it passes another step of this many bytes.
@@ -285,6 +300,7 @@ impl GpuPipeline {
             lost_counted: AtomicBool::new(false),
             registrations: Default::default(),
             nvjpeg_logged: AtomicU64::new(0),
+            registration_logged: StdMutex::new(None),
         })
     }
 
@@ -336,6 +352,10 @@ impl Pipeline for GpuPipeline {
 
     async fn check(&self) {
         let health = self.gpu.server.check().await;
+        let failure = self.gpu.server.registration_error();
+        if let Some(why) = new_failure(&self.registration_logged, failure) {
+            tracing::warn!("{why}");
+        }
         let lost = self.lost();
         if lost {
             self.count_lost("found by the health check");
@@ -402,6 +422,17 @@ impl Pipeline for GpuPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeating_registration_failure_is_reported_once_and_again_after_it_cleared() {
+        let seen = StdMutex::new(None);
+        let why = || Some("registering region x failed: no".to_string());
+        assert_eq!(new_failure(&seen, None), None);
+        assert_eq!(new_failure(&seen, why()), why());
+        assert_eq!(new_failure(&seen, why()), None);
+        assert_eq!(new_failure(&seen, None), None);
+        assert_eq!(new_failure(&seen, why()), why());
+    }
 
     #[test]
     fn the_region_is_named_as_the_python_transport_names_it() {

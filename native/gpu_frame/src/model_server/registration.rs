@@ -4,6 +4,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -120,6 +121,8 @@ pub(crate) struct Registrar<A> {
     generation: AtomicU64,
     single: Mutex<()>,
     counts: [AtomicU64; 3],
+    /// Why the last health check could not register the region (None after one that could).
+    last_error: StdMutex<Option<String>>,
 }
 
 impl<A: ServerApi> Registrar<A> {
@@ -142,6 +145,7 @@ impl<A: ServerApi> Registrar<A> {
             generation: AtomicU64::new(0),
             single: Mutex::new(()),
             counts: Default::default(),
+            last_error: StdMutex::new(None),
         }
     }
 
@@ -159,6 +163,16 @@ impl<A: ServerApi> Registrar<A> {
 
     pub(crate) fn is_ready(&self) -> bool {
         self.server_ready.load(Ordering::Acquire) && self.registered.load(Ordering::Acquire)
+    }
+
+    /// Why the last health check left the region unregistered, naming the region and the
+    /// server's answer; None when it succeeded. Without it a refused registration is only
+    /// visible as "not ready".
+    pub(crate) fn last_error(&self) -> Option<String> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub(crate) fn registrations(&self, cause: RegistrationCause) -> u64 {
@@ -218,6 +232,16 @@ impl<A: ServerApi> Registrar<A> {
         if outcome.is_err() {
             self.registered.store(false, Ordering::Release);
         }
+        *self
+            .last_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = outcome.err().map(|e| {
+            format!(
+                "registering region {} with the model server failed: {}",
+                self.id.name,
+                e.message()
+            )
+        });
         Health {
             server_ready: true,
             registered: self.registered.load(Ordering::Acquire),
@@ -299,6 +323,7 @@ mod tests {
     struct FakeServer {
         down: AtomicBool,
         refuse_unregister: AtomicBool,
+        refuse_register: StdMutex<Option<String>>,
         regions: StdMutex<Vec<String>>,
         log: StdMutex<Vec<String>>,
     }
@@ -343,6 +368,9 @@ mod tests {
             _t: Duration,
         ) -> Result<(), Status> {
             self.gone()?;
+            if let Some(why) = self.refuse_register.lock().unwrap().clone() {
+                return Err(Status::internal(why));
+            }
             assert_eq!(handle.len(), IPC_HANDLE_BYTES);
             tokio::task::yield_now().await;
             self.note(format!("register {name}"));
@@ -461,6 +489,27 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_refused_registration_is_kept_with_the_region_and_the_servers_words() {
+        let server = FakeServer::with(&[]);
+        *server.refuse_register.lock().unwrap() =
+            Some("failed to open CUDA IPC handle: invalid device context".into());
+        let (r, _) = registrar(&server);
+        assert_eq!(r.last_error(), None);
+        let health = r.check().await;
+        assert!(health.server_ready && !health.registered && !r.is_ready());
+        assert_eq!(
+            r.last_error().as_deref(),
+            Some(
+                "registering region op-fe-card0-fe0-host-42 with the model server failed: \
+                 failed to open CUDA IPC handle: invalid device context"
+            )
+        );
+        *server.refuse_register.lock().unwrap() = None;
+        assert!(r.check().await.ready());
+        assert_eq!(r.last_error(), None, "a check that registers clears it");
     }
 
     #[tokio::test]
