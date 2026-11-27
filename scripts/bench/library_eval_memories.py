@@ -965,7 +965,18 @@ def _suspects_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int
     found = sheets.faces_by_file(args.faces)
     faces = {p['file']: found.get(p['path'], []) for p in manifest['photos'] if p.get('path')}
     suspects = pt.read_suspects(args.work)
-    print(json.dumps(pt.write_sheets(suspects, args.work, faces, args.out, args.per_sheet)))
+    print(
+        json.dumps(
+            pt.write_sheets(
+                suspects,
+                args.work,
+                faces,
+                args.out,
+                args.per_sheet,
+                pt.reference_faces(suspects, manifest['photos'], args.work, args.faces),
+            )
+        )
+    )
     return 0
 
 

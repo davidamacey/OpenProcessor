@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from PIL import Image
+
     from scripts.bench._eval_api import Bar
 
 
@@ -83,16 +85,43 @@ def _template_row(s: Suspect, sheet: str, number: int) -> dict[str, Any]:
     return row | ({'status': None, 'pick': None} if s.question == EXCLUDED else {'utility': None})
 
 
+def reference_faces(
+    suspects: list[Suspect], photos: list[dict[str, Any]], work: Path, faces_file: Path
+) -> dict[str, tuple[str, list[Image.Image]]]:
+    """Per excluded suspect: its identity (from the manifest) and ``STRIP_FACES`` clear faces of that identity.
+
+    The faces are the ones ``exclusion_truth_sheets`` shows for its exclusion sheets (the identity's recorded main
+    faces that look most alike), never from the suspect's own photo."""
+    by_file = {p['file']: p for p in photos}
+    wanted = [s for s in suspects if s.question == EXCLUDED and s.file in by_file]
+    if not wanted:
+        return {}
+    candidates = sheets.candidate_faces(faces_file, photos)
+    vectors = sheets.main_vectors(faces_file, photos)
+    out: dict[str, tuple[str, list[Image.Image]]] = {}
+    for s in wanted:
+        who = by_file[s.file]['identity']
+        mine = [p for p in photos if p['identity'] == who and p['file'] != s.file]
+        out[s.file] = (
+            who,
+            sheets.clearest_faces(work, mine, candidates, sheets.STRIP_FACES, vectors),
+        )
+    return out
+
+
 def write_sheets(
     suspects: list[Suspect],
     work: Path,
     faces: dict[str, list[tuple[et.Box, float]]],
     out: Path,
     per_sheet: int = PER_SHEET,
+    references: dict[str, tuple[str, list[Image.Image]]] | None = None,
 ) -> dict[str, int]:
     """Write the sheets, ``template.jsonl`` and ``rules.txt`` into ``out``; the counts of what was written.
 
-    ``faces`` are the detected faces to draw per manifest file (excluded suspects only; none for the rest)."""
+    ``faces`` are the detected faces to draw per manifest file (excluded suspects only; none for the rest).
+    ``references`` maps an excluded suspect's file to its identity and that identity's reference faces, shown
+    under its cell so the checker can tell whose face to look for."""
     out.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     count = {'sheets': 0, EXCLUDED: 0, UTILITY: 0}
@@ -105,6 +134,9 @@ def write_sheets(
             f'{question} suspects',
             per_sheet,
             SHEET_COLUMNS,
+            strips={s.file: references[s.file] for s in mine if s.file in references}
+            if question == EXCLUDED and references is not None
+            else None,
         )
         count['sheets'] += len({sheet for sheet, _ in landed.values()})
         count[question] = len(mine)
