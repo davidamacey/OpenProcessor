@@ -486,10 +486,11 @@
         "a close up photo of a dog"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.195},
-        "mobileclip2_s2@2": {"photo": 0.2325}
+        "pe_core_l14_336@1": {"photo": 0.121},
+        "mobileclip2_s2@2": {"photo": 0.1452}
       },
-      "require_classes": ["cat", "dog", "bird", "horse"]
+      "require_classes": ["cat", "dog", "bird", "horse"],
+      "require_class_min_share": 0.05
     }
   ]
 }

@@ -20,9 +20,10 @@ carry a PE number only until the same tool has measured them on a MobileCLIP lib
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from src.domain.search_floor import phrase_floor
-from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS
+from src.schemas.curation.meaning_set import MAX_PHRASE_CHARS, MeaningEntry
 from src.services.library.meanings import document, template
 
 
@@ -42,7 +43,7 @@ NAMES = {
 # name -> (R8 word, R8 phrase, PE number, MobileCLIP v2 number); a MobileCLIP number of None: not shipped
 MEASURED = {
     'snow': ('snow', 'a photo of a snowy landscape', 0.175, 0.22),
-    'pets': ('pet', 'a photo of a pet dog or cat at home', 0.195, 0.2325),
+    'pets': ('pet', 'a photo of a pet dog or cat at home', 0.121, 0.1452),
     'sunset': ('sunset', 'a photo of a sunset over the horizon', 0.20, None),
     'forest': ('forest', 'a photo of a forest with tall trees', 0.20, None),
     'mountains': ('mountain', 'a photo of mountains', 0.1797822117805481, 0.24775052070617676),
@@ -152,10 +153,19 @@ def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
     assert {'city', 'party'} <= {m.name for m in others}
 
 
+def test_a_class_share_needs_a_required_class(body) -> None:
+    city = _by_name(body)['city'].model_dump()
+    with pytest.raises(ValidationError, match='needs require_classes'):
+        MeaningEntry(**{**city, 'require_class_min_share': 0.05})
+    pets = _by_name(body)['pets'].model_dump()
+    assert MeaningEntry(**{**pets, 'require_class_min_share': 0.05}).require_class_min_share == 0.05
+
+
 def test_only_pets_has_a_guard_and_it_names_the_four_classes(body) -> None:
     guarded = [m for m in body.meanings if m.require_classes or m.forbid_classes]
     assert [m.name for m in guarded] == ['pets']
     assert guarded[0].require_classes == ['cat', 'dog', 'bird', 'horse']
+    assert guarded[0].require_class_min_share == 0.05  # a box of about a fifth of each side
     assert all(not m.data_guards and m.text_area_min is None for m in body.meanings)
 
 
