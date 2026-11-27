@@ -8,7 +8,10 @@ analyser) with an ``event_details`` row; its photos are ``entity_edges`` folded 
 A run takes a time window (the whole library for ``full``; for ``incremental`` the span of the next
 batch of photos the ``events`` ledger lists, plus or minus :data:`WINDOW` and widened to whole
 stored events and trips), segments its photos in memory, keeps the identity of each stored entity
-whose photos overlap a new group by at least half, and writes the difference. Each step is its own
+whose photos overlap a new group by at least half, and writes the difference. An entity a person
+touched (a note, an accepted calendar match) is *pinned*: it keeps its identity through any share of
+its own photos in a group and is never deleted (a pinned entity two groups merged keeps its own
+photos, so no photo is in two events), and the result counts those under ``pinned_kept``. Each step is its own
 transaction and every step is idempotent, so a killed run resumes: the ledger rows of a window close
 only after its last write. A killed run may leave a group half written, and the next run then keeps
 its identity only if the half still overlaps by half.
@@ -47,6 +50,7 @@ from src.domain.library_events import (
     Segmentation,
     Shot,
     TripSpan,
+    carve_segmentation,
     match_kept,
     segment,
     shots_of,
@@ -181,14 +185,18 @@ async def _reconcile(
     analyser_id: int,
     seg: Segmentation,
     stored: list[repo.StoredSpan],
+    before: dict[int, set[int]],
+    pinned: frozenset[int],
     labels: list[str | None],
     policy: str,
-) -> tuple[list[int], list[int], dict[int, set[int]]]:
+) -> tuple[list[int], list[int], int]:
     """Keep, create and delete the entities of a window and write their details; the keys of the
-    events and of the trips in the order of ``seg``, and the photos each stored entity held before."""
+    events and of the trips in the order of ``seg``, and how many pinned entities held no group.
+
+    A pinned entity (a note or an accepted match hangs on it) is never deleted: the delete reads the
+    pinned set again under the entity locks, so a note written during the run is respected too."""
     async with async_session_factory()() as session, project_tx(session, project):
         old_keys = [s.entity_key for s in stored]
-        before = await repo.members_of(session, old_keys, analyser_id)
         kinds = {s.entity_key: s.kind for s in stored}
         keys: dict[str, list[int]] = {}
         gone = set(old_keys)
@@ -196,7 +204,8 @@ async def _reconcile(
             (EVENT, [set(e.photo_keys) for e in seg.events]),
             (TRIP, [set(t.photo_keys) for t in seg.trips]),
         ):
-            kept = match_kept({k: v for k, v in before.items() if kinds[k] == kind}, groups)
+            old = {k: v for k, v in before.items() if kinds[k] == kind}
+            kept = match_kept(old, groups, pinned=frozenset(pinned & old.keys()))
             by_group = {i: k for k, i in kept.items()}
             gone -= set(kept)
             fresh = [i for i in range(len(groups)) if i not in by_group]
@@ -206,7 +215,8 @@ async def _reconcile(
             )
             by_group.update({i: ref.entity_key for i, ref in zip(fresh, made, strict=True)})
             keys[kind] = [by_group[i] for i in range(len(groups))]
-        await repo.delete_entities(session, project, sorted(gone))
+        spared = await repo.pinned_among(session, sorted(gone))
+        await repo.delete_entities(session, project, sorted(gone - spared))
         trip_of = _trip_of(seg.trips, keys[TRIP], len(seg.events))
         rows = [
             _event_row(keys[EVENT][i], e, labels[i], trip_of[i], analyser_id, policy)
@@ -218,7 +228,7 @@ async def _reconcile(
         # trips first: an event's ``parent_trip_key`` names a trip row
         rows.sort(key=lambda r: r['parent_trip_key'] is not None)
         await repo.write_details(session, project, rows)
-    return keys[EVENT], keys[TRIP], before
+    return keys[EVENT], keys[TRIP], len(spared)
 
 
 def _trip_of(trips: Sequence[TripSpan], trip_keys: list[int], n_events: int) -> list[int | None]:
@@ -341,11 +351,19 @@ async def _close_ledger(
 
 
 async def _read_window(
-    project: uuid.UUID, window: Window
-) -> tuple[Window, list[repo.StoredSpan], list[Shot]]:
+    project: uuid.UUID, analyser_id: int, window: Window
+) -> tuple[list[repo.StoredSpan], list[Shot], dict[int, set[int]], frozenset[int]]:
+    """The stored events and trips the window touches whole, the photos of that span, the photos each
+    stored entity holds and which of them are pinned: one transaction."""
     async with async_session_factory()() as session, project_tx(session, project):
         wide, stored = await _widen(session, project, window)
-        return wide, stored, await _load_shots(session, project, wide)
+        keys = [s.entity_key for s in stored]
+        return (
+            stored,
+            await _load_shots(session, project, wide),
+            await repo.members_of(session, keys, analyser_id),
+            await repo.pinned_among(session, keys),
+        )
 
 
 async def build_window(
@@ -359,15 +377,26 @@ async def build_window(
 ) -> dict[str, int]:
     """Segment one window and write it; the counts of ``photos``, ``events``, ``trips`` and
     ``edges``. ``extra_keys`` are photos with no time that the ledger closes with the window."""
-    _wide, stored, shots = await _read_window(project, window)
+    stored, shots, before, pinned = await _read_window(project, analyser_id, window)
     seg = await asyncio.to_thread(segment, shots, policy=policy, home=home)
+    kinds = {s.entity_key: s.kind for s in stored}
+    seg, carved = await asyncio.to_thread(
+        carve_segmentation,
+        seg,
+        shots,
+        {k: v for k, v in before.items() if kinds[k] == EVENT},
+        {k: v for k, v in before.items() if kinds[k] == TRIP},
+        pinned,
+        policy=policy,
+        home=home,
+    )
     groups = [e.photo_keys for e in seg.events] + [t.photo_keys for t in seg.trips]
     labels: list[str | None] = [None] * len(groups)
     if policy != 'drop' and groups:
         async with async_session_factory()() as session, project_tx(session, project):
             labels = await place_labels(session, groups)
-    event_keys, trip_keys, before = await _reconcile(
-        project, analyser_id, seg, stored, labels, policy
+    event_keys, trip_keys, spared = await _reconcile(
+        project, analyser_id, seg, stored, before, pinned, labels, policy
     )
     edges = await _write_edges(
         project, analyser_id, _wanted_edges(event_keys, trip_keys, seg), before
@@ -382,6 +411,7 @@ async def build_window(
         'events': len(seg.events),
         'trips': len(seg.trips),
         'edges': edges,
+        'pinned_kept': len(carved) + spared,
     }
 
 
@@ -416,7 +446,7 @@ async def run_events_job(ctx: JobContext) -> dict[str, Any]:
     """``library_events_build``: ``scope`` ``full`` re-segments the whole library; ``incremental``
     takes the photos the ledger lists, :data:`BATCH` at a time, with the window each spans."""
     scope = str(ctx.params.get('scope', 'incremental'))
-    totals = {'photos': 0, 'events': 0, 'trips': 0, 'edges': 0, 'windows': 0}
+    totals = {'photos': 0, 'events': 0, 'trips': 0, 'edges': 0, 'pinned_kept': 0, 'windows': 0}
     async with bound_job_project(ctx) as project:
         policy, _revision = await read_location_policy(fresh=True)
         async with async_session_factory()() as session, project_tx(session, project):
@@ -457,7 +487,7 @@ async def _every_photo_closed(project: uuid.UUID, analyser_id: int) -> None:
 
 
 def _add(totals: dict[str, int], counts: dict[str, int]) -> dict[str, int]:
-    for name in ('photos', 'events', 'trips', 'edges'):
+    for name in ('photos', 'events', 'trips', 'edges', 'pinned_kept'):
         totals[name] += counts[name]
     totals['windows'] += 1
     return totals

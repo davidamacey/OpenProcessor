@@ -59,6 +59,13 @@ _DELETE_EDGES = text(
 WHERE e.entity_key = u.en AND e.subject_kind = 'photo' AND e.subject_key = u.ph
   AND e.analyser_id = :analyser"""
 )
+# The events and trips a person has claims on: a note (the primary key of ``entity_state``) or an accepted
+# calendar match (``ix_calendar_matches_event_entity_key``).
+_PINNED = text(
+    """SELECT entity_key FROM entity_state WHERE entity_key = ANY(:keys) AND note IS NOT NULL
+UNION
+SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(:keys) AND state = 'accepted'"""
+).bindparams(bindparam('keys', type_=_KEYS))
 _DELETE_ENTITIES = text(
     'DELETE FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=_KEYS))
@@ -195,6 +202,15 @@ async def delete_edges(
         },
     )
     return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def pinned_among(session: AsyncSession, entity_keys: Sequence[int]) -> frozenset[int]:
+    """The entities among ``entity_keys`` that carry something of a person's: a note or an accepted
+    calendar match. One statement for the whole set."""
+    if not entity_keys:
+        return frozenset()
+    rows = await session.execute(_PINNED, {'keys': sorted(set(entity_keys))})
+    return frozenset(r.entity_key for r in rows)
 
 
 async def delete_entities(

@@ -1137,6 +1137,12 @@ home) by time and place alone, and keeps an event's identity when new photos arr
   scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
   a new group by at least half keeps its id).
 - Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).
+- An event or trip with a note or an accepted calendar match is never deleted by a rebuild and keeps its id, its
+  note, its match and the memory made from it when photos arrive late: it keeps its id through any share of its own
+  photos in a group, where the others need half. When late photos join two such events into one group, the one with
+  the larger share of its own photos in the group keeps the late photos and the other keeps its own, so no photo is in
+  two events; the job result counts these under `pinned_kept`. When the note is cleared and no match is accepted,
+  the next rebuild treats the event as any other.
 
 The rules: a new event starts after a gap in time that is large against the local shooting rate (the PhotoTOC rule
 with `K = log 17` and a window of 10 photos either side; a gap under 30 minutes never splits and one of 12 hours

@@ -6,7 +6,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from src.domain.library_events import Shot, haversine_km, jaccard, match_kept, segment, shots_of
+from src.domain.library_events import (
+    Shot,
+    carve_pinned,
+    carve_segmentation,
+    haversine_km,
+    jaccard,
+    match_kept,
+    segment,
+    shots_of,
+)
 
 
 LISBON = (38.72, -9.14)
@@ -229,6 +238,113 @@ def test_an_overlap_of_at_least_half_keeps_the_identity() -> None:
 
 def test_two_old_events_do_not_keep_one_new_group() -> None:
     assert match_kept({1: {1, 2, 3}, 2: {1, 2, 3, 4}}, [{1, 2, 3, 4}]) == {2: 0}
+
+
+def test_a_pinned_event_keeps_its_identity_when_late_photos_dwarf_its_overlap() -> None:
+    old = {7: set(range(1, 21))}
+    new = [set(range(1, 42))]
+    assert jaccard(old[7], new[0]) < 0.5
+    assert match_kept(old, new) == {}
+    assert match_kept(old, new, pinned=frozenset({7})) == {7: 0}
+
+
+def test_of_two_pinned_events_merged_into_one_group_the_one_with_more_photos_in_it_wins() -> None:
+    old = {1: {1, 2, 3}, 2: {4, 5, 6, 7, 8}}
+    kept = match_kept(old, [{1, 2, 3, 4, 5, 6, 7, 8, 9}], pinned=frozenset({1, 2}))
+    assert kept == {
+        1: 0
+    }  # both hold all their photos in it: the tie goes to the lower key; 2 is not in the result
+    old = {1: {1, 2, 3, 4}, 2: {5, 6, 7, 8}}
+    assert match_kept(old, [{1, 2, 3, 4, 5, 6}], pinned=frozenset({1, 2})) == {1: 0}
+    assert match_kept(old, [{1, 2, 5, 6, 7, 8}], pinned=frozenset({1, 2})) == {2: 0}
+
+
+def test_a_pinned_event_wins_a_group_from_an_unpinned_one_with_the_higher_overlap() -> None:
+    old = {1: {1, 2, 3, 4}, 2: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}}
+    new = [{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21}]
+    assert match_kept(old, new) == {2: 0}
+    assert match_kept(old, new, pinned=frozenset({1})) == {1: 0}
+
+
+def test_without_a_pinned_key_the_result_is_the_old_rule() -> None:
+    old = {7: {1, 2, 3, 4}, 8: {10, 11}, 9: {1, 2, 3}}
+    new = [{1, 2, 3, 4, 5}, {10}, {99}]
+    assert match_kept(old, new, pinned=frozenset()) == match_kept(old, new)
+    assert match_kept(old, new, pinned=frozenset({55})) == match_kept(old, new)
+
+
+def test_a_pinned_event_whose_best_group_went_to_another_takes_its_next_best_group() -> None:
+    old = {1: {1, 2, 3, 4}, 2: {5, 6, 7, 8}}
+    new = [{1, 2, 5, 6, 7, 8, 9}, {3, 4, 10}]
+    assert match_kept(old, new) == {
+        2: 0
+    }  # by overlap, 1 would leave its second group to a fresh entity
+    assert match_kept(old, new, pinned=frozenset({1, 2})) == {2: 0, 1: 1}
+
+
+def test_carving_gives_a_pinned_event_its_own_photos_back_from_the_group_that_took_them() -> None:
+    old = {1: {1, 2, 3}, 2: {4, 5, 6, 7, 8}, 3: {50, 51}}
+    groups = [{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}]
+    kept = match_kept(old, groups, pinned=frozenset({1, 2, 3}))
+    assert kept == {1: 0}
+    reduced, carved = carve_pinned(old, groups, kept, frozenset({1, 2, 3}))
+    assert carved == {
+        2: {4, 5, 6, 7, 8}
+    }  # 3 has no photo in a group: it keeps its edges, nothing carved
+    assert reduced == [{1, 2, 3, 9, 10}]
+    assert not set().union(*carved.values()) & reduced[0]
+
+
+def test_carving_changes_nothing_when_every_pinned_entity_has_its_group() -> None:
+    old = {1: {1, 2}, 2: {3, 4}}
+    groups = [{1, 2, 5}, {3, 4}]
+    kept = match_kept(old, groups, pinned=frozenset({1, 2}))
+    assert carve_pinned(old, groups, kept, frozenset({1, 2})) == (groups, {})
+
+
+def _late_merge(
+    start: datetime, at: tuple[float, float] | None
+) -> tuple[list[Shot], set[int], set[int]]:
+    """Two bursts of 20 photos with 10 late photos between them, no gap of 30 minutes anywhere."""
+    one = _shots(start, 20, timedelta(minutes=1), at=at)
+    late = _shots(start + timedelta(minutes=44), 10, timedelta(minutes=25), first_key=200, at=at)
+    two = _shots(start + timedelta(minutes=290), 20, timedelta(minutes=1), first_key=100, at=at)
+    return one + late + two, {s.photo_key for s in one}, {s.photo_key for s in two}
+
+
+def test_two_pinned_events_merged_by_late_photos_both_keep_their_own_photos() -> None:
+    shots, one, two = _late_merge(T0, None)
+    merged = segment(shots)
+    assert len(merged.events) == 1
+    seg, carved = carve_segmentation(
+        merged, shots, {1: one, 2: two}, {}, frozenset({1, 2}), policy='store', home=None
+    )
+    assert carved == frozenset({2})
+    held = [set(e.photo_keys) for e in seg.events]
+    assert held == [one | {s.photo_key for s in shots if 200 <= s.photo_key < 300}, two]
+    assert sum(len(h) for h in held) == len(shots)  # no photo in two events
+    assert seg.events[1].start_local == T0 + timedelta(minutes=290)
+    assert seg.events[0].end_local == T0 + timedelta(minutes=44 + 9 * 25)
+
+
+def test_two_pinned_trips_merged_by_late_photos_both_keep_their_own_photos() -> None:
+    start = _naive(2026, 6, 13, 20, 0)
+    shots, one, two = _late_merge(start, PARIS)
+    merged = segment(shots, home=LISBON)
+    assert (len(merged.events), len(merged.trips)) == (1, 1)
+    seg, carved = carve_segmentation(
+        merged,
+        shots,
+        {1: one, 2: two},
+        {7: one, 8: two},
+        frozenset({7, 8}),
+        policy='store',
+        home=LISBON,
+    )
+    assert carved == frozenset({8})
+    assert [set(t.photo_keys) for t in seg.trips] == [set(merged.trips[0].photo_keys) - two, two]
+    assert seg.trips[1].first > seg.trips[1].last  # a carved trip holds no event of the run
+    assert seg.trips[1].start_local == start + timedelta(minutes=290)
 
 
 def test_a_photo_with_no_utc_time_takes_the_offset_of_the_photo_before_it() -> None:

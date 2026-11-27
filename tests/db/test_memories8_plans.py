@@ -60,6 +60,32 @@ def _persons(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+EVENTS = 60_000
+
+
+@seeded('entity_state')
+def _events(conn: Any, project: uuid.UUID, base: int) -> None:
+    """An event in 60,000; one in ten carries a note."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at, note) '
+        "SELECT %(base)s + g, %(p)s, 'event', 'active', 1, now(), CASE WHEN mod(g, 10) = 0 THEN 'n' END "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': EVENTS},
+    )
+
+
+@seeded('calendar_matches')
+def _matches(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A match on one event in five, one in four of them accepted."""
+    conn.execute(
+        'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, reasons, state) '
+        "SELECT %(p)s, %(base)s + g, %(base)s + g, 0.9, '{}'::jsonb, "
+        "CASE WHEN mod(g, 20) = 0 THEN 'accepted' ELSE 'suggested' END "
+        'FROM generate_series(1, %(n)s, 5) g',
+        {'p': project, 'base': base, 'n': EVENTS},
+    )
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project beside a neighbour that holds as many rows."""
@@ -87,3 +113,21 @@ def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:
         'person_details',
         'ix_person_details_birthday',
     )
+
+
+def test_e1_the_pinned_events_of_a_window_read_the_entity_key_and_the_match_index(planner) -> None:
+    conn, base = planner
+    params = {**base, 'keys': list(range(2_000, 2_300))}
+    found = explain(
+        conn,
+        'SELECT entity_key FROM entity_state WHERE entity_key = ANY(%(keys)s) AND note IS NOT NULL '
+        'UNION SELECT event_entity_key FROM calendar_matches WHERE event_entity_key = ANY(%(keys)s) '
+        "AND state = 'accepted'",
+        params,
+    )
+    for table, index in (
+        ('entity_state', 'pk_entity_state'),
+        ('calendar_matches', 'ix_calendar_matches_event_entity_key'),
+    ):
+        assert index in found, f'{index} is not used:\n{found}'
+        assert f'Seq Scan on {table}' not in found, found
