@@ -229,5 +229,3 @@ _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/m
 _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
 _.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
 _.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of persons, by keys: first caller lane L-P (chapter 8); entry removed by that lane
-_.pinned_among  # src/db/repos/library_events.py: the events and trips with a note or an accepted match: first caller lane L-E (chapter 8) step 2; entry removed by that step
-_.carve_segmentation  # src/domain/library_events.py: gives pinned events and trips their own photos back when late photos merge groups: first caller lane L-E (chapter 8) step 4; entry removed by that step

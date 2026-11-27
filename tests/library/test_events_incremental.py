@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
+from library.test_calendar_events_db import Calendar, timed
 
 from src.db.repos import library_events as repo
 from src.services.library import events
@@ -191,3 +192,36 @@ def test_the_overlap_read_is_one_statement_over_the_time_range(w: PeopleWorld) -
 
     [span] = w.run(go)
     assert span.kind == 'event'
+
+
+def _pin(w: PeopleWorld, event: int, how: str) -> None:
+    if how == 'note':
+        w.sql('UPDATE entity_state SET note = %s WHERE entity_key = %s', 'a note', event)
+    elif how == 'accepted match':
+        calendar = Calendar(w)
+        calendar.put(calendar.family, timed('a', 2))
+        w.sql(
+            'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, score, '
+            "reasons, state) SELECT project_id, calendar_event_key, %s, 1, '{}'::jsonb, 'accepted' "
+            'FROM calendar_events WHERE project_id = %s',
+            event,
+            w.project,
+        )
+
+
+@pytest.mark.parametrize(
+    ('how', 'kept'), [('note', True), ('accepted match', True), ('nothing', False)]
+)
+def test_late_photos_that_halve_the_overlap_keep_only_an_event_a_person_touched(
+    w: PeopleWorld, how: str, kept: bool
+) -> None:
+    """20 photos and 21 more from a second phone: the overlap is 20 of 41, under half."""
+    _burst(w, 1, 20, DAY1)
+    _build(w)
+    [(event, _count)] = _events(w).items()
+    _pin(w, event, how)
+    late = _burst(w, 200, 21, DAY1 + dt.timedelta(minutes=20))
+    _build(w, events.Window(DAY1 - events.WINDOW, DAY1 + events.WINDOW), extra=tuple(late))
+    after = _events(w)
+    assert (event in after) is kept
+    assert sorted(v[0] for v in after.values()) == [41]
