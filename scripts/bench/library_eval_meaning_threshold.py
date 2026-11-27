@@ -384,7 +384,7 @@ def bar_rows(
             shipped = m['at'].get('shipped')
             if shipped is None:
                 continue
-            precision = m.get('served_precision') or shipped['heldout']['precision']
+            precision = m['served_precision'] if m['guarded'] else shipped['heldout']['precision']
             row = judge(
                 Bar(f'{pname}/{name}_heldout_precision', bar, 0.0, 'lower', 1),
                 precision['k'],
