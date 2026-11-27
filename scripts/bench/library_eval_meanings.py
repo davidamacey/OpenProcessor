@@ -74,6 +74,7 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    post_when_free,
     refuse,
     report_ingest_failures,
     wait_job,
@@ -498,7 +499,9 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         groups = make_groups(client, library, roots, args.work)
         flat = [ph for g in groups for ph in g['photos']]
         failed = ingest(client, flat, args.groups_api_root or str(args.work / 'groups'), SOURCE)
-        job = client.post('/library/events/rebuild', {'scope': 'full'})
+        job = post_when_free(
+            client, '/library/events/rebuild', {'scope': 'full'}, JOB_TIMEOUT_SECONDS
+        )
         wait_job(client, job['id'], JOB_TIMEOUT_SECONDS)
         (args.work / 'groups.json').write_text(json.dumps(groups))
         print(json.dumps({'groups': len(groups), 'photos': len(flat), 'failed': len(failed)}))
