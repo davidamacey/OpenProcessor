@@ -38,8 +38,12 @@ memories can place with meanings on and off, prints both, and refuses (exit 3, n
 meanings-on number is below ``MIN_MEMORY_PHOTOS``: such a library could never reach the registered sample.
 
 Before the exclusions the run starts a full people-grouping run and waits for it (the product groups one
-photo at a time ingests only later); an excluded identity that still has no person refuses the run with
-exit 8 (``EXIT_PRECONDITION``) and a sentence, never a score. The person of an identity is the one its own
+photo at a time ingests only later). An excluded identity that still has no person cannot be excluded by
+anyone, so it is left out of the exclusions and listed with its vote numbers (``identities_not_grouped``);
+fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run with exit 8
+(``EXIT_PRECONDITION``) and a sentence naming both counts, never a score. The leak bar covers every photo of
+every scored identity, the photos whose faces the grouping never assigned included: the exclusion sweep
+has to catch those. The person of an identity is the one its own
 face is linked to (``main_face_person``: the served face at the photo's recorded ``main_box`` votes, bystanders
 never do); the result reports per identity how its main faces split (``identity_persons``). A manifest without
 the main face boxes is refused: re-run ``--prepare``.
@@ -96,11 +100,12 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    refuse,
     report_ingest_failures,
-    require_persons,
     wait_job,
     write_exif_time,
 )
+from scripts.bench._eval_stats import wilson
 from scripts.bench.library_eval_exclusion import (
     identity_eligibility,
     main_face_person,
@@ -137,7 +142,15 @@ EVENT_MEDIAN_FACTOR = _MINIMUMS.event_median_factor
 # An event series holds this many photos, face photos of its author filled up with face-free ones, so it
 # still has ``EVENT_ELIGIBLE`` eligible photos when every face photo is excluded.
 EVENT_SERIES_PHOTOS = EVENT_PHOTOS + EVENT_ELIGIBLE
-MIN_PHOTOS_PER_EXCLUDED = 5  # photos of one identity in the library before it can be excluded
+# Photos of one identity in the library before it can be excluded. 5 keeps the pool at 50 identities on the
+# public set; the product's grouping left 14 of them without a person (27 Nov), so 36 were scored, above
+# MIN_EXCLUDED_SCORED. A floor of 10 would keep only 37 identities, too close to that minimum.
+MIN_PHOTOS_PER_EXCLUDED = 5
+# Excluded identities that must have a person for the leak row to be scored. An identity with no person
+# after a full grouping run is not excluded (nobody could exclude it) and is listed, not scored; grouping
+# quality is measured by the people rows. At 30 scored identities with no leak, the 95 % Wilson upper
+# bound of the share of identities that leak is 0.1135, still a meaningful bound; the set holds 37.
+MIN_EXCLUDED_SCORED = 30
 SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
 SERIES_SPACING_DAYS = 3  # days between series
 # Event series by default: 45 of 45 photos, with 46 small series of 8 face photos between them. The small ones
@@ -453,20 +466,26 @@ def prepare(
 
 
 def exclude(
-    api: Api, photos: list[dict[str, Any]], timeout: float
-) -> tuple[set[str], dict[str, dict[str, Any]]]:
-    """One ``person`` rule per excluded identity; the person ids excluded and, per identity, how its main
-    faces split over persons (``main_face_person``).
+    api: Api, photos: list[dict[str, Any]], timeout: float, minimum: int = MIN_EXCLUDED_SCORED
+) -> tuple[set[str], dict[str, dict[str, Any]], set[str]]:
+    """One ``person`` rule per excluded identity that has a person; the person ids excluded, per identity how
+    its main faces split over persons (``main_face_person``), and the identities with no person.
 
-    An identity with no person (the library was not grouped) refuses the run before any rule is written:
-    its exclusion would be void and every leak count after it meaningless.
+    An identity with no person after the grouping run cannot be excluded, so it gets no rule and is returned
+    in the third set. Fewer than ``minimum`` identities with a person refuses the run before any rule is
+    written: the leak row would rest on too few identities.
     """
     found = {
         who: main_face_person(api, [p for p in photos if p['identity'] == who])
         for who in sorted({p['identity'] for p in photos if p['excluded']})
     }
-    persons = {who: person for who, (person, _) in found.items()}
-    require_persons(sum(person is None for person in persons.values()))
+    persons = {who: person for who, (person, _) in found.items() if person is not None}
+    not_grouped = set(found) - set(persons)
+    if len(persons) < minimum:
+        refuse(
+            f'only {len(persons)} of {len(found)} excluded identities have a person in the library '
+            f'after a full grouping run; at least {minimum} are needed, so nothing is scored'
+        )
     for person in persons.values():
         rule = api.post(
             '/library/exclusions',
@@ -475,8 +494,9 @@ def exclude(
         if rule.get('sweep_job_id'):
             wait_job(api, rule['sweep_job_id'], timeout)
     return (
-        {p for p in persons.values() if p is not None},
+        set(persons.values()),
         {who: report for who, (_, report) in found.items()},
+        not_grouped,
     )
 
 
@@ -789,9 +809,15 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     group_people(client, JOB_TIMEOUT_SECONDS)
-    persons, identity_persons = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
+    persons, identity_persons, not_grouped = exclude(
+        client, manifest['photos'], JOB_TIMEOUT_SECONDS
+    )
+    # An identity with no person is not excluded: its photos are ordinary photos for the rest of the run.
+    photos = [
+        {**p, 'excluded': False} if p['identity'] in not_grouped else p for p in manifest['photos']
+    ]
     numbers, reach = profile_numbers(
-        manifest['photos'], client.get('/library/meanings/status')['state'] == 'on'
+        photos, client.get('/library/meanings/status')['state'] == 'on'
     )
     set_memories_profile(client, numbers)
     print(
@@ -801,8 +827,12 @@ def main(argv: list[str] | None = None, api: Writer | None = None) -> int:
     build(client, JOB_TIMEOUT_SECONDS)
     if args.rating_sheet:
         write_rating_sheet(args.rating_sheet, memories_with_photos(client))
-    result, code = score(client, manifest['photos'], persons)
+    result, code = score(client, photos, persons)
     result['identity_persons'] = identity_persons
+    result['identities_not_grouped'] = {who: identity_persons[who] for who in sorted(not_grouped)}
+    scored = len(identity_persons) - len(not_grouped)
+    result['excluded_identities_scored'] = scored
+    result['identity_leak_wilson_upper95_at_zero'] = wilson(0, scored)[1]
     print_rows(result)
     return code
 
