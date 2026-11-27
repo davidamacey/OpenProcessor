@@ -335,10 +335,10 @@ async def candidates(
         wanted = uuid.UUID(memory_id)
     except ValueError as exc:
         raise not_found(memory_id) from exc
-    scope = await query.library_scope(session, project, positions=False)
-    built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
     e = await eligibility(session, project)
     async with project_tx(session, project):
+        scope = await query.library_scope(session, project, positions=False)
+        built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
         row = await views.memory_row(session, project, wanted)
         if row is None:
             raise not_found(memory_id)
