@@ -112,6 +112,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[str] = []
+    seen_kinds: list[str] = []
 
     async def page(*_a: Any, **fields: Any) -> list[Any]:
         seen.append(fields['stage'])
@@ -142,6 +143,13 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     async def mark(*_a: Any) -> int:
         return 0
 
+    async def kinds(*_a: Any, stage: str, **_k: Any) -> dict[str, int]:
+        seen_kinds.append(stage)
+        return {}
+
+    async def values(*_a: Any) -> Any:
+        return SimpleNamespace(language='en')
+
     monkeypatch.setattr(detail, 'eligibility', eligible)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: Tx())
     monkeypatch.setattr(detail.views, 'list_page', page)
@@ -150,9 +158,11 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
     monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pins)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark)
+    monkeypatch.setattr(detail.views, 'kind_counts', kinds)
+    monkeypatch.setattr(detail.library_settings, 'read_values', values)
     for q in (MemoriesQuery(limit=10), MemoriesQuery(limit=10, stage='draft')):
         asyncio.run(detail.list_memories(None, uuid.UUID(int=1), q))  # type: ignore[arg-type]
-    assert seen == ['ready', 'draft']
+    assert seen == seen_kinds == ['ready', 'draft']  # the kinds are counted for the same stage
 
 
 # --- database tier (pending the wave run) ----------------------------------------------------------
