@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from icalendar import Calendar
 
@@ -46,7 +47,7 @@ def _manifest() -> list[dict[str, Any]]:
         big = k % 2 == 0
         for i in range(45 if big else 8):
             face = i < (25 if big else 8)
-            kind = 'face' if face else ('utility' if big and i < 27 else 'fill')
+            kind = 'face' if face else ('utility' if big and i < 28 else 'fill')
             identity = f'id{(k * 7 + i) % 60}' if face else None
             photos.append(
                 {
@@ -208,3 +209,189 @@ def test_prepare_moves_the_held_back_files_and_copies_the_extra_photos(tmp_path:
     )
     assert {p['fill'] for p in extra}.isdisjoint(names[:spare_from])
     assert 'Visit ' in (work / 'calendar.ics').read_text()
+
+
+# ------------------------------------------------------------------ the rows, against a fake stack
+
+
+class Stack:
+    """A fake API over a prepared library: ingest gives ids, the albums hold what the product would."""
+
+    def __init__(self, work: Path) -> None:
+        life_manifest = json.loads((work / 'life_manifest.json').read_text())
+        self.photos: list[dict[str, Any]] = life_manifest['photos']
+        self.plan = life_manifest['plan']
+        self.windows = data.windows_of((work / 'calendar.ics').read_text())
+        self.albums: dict[str, int] = {}
+        self.extra: dict[int, set[str]] = {}
+        self.drop: set[str] = set()
+        self.entries = {k: f'entry{k}' for k in range(SERIES)}
+        self.missing_route = False
+        self.root = str(work)
+
+    def _id(self, file: str) -> str:
+        return f'id-{file}'
+
+    def _album(self, k: int) -> set[str]:
+        held = {
+            self._id(p['file'])
+            for p in self.photos
+            if p['series'] == k and p['group'] in ('base', 'edge') and data.eligible(p)
+        }
+        return (held | self.extra.get(k, set())) - self.drop
+
+    def get(self, path: str, **params: Any) -> Any:
+        if path.startswith('/jobs/'):
+            return {'status': 'completed'}
+        if path == '/library/meanings/status':
+            return {'state': 'on'}
+        if path == '/library/calendar/accounts':
+            return {'accounts': []}
+        if path.endswith('/sources'):
+            return {'sources': [{'source_id': 's', 'enabled': True}]}
+        if path == '/library/calendar/events':
+            lo, hi = params['from'], params['to']
+            rows = [
+                {
+                    'calendar_event_id': self.entries[k],
+                    'start': self.windows[k][0].isoformat(),
+                    'event_type': 'default',
+                }
+                for k in sorted(self.entries)
+                if lo <= self.windows[k][0].date().isoformat() <= hi
+            ]
+            return {'events': rows, 'next_cursor': None}
+        if path == '/library/timeline/buckets':
+            return {'buckets': [{'key': '2019-02'}], 'undated_count': 0}
+        if path.endswith('/photos'):
+            k = self.albums[path.split('/')[-2]]
+            return {'photos': [{'image_id': i} for i in self._album(k)], 'next_cursor': None}
+        raise AssertionError(path)
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        if path == '/ingest/image':
+            file = body['path'].removeprefix(self.root + '/')
+            return {'status': 'success', 'image_id': self._id(file)}
+        if path == '/library/calendar/albums':
+            if self.missing_route:
+                request = httpx.Request('POST', 'http://stack' + path)
+                response = httpx.Response(404, json={'detail': 'Not Found'}, request=request)
+                raise httpx.HTTPStatusError('x', request=request, response=response)
+            k = next(k for k, e in self.entries.items() if e == body['calendar_event_id'])
+            self.albums[f'album{k}'] = k
+            return {'smart_album_id': f'album{k}', 'state': 'saved'}
+        return {'id': 'job', 'sweep_job_id': None}
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        return {}
+
+    def post_file(self, path: str, name: str, content: bytes) -> Any:
+        return {'account_id': 'acc'}
+
+
+@pytest.fixture
+def stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Stack, Path]:
+    work, fill = tmp_path / 'work', tmp_path / 'fill'
+    work.mkdir()
+    fill.mkdir()
+    photos = _manifest()
+    for p in photos:
+        (work / p['file']).write_bytes(b'x')
+    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'calendar.ics').write_text(mem.calendar_ics(SERIES))
+    names = [f'{i:012d}.jpg' for i in range(1200)]
+    for n in names:
+        (fill / n).write_bytes(b'f')
+    life.prepare_life(work, fill, names, SEED, lambda path, taken: None)
+    monkeypatch.setattr(mem, 'exclude', lambda *a, **k: (set(), {}, set()))
+    monkeypatch.setattr(mem, 'set_memories_profile', lambda *a, **k: None)
+    return Stack(work), work
+
+
+def _albums(stack: Stack, work: Path, plain: bool = False) -> list[dict[str, Any]]:
+    run = life.prepare_run(stack, work, str(work), plain)
+    return life.row_albums(run)
+
+
+def _by_bar(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {r['bar']: r for r in rows}
+
+
+def test_albums_of_a_clean_library_pass_and_a_utility_photo_inside_a_window_is_not_foreign(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    rows = _by_bar(_albums(fake, work))
+    assert {r['verdict'] for r in rows.values()} == {'pass'}, rows
+    assert rows[life.ALBUM_FOREIGN.name]['k'] == 0
+    assert rows[life.ALBUM_RECALL.name]['rate'] == 1.0
+    assert rows[life.ALBUM_UTILITY.name]['n'] > 0
+    assert life.exit_code(list(rows.values())) == 0
+
+
+def test_a_utility_photo_in_an_album_fails_the_utility_row_only(stack: tuple[Stack, Path]) -> None:
+    fake, work = stack
+    utility = next(
+        p
+        for p in fake.photos
+        if p['kind'] == 'utility' and p['series'] == 0 and p['group'] == 'base'
+    )
+    fake.extra[0] = {fake._id(utility['file'])}
+    rows = _by_bar(_albums(fake, work))
+    assert rows[life.ALBUM_UTILITY.name]['verdict'] == 'fail'
+    assert rows[life.ALBUM_FOREIGN.name]['verdict'] == 'pass'
+
+
+def test_an_excluded_identity_photo_in_an_album_fails_the_excluded_row(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    hidden = next(
+        p for p in fake.photos if p['excluded'] and p['series'] == 0 and p['group'] == 'base'
+    )
+    fake.extra[0] = {fake._id(hidden['file'])}
+    rows = _by_bar(_albums(fake, work))
+    assert rows[life.ALBUM_EXCLUDED.name]['verdict'] == 'fail'
+
+
+def test_missing_and_foreign_photos_miss_recall_and_the_foreign_bar(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    base = [p for p in fake.photos if p['group'] == 'base' and data.eligible(p)]
+    fake.drop = {fake._id(p['file']) for p in base[::5]}
+    other = [p for p in base if p['series'] == 1]
+    fake.extra[0] = {fake._id(p['file']) for p in other}
+    rows = _by_bar(_albums(fake, work))
+    assert rows[life.ALBUM_RECALL.name]['verdict'] == 'fail'
+    assert rows[life.ALBUM_FOREIGN.name]['k'] >= len(other) - len(fake.drop)
+
+
+def test_the_plain_window_counts_the_edge_photos_the_albums_lead_and_tail_pull_in(
+    stack: tuple[Stack, Path],
+) -> None:
+    fake, work = stack
+    default = _by_bar(_albums(fake, work))
+    plain = _by_bar(_albums(fake, work, plain=True))
+    assert default[life.ALBUM_FOREIGN.name]['k'] == 0
+    assert plain[life.ALBUM_FOREIGN.name]['k'] == 2 * data.EDGE_SERIES
+    assert plain[life.ALBUM_FOREIGN.name]['window'] == 'plain'
+
+
+def test_a_route_the_build_does_not_serve_is_exit_8_and_names_it(
+    stack: tuple[Stack, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, work = stack
+    fake.missing_route = True
+    with pytest.raises(SystemExit) as exit_info:
+        _albums(fake, work)
+    assert exit_info.value.code == 8
+    assert 'POST calendar/albums' in capsys.readouterr().err
+
+
+def test_a_sample_under_its_minimum_exits_3(stack: tuple[Stack, Path]) -> None:
+    fake, work = stack
+    fake.entries = {k: f'entry{k}' for k in range(5)}
+    rows = _albums(fake, work)
+    assert {r['verdict'] for r in rows} == {'too_few'}
+    assert life.exit_code(rows) == 3

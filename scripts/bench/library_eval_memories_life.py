@@ -38,11 +38,29 @@ import dataclasses
 import json
 import shutil
 import sys
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from scripts.bench import _eval_life_data as data, library_eval_memories as lm
-from scripts.bench._eval_api import Bar, write_exif_time
+from scripts.bench._eval_api import (
+    Bar,
+    HttpApi,
+    exit_code,
+    group_people,
+    ingest,
+    judge,
+    paged,
+    refuse,
+    report_ingest_failures,
+    wait_job,
+    write_exif_time,
+)
+from scripts.bench.library_eval_exclusion import require_main_boxes
 
 
 if TYPE_CHECKING:
@@ -249,6 +267,256 @@ def strip_own_flags(argv: list[str]) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------ the run against the API
+
+JOB_TIMEOUT = lm.JOB_TIMEOUT_SECONDS
+ENTRY_SPAN_DAYS = 700  # GET {L}/calendar/events answers at most 800 days a call
+LIBRARY_FIRST_DAY = date(2019, 1, 1)
+LIBRARY_LAST_DAY = date(2028, 1, 1)
+
+
+class LifeApi(HttpApi):
+    """The product's routes over HTTP, plus the one multipart upload the calendar needs."""
+
+    def post_file(self, path: str, name: str, content: bytes) -> Any:
+        return self._send('POST', path, files={'file': (name, content, 'text/calendar')})
+
+
+@dataclass
+class Run:
+    """What every row reads: the API, the plan, the photos with their image ids, the calendar entries."""
+
+    api: Any
+    work: Path
+    root: str
+    plain: bool
+    plan: dict[str, Any]
+    photos: list[dict[str, Any]]
+    windows: dict[int, tuple[datetime, datetime]]
+    persons: set[str] = field(default_factory=set)
+    entries: dict[int, dict[str, Any]] = field(default_factory=dict)
+    meanings_on: bool = False
+    hours: tuple[int, int] = (ALBUM_LEAD_HOURS, ALBUM_TAIL_HOURS)
+
+    def by_id(self) -> dict[str, dict[str, Any]]:
+        return {p['image_id']: p for p in self.photos if p.get('image_id')}
+
+    def with_group(self, *groups: str) -> list[dict[str, Any]]:
+        return [p for p in self.photos if p['group'] in groups]
+
+    def save(self) -> None:
+        (self.work / LIFE_MANIFEST).write_text(
+            json.dumps({'plan': self.plan, 'photos': self.photos})
+        )
+
+
+def _is_unrouted(response: httpx.Response) -> bool:
+    try:
+        return bool(response.json().get('detail') == 'Not Found')
+    except ValueError:
+        return False
+
+
+def routed(label: str, call: Callable[[], Any], also: tuple[int, ...] = ()) -> Any:
+    """Run an API call; a route this build does not serve is a missing precondition (exit 8) that names it.
+
+    FastAPI answers an unknown route 404 ``{"detail": "Not Found"}`` or 405; a status in ``also`` is a refused
+    query value (a filter the build does not know yet). The product's own 404 carries a coded body and passes.
+    """
+    try:
+        return call()
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        unknown = status == httpx.codes.METHOD_NOT_ALLOWED or (
+            status == httpx.codes.NOT_FOUND and _is_unrouted(exc.response)
+        )
+        if unknown or status in also:
+            refuse(
+                f'{label} is not served by this build (HTTP {status}): this row needs a later stage'
+            )
+        raise
+
+
+def ingest_first(run: Run) -> None:
+    first = [p for p in run.photos if p['group'] != 'late']
+    failed = ingest(run.api, first, run.root, lm.SOURCE)
+    run.save()
+    if failed:
+        raise SystemExit(report_ingest_failures(failed, len(first)))
+
+
+def prepare_run(api: Any, work: Path, root: str, plain: bool) -> Run:
+    """Ingest the first part of the library, group people, exclude, set the profile, build, add the calendar."""
+    manifest = json.loads((work / MANIFEST).read_text())
+    require_main_boxes(manifest['photos'])
+    life = json.loads((work / LIFE_MANIFEST).read_text())
+    run = Run(
+        api,
+        work,
+        root,
+        plain,
+        life['plan'],
+        life['photos'],
+        data.windows_of((work / 'calendar.ics').read_text()),
+        hours=(0, 0) if plain else (ALBUM_LEAD_HOURS, ALBUM_TAIL_HOURS),
+    )
+    ingest_first(run)
+    group_people(api, JOB_TIMEOUT)
+    base = run.with_group('base', 'late')
+    run.persons, _, not_grouped = lm.exclude(api, run.with_group('base'), JOB_TIMEOUT)
+    for p in base:
+        p['excluded'] = p['excluded'] and p['identity'] not in not_grouped
+    run.meanings_on = api.get('/library/meanings/status')['state'] == 'on'
+    numbers, _ = lm.profile_numbers(base, run.meanings_on)
+    lm.set_memories_profile(api, numbers)
+    wait_job(api, api.post('/library/events/rebuild', {'scope': 'full'})['id'], JOB_TIMEOUT)
+    connect_calendar(run)
+    wait_job(api, api.post('/library/memories/build', {})['id'], JOB_TIMEOUT)
+    return run
+
+
+def connect_calendar(run: Run) -> None:
+    """Add ``calendar.ics`` as a file account (matching runs as its entries are written) and read its entries."""
+    api = run.api
+    existing = [
+        a for a in api.get('/library/calendar/accounts')['accounts'] if a['provider'] == 'ics_file'
+    ]
+    if not existing:
+        text = (run.work / 'calendar.ics').read_bytes()
+        account = routed(
+            'POST calendar/accounts/ics',
+            lambda: api.post_file('/library/calendar/accounts/ics', 'calendar.ics', text),
+        )
+        for source in api.get(f'/library/calendar/accounts/{account["account_id"]}/sources')[
+            'sources'
+        ]:
+            if not source['enabled']:
+                api.patch(
+                    f'/library/calendar/accounts/{account["account_id"]}/sources',
+                    {'sources': [{'source_id': source['source_id'], 'enabled': True}]},
+                )
+    run.entries = series_entries(api)
+
+
+def series_entries(api: Any) -> dict[int, dict[str, Any]]:
+    """The calendar entries of the series, by series index (an entry starts on the series' first day)."""
+    out: dict[int, dict[str, Any]] = {}
+    day = LIBRARY_FIRST_DAY
+    while day < LIBRARY_LAST_DAY:
+        end = day + timedelta(days=ENTRY_SPAN_DAYS - 1)
+        window: dict[str, Any] = {'from': day.isoformat(), 'to': end.isoformat()}
+        for row in paged(api, '/library/calendar/events', 'events', **window):
+            k = data.series_index(date.fromisoformat(row['start'][:10]))
+            if k is not None and row['event_type'] == 'default':
+                out[k] = row
+        day = end + timedelta(days=1)
+    return out
+
+
+def album_photo_ids(api: Any, album_id: str) -> set[str]:
+    """Every photo of a smart album, page by page (the album is read through the timeline buckets)."""
+    buckets = api.get('/library/timeline/buckets', smart_album=album_id, granularity='month')
+    keys = [b['key'] for b in buckets['buckets']] + (
+        ['undated'] if buckets['undated_count'] else []
+    )
+    return {
+        p['image_id']
+        for key in keys
+        for p in paged(api, f'/library/smart_albums/{album_id}/photos', 'photos', bucket=key)
+    }
+
+
+def albums_of(run: Run) -> list[int]:
+    """The series whose entry is public and whose photos are in the library at the first import."""
+    skip = {*run.plan['private'], *run.plan['all_late']}
+    return [k for k in sorted(run.entries) if k not in skip and k in run.windows]
+
+
+class AlbumCount:
+    """Micro counts of one pass over the albums."""
+
+    def __init__(self) -> None:
+        self.expected = self.hit = self.foreign = self.present = 0
+        self.excluded_n = self.excluded_hits = self.utility_n = self.utility_hits = 0
+
+    def add(self, run: Run, series: int, present: set[str]) -> None:
+        by_id = run.by_id()
+        exp = data.expected_files(run.photos, series, run.windows[series], run.hours, late=False)
+        exp_ids = {p['image_id'] for p in run.photos if p['file'] in exp}
+        in_series = [p for p in run.photos if p['series'] == series and p['group'] == 'base']
+        self.excluded_n += sum(p['excluded'] for p in in_series)
+        self.utility_n += sum(p['kind'] == 'utility' for p in in_series)
+        self.expected += len(exp_ids)
+        self.present += len(present)
+        for image_id in present:
+            photo = by_id.get(image_id)
+            if photo is not None and photo['excluded']:
+                self.excluded_hits += 1
+            elif photo is not None and photo['kind'] == 'utility':
+                self.utility_hits += run.meanings_on
+            elif image_id in exp_ids:
+                self.hit += 1
+            else:
+                self.foreign += 1
+
+
+def row_albums(run: Run) -> list[dict[str, Any]]:
+    api, count = run.api, AlbumCount()
+    made: dict[str, str] = {}
+    series = albums_of(run)
+    for k in series:
+        body = {'calendar_event_id': run.entries[k]['calendar_event_id'], 'mode': 'sync'}
+        album = routed('POST calendar/albums', partial(api.post, '/library/calendar/albums', body))
+        if album['state'] != 'saved':
+            album = api.post(f'/library/calendar/albums/{album["smart_album_id"]}/save', {})
+        made[str(k)] = album['smart_album_id']
+        count.add(run, k, album_photo_ids(api, album['smart_album_id']))
+    run.plan['albums'] = made
+    run.save()
+    n = len(series)
+    rows = [
+        judge(ALBUM_RECALL, count.hit, count.expected, n),
+        judge(ALBUM_FOREIGN, count.foreign, count.present, n),
+        judge(ALBUM_EXCLUDED, count.excluded_hits, count.excluded_n, n),
+    ]
+    rows.append(
+        judge(ALBUM_UTILITY, count.utility_hits, count.utility_n, n)
+        if run.meanings_on
+        else {'bar': ALBUM_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
+    )
+    return [{**r, 'window': 'plain' if run.plain else 'default'} for r in rows]
+
+
+ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {'albums': row_albums}
+
+
+def print_row(row: dict[str, Any]) -> None:
+    """One line per verdict: the bar, the verdict, the count, the rate and its bounds (never an id or a name)."""
+    if row['verdict'] == 'not_measured':
+        print(f'{row["bar"]}: not measured ({row["reason"]})')
+    elif 'k' in row:
+        rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
+        print(
+            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, '
+            f'lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f}, groups {row["identities"]})'
+        )
+    else:
+        print(f'{row["bar"]}: {json.dumps({k: v for k, v in row.items() if k != "bar"})}')
+
+
+def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
+    client = api or LifeApi(args.api, args.project)
+    print(json.dumps(registered()))
+    run = prepare_run(client, args.work, args.ingest_root or str(args.work), args.window == 'plain')
+    rows: list[dict[str, Any]] = []
+    for name in ROWS if args.row == 'all' else (args.row,):
+        if name in ROW_FUNCS:
+            rows += ROW_FUNCS[name](run)
+    for row in rows:
+        print_row(row)
+    return exit_code(rows)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = lm.build_parser()
     ap.description = __doc__
@@ -258,7 +526,7 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, api: Any | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
     if args.bars:
@@ -271,7 +539,9 @@ def main(argv: list[str] | None = None) -> int:
         names = lm.fill_paths(args.fill, args.fill_annotations, args.seed)
         print(json.dumps(prepare_life(args.work, args.fill, names, args.seed)))
         return 0
-    return lm.EXIT_TOO_FEW
+    if not args.project or not args.work:
+        build_parser().error('scoring needs --project and --work')
+    return run_rows(args, api)
 
 
 if __name__ == '__main__':

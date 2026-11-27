@@ -70,6 +70,10 @@ def label_of(identity: str, identities: list[str]) -> str:
     return f'{FIRST_NAMES[i % len(FIRST_NAMES)]} {last}{suffix or ""}'
 
 
+def parse_taken(taken: str) -> datetime:
+    return datetime.strptime(taken, TAKEN_FORMAT).replace(tzinfo=UTC)
+
+
 def windows_of(ics_text: str) -> dict[int, tuple[datetime, datetime]]:
     """Entry window ``(start, end)`` of every series of chapter 5's ``calendar.ics``, by series index."""
     out: dict[int, tuple[datetime, datetime]] = {}
@@ -99,6 +103,38 @@ def times_of(photos: list[dict[str, Any]]) -> dict[str, str]:
         out[p['file']] = lm.taken(p['series'], slots[p['series']])
         slots[p['series']] += 1
     return out
+
+
+def in_window(
+    taken: str, window: tuple[datetime, datetime], lead_hours: int, tail_hours: int
+) -> bool:
+    """Whether a capture time is inside an entry's window widened by the lead and tail hours (both ends in)."""
+    start, end = window
+    when = parse_taken(taken)
+    return start - timedelta(hours=lead_hours) <= when <= end + timedelta(hours=tail_hours)
+
+
+def expected_files(
+    photos: list[dict[str, Any]],
+    series: int,
+    window: tuple[datetime, datetime],
+    hours: tuple[int, int],
+    *,
+    late: bool,
+) -> set[str]:
+    """Files an album of ``series`` must hold: eligible photos of that series inside the window.
+
+    ``hours`` is ``(lead, tail)``: the album's, or ``(0, 0)`` for the entry's own window. ``late`` picks the
+    held-back photos or the others.
+    """
+    return {
+        p['file']
+        for p in photos
+        if p['series'] == series
+        and (p['group'] == 'late') == late
+        and eligible(p)
+        and in_window(p['taken'], window, *hours)
+    }
 
 
 def _take(rng: random.Random, pool: list[int], n: int, used: set[int]) -> list[int]:
