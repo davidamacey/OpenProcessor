@@ -188,8 +188,14 @@ class _Refusing:
 def _manifest(work: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
     # a manifest of today's --prepare: the exclusion tool refuses one without the main face boxes
-    photos = [{'file': f, 'main_box': [0.1, 0.1, 0.4, 0.5]} for f in ('a.jpg', 'b.jpg')]
+    photos = [
+        {'file': f, 'identity': 'x', 'excluded': True, 'main_box': [0.1, 0.1, 0.4, 0.5]}
+        for f in ('a.jpg', 'b.jpg')
+    ]
     (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'truth.jsonl').write_text(
+        '\n'.join(json.dumps({'file': f, 'status': 'absent'}) for f in ('a.jpg', 'b.jpg'))
+    )
 
 
 @pytest.mark.parametrize('module', ['library_eval_memories', 'library_eval_exclusion'])
@@ -198,8 +204,10 @@ def test_a_scoring_run_with_failed_photos_reports_them_and_does_not_score(
 ) -> None:
     main = importlib.import_module(f'scripts.bench.{module}').main
     _manifest(tmp_path)
+    truth = ['--truth', str(tmp_path / 'truth.jsonl')] if module == 'library_eval_exclusion' else []
     code = main(
-        ['--project', 'p', '--work', str(tmp_path), '--ingest-root', '/data'], api=_Refusing()
+        ['--project', 'p', '--work', str(tmp_path), '--ingest-root', '/data', *truth],
+        api=_Refusing(),
     )
     assert code == _eval_api.EXIT_TOO_FEW
     out = capsys.readouterr().out

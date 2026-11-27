@@ -25,6 +25,7 @@
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
+  import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
   import { viewBeacon } from '$lib/library/viewBeacon';
@@ -57,10 +58,14 @@
   let stageW = $state(0);
   let stageH = $state(0);
   let loaded = $state(false);
+  const picture = new PictureLoad();
   // The edited version shows first; the choice is this photo's and is not stored.
   let showOriginal = $state(false);
 
   const detail = $derived(viewer.detail);
+  const pictureUrl = $derived(
+    detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
+  );
   const aspect = $derived(detail ? detail.width / detail.height : 1.5);
   // The picture fills the stage along its tighter side at zoom 1; zoom scales that box, and
   // the stage scrolls when it grows past it.
@@ -76,6 +81,13 @@
     zoom = 1;
     showFaces = false;
     showOriginal = false;
+    loaded = false;
+    picture.reset();
+  });
+  // The other version of the photo is another picture: a failure of the first is not its.
+  $effect(() => {
+    void showOriginal;
+    picture.reset();
     loaded = false;
   });
 
@@ -350,15 +362,32 @@
               style:width="{boxW}px"
               style:height="{boxH}px"
             >
-              <img
-                src={resolveApiUrl(displayPath(detail, showOriginal))}
-                alt={name}
-                class="size-full object-contain transition-opacity duration-150 {loaded
-                  ? 'opacity-100'
-                  : 'opacity-0'}"
-                data-testid="viewer-image"
-                onload={() => (loaded = true)}
-              />
+              {#key picture.attempt}
+                <img
+                  src={pictureUrl}
+                  alt={name}
+                  class="size-full object-contain transition-opacity duration-150 {loaded
+                    ? 'opacity-100'
+                    : 'opacity-0'}"
+                  data-testid="viewer-image"
+                  onload={() => (loaded = true)}
+                  onerror={() => void picture.failed(pictureUrl)}
+                />
+              {/key}
+              {#if picture.failure}
+                <div
+                  class="absolute inset-0 flex items-center justify-center overflow-auto p-4"
+                  data-testid="viewer-picture-failed"
+                >
+                  <div class="w-full max-w-md">
+                    <ErrorState
+                      title="This photo could not be shown"
+                      message={picture.failure.message}
+                      onretry={() => picture.retry()}
+                    />
+                  </div>
+                </div>
+              {/if}
               <MotionPlayer photo={detail} />
               <VersionToggle
                 photo={detail}

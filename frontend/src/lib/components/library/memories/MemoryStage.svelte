@@ -6,6 +6,8 @@
    * does the same). With reduced motion the picture holds still and a dissolve is a cut.
    */
   import { resolveApiUrl } from '$lib/api';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { cropPlacement, isWholePhoto, type Frame } from './timelineFrames';
   import { presetFacts } from './memoryWords';
@@ -21,6 +23,11 @@
     reduced?: boolean;
   }
   let { timeline, frame, previewUrls, aspects, alts, reduced = false }: Props = $props();
+
+  // One failure state for the stage: a picture that did not load says why, Retry reloads them.
+  const picture = new PictureLoad();
+  const failed = (e: Event) =>
+    void picture.failed((e.currentTarget as HTMLImageElement).src);
 
   const preset = $derived(presetFacts(timeline.preset));
   const outputAspect = $derived(preset ? preset.width / preset.height : 16 / 9);
@@ -51,65 +58,84 @@
   aria-label="Slideshow preview"
   data-testid="memory-stage"
 >
-  {#each layers as layer, n (n)}
-    <div class="absolute inset-0" style:opacity={layer.opacity} data-layer={layer.kind}>
-      {#if layer.kind === 'title'}
-        <div
-          class="flex size-full flex-col items-center justify-center gap-1 bg-surface-2 px-6 text-center"
-        >
-          <p class="text-h1 font-semibold text-fg-1" data-testid="stage-title">
-            {layer.card.title}
-          </p>
-          {#if layer.card.subtitle}
-            <p class="text-body text-fg-2">{layer.card.subtitle}</p>
-          {/if}
-        </div>
-      {:else if layer.kind === 'end'}
-        <div
-          class="flex size-full flex-col items-center justify-center gap-1 bg-surface-2 px-6 text-center"
-        >
-          {#each layer.card.lines as line, i (i)}
-            <p class="text-body text-fg-1">{line}</p>
-          {/each}
-        </div>
-      {:else}
-        {@const v = shotView(layer.index, layer.progress)}
-        {#if v.src}
-          {#if v.whole}
-            <img
-              src={v.src}
-              alt=""
-              aria-hidden="true"
-              class="absolute inset-0 size-full scale-125 object-cover blur-2xl"
-            />
-            <img
-              src={v.src}
-              alt={v.alt}
-              class="absolute inset-0 size-full object-contain"
-              data-fit="whole"
-            />
-          {:else}
-            <img
-              src={v.src}
-              alt={v.alt}
-              class="absolute max-w-none"
-              style:left="{v.place.left}%"
-              style:top="{v.place.top}%"
-              style:width="{v.place.width}%"
-              style:height="{v.place.height}%"
-              data-fit="crop"
-            />
-          {/if}
-        {/if}
-        {#if v.item.caption}
-          <p
-            class="absolute inset-x-0 bottom-0 bg-surface-0/80 px-3 py-1.5 text-body text-fg-1"
-            data-testid="stage-caption"
+  {#key picture.attempt}
+    {#each layers as layer, n (n)}
+      <div class="absolute inset-0" style:opacity={layer.opacity} data-layer={layer.kind}>
+        {#if layer.kind === 'title'}
+          <div
+            class="flex size-full flex-col items-center justify-center gap-1 bg-surface-2 px-6 text-center"
           >
-            {v.item.caption}
-          </p>
+            <p class="text-h1 font-semibold text-fg-1" data-testid="stage-title">
+              {layer.card.title}
+            </p>
+            {#if layer.card.subtitle}
+              <p class="text-body text-fg-2">{layer.card.subtitle}</p>
+            {/if}
+          </div>
+        {:else if layer.kind === 'end'}
+          <div
+            class="flex size-full flex-col items-center justify-center gap-1 bg-surface-2 px-6 text-center"
+          >
+            {#each layer.card.lines as line, i (i)}
+              <p class="text-body text-fg-1">{line}</p>
+            {/each}
+          </div>
+        {:else}
+          {@const v = shotView(layer.index, layer.progress)}
+          {#if v.src}
+            {#if v.whole}
+              <img
+                src={v.src}
+                alt=""
+                aria-hidden="true"
+                class="absolute inset-0 size-full scale-125 object-cover blur-2xl"
+                onerror={failed}
+              />
+              <img
+                src={v.src}
+                alt={v.alt}
+                class="absolute inset-0 size-full object-contain"
+                data-fit="whole"
+                onerror={failed}
+              />
+            {:else}
+              <img
+                src={v.src}
+                alt={v.alt}
+                class="absolute max-w-none"
+                style:left="{v.place.left}%"
+                style:top="{v.place.top}%"
+                style:width="{v.place.width}%"
+                style:height="{v.place.height}%"
+                data-fit="crop"
+                onerror={failed}
+              />
+            {/if}
+          {/if}
+          {#if v.item.caption}
+            <p
+              class="absolute inset-x-0 bottom-0 bg-surface-0/80 px-3 py-1.5 text-body text-fg-1"
+              data-testid="stage-caption"
+            >
+              {v.item.caption}
+            </p>
+          {/if}
         {/if}
-      {/if}
+      </div>
+    {/each}
+  {/key}
+  {#if picture.failure}
+    <div
+      class="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-surface-1/80 p-4"
+      data-testid="stage-picture-failed"
+    >
+      <div class="w-full max-w-md">
+        <ErrorState
+          title="A photo could not be shown"
+          message={picture.failure.message}
+          onretry={() => picture.retry()}
+        />
+      </div>
     </div>
-  {/each}
+  {/if}
 </div>

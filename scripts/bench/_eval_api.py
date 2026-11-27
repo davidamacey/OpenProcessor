@@ -267,15 +267,6 @@ def group_people(api: Api, timeout: float) -> None:
         refuse(f'the full people-grouping run ended {status}: no person can be looked up')
 
 
-def require_persons(missing: int) -> None:
-    """Refuse when ``missing`` excluded identities have no person: their exclusion would be void."""
-    if missing:
-        refuse(
-            f'{missing} excluded identities have no person in the library after a full grouping run: '
-            'the exclusion would be void, so nothing is scored'
-        )
-
-
 def paged(
     api: Reader, path: str, key: str, *, limit: int = 100, max_pages: int = MAX_PAGES, **params: Any
 ) -> Iterator[dict[str, Any]]:

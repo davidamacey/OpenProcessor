@@ -59,7 +59,9 @@ def limits_for(body: MeaningSetBody, model: str) -> dict[str, Limits | None]:
     for m in body.meanings:
         own = m.thresholds.get(model)
         result[m.name] = resolve_limits(
-            None if own is None else (own.photo, own.group), floor=floor
+            None if own is None else (own.photo, own.group),
+            floor=floor,
+            keep_out=None if own is None else own.keep_out,
         )
     return result
 

@@ -103,6 +103,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'memory_member_details',
         'featured_log',
         'render_members',
+        'meaning_keep_out',
     ),
     Entry('exclusion_candidates', 'face_key', 'cascade', 'faces'),
     # chapter 5: what hangs on an entity (an event, a memory, a meaning); the photos stay
@@ -117,6 +118,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'memory_timelines',
         'meaning_details',
         'event_meanings',
+        'meaning_keep_out',
     ),
     # chapter 8: a person's birth date and a memory's surfacing log follow their entity (a note is the
     # ``entity_state.note`` column and goes with ``entity_state``); the photos stay

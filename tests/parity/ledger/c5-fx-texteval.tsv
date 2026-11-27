@@ -1,0 +1,1 @@
+tests/bench/test_eval_api_grouping.py::test_an_excluded_identity_without_a_person_refuses_with_its_own_exit_code	gone: require_persons is deleted; since e89a86535 an identity with no person is scored as a kept one, not refused

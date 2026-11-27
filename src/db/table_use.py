@@ -400,6 +400,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the meanings routes and the utility rule (lane L-C7a)',
         'chapter 5',
     ),
+    'meaning_keep_out': (
+        'the meanings build (lane L-C7b, keep-out limit of the utility meanings)',
+        'the created-output utility clause of the library filter',
+        'chapter 5',
+    ),
     'memory_chapters': (
         'the memory generator (lane L-C3a)',
         'the memory detail route (lane L-C3a)',

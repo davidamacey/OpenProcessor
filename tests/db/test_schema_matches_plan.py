@@ -234,6 +234,15 @@ NAMED_CHECKS |= advanced.NAMED_CHECKS
 POLICIES |= advanced.POLICIES
 UNPROTECTED |= advanced.UNPROTECTED
 FOREIGN_KEYS |= advanced.FOREIGN_KEYS
+# 0020b: the photos a utility meaning keeps out of created outputs without listing them
+TABLES |= {'meaning_keep_out'}
+PLAIN_INDEXES |= {'ix_meaning_keep_out_entity_key', 'ix_meaning_keep_out_project_id'}
+POLICIES |= {('meaning_keep_out', 'p_meaning_keep_out_project')}
+FOREIGN_KEYS |= {
+    ('meaning_keep_out', 'project_id', 'projects', 'c'),
+    ('meaning_keep_out', 'photo_key', 'photos', 'c'),
+    ('meaning_keep_out', 'entity_key', 'entities', 'c'),
+}
 # 0024: chapter 8's tables
 TABLES |= memories8.TABLES
 UNIQUE_CONSTRAINTS |= memories8.UNIQUE_CONSTRAINTS

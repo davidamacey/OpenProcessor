@@ -553,6 +553,7 @@ export interface ExclusionCoverage {
   n_reviewed: number;
   n_waiting_faces: number | null;
   waiting_note: string | null;
+  identity_note: string | null;
   last_sweep_at: string | null;
   last_sweep_state: string | null;
   thresholds: Record<string, number>;
@@ -562,6 +563,7 @@ export interface ExclusionCoverage {
 export interface ExclusionCreated {
   rule: ExclusionRule;
   sweep_job_id: string | null;
+  identity_note: string | null;
 }
 
 export interface ExclusionDecisionRequest {

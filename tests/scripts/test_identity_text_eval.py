@@ -76,6 +76,7 @@ class FakeApi(ev.HttpApi):
         ]  # fmt: skip
         self.profiles: list[dict[str, Any]] = []
         self.current = ev.TODAYS
+        self.active: dict[str, Any] | None = None  # what GET /region_profiles/active names
         self.imported = False
         self.posted: dict[str, Any] = {}
         self.rereads: list[dict[str, Any]] = []
@@ -88,6 +89,11 @@ class FakeApi(ev.HttpApi):
             return {'mode': 'off', 'revision': 0}
         if path == f'/region_profiles/{SAVED}':
             return {'revision': len(self.profiles)}
+        if path == '/region_profiles/active':
+            return {
+                'active': self.active or {'name': None, 'revision': None},
+                'source': 'stored' if self.active else 'env',
+            }
         if path == '/models/status':
             return {'models': self.models}
         if path.startswith('/jobs/'):
@@ -106,6 +112,10 @@ class FakeApi(ev.HttpApi):
                 raise _refused(409)  # the profile exists: the next reader saves a revision of it
             return self._save(body['body'])
         if path.endswith('/activate'):
+            # the product's optimistic check: expected_active must equal what is active now
+            if body.get('expected_active') != self.active:
+                raise _refused(409)
+            self.active = {'name': path.split('/')[-2], 'revision': body['revision']}
             self.current = (
                 ev.LINE_READER
                 if self.profiles[-1].get('text_recognizer') == ev.LINE_READER

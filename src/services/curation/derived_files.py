@@ -56,10 +56,15 @@ _BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
 
 class DerivedBusyError(EngineUnavailableError):
     """The engine or the front could not take the render now (busy, restarting, or it failed to
-    write the store): the route answers 503 with ``Retry-After``, a retry can succeed."""
+    write the store): the route answers 503 with ``Retry-After``, a retry can succeed.
+    ``engine_down`` is set when the engine could not be reached at all (it is not running), not
+    when it answered that it is full."""
 
-    def __init__(self, message: str, retry_after: int = RETRY_AFTER_SECONDS) -> None:
+    def __init__(
+        self, message: str, retry_after: int = RETRY_AFTER_SECONDS, *, engine_down: bool = False
+    ) -> None:
         self.retry_after = retry_after
+        self.engine_down = engine_down
         super().__init__(message)
 
 
@@ -176,7 +181,7 @@ async def _render(
             )
         message = f'the engine did not write the derived files of {photo.image_id}: {answer.reason}'
         if answer.reason in _BUSY_REASONS:
-            raise DerivedBusyError(message)
+            raise DerivedBusyError(message, engine_down=answer.reason == CALL_FAILED)
         raise DerivedRenderError(message)
     written = {bytes(n).decode() for n in answer.outputs.get(wire.DERIVED_NAMES, [])}
     wanted = {c.name for c in cuts} | {derived_keys.rendition_file_name(r) for r in renditions}

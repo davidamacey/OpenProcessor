@@ -278,3 +278,25 @@ def test_a_cut_search_list_limits_the_thresholds_that_can_be_judged() -> None:
     held = report['variants'][0]['union']['heldout']
     assert held['threshold'] is not None
     assert held['threshold'] >= cut
+
+
+def test_the_union_carries_the_keep_out_limit_fitted_on_tuning_at_the_recall_target() -> None:
+    photos, scores = _world()
+    report = lu.run_score(
+        SearchApi(scores),
+        photos,
+        {'g': {'screenshot': {'phrases': ['good'], 'flagged': {}}}},
+        seed=3,
+        recall=0.95,
+    )
+    assert report['keep_out_recall'] == 0.95
+    tuning, held = ur.split_photos(photos, 3)
+    positives = {p.image_id for p in photos if p.classes}
+    good = ur.best_scores(scores, ['good'], {})
+    keep_out = report['variants'][0]['union']['keep_out']
+    limit = ur.fit_recall_threshold(good, tuning, positives, 0.95)
+    assert keep_out['tuning']['threshold'] == limit
+    cross = keep_out['heldout_at_tuning_threshold']
+    assert cross['threshold'] == limit
+    assert cross['negatives_at_or_above']['n'] == len(held - positives)
+    assert any(line.startswith('  keep-out ') for line in lu.summary_lines(report))

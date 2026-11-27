@@ -112,6 +112,7 @@ export function announceRuleAdded(
           .finally(onchanged),
     },
   });
+  if (created.identity_note) toastStore.warn(created.identity_note);
 }
 
 /** Removes a rule: what it left out comes back on the next read; Undo puts the rule back. */

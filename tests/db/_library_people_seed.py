@@ -55,6 +55,8 @@ if TYPE_CHECKING:
 DIM = 512
 GOOD = (0.9, 80)
 """``det_score`` and longest side of a face that passes the gate."""
+BLURRED = (0.4, 20)
+"""``det_score`` and longest side of a face that fails it."""
 
 
 def look(axis: int) -> np.ndarray:

@@ -11,7 +11,8 @@
     # one project per image encoder (PE, MobileCLIP): every row through the product's own routes
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
-        [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain]
+        [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
+        [--placed-truth <validated truth file>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -21,6 +22,14 @@ Rows (chapter file ``8_memories.md`` section 5), each with its bar registered be
     twins       no two stored memories of the five calendar-like kinds share half their photos; the traditions
     rediscover  a weekly memory holds no photo shown in the last year, none under two years old
     leaks       no excluded identity and no utility photo in anything the product makes, except what a person added
+
+The leak rows (``rediscover``, ``leaks``) follow chapter 5's verified-truth design (``memories_placed_truth``): a placed
+photo of an excluded identity or with a utility label is only a SUSPECT, and it is a leak when ``--placed-truth <file>``
+judges it one (``face`` for an excluded person, ``utility`` true). A photo the product itself flags (``excluded_by``, a
+face of an excluded person) outside the manifest stays a direct leak. A run writes its suspects to ``<work>/placed_suspects.json``;
+``--suspects --faces <npz> --out <dir>`` makes the contact sheets and ``--validate-suspects --filled <template> --out <truth>``
+checks the filled template, both exactly as in ``library_eval_memories.py``. A row with suspects and no truth for
+them prints "not measured (no verified truth ...)" and the run exits 8. The ``albums`` rows still count by the manifest's labels.
 
 ``--window plain`` scores the albums against the entry's own window, with no lead or tail hours: the expected set is
 worked out from the manifest, not from the product, so the two runs are the chapter's measurement of the window.
@@ -40,7 +49,7 @@ import random
 import re
 import shutil
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -51,8 +60,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import _eval_life_data as data, library_eval_memories as lm
+from scripts.bench import (
+    _eval_life_data as data,
+    exclusion_truth as et,
+    library_eval_memories as lm,
+    memories_placed_truth as pt,
+)
 from scripts.bench._eval_api import (
+    EXIT_PRECONDITION,
     Bar,
     exit_code,
     ingest,
@@ -639,6 +654,35 @@ def placed_in(memories: list[dict[str, Any]]) -> list[str]:
     return [i for m in memories for i in m['photos']]
 
 
+def verified(
+    run: Run,
+    bar: Bar,
+    question: str,
+    suspects: list[pt.Suspect],
+    direct: int,
+    placed: int,
+    groups: int,
+) -> dict[str, Any]:
+    """A leak bar's row from the placed suspects of ``question`` and the run's verified truth.
+
+    A suspect is a photo the manifest labels (an excluded identity, a utility label) or the product flags; it is
+    a leak only when ``run.truth`` judges it one (``face`` for excluded, ``utility`` true). ``direct`` placements
+    are flagged by the product and cannot be judged, so they count. A suspect with no judgement is ``unverified``."""
+    mine = [s for s in suspects if s.question == question]
+    run.suspects += mine
+    is_hit = (lambda v: v == et.FACE) if question == pt.EXCLUDED else bool
+    return pt.verified_row(bar, mine, run.truth, placed, groups, direct, is_hit)
+
+
+def marked(run: Run, by_hand: set[str]) -> list[dict[str, Any]]:
+    """The photos with an image id; the ones a person added by hand are no utility suspects (kind ``hand``)."""
+    return [
+        {**p, 'kind': 'hand'} if p['image_id'] in by_hand else p
+        for p in run.photos
+        if p.get('image_id')
+    ]
+
+
 def row_rediscover(run: Run) -> list[dict[str, Any]]:
     ensure_late(run)
     api, by_id = run.api, run.by_id()
@@ -653,15 +697,15 @@ def row_rediscover(run: Run) -> list[dict[str, Any]]:
     memories = [m for m in lm.memories_with_photos(api) if m['kind'] == 'rediscover']
     placed = placed_in(memories)
     known = [by_id[i] for i in placed if i in by_id]
-    leaked = sum(lm.is_leak(api, p['image_id'], p['excluded'], run.persons) for p in known)
     n, groups = len(placed), len(memories)
+    suspects, direct = lm.placed_suspects(api, list(by_id.values()), run.persons, Counter(placed))
     rows = [
         judge(REDISCOVER_VIEWED, sum(i in viewed for i in placed), n, groups),
         judge(
             REDISCOVER_YOUNG, sum(data.parse_taken(p['taken']) >= cutoff for p in known), n, groups
         ),
-        judge(REDISCOVER_EXCLUDED, leaked, n, groups),
-        judge(REDISCOVER_UTILITY, sum(p['kind'] == 'utility' for p in known), n, groups),
+        verified(run, REDISCOVER_EXCLUDED, pt.EXCLUDED, suspects, direct, n, groups),
+        verified(run, REDISCOVER_UTILITY, pt.UTILITY, suspects, 0, n, groups),
     ]
     years = {data.parse_taken(p['taken']).year for p in run.photos}
     if len(years) < REDISCOVER_LIBRARY_YEARS:
@@ -683,18 +727,17 @@ def row_rediscover(run: Run) -> list[dict[str, Any]]:
 
 def surface_rows(run: Run, by_hand: set[str]) -> list[dict[str, Any]]:
     """Featured photos, today's card and the album suggestions: no excluded identity, no utility photo."""
-    api, by_id = run.api, run.by_id()
+    api = run.api
     answers = [
         api.get('/library/featured'),
         routed('GET today', partial(api.get, '/library/today')),
         routed('GET calendar/albums', partial(listing, api, '/library/calendar/albums')),
     ]
-    ids = {i for a in answers for i in image_ids_in(a) if i in by_id}
-    excluded = sum(lm.is_leak(api, i, by_id[i]['excluded'], run.persons) for i in ids)
-    rows = [judge(SURFACE_EXCLUDED, excluded, len(ids), 0)]
+    ids = {i for a in answers for i in image_ids_in(a)}
+    suspects, direct = lm.placed_suspects(api, marked(run, by_hand), run.persons, Counter(ids))
+    rows = [verified(run, SURFACE_EXCLUDED, pt.EXCLUDED, suspects, direct, len(ids), 0)]
     if run.meanings_on:
-        utility = sum(by_id[i]['kind'] == 'utility' and i not in by_hand for i in ids)
-        return [*rows, judge(SURFACE_UTILITY, utility, len(ids), 0)]
+        return [*rows, verified(run, SURFACE_UTILITY, pt.UTILITY, suspects, 0, len(ids), 0)]
     return [
         *rows,
         {'bar': SURFACE_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'},
@@ -702,7 +745,7 @@ def surface_rows(run: Run, by_hand: set[str]) -> list[dict[str, Any]]:
 
 
 def row_leaks(run: Run) -> list[dict[str, Any]]:
-    """Memories (chapter 5's rows), the five photos a person adds by hand, and every other surface."""
+    """Memories (chapter 5's rows, judged by ``run.truth``), the five photos added by hand, every other surface."""
     ensure_late(run)
     api = run.api
     by_hand = {
@@ -711,12 +754,9 @@ def row_leaks(run: Run) -> list[dict[str, Any]]:
     target = listing(api, '/library/memories')[0]['memory_id']
     body = {'image_ids': sorted(by_hand)}
     routed('POST memories/photos', partial(api.post, f'/library/memories/{target}/photos', body))
-    photos = [
-        {**p, 'kind': 'hand'} if p['image_id'] in by_hand else p
-        for p in run.photos
-        if p.get('image_id')
-    ]
-    rows = lm.score(api, photos, run.persons)[0]['bars']
+    result = lm.score(api, marked(run, by_hand), run.persons, run.truth)[0]
+    run.suspects += [pt.Suspect(**s) for s in result['suspects']]
+    rows = result['bars']
     present = len(by_hand & set(placed_in(lm.memories_with_photos(api))))
     exact = len(by_hand) == BY_HAND_PHOTOS and present == BY_HAND_PHOTOS
     return [
@@ -743,7 +783,7 @@ ROW_FUNCS: dict[str, Callable[[Run], list[dict[str, Any]]]] = {
 
 def print_row(row: dict[str, Any]) -> None:
     """One line per verdict: the bar, the verdict, the count, the rate and its bounds (never an id or a name)."""
-    if row['verdict'] == 'not_measured':
+    if row['verdict'] in ('not_measured', 'unverified'):
         print(f'{row["bar"]}: not measured ({row["reason"]})')
     elif 'k' in row:
         rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
@@ -756,16 +796,45 @@ def print_row(row: dict[str, Any]) -> None:
 
 
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
+    truth = load_truth(args.placed_truth)
     client = api or LifeApi(args.api, args.project)
     print(json.dumps(registered()))
     run = prepare_run(client, args.work, args.ingest_root or str(args.work), HOURS[args.window])
+    run.truth = truth
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):
         if name in ROW_FUNCS:
             rows += ROW_FUNCS[name](run)
     for row in rows:
         print_row(row)
-    return exit_code(rows)
+    suspects = merged(run.suspects)
+    pt.write_suspects(args.work, suspects)
+    print(
+        json.dumps(
+            {'placed_suspects': {q: sum(s.question == q for s in suspects) for q in pt.QUESTIONS}}
+        )
+    )
+    code = exit_code(rows)
+    if code == 0 and any(r['verdict'] == 'unverified' for r in rows):
+        code = EXIT_PRECONDITION
+    return code
+
+
+def load_truth(path: Path | None) -> pt.Truth | None:
+    if path is None:
+        return None
+    try:
+        return pt.load(path)
+    except et.TruthError as bad:
+        refuse(bad.sentence())
+
+
+def merged(suspects: list[pt.Suspect]) -> list[pt.Suspect]:
+    """One suspect per photo and question, the placements of every row added up (the sheets step reads these)."""
+    total: Counter[tuple[str, str, str]] = Counter()
+    for s in suspects:
+        total[(s.image_id, s.file, s.question)] += s.placements
+    return [pt.Suspect(i, f, q, n) for (i, f, q), n in sorted(total.items())]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -783,7 +852,7 @@ def main(argv: list[str] | None = None, api: Any | None = None) -> int:
     if args.bars:
         print(json.dumps(registered()))
         return 0
-    if args.ratings:
+    if args.ratings or args.suspects or args.validate_suspects:
         return lm.main(strip_own_flags(argv))
     if args.prepare:
         code = lm.main(strip_own_flags(argv))

@@ -10252,6 +10252,8 @@
               "request_id_reused",
               "nothing_to_undo",
               "test_busy",
+              "image_engine_busy",
+              "image_engine_unavailable",
               "test_timeout",
               "vlm_transport_error",
               "vlm_unreachable",
@@ -16813,6 +16815,18 @@
             "title": "Audit",
             "type": "array"
           },
+          "identity_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when the rule's person has faces that are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "title": "Identity Note"
+          },
           "last_sweep_at": {
             "anyOf": [
               {
@@ -16897,6 +16911,7 @@
           "n_reviewed",
           "n_waiting_faces",
           "waiting_note",
+          "identity_note",
           "last_sweep_at",
           "last_sweep_state",
           "thresholds",
@@ -16929,6 +16944,18 @@
           }
         ],
         "properties": {
+          "identity_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when the person's faces are hard to recognise (masked, blurred), so the rule may bring up more photos to review than usual; else null.",
+            "title": "Identity Note"
+          },
           "rule": {
             "$ref": "#/components/schemas/ExclusionRule"
           },
@@ -16947,7 +16974,8 @@
         },
         "required": [
           "rule",
-          "sweep_job_id"
+          "sweep_job_id",
+          "identity_note"
         ],
         "title": "ExclusionCreated",
         "type": "object"

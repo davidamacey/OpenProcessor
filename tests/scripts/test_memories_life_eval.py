@@ -16,6 +16,7 @@ from scripts.bench import (
     _eval_life_data as data,
     library_eval_memories as mem,
     library_eval_memories_life as life,
+    memories_placed_truth as pt,
 )
 
 
@@ -770,6 +771,7 @@ class SurfaceStack(NamedStack):
         self.today_missing = False
         self.by_hand_works = True
         self.include_viewed = False
+        self.flagged: set[str] = set()  # ids whose photo detail says a rule excludes them
 
     def _old(self) -> list[dict[str, Any]]:
         rows = [
@@ -805,7 +807,8 @@ class SurfaceStack(NamedStack):
                 ],
             }
         if path.startswith('/library/photos/'):
-            return {'faces': [], 'excluded_by': []}
+            flagged = path.rsplit('/', maxsplit=1)[-1] in self.flagged
+            return {'faces': [], 'excluded_by': ['rule'] if flagged else []}
         return super().get(path, **params)
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -832,6 +835,13 @@ def _lie(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return _by_bar(rows)
 
 
+def _truth(run: life.Run, status: str, utility: bool) -> pt.Truth:
+    """A checker's judgement of every photo the manifest labels excluded or utility."""
+    return {(p['file'], pt.EXCLUDED): status for p in run.photos if p['excluded']} | {
+        (p['file'], pt.UTILITY): utility for p in run.photos if p['kind'] == 'utility'
+    }
+
+
 def test_a_rediscover_week_of_old_unseen_photos_in_many_years_passes(
     surface_stack: tuple[SurfaceStack, Path],
 ) -> None:
@@ -856,12 +866,82 @@ def test_a_viewed_excluded_or_utility_photo_in_a_rediscover_memory_fails_its_row
         fake.include_viewed = True
         bar = life.REDISCOVER_VIEWED
     else:
+        run.truth = _truth(run, 'face', True)
         pick = by_kind[breaker]
         fake.rediscover_extra = {
             next(p['image_id'] for p in run.photos if pick(p) and p.get('image_id'))
         }
         bar = life.REDISCOVER_EXCLUDED if breaker == 'excluded' else life.REDISCOVER_UTILITY
     assert _lie(life.row_rediscover(run))[bar.name]['verdict'] == 'fail'
+
+
+@pytest.mark.parametrize('breaker', ['excluded', 'utility'])
+def test_a_suspect_the_checker_judges_clean_is_no_leak_in_a_rediscover_memory(
+    surface_stack: tuple[SurfaceStack, Path], breaker: str
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    run.truth = _truth(run, 'absent', False)
+    pick = (
+        (lambda p: p['excluded']) if breaker == 'excluded' else (lambda p: p['kind'] == 'utility')
+    )
+    fake.rediscover_extra = {
+        next(p['image_id'] for p in run.photos if pick(p) and p.get('image_id'))
+    }
+    bar = life.REDISCOVER_EXCLUDED if breaker == 'excluded' else life.REDISCOVER_UTILITY
+    row = _lie(life.row_rediscover(run))[bar.name]
+    assert row['verdict'] == 'pass'
+    assert row['judged']['suspects'] >= 1
+
+
+@pytest.mark.parametrize('breaker', ['excluded', 'utility'])
+def test_a_suspect_with_no_verified_truth_is_unverified_never_a_pass_or_a_fail(
+    surface_stack: tuple[SurfaceStack, Path], breaker: str
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    pick = (
+        (lambda p: p['excluded']) if breaker == 'excluded' else (lambda p: p['kind'] == 'utility')
+    )
+    fake.rediscover_extra = {
+        next(p['image_id'] for p in run.photos if pick(p) and p.get('image_id'))
+    }
+    bar = life.REDISCOVER_EXCLUDED if breaker == 'excluded' else life.REDISCOVER_UTILITY
+    rows = _lie(life.row_rediscover(run))
+    assert rows[bar.name]['verdict'] == 'unverified'
+    assert 'no verified truth' in rows[bar.name]['reason']
+    assert {s.question for s in run.suspects} == {breaker}
+
+
+def test_a_photo_the_product_flags_outside_the_manifest_is_a_direct_leak_without_truth(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.rediscover_extra = {'id-not-in-the-manifest'}
+    fake.flagged = {'id-not-in-the-manifest'}
+    row = _lie(life.row_rediscover(run))[life.REDISCOVER_EXCLUDED.name]
+    assert row['verdict'] == 'fail'
+    assert run.suspects == []
+
+
+def test_a_photo_the_product_flags_inside_the_manifest_is_a_suspect_the_checker_judges(
+    surface_stack: tuple[SurfaceStack, Path],
+) -> None:
+    fake, work = surface_stack
+    run = _run(fake, work)
+    plain = next(
+        p
+        for p in run.photos
+        if p.get('image_id') and not p['excluded'] and p['kind'] == 'fill' and data.eligible(p)
+    )
+    fake.rediscover_extra = {plain['image_id']}
+    fake.flagged = {plain['image_id']}
+    assert _lie(life.row_rediscover(run))[life.REDISCOVER_EXCLUDED.name]['verdict'] == 'unverified'
+    run.truth = {(plain['file'], pt.EXCLUDED): 'face'}
+    assert _lie(life.row_rediscover(run))[life.REDISCOVER_EXCLUDED.name]['verdict'] == 'fail'
+    run.truth = {(plain['file'], pt.EXCLUDED): 'absent'}
+    assert _lie(life.row_rediscover(run))[life.REDISCOVER_EXCLUDED.name]['verdict'] == 'pass'
 
 
 def test_photos_under_two_years_old_fail_the_age_row(
@@ -920,9 +1000,14 @@ def test_a_utility_photo_nobody_added_in_a_memory_fails_the_utility_row_only(
         if p['kind'] == 'utility' and p.get('image_id') and p['file'] not in run.plan['by_hand']
     )  # fmt: skip
     fake.memories['m0']['members'].add(stray)
+    run.truth = _truth(run, 'absent', True)
     rows = _lie(life.row_leaks(run))
     assert rows[life.lm.LEAK_UTILITY.name]['verdict'] == 'fail'
     assert rows[life.lm.LEAK_EXCLUDED.name]['verdict'] == 'pass'
+    run.truth = _truth(run, 'absent', False)
+    assert _lie(life.row_leaks(run))[life.lm.LEAK_UTILITY.name]['verdict'] == 'pass'
+    run.truth = None
+    assert _lie(life.row_leaks(run))[life.lm.LEAK_UTILITY.name]['verdict'] == 'unverified'
 
 
 def test_an_add_that_does_not_reach_the_memory_fails_the_by_hand_row(
@@ -950,9 +1035,20 @@ def test_an_excluded_or_utility_photo_on_a_surface_fails_the_surface_rows(
     ][:1]
     ok = [p['image_id'] for p in run.photos if p.get('image_id') and data.eligible(p)][:6]
     fake.featured = ok + bad + stray
+    run.truth = _truth(run, 'face', True)
     rows = _lie(life.surface_rows(run, set()))
     assert rows[life.SURFACE_EXCLUDED.name]['verdict'] == 'fail'
     assert rows[life.SURFACE_UTILITY.name]['verdict'] == 'fail'
+    run.truth = _truth(run, 'present_no_face', False)
+    rows = _lie(life.surface_rows(run, set()))
+    assert {rows[b.name]['verdict'] for b in (life.SURFACE_EXCLUDED, life.SURFACE_UTILITY)} == {
+        'pass'
+    }
+    run.truth = None
+    rows = _lie(life.surface_rows(run, set()))
+    assert {rows[b.name]['verdict'] for b in (life.SURFACE_EXCLUDED, life.SURFACE_UTILITY)} == {
+        'unverified'
+    }
 
 
 def test_a_build_without_the_today_route_is_exit_8(
@@ -983,6 +1079,89 @@ def test_main_runs_one_row_prints_every_verdict_and_exits_with_the_worst(
     assert code == 0
     assert all(bar.name in out for bar in life.ROW_BARS['albums'])
     assert 'rate 1.0000' in out
+
+
+class _NoViews:
+    def __init__(self, seed: int) -> None:
+        pass
+
+    def sample(self, population: list[str], k: int) -> list[str]:
+        return []
+
+
+def _suspect_stack(
+    surface_stack: tuple[SurfaceStack, Path], monkeypatch: pytest.MonkeyPatch
+) -> tuple[SurfaceStack, Path]:
+    """A rediscover memory that holds one excluded and one utility photo, so the run has two suspects.
+
+    Nothing is viewed, so the viewed bar cannot fail and the exit code is the suspects' alone."""
+    monkeypatch.setattr(life.random, 'Random', _NoViews)
+    fake, work = surface_stack
+    run = _run(fake, work)
+    fake.rediscover_extra = {
+        next(p['image_id'] for p in run.photos if pick(p) and p.get('image_id'))
+        for pick in (lambda p: p['excluded'], lambda p: p['kind'] == 'utility')
+    }
+    return fake, work
+
+
+def test_a_run_with_suspects_and_no_truth_is_not_measured_exit_8_and_writes_the_suspects(
+    surface_stack: tuple[SurfaceStack, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake, work = _suspect_stack(surface_stack, monkeypatch)
+    code = life.main(['--project', 'p', '--work', str(work), '--row', 'rediscover'], api=fake)
+    out = capsys.readouterr().out
+    assert code == 8
+    assert f'{life.REDISCOVER_EXCLUDED.name}: not measured (no verified truth' in out
+    assert f'{life.REDISCOVER_UTILITY.name}: not measured (no verified truth' in out
+    assert {s.question for s in pt.read_suspects(work)} == {pt.EXCLUDED, pt.UTILITY}
+
+
+def test_the_sheets_step_validates_a_filled_template_and_the_truth_it_writes_decides_the_rows(
+    surface_stack: tuple[SurfaceStack, Path],
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake, work = _suspect_stack(surface_stack, monkeypatch)
+    argv = ['--project', 'p', '--work', str(work), '--row', 'rediscover']
+    assert life.main(argv, api=fake) == 8
+    filled, truth = tmp_path / 'filled.jsonl', tmp_path / 'truth.jsonl'
+    rows = [
+        {'file': s.file, 'question': s.question}
+        | ({'status': 'face', 'pick': None} if s.question == pt.EXCLUDED else {'utility': False})
+        for s in pt.read_suspects(work)
+    ]
+    filled.write_text('\n'.join(json.dumps(r) for r in rows))
+    validate = [
+        '--validate-suspects',
+        '--work',
+        str(work),
+        '--filled',
+        str(filled),
+        '--out',
+        str(truth),
+    ]
+    assert life.main(validate) == 0
+    capsys.readouterr()
+    code = life.main([*argv, '--placed-truth', str(truth)], api=fake)
+    out = capsys.readouterr().out
+    assert code == 1
+    assert f'{life.REDISCOVER_EXCLUDED.name}: fail' in out
+    assert f'{life.REDISCOVER_UTILITY.name}: pass' in out
+
+
+def test_a_truth_file_that_is_not_valid_is_refused_with_exit_8(
+    surface_stack: tuple[SurfaceStack, Path], tmp_path: Path
+) -> None:
+    fake, work = surface_stack
+    bad = tmp_path / 'truth.jsonl'
+    bad.write_text(json.dumps({'file': 'a.jpg', 'question': 'excluded', 'status': 'maybe'}))
+    with pytest.raises(SystemExit) as exit_info:
+        life.main(['--project', 'p', '--work', str(work), '--placed-truth', str(bad)], api=fake)
+    assert exit_info.value.code == 8
 
 
 def test_chapter_5s_parser_never_sees_this_scripts_own_options() -> None:

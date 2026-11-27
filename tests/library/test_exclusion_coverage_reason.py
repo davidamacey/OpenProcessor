@@ -53,9 +53,14 @@ def _stub(monkeypatch: pytest.MonkeyPatch, kind: str, *, faces: bool) -> None:
     monkeypatch.setattr(exclusions, '_answer', answer)
     monkeypatch.setattr(exclusions, 'faces_enabled', lambda: faces)
 
+    async def no_note(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(exclusions, 'identity_note', no_note)
+
 
 def _coverage() -> Any:
-    return asyncio.run(exclusions.coverage(_Session(), PROJECT, 'r'))  # type: ignore[arg-type]
+    return asyncio.run(exclusions.coverage(_Session(), PROJECT, str(uuid.UUID(int=1))))  # type: ignore[arg-type]
 
 
 def test_a_person_rule_with_faces_off_says_the_wait_does_not_end_by_itself(

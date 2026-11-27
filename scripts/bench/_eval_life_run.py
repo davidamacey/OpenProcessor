@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.bench import _eval_life_data as data, library_eval_memories as lm
+from scripts.bench import (
+    _eval_life_data as data,
+    library_eval_memories as lm,
+    memories_placed_truth as pt,
+)
 from scripts.bench._eval_api import (
     MAX_PAGES,
     HttpApi,
@@ -61,6 +65,12 @@ class Run:
     persons: set[str] = field(default_factory=set)
     entries: dict[int, dict[str, Any]] = field(default_factory=dict)
     meanings_on: bool = False
+    truth: pt.Truth | None = (
+        None  # the validated placed truth (``--placed-truth``); None judges nothing
+    )
+    suspects: list[pt.Suspect] = field(
+        default_factory=list
+    )  # every placed suspect of the rows run so far
 
     def by_id(self) -> dict[str, dict[str, Any]]:
         return {p['image_id']: p for p in self.photos if p.get('image_id')}
