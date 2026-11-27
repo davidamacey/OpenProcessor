@@ -22,11 +22,16 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_memory_writes as writes
 from src.db.session import async_session_factory, project_tx
 from src.domain.memory_catalogue import CleanRow, may_clean
-from src.schemas.curation.library_create import MemoryPatch, MemoryPhotosRemoveRequest
-from src.services.library import operations
+from src.schemas.curation.library_create import (
+    MemoryPatch,
+    MemoryPhotosRemoveRequest,
+    RenderRequest,
+)
+from src.services.library import operations, renders as render_service
 from src.services.library.memories import cleanup, detail, edits, job
 
 
@@ -347,3 +352,57 @@ async def test_the_delete_decides_again_on_the_keys_it_is_handed(world: dict[str
                 gone[key] = await writes.delete_cleanable(session, world['project'], terms, [key])
     assert gone == {claimed: [], rendered: [], free: [(free, 'on_this_day')]}
     assert {k for k, _id in stored(world).values()} == {claimed, rendered}
+
+
+def _erase(world: dict[str, Any], key: int) -> None:
+    """The memory goes the way the clean-up deletes it (it has no claim, so the cascade is allowed)."""
+    _sql(world['pg'], 'DELETE FROM entities WHERE entity_key = %s', key)
+
+
+@pytest.mark.usefixtures('broker')  # the default music's job is queued on the way
+async def test_a_render_started_as_the_memory_is_cleaned_answers_404(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with bound(world):
+        await night(world, dt.date(2020, 6, 4))
+        ((key, memory_id),) = stored(world).values()
+        real = render_service.timelines.timeline_for_render
+
+        async def read_then_cleaned(*args: Any, **kwargs: Any) -> Any:
+            found = await real(*args, **kwargs)
+            _erase(world, key)
+            return found
+
+        monkeypatch.setattr(render_service.timelines, 'timeline_for_render', read_then_cleaned)
+        async with async_session_factory()() as session:
+            with pytest.raises(RequestRejectedError) as refused:
+                await render_service.start(
+                    session, world['project'], memory_id, RenderRequest(preset='landscape_1080p')
+                )
+    assert refused.value.status_code == 404
+    assert 'not_found' in str(refused.value.detail)
+
+
+async def test_a_photo_removed_as_the_memory_is_cleaned_answers_404(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with bound(world):
+        await night(world, dt.date(2020, 6, 4))
+        ((key, memory_id),) = stored(world).values()
+        async with async_session_factory()() as session:
+            memory = await detail.get_memory(session, world['project'], memory_id)
+        photo = memory.chapters[0].photos[0].image_id
+        real = edits.views.members_among
+
+        async def read_then_cleaned(*args: Any, **kwargs: Any) -> Any:
+            found = await real(*args, **kwargs)
+            _erase(world, key)
+            return found
+
+        monkeypatch.setattr(edits.views, 'members_among', read_then_cleaned)
+        with pytest.raises(RequestRejectedError) as refused:
+            await edits.remove_photos(
+                world['project'], memory_id, MemoryPhotosRemoveRequest(image_ids=[photo])
+            )
+    assert refused.value.status_code == 404
+    assert 'not_found' in str(refused.value.detail)

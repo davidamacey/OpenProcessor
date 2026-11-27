@@ -21,7 +21,7 @@ from src.domain.claim_builders_entity import entity_described, entity_named, mem
 from src.domain.claim_builders_library_advanced import memory_state_set
 from src.domain.wire_ids import WireIdError
 from src.services.library import notes
-from src.services.library.memories.detail import get_memory
+from src.services.library.memories.detail import get_memory, not_found
 from src.services.library.metadata.edits import paged_builder_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -119,7 +119,9 @@ async def remove_photos(
     if keys:
 
         async def load(session: AsyncSession, page: list[int]) -> dict[int, str]:
-            await lock_entities(session, [row.entity_key])
+            # the memory may have been cleaned since it was read: hold it, or answer 404
+            if not await lock_entities(session, [row.entity_key]):
+                raise not_found(memory_id)
             return await pin_image_ids(session, page)
 
         def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
