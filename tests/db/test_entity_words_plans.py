@@ -1,7 +1,9 @@
-"""Plan of statement N1, the collections found by typed words (pending the wave run: PostgreSQL 18).
+"""Plan of statement N1, the collections found by typed words.
 
-The statement is the one ``src/db/repos/entity_words.py`` sends, bound the way psycopg takes it. Its plan must
-name ``ix_entity_state_words`` and hold no sequential scan of ``entity_state``, for a project beside a neighbour
+The statement is the one ``src/db/repos/entity_words.py`` sends, bound the way psycopg takes it. Run as the
+application role, its plan must call ``op_collections_matching`` (a definer function: ``@@`` is not leakproof, so
+the statement alone cannot use the index under row-level security), the body's plan must name
+``ix_entity_state_words``, and neither may hold a sequential scan of ``entity_state``, for a project beside a neighbour
 that holds as many rows (60,000 each: events, trips, albums, memories, people and keywords), the words being
 rare as a place or a name is. Nothing sets a planner option: the rows are written one statement per table and
 the tables are analysed.
@@ -15,7 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_plan_with_bodies, as_app
 from _plan_seed import analyse
 from _research_seed import make_project
 
@@ -76,13 +78,16 @@ def planner(pg):
 
 
 def _plan(conn: Any, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + _sql(entity_words.FIND_COLLECTIONS), params)
-    return '\n'.join(r[0] for r in rows.fetchall())
+    """The plan as the application role, then the plan of the body of the definer function it calls."""
+    return app_plan_with_bodies(
+        conn, _sql(entity_words.FIND_COLLECTIONS), params, project=params['project']
+    )
 
 
 def test_n1_the_collections_of_typed_words_use_the_word_index(planner) -> None:
     conn, params = planner
     found = _plan(conn, params)
+    assert 'op_collections_matching' in found, found
     assert 'ix_entity_state_words' in found, found
     assert 'Seq Scan on entity_state' not in found, found
     assert 'Parallel Seq Scan on entity_state' not in found, found
@@ -90,6 +95,7 @@ def test_n1_the_collections_of_typed_words_use_the_word_index(planner) -> None:
 
 def test_n1_serves_the_rows_the_words_name_newest_first_and_no_more_than_the_limit(planner) -> None:
     conn, params = planner
-    rows = conn.execute(_sql(entity_words.FIND_COLLECTIONS), params).fetchall()
+    with as_app(conn, params['project']) as app:
+        rows = app.execute(_sql(entity_words.FIND_COLLECTIONS), params).fetchall()
     assert 0 < len(rows) <= entity_words.COLLECTION_LIMIT
     assert all(r[2] in ('event', 'trip', 'memory') for r in rows)

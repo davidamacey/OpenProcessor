@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
-from src.db.models.gallery import COLLECTION_WORDS, COLLECTION_WORDS_WHERE
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -106,11 +105,12 @@ COLLECTION_LIMIT = 10
 # ``StopSel`` are empty because the person's own text is served as it was written
 _HEADLINE = '\'MaxFragments=1, MaxWords=24, MinWords=8, StartSel="", StopSel=""\''
 
-# The inner select is the statement over ``entity_state`` alone, so the column names in
-# ``COLLECTION_WORDS`` are unambiguous and the planner reads the expression index ``ix_entity_state_words``
-# (its predicate ``COLLECTION_WORDS_WHERE`` is part of this WHERE); the project is filtered after the
-# bitmap scan. A dismissed memory, a hidden or merged entity is never found. ``ts_headline`` runs on the
-# at most ``COLLECTION_LIMIT`` rows the inner select keeps, as the PostgreSQL manual advises
+# The keys come from ``public.op_collections_matching``, the definer function that reads
+# ``ix_entity_state_words`` for the bound project: ``@@`` is not leakproof, so under row-level security the
+# statement itself could not use that index (``schema_0028/collection_words.py``). The statement joins the keys
+# by ``entity_key``, keeps the rows the person may find (a dismissed memory, a hidden or merged entity never is)
+# and sorts at most the rows of the words. ``ts_headline`` runs on the at most ``COLLECTION_LIMIT`` rows the
+# inner select keeps, as the PostgreSQL manual advises
 # (https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-HEADLINE).
 FIND_COLLECTIONS = text(
     'SELECT f.entity_key, e.entity_id, f.kind, f.name, '  # nosec B608  constant fragments; values are bound
@@ -118,13 +118,13 @@ FIND_COLLECTIONS = text(
     f"THEN ts_headline('{SEARCH_CONFIG}', f.note, f.q, {_HEADLINE}) "
     f"WHEN to_tsvector('{SEARCH_CONFIG}', coalesce(f.description, '')) @@ f.q "
     f"THEN ts_headline('{SEARCH_CONFIG}', f.description, f.q, {_HEADLINE}) END AS snippet "
-    'FROM (SELECT entity_key, kind, name, description, note, updated_at, '
-    f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:words AS text)) AS q "
-    'FROM entity_state '
-    f'WHERE project_id = :project AND {COLLECTION_WORDS_WHERE} '
-    "AND NOT hidden AND merged_into IS NULL AND (kind <> 'memory' OR state <> 'dismissed') "
-    f"AND {COLLECTION_WORDS} @@ websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:words AS text)) "
-    'ORDER BY updated_at DESC, entity_key DESC LIMIT :limit) f '
+    'FROM (SELECT s.entity_key, s.kind, s.name, s.description, s.note, s.updated_at, w.q '
+    f"FROM (SELECT websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:words AS text)) AS q) w "
+    'CROSS JOIN LATERAL public.op_collections_matching(w.q) AS m(entity_key) '
+    'JOIN entity_state s ON s.entity_key = m.entity_key '
+    'WHERE s.project_id = :project AND NOT s.hidden AND s.merged_into IS NULL '
+    "AND (s.kind <> 'memory' OR s.state <> 'dismissed') "
+    'ORDER BY s.updated_at DESC, s.entity_key DESC LIMIT :limit) f '
     'JOIN entities e ON e.entity_key = f.entity_key '
     'ORDER BY f.updated_at DESC, f.entity_key DESC'
 )
