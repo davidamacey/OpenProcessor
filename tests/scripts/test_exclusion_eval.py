@@ -171,9 +171,12 @@ class FakeApi:
         if faces is None:
             box = p['truth'].box
             faces = [{'box': list(box), 'person_id': owner}] if box else []
-        own = f'P-{p["identity"]}' in self.rules and image_id not in self.miss
-        hiding = ({p['identity']} if own else set()) | set(self.cover.get(image_id, ()))
-        return {'faces': faces, 'excluded_by': [{'rule_id': f'R-{who}'} for who in sorted(hiding)]}
+        box = p['truth'].box
+        mine = next((f['person_id'] for f in faces if box and f['box'] == list(box)), owner)
+        own = mine is not None and mine in self.rules and image_id not in self.miss
+        hiding = {f'R-{mine.removeprefix("P-")}'} if own and mine else set()
+        hiding |= {f'R-{who}' for who in self.cover.get(image_id, ())}
+        return {'faces': faces, 'excluded_by': [{'rule_id': r} for r in sorted(hiding)]}
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
         assert path == '/library/exclusions'
@@ -228,6 +231,7 @@ def small_bars(monkeypatch: pytest.MonkeyPatch) -> None:
         'FALSE_EXCLUSION_PER_RULE',
         dataclasses.replace(ev.FALSE_EXCLUSION_PER_RULE, min_photos=20),
     )
+    monkeypatch.setattr(ev, 'MIN_EXCLUDED_SCORED', 1)
     monkeypatch.setattr(ea, 'JOB_POLL_SECONDS', 0.0)
 
 
@@ -253,15 +257,65 @@ def test_a_missed_photo_fails_the_recall_bar(small_bars: None) -> None:
     assert {r['bar']: r['verdict'] for r in result['bars']}['recall_face_side_40px'] == 'fail'
 
 
-def test_an_identity_with_no_person_refuses_before_any_rule_is_written(
+def test_an_identity_with_no_person_is_not_excluded_and_is_scored_as_a_kept_one(
     small_bars: None,
 ) -> None:
+    photos = _photos()
+    api = FakeApi(photos, unknown={'id0'})
+    result, _ = ev.score(api, photos, 5.0)
+    assert api.rules == ['P-id1']  # nobody could exclude id0: it has no rule
+    assert set(result['identities_not_grouped']) == {'id0'}
+    assert result['identities_not_grouped']['id0']['votes_per_person'] == []
+    assert result['identities_scored'] == 1
+    by = {r['bar']: r for r in result['bars']}
+    assert by['recall_any_visible_face']['n'] == 195  # id1 only
+    assert by['false_exclusion_other_photos']['n'] == 600  # id0's photos count with the kept ones
+    assert result['rules_per_identity'] == {'id1': 1}
+
+
+def test_too_few_identities_with_a_person_refuses_before_any_rule_names_both_counts(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    monkeypatch.setattr(ev, 'MIN_EXCLUDED_SCORED', 2)
     photos = _photos()
     api = FakeApi(photos, unknown={'id0'})
     with pytest.raises(SystemExit) as stopped:
         ev.score(api, photos, 5.0)
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert api.rules == []
+    err = capsys.readouterr().err
+    assert 'only 1 of 2' in err
+    assert 'at least 2' in err
+
+
+def test_an_identity_that_is_two_clusters_gets_a_rule_for_each_and_recall_counts_both(
+    small_bars: None,
+) -> None:
+    photos = _photos()
+    faces = {
+        p['image_id']: [{'box': list(p['truth'].box), 'person_id': f'P-id0{"ab"[j % 2]}'}]
+        for j, p in enumerate(q for q in photos if q['identity'] == 'id0' and q['truth'].box)
+    }
+    api = FakeApi(photos, faces=faces)
+    result, code = ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-id0a', 'P-id0b', 'P-id1']
+    assert result['rules_per_identity'] == {'id0': 2, 'id1': 1}
+    assert result['identity_persons']['id0']['votes_per_person'] == [98, 97]
+    by = {r['bar']: r for r in result['bars']}
+    assert (by['recall_any_visible_face']['k'], by['recall_any_visible_face']['n']) == (390, 390)
+    assert result['false_exclusion_per_rule']['rules'] == 3
+    assert code == 0
+
+
+def test_a_cluster_with_fewer_than_three_own_faces_gets_no_rule(small_bars: None) -> None:
+    photos = _photos()
+    faces = {
+        p['image_id']: [{'box': list(p['truth'].box), 'person_id': 'P-stray' if j < 2 else 'P-id0'}]
+        for j, p in enumerate(q for q in photos if q['identity'] == 'id0' and q['truth'].box)
+    }
+    api = FakeApi(photos, faces=faces)
+    ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-id0', 'P-id1']
 
 
 def test_a_photo_of_a_kept_identity_that_is_excluded_is_a_false_exclusion(small_bars: None) -> None:
@@ -360,7 +414,7 @@ def test_the_result_reports_each_identity_split(small_bars: None) -> None:
     photos = _photos()
     result, _ = ev.score(FakeApi(photos), photos, 5.0)
     assert set(result['identity_persons']) == {'id0', 'id1'}
-    assert result['identity_persons']['id0']['person_votes'] == 195
+    assert result['identity_persons']['id0']['votes_per_person'] == [195]
 
 
 def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
@@ -556,23 +610,15 @@ def test_the_clear_class_needs_the_person_gate_not_only_the_size(small_bars: Non
     assert (by['recall_face_side_40px']['n'], by['recall_any_visible_face']['n']) == (5, 6)
 
 
-def test_a_near_tie_of_the_identity_faces_refuses_the_run_and_names_it(capsys: Any) -> None:
+def test_a_near_tie_of_the_identity_faces_excludes_both_persons(small_bars: None) -> None:
     photos, api = _centre_bystander_photos([90.0] * 13)
     for p in photos[:6]:  # 7 faces linked to the person, 6 to another one
         api.faces[p['image_id']][1]['person_id'] = 'P-other'
-    with pytest.raises(SystemExit) as stopped:
-        ev.score(api, photos, 5.0)
-    assert stopped.value.code == ea.EXIT_PRECONDITION
-    assert api.rules == []
-    assert 'a' in capsys.readouterr().err
-
-
-def test_a_runner_up_under_half_the_winner_still_has_its_person(small_bars: None) -> None:
-    photos, api = _centre_bystander_photos([90.0] * 13)
-    for p in photos[:4]:
-        api.faces[p['image_id']][1]['person_id'] = 'P-other'
-    ev.score(api, photos, 5.0)
-    assert api.rules == ['P-a']
+    result, _ = ev.score(api, photos, 5.0)
+    assert sorted(api.rules) == ['P-a', 'P-other']
+    assert result['rules_per_identity'] == {'a': 2}
+    by = {r['bar']: r for r in result['bars']}
+    assert (by['recall_any_visible_face']['k'], by['recall_any_visible_face']['n']) == (13, 13)
 
 
 def test_photos_where_the_identity_is_absent_are_left_out_and_counted(small_bars: None) -> None:

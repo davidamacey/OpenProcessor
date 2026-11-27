@@ -25,10 +25,14 @@ that measures false exclusion.
 Scoring needs the truth file (``--truth``, schema in ``exclusion_truth.py``, made with
 ``exclusion_truth_sheets.py``): what each photo really shows. Without it the run is refused (exit 8): the
 face nearest the photo centre is not the identity's face, so it is no basis for a bar. The person of an
-identity is the one its own face is linked to (the served face at the truth face box votes; bystanders
-never do; a runner-up above ``TRUTH_MAX_RUNNER_UP_SHARE`` of the winner's votes is a near-tie and refuses
-the run, naming the identity); the result reports per identity how its faces split, because the sweep must
-recover the identity's faces outside the person. Recall counts only photos whose truth is ``face``: the
+identity is every person its own face is linked to at least ``MIN_PERSON_FACES`` times (the served face at
+the truth face box votes; bystanders never do, so a bystander's cluster cannot qualify): one identity that
+appears as two clusters gets a rule for each, as a user would exclude both in People. An identity with no
+such person cannot be excluded by anyone: it gets no rule, is listed with its votes
+(``identities_not_grouped``) and its photos count as ordinary kept photos. Fewer than
+``MIN_EXCLUDED_SCORED`` identities with a person refuses the run (exit 8, a sentence naming both counts).
+The result reports per identity how its faces split (``identity_persons``) and its number of rules
+(``rules_per_identity``), because the sweep must recover the identity's faces outside the persons. Recall counts only photos whose truth is ``face``: the
 clear-face class is the identity's own face passing the person gate (``passes_gate``, at least 40 px), the
 visible class every ``face`` photo; ``present_no_face`` photos go to ``recall_no_visible_face`` and
 ``absent`` photos are left out and counted. A photo of a kept identity that an excluded identity truly
@@ -79,11 +83,10 @@ from scripts.bench._eval_api import (
     paged,
     refuse,
     report_ingest_failures,
-    require_persons,
     wait_job,
     write_exif_time,
 )
-from scripts.bench._eval_stats import rate
+from scripts.bench._eval_stats import rate, wilson
 from scripts.bench.exclusion_truth import (
     ABSENT,
     FACE,
@@ -134,9 +137,11 @@ MIN_GATED_FACES = 2 * MIN_PERSON_FACES
 # runner-up under this share of the winner's votes: a near-tie is a guess, not a person. A split or
 # unassigned share of the main faces is what the sweep must recover; the recall bars score it.
 MAX_RUNNER_UP_SHARE = 0.9
-# With the truth file the votes come from the identity's own faces only, so a runner-up above half the
-# winner's votes is a split the sweep could not be scored on (a 7 to 6 tie is a guess).
-TRUTH_MAX_RUNNER_UP_SHARE = 0.5
+# Excluded identities that must have a person for the run to be scored. An identity with no person after a
+# full grouping run is not excluded (nobody could exclude it) and is listed, not scored; grouping quality is
+# measured by the people rows. The Wilson upper bound of "no excluded photo leaks" at this many identities
+# is printed with the result (``identities_scored_wilson_upper95_at_zero``).
+MIN_EXCLUDED_SCORED = 25
 # A served face is the identity's main face when its box overlaps the recorded main box at least this much.
 MIN_MAIN_FACE_IOU = 0.5
 
@@ -402,15 +407,12 @@ def prepare(
 # ------------------------------------------------------------------ scoring against the API
 
 
-def main_face_person(
-    api: Reader, photos: list[dict[str, Any]], max_runner_up_share: float = MAX_RUNNER_UP_SHARE
-) -> tuple[str | None, dict[str, Any]]:
-    """The person the identity's own face is linked to, and how the identity's main faces split.
+def face_votes(api: Reader, photos: list[dict[str, Any]]) -> tuple[dict[str, int], int, int]:
+    """How the faces at the photos' ``main_box`` are linked: the votes per person, the faces with no person
+    and the photos with no served face at the box.
 
     Each photo with a ``main_box`` votes with the served face that overlaps it best (``MIN_MAIN_FACE_IOU``
-    at least); a bystander's face never votes. The person needs ``MIN_PERSON_FACES`` votes and a runner-up
-    under ``max_runner_up_share`` of its votes. The report holds the winner's votes, the runner-up's,
-    the main faces with no person and the photos with no served face at the main box."""
+    at least); a bystander's face never votes."""
     votes: dict[str, int] = {}
     unassigned = unmatched = 0
     for p in photos:
@@ -424,11 +426,23 @@ def main_face_person(
             unassigned += 1
         else:
             votes[best['person_id']] = votes.get(best['person_id'], 0) + 1
+    return votes, unassigned, unmatched
+
+
+def main_face_person(
+    api: Reader, photos: list[dict[str, Any]]
+) -> tuple[str | None, dict[str, Any]]:
+    """The person the identity's own face is linked to, and how the identity's main faces split.
+
+    The person (``face_votes``) needs ``MIN_PERSON_FACES`` votes and a runner-up under
+    ``MAX_RUNNER_UP_SHARE`` of its votes. The report holds the winner's votes, the runner-up's, the main
+    faces with no person and the photos with no served face at the main box."""
+    votes, unassigned, unmatched = face_votes(api, photos)
     ranked = sorted(votes.items(), key=lambda kv: kv[1], reverse=True)
     top = ranked[0][1] if ranked else 0
     runner = ranked[1][1] if len(ranked) > 1 else 0
     chosen = (
-        ranked[0][0] if top >= MIN_PERSON_FACES and runner <= max_runner_up_share * top else None
+        ranked[0][0] if top >= MIN_PERSON_FACES and runner <= MAX_RUNNER_UP_SHARE * top else None
     )
     return chosen, {
         'person_votes': top,
@@ -469,43 +483,52 @@ def exclude_identities(
     api: Api,
     photos: list[dict[str, Any]],
     timeout: float,
-    rule_ids: dict[str, str],
+    rule_ids: dict[str, list[str]],
     *,
     strict: bool = False,
-) -> dict[str, dict[str, Any]]:
-    """One ``person`` rule at ``block`` per excluded identity; the person is the one the identity's own
-    faces (the truth boxes) vote for. An identity with no person refuses the run (``require_persons``: its
-    exclusion would be void, so no bar is scored on it), after naming it.
-    ``rule_ids`` receives each identity's rule id; ``strict`` stops the run when a sweep does not complete:
-    the body link's scoring is void when its sweep failed (for example ``body_cut_missing``).
-    Returns per identity how its faces split over persons (``main_face_person``)."""
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """One ``person`` rule at ``block`` per person the identity's own faces (the truth boxes) are linked to
+    at least ``MIN_PERSON_FACES`` times, for every excluded identity that has one.
+
+    An identity with no such person cannot be excluded by anyone: it gets no rule and is returned in the
+    second set. Fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run before any
+    rule is written. ``rule_ids`` receives each identity's rule ids; ``strict`` stops the run when a sweep
+    does not complete: the body link's scoring is void when its sweep failed (for example
+    ``body_cut_missing``). Returns per identity how its faces split over persons."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
-    found = {
-        who: main_face_person(
-            api,
-            identity_faces([p for p in photos if p['identity'] == who]),
-            TRUTH_MAX_RUNNER_UP_SHARE,
+    report: dict[str, dict[str, Any]] = {}
+    persons: dict[str, list[str]] = {}
+    for who in identities:
+        votes, unassigned, unmatched = face_votes(
+            api, identity_faces([p for p in photos if p['identity'] == who])
         )
-        for who in identities
-    }
-    persons = {who: person for who, (person, _) in found.items()}
-    refused = sorted(who for who, person in persons.items() if person is None)
-    if refused:
-        print('identities with no single person: ' + '; '.join(refused), file=sys.stderr)
-    require_persons(len(refused))
-    for who, person in persons.items():
-        rule = api.post(
-            '/library/exclusions',
-            {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
+        ranked = sorted(votes.items(), key=lambda kv: kv[1], reverse=True)
+        persons[who] = [person for person, n in ranked if n >= MIN_PERSON_FACES]
+        report[who] = {
+            'votes_per_person': [n for _, n in ranked],
+            'unassigned_main_faces': unassigned,
+            'photos_without_matching_face': unmatched,
+        }
+    grouped = {who: ps for who, ps in persons.items() if ps}
+    if len(grouped) < MIN_EXCLUDED_SCORED:
+        refuse(
+            f'only {len(grouped)} of {len(identities)} excluded identities have a person in the library '
+            f'after a full grouping run; at least {MIN_EXCLUDED_SCORED} are needed, so nothing is scored'
         )
-        if rule.get('sweep_job_id'):
-            status = wait_job(api, rule['sweep_job_id'], timeout)
-            if strict and status != 'completed':
-                raise SystemExit(
-                    f'the sweep of a rule ended {status}: no scoring of its candidates'
-                )
-        rule_ids[who] = rule['rule']['rule_id']
-    return {who: report for who, (_, report) in found.items()}
+    for who, people_of in grouped.items():
+        for person in people_of:
+            rule = api.post(
+                '/library/exclusions',
+                {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
+            )
+            if rule.get('sweep_job_id'):
+                status = wait_job(api, rule['sweep_job_id'], timeout)
+                if strict and status != 'completed':
+                    raise SystemExit(
+                        f'the sweep of a rule ended {status}: no scoring of its candidates'
+                    )
+            rule_ids.setdefault(who, []).append(rule['rule']['rule_id'])
+    return report, set(identities) - set(grouped)
 
 
 def covering_rules(api: Api, image_id: str) -> set[str]:
@@ -514,27 +537,29 @@ def covering_rules(api: Api, image_id: str) -> set[str]:
 
 
 def false_by_rule(
-    kept: list[dict[str, Any]], covered: dict[str, set[str]], rule_ids: dict[str, str]
+    kept: list[dict[str, Any]], covered: dict[str, set[str]], who_of: dict[str, str]
 ) -> dict[str, tuple[int, int]]:
-    """Per rule (by identity): kept photos it hides although its identity is not in them, and the kept
-    photos its identity is not in. A photo not judged counts as having no excluded identity in it."""
+    """Per rule: kept photos it hides although its identity is not in them, and the kept photos its
+    identity is not in. A photo not judged counts as having no excluded identity in it."""
     out = {}
-    for who, rule_id in sorted(rule_ids.items()):
+    for rule_id, who in sorted(who_of.items()):
         eligible = [p for p in kept if who not in (p['truth'].excluded_present or ())]
-        out[who] = (sum(rule_id in covered[p['image_id']] for p in eligible), len(eligible))
+        out[rule_id] = (sum(rule_id in covered[p['image_id']] for p in eligible), len(eligible))
     return out
 
 
-def per_rule_report(by_rule: dict[str, tuple[int, int]]) -> tuple[dict[str, Any], dict[str, Any]]:
+def per_rule_report(
+    by_rule: dict[str, tuple[int, int]], who_of: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Mean and maximum of the per-rule false rates, and the bar row on the worst rule."""
-    rates = {who: k / n if n else 0.0 for who, (k, n) in by_rule.items()}
-    worst = max(rates, key=lambda who: rates[who])
+    rates = {rule_id: k / n if n else 0.0 for rule_id, (k, n) in by_rule.items()}
+    worst = max(rates, key=lambda rule_id: rates[rule_id])
     k, n = by_rule[worst]
     report = {
         'rules': len(rates),
         'mean': sum(rates.values()) / len(rates),
         'max': rates[worst],
-        'worst_identity': worst,
+        'worst_identity': who_of[worst],
     }
     return report, judge(FALSE_EXCLUSION_PER_RULE, k, n, len(rates))
 
@@ -543,18 +568,22 @@ def score(
     api: Api,
     photos: list[dict[str, Any]],
     sweep_timeout: float,
-    rule_ids: dict[str, str] | None = None,
+    rule_ids: dict[str, list[str]] | None = None,
     hidden_kept: list[str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Exclude the seeded identities, then read every photo's state; the result document and exit code.
 
-    Every photo carries its ``truth``. ``hidden_kept`` (when given) receives the file names of the kept
-    identities' photos that a rule hides although no hiding rule's identity is truly in them."""
+    Every photo carries its ``truth``. An excluded identity with no person is scored as a kept one.
+    ``hidden_kept`` (when given) receives the file names of the kept identities' photos that a rule hides
+    although no hiding rule's identity is truly in them."""
     require_truth(photos)
     ids = rule_ids if rule_ids is not None else {}
-    split = exclude_identities(api, photos, sweep_timeout, ids, strict=rule_ids is not None)
+    split, not_grouped = exclude_identities(
+        api, photos, sweep_timeout, ids, strict=rule_ids is not None
+    )
+    photos = [{**p, 'excluded': False} if p['identity'] in not_grouped else p for p in photos]
     covered = {p['image_id']: covering_rules(api, p['image_id']) for p in photos}
-    who_of = {rule_id: who for who, rule_id in ids.items()}
+    who_of = {rule_id: who for who, rule_list in ids.items() for rule_id in rule_list}
     mine = [p for p in photos if p['excluded']]
     other = [p for p in photos if not p['excluded']]
     false_photos = [
@@ -583,7 +612,7 @@ def score(
         if passes_gate(p['truth'].det_score or 0.0, int(p['truth'].side_px or 0))
     ]
     k_false = len(false_photos)
-    per_rule, per_rule_row = per_rule_report(false_by_rule(other, covered, ids))
+    per_rule, per_rule_row = per_rule_report(false_by_rule(other, covered, who_of), who_of)
     rows = [
         judge(RECALL_CLEAR_FACE, *hits(clear)),
         judge(RECALL_ANY_FACE, *hits(status[FACE])),
@@ -591,9 +620,14 @@ def score(
         per_rule_row,
     ]
     k, n, who = hits(status[PRESENT_NO_FACE])
+    scored = len(ids)
     result = {
         'bars': rows,
         'identity_persons': split,
+        'identities_not_grouped': {who: split[who] for who in sorted(not_grouped)},
+        'identities_scored': scored,
+        'identities_scored_wilson_upper95_at_zero': wilson(0, scored)[1],
+        'rules_per_identity': {who: len(rule_list) for who, rule_list in sorted(ids.items())},
         'recall_no_visible_face': {
             **rate(k, n),
             'identities': who,
@@ -622,7 +656,7 @@ def set_body_link(api: SettingsApi, on: bool) -> None:
 
 
 def body_added(
-    api: Api, photos: list[dict[str, Any]], rule_ids: dict[str, str]
+    api: Api, photos: list[dict[str, Any]], rule_ids: dict[str, list[str]]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The photos only the body link proposed, per rule: a photo whose every evidence is ``body``.
 
@@ -634,20 +668,23 @@ def body_added(
     added = false = 0
     linked: set[str] = set()
     rules_with_added = 0
-    for who, rule_id in sorted(rule_ids.items()):
-        mine = 0
-        for tile in paged(api, f'/library/exclusions/{rule_id}/candidates', 'photos'):
-            if {e['kind'] for e in tile['evidence']} != {'body'}:
-                continue
-            added += 1
-            mine += 1
-            owner = by_id.get(tile['image_id'])
-            if owner is None or owner['identity'] != who:
-                false += 1
-            else:
-                linked.add(tile['image_id'])
-        rules_with_added += mine > 0
-    faceless = [p for p in photos if p['excluded'] and p['truth'].status == PRESENT_NO_FACE]
+    for who, rule_list in sorted(rule_ids.items()):
+        for rule_id in rule_list:
+            mine = 0
+            for tile in paged(api, f'/library/exclusions/{rule_id}/candidates', 'photos'):
+                if {e['kind'] for e in tile['evidence']} != {'body'}:
+                    continue
+                added += 1
+                mine += 1
+                owner = by_id.get(tile['image_id'])
+                if owner is None or owner['identity'] != who:
+                    false += 1
+                else:
+                    linked.add(tile['image_id'])
+            rules_with_added += mine > 0
+    faceless = [
+        p for p in photos if p['identity'] in rule_ids and p['truth'].status == PRESENT_NO_FACE
+    ]
     gained = sum(p['image_id'] in linked for p in faceless)
     return (
         judge(BODY_FALSE_CANDIDATES, false, added, rules_with_added),
@@ -668,7 +705,7 @@ def score_body_link(
     bar. The switch is put back off at the end."""
     set_body_link(api, True)
     try:
-        rule_ids: dict[str, str] = {}
+        rule_ids: dict[str, list[str]] = {}
         result, _ = score(api, photos, sweep_timeout, rule_ids, hidden_kept)
         row, recall = body_added(api, photos, rule_ids)
     finally:

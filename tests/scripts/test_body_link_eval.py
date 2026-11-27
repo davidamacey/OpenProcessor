@@ -81,6 +81,7 @@ def _tile(image_id: str, *kinds: str) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def _fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ea, 'JOB_POLL_SECONDS', 0.0)
+    monkeypatch.setattr(ev, 'MIN_EXCLUDED_SCORED', 1)
     monkeypatch.setattr(
         ev, 'BODY_FALSE_CANDIDATES', dataclasses.replace(ev.BODY_FALSE_CANDIDATES, min_photos=3)
     )
@@ -99,7 +100,7 @@ def test_only_photos_with_body_as_their_sole_evidence_are_added() -> None:
         },
     )
     ev.score_body_link(api, _photos(), 5.0)
-    row, recall = ev.body_added(api, _photos(), {'a': 'R-a'})
+    row, recall = ev.body_added(api, _photos(), {'a': ['R-a']})
     assert (row['k'], row['n']) == (0, 2)
     assert (recall['k'], recall['n']) == (2, 3)
 
@@ -110,7 +111,7 @@ def test_a_photo_of_another_identity_or_of_the_library_is_a_false_candidate() ->
         {'a': [_tile('a-0', 'body'), _tile('b-0', 'body'), _tile('library-photo', 'body')]},
     )
     api.rules['R-a'] = 'a'
-    row, recall = ev.body_added(api, _photos(), {'a': 'R-a'})
+    row, recall = ev.body_added(api, _photos(), {'a': ['R-a']})
     assert (row['k'], row['n']) == (2, 3)
     assert row['verdict'] == 'fail'
     assert recall['k'] == 1  # only the photo of the rule's own identity is gained recall
