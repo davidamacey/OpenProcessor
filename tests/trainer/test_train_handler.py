@@ -23,6 +23,8 @@ from fixtures.fake_bucket import files_under, rooted_bucket_store
 
 from src.clients.storage.roots import RootedStore
 from src.db.repos.training_runs import RunRow
+from src.tasks.runtime import gpu_app
+from tests.tasks.test_gpu_app_inventory import fake_nvml
 
 
 EPOCHS = 3
@@ -124,16 +126,9 @@ def world(tmp_path, monkeypatch):
         def release(_s, _job_id):
             held['released'] += 1
 
-    class FakeDevices:
-        @staticmethod
-        def on_host_at(_s, _host, positions):
-            held['positions'] = list(positions)
-            return [SimpleNamespace(gpu_uuid=f'GPU-{p}') for p in positions]
-
     FakeRepo.set_gpu_uuids = staticmethod(lambda _s, _job_id, uuids: stored.update(gpu=uuids))  # type: ignore[attr-defined]
     monkeypatch.setattr(celery_tasks, 'runs_repo', FakeRepo)
     monkeypatch.setattr(celery_tasks, 'reservations', FakeReservations)
-    monkeypatch.setattr(celery_tasks, 'gpu_devices', FakeDevices)
     stored['held'] = held
     monkeypatch.setattr(celery_tasks, 'maybe_handle_campaign', _no_campaign)
     ctx = FakeCtx(job_id)
@@ -225,12 +220,18 @@ def test_an_exception_fails_the_job_with_its_message_and_keeps_the_log(world, mo
     assert stored['manifest']['results']['final_state'] == 'failed'
 
 
+def _container_sees(monkeypatch, *uuids: str) -> None:
+    """NVML in this container shows exactly ``uuids``, at positions 0..n-1."""
+    monkeypatch.setattr(gpu_app, '_import_pynvml', lambda: fake_nvml(uuids))
+
+
 def test_the_cards_are_held_by_uuid_during_the_fit_and_released_after_it(
     world, monkeypatch
 ) -> None:
     ctx, _store, run, stored = world
     run.spec['cuda_visible_devices'] = '2'
     monkeypatch.setenv('OP_TRAIN_GPU_ORDER', '0,2')  # host card 2 is position 1 in this container
+    _container_sees(monkeypatch, 'GPU-host0', 'GPU-host2')
     seen: dict[str, Any] = {}
     base_fit = _fake_fit()
 
@@ -243,15 +244,60 @@ def test_the_cards_are_held_by_uuid_during_the_fit_and_released_after_it(
 
     asyncio.run(celery_tasks.train(ctx))
 
-    assert stored['held']['positions'] == [1]
-    assert seen == {'reserved_during_fit': ['GPU-1'], 'released_during_fit': 0}
-    assert stored['gpu'] == ['GPU-1']
+    assert seen == {'reserved_during_fit': ['GPU-host2'], 'released_during_fit': 0}
+    assert stored['gpu'] == ['GPU-host2']
     assert stored['held']['released'] == 1
+
+
+def test_a_card_shared_with_other_containers_is_reserved_from_what_nvml_shows(
+    world, monkeypatch
+) -> None:
+    """The trainer, the jobs worker, the API and Triton share GPU 0, and the ``gpu_devices`` row
+    carries the host of whichever wrote it last; the reservation must not depend on it."""
+    ctx, _store, run, stored = world
+    run.spec['cuda_visible_devices'] = '0'
+    _container_sees(monkeypatch, 'GPU-shared')
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+
+    asyncio.run(celery_tasks.train(ctx))
+
+    assert stored['held']['reserved'] == ['GPU-shared']
+    assert stored['gpu'] == ['GPU-shared']
+
+
+def test_a_swapped_numbering_still_reserves_the_named_host_card(world, monkeypatch) -> None:
+    ctx, _store, run, stored = world
+    run.spec['cuda_visible_devices'] = '0'
+    monkeypatch.setenv('OP_TRAIN_GPU_ORDER', '2,0')  # host card 0 is position 1 here
+    _container_sees(monkeypatch, 'GPU-host2', 'GPU-host0')
+    monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit())
+
+    asyncio.run(celery_tasks.train(ctx))
+
+    assert stored['held']['reserved'] == ['GPU-host0']
+
+
+def test_a_position_nvml_does_not_show_fails_the_run_naming_what_it_sees(
+    world, monkeypatch
+) -> None:
+    ctx, _store, run, stored = world
+    run.spec['cuda_visible_devices'] = '1'
+    _container_sees(monkeypatch, 'GPU-only')  # position 1 is not visible here
+    fitted = []
+    monkeypatch.setattr(celery_tasks, 'run_fit', lambda *_a: fitted.append(True))
+
+    with pytest.raises(LookupError, match=r'positions \[1\].*NVML sees positions \[0\]'):
+        asyncio.run(celery_tasks.train(ctx))
+
+    assert fitted == []
+    assert stored['held']['reserved'] == []
+    assert stored['manifest']['results']['final_state'] == 'failed'
 
 
 def test_the_cards_are_released_when_the_fit_fails(world, monkeypatch) -> None:
     ctx, _store, run, stored = world
     run.spec['cuda_visible_devices'] = '0'
+    _container_sees(monkeypatch, 'GPU-0')
     monkeypatch.setattr(celery_tasks, 'run_fit', _fake_fit(fail_at=1))
 
     with pytest.raises(RuntimeError, match='CUDA exploded'):

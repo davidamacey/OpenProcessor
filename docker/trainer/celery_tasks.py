@@ -16,6 +16,7 @@ The image imports only ``src.tasks.runtime``, ``src.db``, ``src.config``, ``src.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import shutil
 import socket
@@ -43,7 +44,7 @@ from src.db.repos import gpu_devices, gpu_reservations as reservations, training
 from src.domain.gpu_order import parse_order, position_of
 from src.domain.storage_keys import STORE_ROOT, parse_key, store_kind_key
 from src.domain.training_keys import RUN_ARTIFACT_WHITELIST, RUN_LOG_NAME, run_object_key
-from src.tasks.runtime.gpu_app import make_app
+from src.tasks.runtime.gpu_app import make_app, visible_devices
 from src.tasks.runtime.gpu_claim import wait_for_arbiter
 from src.tasks.runtime.register import register_job
 
@@ -147,20 +148,27 @@ async def _reserve_cards(ctx: JobContext, spec: JobSpec) -> list[str]:
     """Hold the cards the run names, by UUID, and record them on the run.
 
     The run names host card numbers; ``OP_TRAIN_GPU_ORDER`` maps each to its position in this
-    container, and ``gpu_devices`` (written by this worker at start) maps the position to the
-    card's UUID, so a CUDA/NVML numbering that differs from the host's never names another card.
+    container, and NVML, asked here, maps the position to the card's UUID, so a CUDA/NVML
+    numbering that differs from the host's never names another card. The ``gpu_devices`` row is
+    not the source: the trainer shares its cards with the API, Triton and the jobs worker, and
+    the row carries the host and index of whichever of them wrote it last. ``reserve`` upserts
+    the rows from what this container saw.
     """
     host_ids = [int(t) for t in (spec.cuda_visible_devices or '').split(',') if t.strip()]
     if not host_ids:
         return []
     order = parse_order(os.environ.get('OP_TRAIN_GPU_ORDER'))
     positions = [position_of(order, host_id) for host_id in host_ids]
-    host = socket.gethostname()
+    seen = {d.nvml_index: d for d in await asyncio.to_thread(visible_devices)}
+    missing = [p for p in positions if p not in seen]
+    if missing:
+        msg = (
+            f'cards at positions {missing} are not visible to host {socket.gethostname()}; '
+            f'NVML sees positions {sorted(seen)}'
+        )
+        raise LookupError(msg)
+    cards = [gpu_devices.Card(**dataclasses.asdict(seen[p])) for p in positions]
     async with ctx.session() as session:
-        cards = await session.run_sync(lambda sync: gpu_devices.on_host_at(sync, host, positions))
-        if len(cards) != len(positions):
-            msg = f'cards at positions {positions} are not recorded for host {host}'
-            raise LookupError(msg)
         await session.run_sync(lambda sync: reservations.reserve(sync, ctx.job_id, cards))
         uuids = [card.gpu_uuid for card in cards]
         await session.run_sync(lambda sync: runs_repo.set_gpu_uuids(sync, ctx.job_id, uuids))

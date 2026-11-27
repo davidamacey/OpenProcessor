@@ -1,4 +1,4 @@
-"""Training reserves cards by UUID: swapped CUDA numbering still names the same physical card."""
+"""Reserving cards by UUID: one holder per card, a redelivery is a no-op, release frees them."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.job_rows import make_project, new_job, sql
 
-from src.db.repos import gpu_devices, gpu_reservations as reservations, jobs as job_repo
+from src.db.repos import gpu_reservations as reservations, jobs as job_repo
 from src.db.session import sync_project_tx
 from src.domain.gpu_order import host_id_at, parse_order, position_of
-from tests.training._cards import HOST, card as _card
+from tests.training._cards import card as _card
 
 
 if TYPE_CHECKING:
@@ -38,27 +38,6 @@ def _job(pg, project) -> uuid.UUID:
         sync_project_tx(session, project),
     ):
         return job_repo.insert_queued(session, new_job(project)).job.id
-
-
-def test_swapped_cuda_order_still_reserves_the_named_physical_card(world) -> None:
-    from sqlalchemy.orm import Session
-
-    pg, project = world
-    # The trainer container is pinned to host cards 2,0 (device_ids order): inside it, host card 2
-    # is NVML position 0 and host card 0 is position 1, so the CUDA/NVML number of each physical
-    # card is the opposite of its host number. Reserving host card 0 must take card B.
-    order = parse_order('2,0')
-    with Session(pg.engine('app')) as session, sync_project_tx(session, project):
-        gpu_devices.upsert(session, [_card(CARD_A, 0), _card(CARD_B, 1)])  # A=host 2, B=host 0
-    job = _job(pg, project)
-
-    with Session(pg.engine('app')) as session, sync_project_tx(session, project):
-        wanted = gpu_devices.on_host_at(session, HOST, [position_of(order, 0)])
-        assert [c.gpu_uuid for c in wanted] == [CARD_B]
-        reservations.reserve(session, job, wanted)
-
-    assert sql(pg, 'SELECT gpu_uuid, holder_job_id FROM gpu_reservations') == [(CARD_B, job)]
-    assert host_id_at(order, 1) == 0  # the reverse map the API uses to report host numbers
 
 
 def test_a_card_held_by_another_job_refuses_and_a_repeat_by_its_holder_is_a_no_op(world) -> None:
