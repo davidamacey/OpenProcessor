@@ -1,0 +1,4 @@
+# Lane fx-exclx1 (chapter 5): the exclusion evaluation excludes every cluster of an identity that has enough of its own faces; an identity with no person is scored as a kept one.
+tests/scripts/test_exclusion_eval.py::test_a_near_tie_of_the_identity_faces_refuses_the_run_and_names_it	python: tests/scripts/test_exclusion_eval.py::test_a_near_tie_of_the_identity_faces_excludes_both_persons
+tests/scripts/test_exclusion_eval.py::test_a_runner_up_under_half_the_winner_still_has_its_person	gone: the runner-up share is deleted: every person with MIN_PERSON_FACES votes gets a rule (tests/scripts/test_exclusion_eval.py::test_an_identity_that_is_two_clusters_gets_a_rule_for_each_and_recall_counts_both)
+tests/scripts/test_exclusion_eval.py::test_an_identity_with_no_person_refuses_before_any_rule_is_written	python: tests/scripts/test_exclusion_eval.py::test_an_identity_with_no_person_is_not_excluded_and_is_scored_as_a_kept_one
