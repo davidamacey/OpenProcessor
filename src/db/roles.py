@@ -65,12 +65,17 @@ class BootstrapError(RuntimeError):
 # ``pg_stat_statements`` collects only when the compose file preloads it); ``vector`` (pgvector) ships in
 # the ``pgvector/pgvector`` image the compose files pin (01_package_pins.md). A server that offers one
 # fewer is not a server the record can run on.
+# ``pg_stat_statements`` goes in schema ``stats``, owned by the superuser: its reset function is
+# superuser-only, so in ``public`` the owner's GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public
+# (apply_grants) would be refused for it. Members of pg_read_all_stats read the view
+# (https://www.postgresql.org/docs/18/pgstatstatements.html).
+STATS_SCHEMA = 'stats'
 _REQUIRED_EXTENSIONS = (
-    ('pg_trgm', 'the text-search indexes'),
-    ('btree_gin', 'the project-led text-search indexes'),
-    ('vector', 'the per-space vector tables'),
-    ('pg_stat_statements', 'the per-statement statistics of the server'),
-    ('unaccent', 'the accent-blind word search'),
+    ('pg_trgm', 'the text-search indexes', 'public'),
+    ('btree_gin', 'the project-led text-search indexes', 'public'),
+    ('vector', 'the per-space vector tables', 'public'),
+    ('pg_stat_statements', 'the per-statement statistics of the server', STATS_SCHEMA),
+    ('unaccent', 'the accent-blind word search', 'public'),
 )
 
 
@@ -155,15 +160,16 @@ def _extension_available(conn: Connection, name: str) -> bool:
 
 
 def _install_extensions(conn: Connection) -> None:
-    for name, needed_for in _REQUIRED_EXTENSIONS:
+    conn.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(STATS_SCHEMA)))
+    for name, needed_for, schema in _REQUIRED_EXTENSIONS:
         if not _extension_available(conn, name):
             raise BootstrapError(
                 f'the PostgreSQL server does not offer the extension {name}, which {needed_for} need: '
                 'run the pinned pgvector/pgvector image (docker-compose.yml, postgres service)'
             )
         conn.execute(
-            sql.SQL('CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA public').format(
-                sql.Identifier(name)
+            sql.SQL('CREATE EXTENSION IF NOT EXISTS {} WITH SCHEMA {}').format(
+                sql.Identifier(name), sql.Identifier(schema)
             )
         )
 
