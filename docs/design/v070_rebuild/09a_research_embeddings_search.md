@@ -499,7 +499,7 @@ The `box` space's `vector_field` for the upgraded PE space is the nested leaf `e
 | Cancel and pause | cooperative at batch boundaries (02b section 3.3); cancel leaves the space `building` with its partial field (re-startable as `backfill`) or, with `abandon=true`, `failed` and a `clear` run queued |
 | Idempotency | a re-run writes the same vector to the same field; the `Idempotency-Key` header of D-58 on the start route |
 | Verify | after the build, a sampled count `exists(vector_field)` equals `docs_done`; 200 random items re-encoded and compared (cosine >= 0.999) before `ready` |
-| Dependent artefacts | clustering, the IVF centroid store and the near-duplicate groups read the primary space only; the flip queues the cluster refresh and the near-dup re-score for that space (the clustering plan records `space_key` on every cluster run, section 11) |
+| Dependent artefacts | clustering, the IVF centroid store and the near-duplicate groups read the primary space only; the flip queues the cluster refresh and the near-dup re-score for that space, and for the frame space the library meanings build (the clustering plan records `space_key` on every cluster run, section 11) |
 
 Flip (`promote`): one transaction `UPDATE embedding_spaces SET role = CASE id WHEN :new THEN
 'primary' WHEN :old THEN 'optional' END, revision = revision + 1 WHERE project_id = :p AND id IN

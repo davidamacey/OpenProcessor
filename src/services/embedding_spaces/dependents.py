@@ -1,7 +1,9 @@
 """Queue the artefacts that read the primary space only, after a flip (embeddings plan 5.5).
 
-Clustering and near-duplicate scores are computed from the primary space's vectors, so a flip
-makes both stale for that target. The flip is already committed when these start, so a start that
+Clustering, near-duplicate scores and the library's meanings are computed from the primary space's
+vectors, so a flip makes each stale for that target. The meanings build reads the frame space; its
+stored matches would otherwise keep the old encoder's scores. A library whose model has nothing to
+score with answers ``meanings_off`` to the start, which means there is nothing stale to rebuild. The flip is already committed when these start, so a start that
 is refused because the same job is already active (409 ``job_busy``) is not an error: the active
 job is the one that will pick the new primary up on its next resolve.
 """
@@ -14,6 +16,10 @@ from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import Target
 from src.services.clustering.job import start_run as start_cluster_run
 from src.services.jobs.service import start_job
+from src.services.library.meanings.build import (
+    JOB_KIND as MEANINGS_JOB_KIND,
+    start_build as start_meanings_build,
+)
 
 
 if TYPE_CHECKING:
@@ -30,6 +36,11 @@ _NEAR_DUP_LEVEL = {Target.ITEM: 'item', Target.FRAME: 'image'}
 def is_job_busy(exc: RequestRejectedError) -> bool:
     """Whether the job service refused a start because the same job is already active."""
     return isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
+
+
+def is_meanings_off(exc: RequestRejectedError) -> bool:
+    """Whether the meanings build refused because the library has no model to score with."""
+    return isinstance(exc.detail, dict) and exc.detail.get('error') == 'meanings_off'
 
 
 async def queue_dependents(
@@ -65,6 +76,13 @@ async def queue_dependents(
             queued.append('near_dup_score')
         except RequestRejectedError as exc:
             if not is_job_busy(exc):
+                raise
+    if primary.target is Target.FRAME:
+        try:
+            await start_meanings_build(session, project_id, None)
+            queued.append(MEANINGS_JOB_KIND)
+        except RequestRejectedError as exc:
+            if not (is_job_busy(exc) or is_meanings_off(exc)):
                 raise
     return queued
 

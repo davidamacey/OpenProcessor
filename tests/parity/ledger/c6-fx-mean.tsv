@@ -1,0 +1,2 @@
+# Lane c6-fx-mean: a frame flip also queues the meanings build, so the test is renamed.
+tests/embedding_spaces/test_flip_queues_dependents.py::test_a_frame_flip_queues_only_near_dup	gone: renamed to test_a_frame_flip_queues_near_dup_and_meanings; a frame flip now queues the meanings build too
