@@ -11,6 +11,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from src.db.repos import library_calendar as repo
+from src.db.repos.library_calendar import LIMIT_COLUMNS
 from src.db.session import project_tx
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
@@ -39,6 +40,8 @@ def _wire(row: repo.SourceRow) -> CalendarSource:
         last_synced_at=None
         if row.full_synced_at is None
         else row.full_synced_at.isoformat().replace('+00:00', 'Z'),
+        auto_album_min_photos=row.auto_album_min_photos,
+        auto_accept_min_score=row.auto_accept_min_score,
     )
 
 
@@ -68,13 +71,19 @@ async def patch_sources(
 ) -> CalendarSources:
     """Switch calendars on or off; every id must be a calendar of this account or nothing changes.
 
+    The two limits (``auto_album_min_photos``, ``auto_accept_min_score``) travel in the same rows: one left out
+    is unchanged, an explicit null turns it off.
+
     Raises:
         RequestRejectedError: ``404 not_found`` for the account or for any calendar id it does not hold.
     """
-    wanted: dict[uuid.UUID, bool] = {}
+    wanted: dict[uuid.UUID, tuple[bool, tuple[tuple[str, int | float | None], ...]]] = {}
     for toggle in body.sources:
+        limits = tuple(
+            sorted((c, getattr(toggle, c)) for c in LIMIT_COLUMNS if c in toggle.model_fields_set)
+        )
         try:
-            wanted[uuid.UUID(toggle.source_id)] = toggle.enabled
+            wanted[uuid.UUID(toggle.source_id)] = (toggle.enabled, limits)
         except ValueError:
             raise not_found(toggle.source_id) from None
     async with project_tx(session, project):
@@ -83,9 +92,12 @@ async def patch_sources(
         unknown = sorted(str(i) for i in wanted if i not in held)
         if unknown:
             raise rejection(404, 'not_found', f'no calendar {unknown[0]} in this account')
-        for value in (True, False):
-            ids = [i for i, on in wanted.items() if on is value]
-            await repo.set_enabled(session, project, account.account_key, ids, value)
+        groups: dict[tuple[bool, tuple[tuple[str, int | float | None], ...]], list[uuid.UUID]] = {}
+        for source_id, change in wanted.items():
+            groups.setdefault(change, []).append(source_id)
+        for (enabled, limits), ids in groups.items():
+            extra = {'limits': dict(limits)} if limits else {}
+            await repo.set_enabled(session, project, account.account_key, ids, enabled, **extra)
         rows = await repo.sources_of(session, project, account.account_key)
     return CalendarSources(sources=[_wire(r) for r in rows])
 

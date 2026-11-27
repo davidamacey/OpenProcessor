@@ -31,6 +31,7 @@ from src.schemas.curation.library_calendar import (
 from src.schemas.curation.library_create import ReasonItem
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import event_lists, query, timeline
+from src.services.library.calendar import albums
 from src.services.library.calendar.events import entry_row
 from src.services.rejections import rejection
 
@@ -132,12 +133,28 @@ def _titles(entries: Sequence[repo.EntryWindow]) -> dict[int, str]:
     }
 
 
+async def _albums_asked(
+    session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]
+) -> None:
+    """The tail both matchers share: the albums of these entries are suggested (saved too, up to each calendar's
+    ``auto_album_min_photos``) and the ``add_only`` ones pinned, so photos that arrive after their entry are seen
+    with no new sync. One call each, over every entry of the run."""
+    keys = sorted(set(entry_keys))
+    if not keys:
+        return
+    limits = await repo.album_limits(session, project, keys)
+    await albums.suggest_calendar_albums(session, project, keys, auto_min_photos=limits)
+    await albums.pin_matches(session, project, keys)
+
+
 async def match_entries(
     session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]
 ) -> int:
     """Suggest the events of the library for these entries (inside ``project_tx``); the suggestions of an
-    entry that no longer matches, or no longer can, are dropped. Returns the suggestions written."""
+    entry that no longer matches, or no longer can, are dropped, the calendars that accept without asking
+    accept what scores enough, and the albums of the entries are asked for. Returns the suggestions written."""
     written = 0
+    asked: list[int] = []
     for start in range(0, len(entry_keys), CHUNK):
         chunk = list(entry_keys[start : start + CHUNK])
         entries = await repo.entries_of(session, project, chunk)
@@ -159,13 +176,18 @@ async def match_entries(
             entry_keys=chunk,
             kept=[(r.calendar_event_key, r.event_entity_key) for r in rows],
         )
+        await repo.auto_accept(session, project, chunk)
+        asked.extend(e.calendar_event_key for e in entries)
+    await _albums_asked(session, project, asked)
     return written
 
 
 async def match_events(session: AsyncSession, project: uuid.UUID, event_keys: Sequence[int]) -> int:
     """Suggest entries for these events or trips (inside ``project_tx``), the other direction of
-    :func:`match_entries`: an event the build changed may have moved into or out of an entry's window."""
+    :func:`match_entries`: an event the build changed may have moved into or out of an entry's window. It ends as
+    :func:`match_entries` does, for the entries whose windows its events overlap."""
     written = 0
+    asked: list[int] = []
     for start in range(0, len(event_keys), CHUNK):
         chunk = list(event_keys[start : start + CHUNK])
         spans = await repo.event_spans(session, project, chunk)
@@ -194,6 +216,9 @@ async def match_events(session: AsyncSession, project: uuid.UUID, event_keys: Se
             event_keys=chunk,
             kept=[(r.calendar_event_key, r.event_entity_key) for r in rows],
         )
+        await repo.auto_accept(session, project, entry_keys)
+        asked.extend(e.calendar_event_key for e in entries)
+    await _albums_asked(session, project, asked)
     return written
 
 

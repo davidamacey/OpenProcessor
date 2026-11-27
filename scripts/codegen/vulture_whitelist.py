@@ -229,7 +229,6 @@ _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/m
 _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane
 _.person_birth_date_set  # src/domain/claim_builders_library_advanced.py: the claim of a person's birth date: first caller lane L-P (chapter 8); entry removed by that lane
 _.read_birth_dates  # src/db/repos/person_details.py: the stored birth dates of persons, by keys: first caller lane L-P (chapter 8); entry removed by that lane
-_.suggest_calendar_albums  # src/services/library/calendar/albums.py: the suggestion of albums for calendar entries: first caller lane L-K2 (chapter 8); entry removed by that lane
 _.album_window  # src/domain/calendar_albums.py: the widened window of an entry's album: first caller this lane's step 2; entry removed there
 _.MIN_ALBUM_PHOTOS  # src/domain/calendar_albums.py: the photos an entry must hold to be suggested: first caller this lane's step 4; entry removed there
 _.MAX_SUGGESTED  # src/domain/calendar_albums.py: the cap of suggested albums: first caller this lane's step 4; entry removed there

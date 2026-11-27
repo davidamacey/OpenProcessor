@@ -335,6 +335,45 @@ async def people_present(
     return {(r.key, r.entity_key, r.person) for r in found}
 
 
+_AUTO_ACCEPT = text(
+    "UPDATE calendar_matches m SET state = 'accepted', decided_by = 'auto', decided_at = now() "
+    'FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key '
+    "WHERE m.project_id = :p AND m.state = 'suggested' AND m.calendar_event_key = ANY(:keys) "
+    'AND e.calendar_event_key = m.calendar_event_key AND s.enabled '
+    'AND s.auto_accept_min_score IS NOT NULL AND m.score >= s.auto_accept_min_score'
+).bindparams(bindparam('keys', type_=_KEYS))
+_ALBUM_LIMITS = text(
+    'SELECT DISTINCT s.source_key, s.auto_album_min_photos FROM calendar_events e '
+    'JOIN calendar_sources s ON s.source_key = e.source_key '
+    'WHERE e.project_id = :p AND e.calendar_event_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def auto_accept(session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]) -> int:
+    """Accept, for the calendars whose person switched it on (``auto_accept_min_score`` set), the ``suggested``
+    matches of these entries that score at least that; one statement, by ``uq_calendar_matches_pair`` and the
+    primary keys of the entries and the calendars. A match not ``suggested`` (a person's decision) is never
+    touched, and a calendar with the switch off (the default) accepts nothing. Returns the matches accepted."""
+    if not entry_keys:
+        return 0
+    result = await session.execute(
+        _AUTO_ACCEPT.execution_options(preserve_rowcount=True),
+        {'p': project, 'keys': sorted(set(entry_keys))},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def album_limits(
+    session: AsyncSession, project: uuid.UUID, entry_keys: Sequence[int]
+) -> dict[int, int | None]:
+    """``{source_key: auto_album_min_photos}`` of the calendars these entries belong to (``None``: switched
+    off), by the primary keys of the entries and the calendars."""
+    if not entry_keys:
+        return {}
+    rows = await session.execute(_ALBUM_LIMITS, {'p': project, 'keys': sorted(set(entry_keys))})
+    return {r.source_key: r.auto_album_min_photos for r in rows}
+
+
 @dataclass(frozen=True)
 class Suggestion:
     calendar_event_key: int

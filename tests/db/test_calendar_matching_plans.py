@@ -126,6 +126,9 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ),
     # L-K2: the named people an entry's title is read against, most photos first
     ('ix_entity_state_list', 'entity_state', _sql(repo._NAMED_PEOPLE)),
+    # L-K2: the automatic accept of the entries of a run, by their pairs, and their calendars' album limits
+    ('uq_calendar_matches_pair', 'calendar_matches', _sql(repo._AUTO_ACCEPT)),
+    ('pk_calendar_events|calendar_events_pkey', 'calendar_events', _sql(repo._ALBUM_LIMITS)),
 )  # fmt: skip
 
 PEOPLE_PRESENT = _sql(

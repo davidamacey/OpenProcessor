@@ -175,6 +175,12 @@ class World:
         self.people_asked.append(list(rows))
         return {(k, ev, p) for k, ev, _lo, _hi, p in rows if (ev, p) in self.on_photos}
 
+    async def auto_accept(self, session: Any, project: Any, keys: Any) -> int:
+        return 0
+
+    async def album_limits(self, session: Any, project: Any, keys: Any) -> dict[int, int | None]:
+        return {}
+
     async def upsert_suggestions(self, session: Any, project: Any, rows: Any) -> int:
         self.written.extend(rows)
         return len(rows)
@@ -217,6 +223,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'candidate_entries',
         'named_people',
         'people_present',
+        'auto_accept',
+        'album_limits',
         'upsert_suggestions',
         'drop_stale',
         'match_by_id',
@@ -234,6 +242,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         ),
     )
     monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
+
+    async def nothing(*a: Any, **k: Any) -> Any:
+        return 0
+
+    monkeypatch.setattr(
+        matching,
+        'albums',
+        SimpleNamespace(suggest_calendar_albums=nothing, pin_matches=nothing),
+    )
     return made
 
 
