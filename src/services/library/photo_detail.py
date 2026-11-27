@@ -12,16 +12,19 @@ from __future__ import annotations
 
 import dataclasses
 import posixpath
+import uuid
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import project_api_base
 from src.db.repos import library_photo_reads as reads
 from src.db.repos.near_dup import photo_groups
+from src.db.repos.person_details import birth_dates_by_person_id
 from src.db.repos.photo_reads import analyser_names
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.country_names import country_name
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
+from src.domain.person_age import age_on
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     AlbumRef,
@@ -43,7 +46,7 @@ from src.services.library.exclusions import reasons_for_photo
 
 
 if TYPE_CHECKING:
-    import uuid
+    import datetime as dt
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -191,8 +194,20 @@ async def _signals(session: AsyncSession, photo_key: int) -> dict[str, PhotoSign
     }
 
 
+async def _ages(
+    session: AsyncSession, project: uuid.UUID, people: Mapping[str, Any], taken: dt.date | None
+) -> dict[str, int]:
+    """Each person's age on the day of the photo (one read of the birth dates of all of them); a photo with
+    no date, a person with no date or year, or a day before the birth has none."""
+    if taken is None or not people:
+        return {}
+    found = await birth_dates_by_person_id(session, project, [uuid.UUID(p) for p in people])
+    ages = {str(pid): age_on(b, taken) for pid, b in found.items()}
+    return {pid: age for pid, age in ages.items() if age is not None}
+
+
 async def _people_and_faces(
-    session: AsyncSession, project: uuid.UUID, photo_key: int
+    session: AsyncSession, project: uuid.UUID, photo_key: int, taken: dt.date | None = None
 ) -> tuple[list[PhotoPersonWire], list[PhotoFaceWire]]:
     faces = await reads.photo_faces(session, project, photo_key)
     keys = [
@@ -214,7 +229,10 @@ async def _people_and_faces(
                 face_id=to_wire(f['face_id']), box=list(f['bbox']), person_id=pid, name=name
             )
         )
-    return list(people.values()), wire
+    ages = await _ages(session, project, people, taken)
+    return [
+        p.model_copy(update={'age_years': ages.get(p.person_id)}) for p in people.values()
+    ], wire
 
 
 async def read_photo_detail(
@@ -237,7 +255,10 @@ async def read_photo_detail(
     track = None if taken_utc is None else await reads.covering_track(session, project, taken_utc)
     groups = (await photo_groups(session, project, [photo_key])).get(photo_key, {})
     group = groups.get('dedup') or groups.get('leak')
-    people, faces = await _people_and_faces(session, project, photo_key)
+    local = base['taken_local']
+    people, faces = await _people_and_faces(
+        session, project, photo_key, None if local is None else local.date()
+    )
     prefix = project_api_base()
     file_name = stored_file_name(base['source_identifier'], base['storage_key'])
     return PhotoDetail(

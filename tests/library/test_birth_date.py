@@ -9,14 +9,15 @@ import uuid
 from typing import Any
 
 import pytest
-from db._library_people_seed import PeopleWorld, new_people_world
+from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
 
 from src.core.exceptions import RequestRejectedError
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.library_operations import OPERATION_SENTENCES
 from src.schemas.curation.library_people import PersonPatch
 from src.schemas.curation.library_today import BirthDate
 from src.services.library.people import edits, listing
+from src.services.library.photo_detail import read_photo_detail
 from src.services.record.human import undo_gallery_operation
 
 
@@ -151,3 +152,53 @@ def test_the_operation_and_its_events_hold_no_date(world: PeopleWorld) -> None:
     for (params,) in ops:
         assert '1901' not in str(params)
         assert '-02-03' not in str(params)
+
+
+# --- the age on a photo ---------------------------------------------------------------------
+
+
+def _photo_of(w: PeopleWorld, person: int, n: int, taken: str | None) -> int:
+    (face,) = put_faces(w, [(look(0), n)])
+    w.assign(face, person)
+    photo = w.photo(n)
+    w.sql(
+        'UPDATE photo_state SET taken_local = %s::timestamp WHERE photo_key = %s',
+        taken,
+        photo,
+    )
+    return photo
+
+
+def _detail(w: PeopleWorld, photo: int) -> Any:
+    async def read() -> Any:
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            return await read_photo_detail(session, w.project, 'store', photo)
+
+    return _call(w, read())
+
+
+@pytest.mark.db
+def test_the_viewer_serves_the_age_on_the_day_a_photo_was_taken(world: PeopleWorld) -> None:
+    w = world
+    ana = _named(w)
+    _edit(w, ana, birth_date=BirthDate(month=3, day=14, year=2019))
+    dated = _photo_of(w, ana, 1, '2022-03-14 10:00:00')
+    day_before = _photo_of(w, ana, 2, '2022-03-13 10:00:00')
+    before_birth = _photo_of(w, ana, 3, '2018-06-01 10:00:00')
+    undated = _photo_of(w, ana, 4, None)
+    ages = {
+        n: _detail(w, p).people[0].age_years
+        for n, p in ((1, dated), (2, day_before), (3, before_birth), (4, undated))
+    }
+    assert ages == {1: 3, 2: 2, 3: None, 4: None}
+
+
+@pytest.mark.db
+def test_a_person_without_a_birth_date_or_a_year_has_no_age_on_a_photo(world: PeopleWorld) -> None:
+    w = world
+    plain, no_year = _named(w, 'Bo'), _named(w, 'Cy')
+    _edit(w, no_year, birth_date=BirthDate(month=3, day=14, year=None))
+    one = _photo_of(w, plain, 1, '2022-03-14 10:00:00')
+    two = _photo_of(w, no_year, 2, '2022-03-14 10:00:00')
+    assert _detail(w, one).people[0].age_years is None
+    assert _detail(w, two).people[0].age_years is None

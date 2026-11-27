@@ -82,6 +82,27 @@ async def store_person_details(
     return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
+BY_PERSON_ID_SQL = text(
+    """SELECT e.entity_id, d.birth_month, d.birth_day, d.birth_year
+FROM entities e JOIN person_details d ON d.entity_key = e.entity_key
+WHERE e.project_id = :p AND e.entity_id = ANY(:ids) AND d.birth_month IS NOT NULL"""
+).bindparams(
+    bindparam('p', type_=UUID(as_uuid=True)), bindparam('ids', type_=ARRAY(UUID(as_uuid=True)))
+)
+
+
+async def birth_dates_by_person_id(
+    session: AsyncSession, project: uuid.UUID, person_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, BirthDateRow]:
+    """The stored birth date of each person a wire id names, in one statement (``uq_entities_entity_id``,
+    then the primary key of ``person_details``). A person with none is absent."""
+    wanted = sorted(set(person_ids))
+    if not wanted:
+        return {}
+    rows = await session.execute(BY_PERSON_ID_SQL, {'p': project, 'ids': wanted})
+    return {r.entity_id: BirthDateRow(r.birth_month, r.birth_day, r.birth_year) for r in rows}
+
+
 async def read_birth_dates(
     session: AsyncSession, person_keys: Iterable[int]
 ) -> dict[int, BirthDateRow]:

@@ -20,6 +20,8 @@ import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
 
+from src.db.repos.person_details import BY_PERSON_ID_SQL
+
 
 pytestmark = pytest.mark.db
 
@@ -87,3 +89,32 @@ def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:
         'person_details',
         'ix_person_details_birthday',
     )
+
+
+@seeded('entities')
+def _entities(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The persons of ``person_details`` as entities (the viewer reads a birth date by the person's wire id)."""
+    conn.execute(
+        'INSERT INTO entities (entity_key, project_id, kind) '
+        "OVERRIDING SYSTEM VALUE SELECT %(base)s + g, %(p)s, 'person' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': PERSONS},
+    )
+
+
+def test_the_birth_dates_of_the_people_of_a_photo_use_the_entity_id_and_the_primary_key(
+    planner,
+) -> None:
+    conn, params = planner
+    ids = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_id FROM entities WHERE project_id = %(p)s ORDER BY entity_key LIMIT 12',
+            params,
+        ).fetchall()
+    ]
+    statement = BY_PERSON_ID_SQL.text.replace(':p', '%(p)s').replace(':ids', '%(ids)s')
+    found = explain(conn, statement, {'p': params['p'], 'ids': ids})
+    assert 'uq_entities_entity_id' in found, found
+    assert 'pk_person_details' in found, found
+    assert 'Seq Scan on person_details' not in found, found
+    assert 'Seq Scan on entities' not in found, found
