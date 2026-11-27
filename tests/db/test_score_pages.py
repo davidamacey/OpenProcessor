@@ -33,6 +33,11 @@ pytestmark = pytest.mark.db
 
 EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 RESULT_TABLES = ('probe_predictions', 'item_scores', 'item_projections')
+NEIGHBOUR_SCORED_ROWS = 100_000
+"""The neighbour's items, each scored: with the project at 100,000 of 280,000 rows the coverage count read
+71% of ``item_scores`` and the planner priced a sequential scan within a tenth of the index-only scan
+(the row policy's two ``InitPlan`` values keep it from estimating either closely), so the plan flipped
+between runs. At half the table the project-keyed index-only scan is cheaper by more than half."""
 
 
 @pytest.fixture(scope='module')
@@ -42,7 +47,7 @@ def world(pg):
     ) as conn:
         project = make_project(conn, f'sp-{uuid.uuid4().hex[:8]}')
         library(conn, project)
-        other = neighbour(conn)
+        other = neighbour(conn, NEIGHBOUR_SCORED_ROWS)
         # a person validated every fifth item of the project (the model-disagreement tab's items);
         # the registry names the classes the probe names
         conn.execute(
@@ -145,9 +150,18 @@ def test_the_coverage_count_and_the_probe_scored_pool_hold_no_sequential_scan(pl
     pool = asyncio.run(score_reads.probe_scored_crop_ids(session, project))
     assert counts == {'uniqueness': 100_000, 'mistakenness': 100_000}
     assert len(pool) == 100_000 - 100_000 // 5  # the validated fifth is a person's, not audited
-    for plan in session.plans:
-        for table in RESULT_TABLES:
-            assert f'Seq Scan on {table}' not in plan, plan
+    coverage, pool_plan = session.plans
+    for table in RESULT_TABLES:
+        assert f'Seq Scan on {table}' not in coverage, coverage
+    # The pool is a sweep by design (the audit reads the whole machine-labeled set of the project), so
+    # the project's probe rows are read whole: of ``probe_predictions`` the project holds the large
+    # majority (the neighbour was probed in part), a sequential scan is the plan that touches the fewest
+    # pages, and its ``Filter`` names the project. Every other table is reached through its project
+    # predicate, never by a scan, so the sweep stays bounded by the project's own items.
+    scans = [line for line in pool_plan.splitlines() if 'Seq Scan on' in line]
+    assert all('Seq Scan on probe_predictions' in line for line in scans), pool_plan
+    if scans:
+        assert f"project_id = '{project}'::uuid" in pool_plan, pool_plan
 
 
 def test_the_probe_scored_pool_is_the_machine_labeled_items(plan_db) -> None:
