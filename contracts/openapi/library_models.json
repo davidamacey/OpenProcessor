@@ -11304,6 +11304,40 @@
         "title": "MemoryCandidates",
         "type": "object"
       },
+      "MemoryCandidatesQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/candidates``: the paging query.",
+        "examples": [
+          {
+            "cursor": null,
+            "limit": 100
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "MemoryCandidatesQuery",
+        "type": "object"
+      },
       "MemoryCard": {
         "additionalProperties": false,
         "description": "One memory in a list.",

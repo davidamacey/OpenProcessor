@@ -1254,6 +1254,11 @@ export interface MemoryCandidates {
   next_cursor: string | null;
 }
 
+export interface MemoryCandidatesQuery {
+  cursor: string | null;
+  limit: number;
+}
+
 export interface MemoryCard {
   memory_id: string;
   kind: string;

@@ -222,8 +222,8 @@ PRODUCERS: tuple[tuple[str, Producer], ...] = (
     ('on_this_day', on_this_day),
     ('person', people),
     ('theme', themes.theme_candidates),
-    ('period', period_candidates),
     ('rediscover', rediscover.rediscover),
+    ('period', period_candidates),
 )
 """``(memory kind, producer)``; a build slices by kind, so a killed build resumes at the next kind. The kinds
 of :data:`~src.domain.memory_catalogue.CATALOGUE_ORDER` come first and in that order, so a twin's winner is

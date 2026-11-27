@@ -34,6 +34,7 @@ from src.schemas.curation.library_organise import (
     CountedPage,
     LibraryResponse,
     LibraryWire,
+    PageQuery,
     PhotoTile,
     collect_wire_models,
     example,
@@ -283,6 +284,10 @@ class MemoryPhotosAddRequest(LibraryWire):
     model_config = example(image_ids=[IMAGE_ID])
 
     image_ids: list[str] = Field(min_length=1, max_length=MAX_MEMORY_ADD)
+
+
+class MemoryCandidatesQuery(PageQuery):
+    """``GET {L}/memories/{memory_id}/candidates``: the paging query."""
 
 
 class MemoryCandidate(PhotoTile):

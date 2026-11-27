@@ -86405,7 +86405,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/candidates": {
       "get": {
-        "description": "The photos taken on the days of the memory that it does not hold, newest first, paged; a utility\nphoto is listed with the served mark. 404 for an unknown memory.",
+        "description": "The photos of the memory's own period (the days of its photos, for a memory with no one period) that it\ndoes not hold, newest first, paged; a utility photo is listed with the served mark. 404 for an unknown\nmemory.",
         "operationId": "get_memory_candidates_curation_projects__project__library_memories__memory_id__candidates_get",
         "parameters": [
           {

@@ -140,8 +140,9 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
     assert [m.title for m in answer.memories] == ['Memory 1']
     assert answer.total == 1
-    assert seen['total'] == seen['counts'] == (RULES.where, RULES.params)
-    assert seen['kinds'] == (None, 'ready', RULES.where, RULES.params)
+    # every read of a memory's members applies the one member clause, a person's photos by the second rule
+    assert seen['total'] == seen['counts'] == (RULES.member_where, RULES.params)
+    assert seen['kinds'] == (None, 'ready', RULES.member_where, RULES.params)
     assert [(k.kind, k.label, k.count) for k in answer.kinds] == [('period', 'Months and years', 1)]
 
 

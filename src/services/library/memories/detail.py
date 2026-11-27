@@ -26,6 +26,7 @@ from src.db.repos import (
 )
 from src.db.session import project_tx
 from src.domain.calendar_words import UTILITY_MARK
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.memory_stage import READY
 from src.schemas.curation.library_create import (
     Memories,
@@ -295,9 +296,10 @@ async def _candidate_ranges(
 async def candidates(
     session: AsyncSession, project: uuid.UUID, memory_id: str, cursor: str | None, limit: int
 ) -> MemoryCandidates:
-    """One page of the photos a person could add to a memory: those taken on the days of its members that
-    it does not hold and that pass the rule of an added photo (``Eligibility.where_added``), newest first.
-    A utility photo is listed, with the served mark: a person may choose it.
+    """One page of the photos a person could add to a memory: those of its own period (or of the days of its
+    members, for a memory with no one period) that it does not hold and that pass the rule of an added photo
+    (``Eligibility.where_added``), newest first. A utility photo is listed, with the served mark: a person
+    may choose it. The library's views (the hide rules) come from the one list builder, like every photo list.
 
     Raises:
         RequestRejectedError: 404 ``not_found`` for an unknown id or another library's memory.
@@ -308,6 +310,8 @@ async def candidates(
         wanted = uuid.UUID(memory_id)
     except ValueError as exc:
         raise not_found(memory_id) from exc
+    scope = await query.library_scope(session, project, positions=False)
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
     e = await eligibility(session, project)
     async with project_tx(session, project):
         row = await views.memory_row(session, project, wanted)
@@ -319,14 +323,13 @@ async def candidates(
             project,
             row.entity_key,
             ranges,
-            where=e.where_added,
+            where=(*built.where, *e.where_added),
             utility=e.utility,
-            params=e.params,
+            params={**built.params, **e.params},
             after=after,
             limit=limit + 1,
         )
         page = found[:limit]
-        scope = await query.library_scope(session, project, positions=False)
         tiles = await keyed_tiles_for(session, scope, [c.photo_key for c in page])
     marks = {c.photo_key: c.utility for c in page}
     last = page[-1] if len(found) > limit else None

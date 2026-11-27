@@ -39,8 +39,11 @@ from src.schemas.curation.library_create import (
     RenderRequest,
     RenderStarted,
 )
-from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
-from src.schemas.curation.library_today import MemoryCandidates, MemoryPhotosAddRequest
+from src.schemas.curation.library_today import (
+    MemoryCandidates,
+    MemoryCandidatesQuery,
+    MemoryPhotosAddRequest,
+)
 from src.services.curation.list_cursor import CursorError
 from src.services.library import memory_music, music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, featured, from_prompt, job, refresh
@@ -154,17 +157,15 @@ async def add_memory_photos(memory_id: str, body: MemoryPhotosAddRequest) -> Mem
     dependencies=LIBRARY,
 )
 async def get_memory_candidates(
-    session: DbSessionDep,
-    memory_id: str,
-    cursor: Annotated[
-        str | None, Query(description='The `next_cursor` of the previous page.')
-    ] = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+    session: DbSessionDep, memory_id: str, page: Annotated[MemoryCandidatesQuery, Query()]
 ) -> MemoryCandidates:
-    """The photos taken on the days of the memory that it does not hold, newest first, paged; a utility
-    photo is listed with the served mark. 404 for an unknown memory."""
+    """The photos of the memory's own period (the days of its photos, for a memory with no one period) that it
+    does not hold, newest first, paged; a utility photo is listed with the served mark. 404 for an unknown
+    memory."""
     try:
-        return await detail.candidates(session, current_project_id(), memory_id, cursor, limit)
+        return await detail.candidates(
+            session, current_project_id(), memory_id, page.cursor, page.limit
+        )
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
 
