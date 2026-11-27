@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -20,8 +20,10 @@ from src.domain.memory_titles import (
     join_list,
     load_templates,
     plural,
+    why_line,
     years_line,
 )
+from src.schemas.curation.library_create import MemoryKind
 from src.services.library.settings import TITLE_LANGUAGES
 
 
@@ -217,3 +219,8 @@ def test_the_years_of_a_memory_are_listed_or_given_as_a_range() -> None:
     assert years_line([2020], EN) == 'Photos from 2020'
     assert years_line([2020, 2022], EN) == 'Photos from 2020 and 2022'
     assert years_line([2018, 2019, 2021, 2024], EN) == 'Photos from 2018 to 2024'
+
+
+def test_every_memory_kind_says_what_it_is_made_from() -> None:
+    for kind in get_args(MemoryKind):
+        assert why_line(kind, EN).endswith('.'), kind

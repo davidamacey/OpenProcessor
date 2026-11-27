@@ -12,6 +12,20 @@ export const STATE_WORDS: Record<string, string> = {
   dismissed: 'Dismissed',
 };
 
+/** What each state means and what to do about it, said once on the page. */
+export const STATE_HELP: Record<string, string> = {
+  suggested:
+    'Suggested: the library made this memory for you. Save it to keep it, or dismiss it.',
+  saved: 'Saved: you kept this memory. It stays in your list.',
+  dismissed: 'Dismissed: hidden from your suggestions. Restore it to bring it back.',
+};
+
+/** What Save and Dismiss do, as a tooltip on each. */
+export const ACT_HELP = {
+  save: 'Keep this memory in your Saved list',
+  dismiss: 'Hide this memory from your suggestions; you can restore it later',
+} as const;
+
 /** The states the memories list can be narrowed to, in the order the tabs show them. */
 export const STATE_TABS = ['suggested', 'saved', 'dismissed'] as const;
 

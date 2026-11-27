@@ -27,6 +27,7 @@ from src.domain.memory_titles import (
     choose_variant,
     load_templates,
     plural,
+    why_line,
     years_line,
 )
 from src.schemas.curation.memories_profile import MemoriesProfileBody
@@ -338,7 +339,11 @@ async def finish(
             templates=templates,
             language=language,
         ),
-        reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(d.chosen.picks)))),
+        reasons=(
+            ('Why', why_line(c.kind, templates)),
+            ('Photos found', str(c.n_eligible)),
+            ('Photos chosen', str(len(d.chosen.picks))),
+        ),
     )
 
 

@@ -93,6 +93,11 @@ def join_list(names: Sequence[str], table: Mapping[str, Any]) -> str:
     return str(words['more'].format(a=names[0], b=names[1], n=n - LISTED_NAMES))
 
 
+def why_line(kind: str, table: Mapping[str, Any]) -> str:
+    """The sentence that says what a memory of ``kind`` is made from."""
+    return str(table['why'][kind])
+
+
 def years_line(years: Sequence[int], table: Mapping[str, Any]) -> str:
     """The line that says which years a memory's photos were taken in: the years listed, or the first
     and last of a long run ("Photos from 2018 to 2024")."""

@@ -359,8 +359,8 @@ async def make_memory(
                 if used_rule
                 else 'the meaning of your words',
             ),
-            ('Photos', str(len(pool.shots))),
-            ('Chosen', str(len(chosen.picks))),
+            ('Photos found', str(len(pool.shots))),
+            ('Photos chosen', str(len(chosen.picks))),
         ),
     )
     await write_memory(project, plan, None, analyser_id, GENERATOR_VERSION)
