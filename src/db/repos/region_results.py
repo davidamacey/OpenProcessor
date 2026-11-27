@@ -340,48 +340,21 @@ def pending_region_statement(
     project's non-terminal assist job that holds the item in ``job_items`` (the unique
     ``(job_id, item_id)`` key; the item's wire id), unless the item's last region write
     (``detected_at``) came after that job started: the choice is spent by the write."""
-    box = func.jsonb_build_object(
-        *(part for name in _BOX_COLUMNS for part in (literal(name), getattr(RegionBox, name)))
-    )
-    boxes = (
-        select(
-            func.coalesce(
-                func.jsonb_agg(aggregate_order_by(box, RegionBox.box_key)),
-                literal([], type_=JSONB),
-            )
-        )
-        .where(RegionBox.item_key == ItemRegionResult.item_key, RegionBox.import_id.is_(None))
-        .scalar_subquery()
-    )
-    proposal = (
-        select(Detection.proposal_name)
-        .where(
-            Detection.item_key == ItemRegionResult.item_key, Detection.proposal_name.is_not(None)
-        )
-        .order_by(Detection.detection_key)
-        .limit(1)
-        .scalar_subquery()
-    )
-    run_verify = (
-        select(Job.params['verify'].astext)
-        .join(JobItem, JobItem.job_id == Job.id)
-        .where(
-            Job.project_id == project_id,
-            Job.kind == ASSIST_RUN_KIND,
-            Job.status.in_(sorted(job_states.ACTIVE)),
-            Job.started_at.is_not(None),
-            JobItem.item_id == func.replace(cast(Item.crop_id, Text), '-', ''),
-            ItemRegionResult.detected_at <= Job.started_at,
-        )
-        .order_by(Job.created_at.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    statement: Select[*tuple[Any, ...]] = (
+    # The page of items is read first, with the wire id of each item as a column of its own; the three
+    # per-row reads below take their keys from that page. The wire id is ``replace(crop_id::text, ...)``,
+    # and ``replace`` is not leakproof: as an index condition on ``job_items`` (whose policy reads
+    # ``jobs``) it cannot run below the policy, the unique ``(job_id, item_id)`` key goes unused and every
+    # polled item reads the whole job. A plain column equality is leakproof. ``LIMIT`` keeps the planner
+    # from folding the expression back into the join
+    # (https://www.postgresql.org/docs/18/ddl-rowsecurity.html, ``LEAKPROOF`` in
+    # https://www.postgresql.org/docs/18/sql-createfunction.html).
+    page_query: Select[*tuple[Any, ...]] = (
         select(
             ItemRegionResult.item_key,
             ItemRegionResult.status,
+            ItemRegionResult.detected_at,
             Item.crop_id,
+            func.replace(cast(Item.crop_id, Text), '-', '').label('wire_id'),
             Item.box_seq,
             ItemStateRow.bbox,
             ItemStateRow.class_source,
@@ -392,9 +365,6 @@ def pending_region_statement(
             ProjectClass.name.label('class_name'),
             Photo.image_id,
             Photo.storage_key,
-            proposal.label('proposal_name'),
-            run_verify.label('run_verify'),
-            boxes.label('boxes'),
         )
         .select_from(ItemRegionResult)
         .join(Item, Item.item_key == ItemRegionResult.item_key)
@@ -417,11 +387,53 @@ def pending_region_statement(
         .limit(limit)
     )
     if busy:
-        statement = statement.where(~any_of(Item.crop_id, sorted({to_uuid(c) for c in busy})))
+        page_query = page_query.where(~any_of(Item.crop_id, sorted({to_uuid(c) for c in busy})))
     if parent_classes:
-        statement = statement.where(
+        page_query = page_query.where(
             in_parent_classes(project_id, [p.lower() for p in parent_classes])
         )
+    page = page_query.subquery('page')
+    box = func.jsonb_build_object(
+        *(part for name in _BOX_COLUMNS for part in (literal(name), getattr(RegionBox, name)))
+    )
+    boxes = (
+        select(
+            func.coalesce(
+                func.jsonb_agg(aggregate_order_by(box, RegionBox.box_key)),
+                literal([], type_=JSONB),
+            )
+        )
+        .where(RegionBox.item_key == page.c.item_key, RegionBox.import_id.is_(None))
+        .scalar_subquery()
+    )
+    proposal = (
+        select(Detection.proposal_name)
+        .where(Detection.item_key == page.c.item_key, Detection.proposal_name.is_not(None))
+        .order_by(Detection.detection_key)
+        .limit(1)
+        .scalar_subquery()
+    )
+    run_verify = (
+        select(Job.params['verify'].astext)
+        .join(JobItem, JobItem.job_id == Job.id)
+        .where(
+            Job.project_id == project_id,
+            Job.kind == ASSIST_RUN_KIND,
+            Job.status.in_(sorted(job_states.ACTIVE)),
+            Job.started_at.is_not(None),
+            JobItem.item_id == page.c.wire_id,
+            page.c.detected_at <= Job.started_at,
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    statement: Select[*tuple[Any, ...]] = select(
+        *(c for c in page.c if c.name not in ('wire_id', 'detected_at')),
+        proposal.label('proposal_name'),
+        run_verify.label('run_verify'),
+        boxes.label('boxes'),
+    ).order_by(page.c.item_key)
     return statement
 
 
