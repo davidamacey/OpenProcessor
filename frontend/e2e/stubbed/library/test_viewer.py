@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import re
 
+import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
 from stub_places_search import hold
-from viewer_stub import serve_viewer
+from viewer_stub import picture, serve_viewer
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -453,4 +454,55 @@ def test_at_430_the_zoom_acts_are_in_the_more_menu_and_zoom(stub, page, app_url)
     page.wait_for_function(
         '(w) => Math.abs(document.querySelector("[data-testid=viewer-image]").getBoundingClientRect().width - w) < 2',
         arg=before,
+    )
+
+
+def _preview_answers(stub, state):
+    def preview(_request, match):
+        if state['status'] == 200:
+            return (200, picture(match.group(1)), 'image/svg+xml')
+        return (state['status'], {'detail': state['detail']})
+
+    stub.on('GET', r'/library/photos/([^/]+)/preview$', preview)
+
+
+def test_a_preview_the_engine_cannot_make_shows_its_message_and_retry_shows_the_photo(
+    stub, page, app_url
+):
+    v = serve_viewer(stub)
+    down = {
+        'error': 'image_engine_unavailable',
+        'message': 'The image engine is not running. Start it, or ask the administrator.',
+    }
+    state = {'status': 503, 'detail': down}
+    _preview_answers(stub, state)
+    page.set_viewport_size(DESKTOP)
+    first = v.lib.months[0].key
+    page.goto(_photo_url(app_url, photo_id(first, 3)))
+    failed = page.get_by_test_id('viewer-picture-failed')
+    expect(failed).to_contain_text(down['message'], timeout=ACTION_TIMEOUT_MS)
+    # The rest of the viewer keeps working beside the failed picture.
+    expect(page.get_by_test_id('viewer-next')).to_be_enabled()
+    state['status'] = 200
+    failed.get_by_role('button', name='Retry').click()
+    expect(failed).to_have_count(0)
+    expect(page.get_by_test_id('viewer-image')).to_have_css('opacity', '1')
+
+
+@pytest.mark.parametrize(
+    ('status', 'detail'),
+    [
+        (404, {'error': 'source_missing', 'message': 'The original file is gone from disk.'}),
+        (409, {'error': 'source_changed', 'message': 'The file changed after it was ingested.'}),
+    ],
+)
+def test_a_missing_or_changed_original_shows_its_served_message(
+    stub, page, app_url, status, detail
+):
+    v = serve_viewer(stub)
+    _preview_answers(stub, {'status': status, 'detail': detail})
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(v.lib.months[0].key, 3)))
+    expect(page.get_by_test_id('viewer-picture-failed')).to_contain_text(
+        detail['message'], timeout=ACTION_TIMEOUT_MS
     )

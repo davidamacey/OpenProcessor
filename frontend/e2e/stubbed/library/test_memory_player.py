@@ -5,6 +5,8 @@ against the revisions on screen, and the render dialog follows a render to the f
 from __future__ import annotations
 
 import copy
+import json
+import re
 
 from harness.constants import ACTION_TIMEOUT_MS
 from memories_stub import MEMORY_URL, serve_memories
@@ -334,3 +336,34 @@ def test_the_narrow_memory_page_has_no_sideways_scroll_in_view_and_edit(stub, pa
     for test_id in ('shot-later', 'player-toggle', 'slideshow-save'):
         box = page.get_by_test_id(test_id).first.bounding_box()
         assert box['height'] >= 44 or test_id == 'slideshow-save', test_id
+
+
+def test_a_slide_picture_the_engine_cannot_make_shows_its_message_and_retry_shows_it(
+    stub, page, app_url
+):
+    serve_memories(stub)
+    message = 'The image engine is not running. Start it, or ask the administrator.'
+    answer = {'down': True}
+
+    def preview(route):
+        if answer['down']:
+            route.fulfill(
+                status=503,
+                content_type='application/json',
+                body=json.dumps(
+                    {'detail': {'error': 'image_engine_unavailable', 'message': message}}
+                ),
+            )
+        else:
+            route.fallback()
+
+    stub.page.route(re.compile(r'/library/photos/[^/]+/preview$'), preview)
+    _open(page, app_url)
+    _seek(page, 4)
+    stage = page.get_by_test_id('memory-stage')
+    failed = stage.get_by_test_id('stage-picture-failed')
+    expect(failed).to_contain_text(message, timeout=ACTION_TIMEOUT_MS)
+    answer['down'] = False
+    failed.get_by_role('button', name='Retry').click()
+    expect(failed).to_have_count(0)
+    expect(stage.locator('img[data-fit=crop]')).to_have_count(1)
