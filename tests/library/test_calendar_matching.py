@@ -190,10 +190,14 @@ class World:
         return 0
 
     async def match_by_id(self, session: Any, project: Any, match_id: uuid.UUID) -> Any:
-        return object() if match_id in self.known else None
+        return SimpleNamespace(event_entity_key=1) if match_id in self.known else None
 
-    async def set_state(self, session: Any, project: Any, match_id: uuid.UUID, state: str) -> None:
+    async def lock_event(self, session: Any, event_entity_key: int) -> bool:
+        return True
+
+    async def set_state(self, session: Any, project: Any, match_id: uuid.UUID, state: str) -> bool:
         self.states[match_id] = state
+        return True
 
 
 def _entry(key: int, **over: Any) -> repo.EntryWindow:
@@ -228,6 +232,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'upsert_suggestions',
         'drop_stale',
         'match_by_id',
+        'lock_event',
         'set_state',
     ):
         monkeypatch.setattr(repo, name, getattr(made, name))
@@ -440,6 +445,22 @@ def test_a_decision_sets_the_state_and_an_unknown_match_is_404(world: World) -> 
         assert raised.value.status_code == 404
 
 
+@pytest.mark.parametrize('gone', ['lock_event', 'set_state'])
+def test_a_decision_on_an_event_or_a_match_that_is_gone_is_404(
+    world: World, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    mine = uuid.uuid4()
+    world.known.add(mine)
+
+    async def missing(*args: Any, **kw: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(repo, gone, missing)
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(matching.decide(NO_SESSION, PROJECT, str(mine), 'accepted'))
+    assert raised.value.status_code == 404
+
+
 # --- who decided -----------------------------------------------------------------------------------------
 
 
@@ -447,8 +468,9 @@ class _Recorder:
     def __init__(self) -> None:
         self.statements: list[Any] = []
 
-    async def execute(self, statement: Any, *args: Any, **kw: Any) -> None:
+    async def execute(self, statement: Any, *args: Any, **kw: Any) -> Any:
         self.statements.append(statement)
+        return SimpleNamespace(rowcount=1)
 
 
 def test_a_decision_records_that_the_person_made_it_and_when() -> None:
