@@ -54,3 +54,36 @@ def test_an_overlay_that_is_not_a_file_of_the_harness_is_refused() -> None:
     for bad in ('nope.yml', '../../docker-compose.yml', '/etc/hosts'):
         with pytest.raises(ValueError, match='VERIFY_COMPOSE_OVERLAYS'):
             compose_file_args({'VERIFY_COMPOSE_OVERLAYS': bad})
+
+
+def test_every_harness_call_names_the_profiles_of_its_overlays() -> None:
+    """The S3 overlays' own services carry the profile ``s3test``, and ``store-bucket-setup`` is a
+    dependency of every store reader: a call without that profile is an invalid project, so a
+    test's ``ps``/``up``/``exec`` on a stack started with the overlays would fail before it ran.
+    Docs: https://docs.docker.com/compose/how-tos/profiles/ (a service is only enabled when one
+    of its profiles is active; ``--profile`` names one per flag)."""
+    import json
+    import subprocess
+
+    from live.conftest import compose_file_args, compose_profile_args
+
+    assert compose_profile_args({}) == []
+    both = {'VERIFY_COMPOSE_OVERLAYS': 'compose.s3.yml,compose.store-s3.yml'}
+    assert compose_profile_args(both) == ['--profile', 's3test']
+    assert compose_profile_args({'VERIFY_COMPOSE_OVERLAYS': 'compose.s3.yml'}) == [
+        '--profile',
+        's3test',
+    ]
+    env = {**both, 'OP_TEST_IMAGE_TAG': 'x1'}
+    done = subprocess.run(  # nosec B603 B607 - fixed argv, a static render, no container runs
+        [
+            'docker', 'compose', '-p', 'op-profile-check',
+            *compose_file_args(env), *compose_profile_args(env), 'config', '--format', 'json',
+        ],
+        check=False, capture_output=True, text=True, timeout=60, cwd=REPO_ROOT,
+        env={'PATH': '/usr/bin:/bin:/usr/local/bin', 'HOME': '/tmp', 'OP_TEST_IMAGE_TAG': 'x1'},
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    services = json.loads(done.stdout)['services']
+    assert {'minio', 'store-bucket-setup', 'jobs-worker'} <= services.keys()
+    assert 'detection-worker' not in services, 'a base-file profile must stay opt-in'

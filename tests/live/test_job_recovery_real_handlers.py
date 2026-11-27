@@ -30,13 +30,7 @@ from tests.live import _compose
 from tests.live._heal import heal_stack
 from tests.live._jobs import cancel_job_in_container
 from tests.live._record import cohort_crop_ids, item_doc
-from tests.live.conftest import (
-    COMPOSE_FILE_ARGS,
-    COMPOSE_PROJECT,
-    JOB_TERMINAL,
-    REPO_ROOT,
-    wait_until,
-)
+from tests.live.conftest import COMPOSE_ARGS, COMPOSE_PROJECT, JOB_TERMINAL, REPO_ROOT, wait_until
 
 
 if TYPE_CHECKING:
@@ -145,7 +139,7 @@ def _item_state_writes_held() -> Iterator[None]:
     """
     holder = subprocess.Popen(  # nosec B603 B607 - fixed argv, one psql of the harness project
         [
-            'docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS,
+            'docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_ARGS,
             'exec', '-T', 'postgres', 'psql', '-U', _compose.PG_USER, '-d', _compose.PG_DB, '-c',
             f'BEGIN; LOCK TABLE item_state IN SHARE ROW EXCLUSIVE MODE; SELECT {_HOLD_MARK};',
         ],

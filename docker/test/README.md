@@ -154,7 +154,8 @@ The test process must be told which overlays its stack carries, or the first tes
 container (the API restart check, a scale change) would bring it back without the `OP_S3_*`
 settings and the S3 tests would answer `503 s3_not_configured`. Set `VERIFY_COMPOSE_OVERLAYS` (comma
 separated file names inside `docker/test`) to the same overlays the stack was started with; every
-compose call of `tests/live` and `scripts/dev/live_shards.sh` then carries them:
+compose call of `tests/live` and `scripts/dev/live_shards.sh` then carries them, plus a `--profile`
+for each profile the overlays' own services declare (`s3test`), the profile the stack was started with:
 
 ```bash
 export VERIFY_COMPOSE_OVERLAYS=compose.s3.yml
