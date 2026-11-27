@@ -154,13 +154,20 @@ class ResolvedSpace:
 
 
 class EmbeddingSpaceError(Exception):
-    """A registry rule refused the operation; ``code`` is the stable wire code, ``status`` the HTTP one."""
+    """A registry rule refused the operation; ``code`` is the stable wire code, ``status`` the HTTP one.
 
-    def __init__(self, code: str, detail: str, *, status: int = 409) -> None:
+    ``retry_after`` (seconds) is set when asking again is the remedy (a model still loading): the
+    route answers it as ``Retry-After``.
+    """
+
+    def __init__(
+        self, code: str, detail: str, *, status: int = 409, retry_after: int | None = None
+    ) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
         self.status = status
+        self.retry_after = retry_after
 
 
 def encoder_mismatch_message(

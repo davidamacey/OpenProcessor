@@ -8,14 +8,14 @@ partial unique index, not this module's.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
 from src.config.faces import FACE_SPACE_ENCODER
 from src.db.repos import embedding_spaces as repo
-from src.db.session import project_tx
+from src.db.session import deployment_tx, project_tx
 from src.domain.embedding_spaces import (
     MAX_LIVE_SPACES_PER_TARGET,
     TRANSITIONS,
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 #: ``prepare(space)``: the caller makes the space's vector table (idempotent) before it is filled.
 Prepare = Callable[[repo.SpaceRow], Awaitable[None]]
+#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every Triton model is READY now.
+EnsureLoaded = Callable[[Sequence[str]], Awaitable[None]]
 
 _TEXT_TARGETS = frozenset({Target.ITEM_TEXT})
 DEFAULT_TARGETS = (Target.ITEM, Target.BOX, Target.FRAME)
@@ -101,8 +103,13 @@ async def register_space(
     created_by: str,
     vector_index: VectorIndexSpec | None = None,
     ready_engines: Mapping[str, Mapping[str, Any]] | None = None,
+    ensure_loaded: EnsureLoaded | None = None,
 ) -> repo.SpaceRow:
-    """Create a ``pending`` space. A new space is never primary: the flip makes it so."""
+    """Create a ``pending`` space. A new space is never primary: the flip makes it so.
+
+    ``ensure_loaded(names)`` runs outside any transaction, before the registry's answer is read:
+    it refuses a model the server is not serving (loading, failed, missing) with its own code.
+    """
     if role is Role.PRIMARY:
         raise EmbeddingSpaceError('embedding_space_role_invalid', 'a new space is not primary')
     if target is Target.FACE:
@@ -115,13 +122,18 @@ async def register_space(
             'embedding_modality_mismatch',
             f'{model_key} is the face encoder: it fills the face space of a library, no {target.value} space',
         )
-    async with project_tx(session, project_id):
+    # The model catalog and the engine inventory are deployment-wide: the builtin engines belong
+    # to no project, so a read inside the project's own transaction sees none of them.
+    async with deployment_tx(session, 'the model catalog and engine inventory are deployment-wide'):
         model = await _version(session, model_key, version)
         engines = (
             ready_engines
             if ready_engines is not None
             else await session.run_sync(repo.ready_engine_contracts)
         )
+    if ensure_loaded is not None:
+        await ensure_loaded([n for n in (model.triton_image_model, model.triton_text_model) if n])
+    async with project_tx(session, project_id):
         state = availability(model, engines)
         if not state.available:
             raise EmbeddingSpaceError('embedding_model_unavailable', state.reason or 'unavailable')
