@@ -482,7 +482,7 @@ _LIBRARY_SCHEMAS: dict[str, Any] = json.loads(
 )['components']['schemas']
 
 
-def library_model(name: str, **over: Any) -> dict[str, Any]:
+def library_model(name: str, /, **over: Any) -> dict[str, Any]:
     """The first example of a library wire model with ``over`` applied; an unknown key raises."""
     schema = _LIBRARY_SCHEMAS[name]
     unknown = set(over) - set(schema['properties'])

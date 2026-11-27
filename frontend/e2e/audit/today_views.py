@@ -48,7 +48,7 @@ def build() -> list[Any]:
                 State('full', served(), card),
                 State('one-suggestion', served(albums=1), card),
                 State('no-draft', no_draft, card),
-                State('empty', quiet_day, '[data-testid=today-card] [data-testid=empty-state]'),
+                State('empty', quiet_day, '[data-testid=timeline]'),
                 State('loading', held(fail=False), '[data-testid=today-loading]'),
                 State(
                     'failed',

@@ -9,7 +9,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import hold
-from today_stub import EMPTY_SENTENCE, empty_body, serve_today
+from today_stub import empty_body, serve_today
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -80,13 +80,13 @@ def test_the_fold_is_kept_for_the_tab_and_works_from_the_keyboard(stub, page, ap
     expect(page.get_by_test_id('today-memories')).to_be_hidden()
 
 
-def test_a_quiet_day_says_so_with_the_served_sentence_and_one_next_step(stub, page, app_url):
+def test_a_quiet_day_leaves_the_card_off_the_screen(stub, page, app_url):
     data = serve_today(stub)
     data.body = empty_body(data.memories)
-    _open(page, app_url, ready='empty-state')
-    empty = page.get_by_test_id('today-card').get_by_test_id('empty-state')
-    expect(empty).to_contain_text(EMPTY_SENTENCE)
-    expect(empty.get_by_role('link')).to_have_count(1)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    expect(page.get_by_test_id('timeline')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('today-card')).to_have_count(0)
 
 
 def test_a_loading_card_draws_its_layout_and_a_failed_one_retries(stub, page, app_url):

@@ -33,6 +33,7 @@ import people_settings_views
 import project_views
 import stacks_views
 import things_views
+import today_views
 import trash_views
 import video_views
 
@@ -1421,6 +1422,7 @@ def all_views() -> list[View]:
         + things_views.build()
         + calendar_views.build()
         + memories_views.build()
+        + today_views.build()
         + people_settings_views.build()
         + stacks_views.build()
     )

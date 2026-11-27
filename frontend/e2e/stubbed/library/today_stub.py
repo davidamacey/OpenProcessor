@@ -26,7 +26,6 @@ ALBUMS = (
     ('Easter 2026', '2026-04-03', '2026-04-06', 31),
     ('Midsummer 2026', '2026-06-19', '2026-06-21', 58),
 )
-EMPTY_SENTENCE = 'There is nothing to look back on today. Come back tomorrow.'
 
 
 @dataclass
@@ -45,25 +44,32 @@ def today_body(memories: Memories, *, albums: int = 2) -> dict[str, Any]:
     return model(
         'Today',
         memories=[
-            model('TodayMemory', memory=c, reason=REASONS[i % len(REASONS)])
+            model('TodayMemory', memory=c, reason=REASONS[i % len(REASONS)], years=i + 1)
             for i, c in enumerate(cards)
         ],
-        photos=memories.featured[:3],
-        birthdays=[model('TodayBirthday', person_id='per-ana', name='Ana', sentence='Ana turns 7')],
+        day='2026-06-12',
+        featured=memories.featured[:3],
+        birthdays=[
+            model('TodayBirthday', person_id='per-ana', name='Ana', turns=7, label='Ana turns 7')
+        ],
         album_suggestions=[
             model(
                 'CalendarAlbumCard',
                 smart_album_id=f'alb-{i + 1}',
                 title=title,
-                start=start,
-                end=end,
+                calendar_event=model(
+                    'CalendarEventRow',
+                    summary=title,
+                    start=f'{start}T00:00:00Z',
+                    end=f'{end}T00:00:00Z',
+                    all_day=True,
+                ),
                 photo_count=n,
-                cover_url=f'{L}/photos/{memories.candidates[i]["photo"]["image_id"]}/thumbnail',
+                cover_url=f'{L}/photos/{memories.candidates[i]["image_id"]}/thumbnail',
             )
             for i, (title, start, end, n) in enumerate(ALBUMS[:albums])
         ],
         collecting=draft,
-        empty_sentence=None,
     )
 
 
@@ -71,11 +77,11 @@ def empty_body(memories: Memories) -> dict[str, Any]:
     return model(
         'Today',
         memories=[],
-        photos=[],
+        day='2026-06-12',
+        featured=[],
         birthdays=[],
         album_suggestions=[],
         collecting=None,
-        empty_sentence=EMPTY_SENTENCE,
     )
 
 

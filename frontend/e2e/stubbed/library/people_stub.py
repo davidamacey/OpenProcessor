@@ -163,14 +163,7 @@ def age_of(birth: dict[str, int | None] | None) -> int | None:
 def birth_refusal(birth: dict[str, int | None]) -> str | None:
     """The sentence the server answers a bad date with (422), or None when it is fine."""
     month, day, year = birth['month'], birth['day'], birth['year']
-    if month is None and day is None and year is None:
-        return None
-    if (
-        month is None
-        or day is None
-        or not 1 <= month <= 12
-        or not 1 <= day <= DAYS_IN_MONTH[month - 1]
-    ):
+    if not 1 <= month <= 12 or not 1 <= day <= DAYS_IN_MONTH[month - 1]:
         return SENTENCE_NO_SUCH_DAY
     if year is not None and year > STUB_YEAR:
         return SENTENCE_FUTURE_BIRTH
@@ -283,12 +276,12 @@ def serve_people(
             p.hidden = body['hidden']
         if body.get('cover_face_id') is not None:
             p.cover_face_id = body['cover_face_id']
-        if body.get('birth_date') is not None:
-            refusal = birth_refusal(body['birth_date'])
-            if refusal:
-                return (422, {'detail': refusal})
-            cleared = all(v is None for v in body['birth_date'].values())
-            p.birth = None if cleared else body['birth_date']
+        if 'birth_date' in body:
+            if body['birth_date'] is not None:
+                refusal = birth_refusal(body['birth_date'])
+                if refusal:
+                    return (422, {'detail': refusal})
+            p.birth = body['birth_date']
         p.revision += 1
         return full(p)
 
