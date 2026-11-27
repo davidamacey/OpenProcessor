@@ -198,7 +198,14 @@ def test_the_calendars_of_an_account_are_switched_on_and_off_at_once(stub, page,
     work.check()
     expect(page.get_by_text('Work is on')).to_be_visible()
     assert _writes(stub, 'PATCH')[-1][1] == {
-        'sources': [{'source_id': SOURCE_WORK, 'enabled': True}]
+        'sources': [
+            {
+                'source_id': SOURCE_WORK,
+                'enabled': True,
+                'auto_album_min_photos': None,
+                'auto_accept_min_score': None,
+            }
+        ]
     }
     expect(row).to_contain_text('3 calendars on')
     assert data.sources[GOOGLE_ID][1]['enabled'] is True

@@ -121,7 +121,6 @@
             </div>
             <div class="flex gap-2">
               <Button
-                variant="primary"
                 size="sm"
                 class="max-md:min-h-11"
                 icon="plus"

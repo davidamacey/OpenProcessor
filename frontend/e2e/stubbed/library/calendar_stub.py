@@ -22,6 +22,7 @@ from fixtures.contract import job
 
 # The shared library stub sits beside this file; the audit loads this module as `library.calendar_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from collections_stub import serve_collections
 from encoder_stub import serve_encoder
 from fixtures.wire import library_model
 from stub_data import LIBRARY_PREFIX, serve_library
@@ -34,6 +35,11 @@ GOOGLE_ID = 'acct-google'
 ICS_ID = 'acct-ics'
 SOURCE_FAMILY = 'src-family'
 SOURCE_WORK = 'src-work'
+ALBUM_ID = 'alb-saved'
+SUGGESTION_SENTENCE = 'You rejected 9 of 10 matches from this calendar. Turn it off?'
+ACCEPT_SENTENCE = 'You accepted 10 of 10 matches from this calendar. Accept its matches for you?'
+SENTENCE_STALE_EVENT = 'The event changed since you opened it. Reload and try again.'
+SENTENCE_NO_PHOTOS = 'That entry has no photos to make an album from.'
 SENTENCE_CANCELLED = 'The Google sign-in was cancelled; nothing was connected.'
 SENTENCE_STALE_SIGN_IN = 'That sign-in has expired. Press Connect Google Calendar to start again.'
 SENTENCE_STALE_SETTINGS = 'The settings changed since you opened them. Reload and try again.'
@@ -78,6 +84,70 @@ def ics_account(**over: Any) -> dict[str, Any]:
 
 def source(source_id: str, title: str, *, enabled: bool = True) -> dict[str, Any]:
     return library_model('CalendarSource', source_id=source_id, title=title, enabled=enabled)
+
+
+def trust(offer: str | None) -> dict[str, Any] | None:
+    """A source's `SourceTrust`: the served sentence of the offer, or none."""
+    if offer is None:
+        return None
+    return library_model(
+        'SourceTrust',
+        offer=offer,
+        sentence=SUGGESTION_SENTENCE if offer == 'disable' else ACCEPT_SENTENCE,
+        **(
+            {'n_accepted': 1, 'n_rejected': 9, 'rate': 0.1}
+            if offer == 'disable'
+            else {'n_accepted': 10, 'n_rejected': 0, 'rate': 1.0}
+        ),
+    )
+
+
+def entry(i: int = 0, **over: Any) -> dict[str, Any]:
+    """One `CalendarEventRow`: a dated entry of a calendar."""
+    day = 3 + i * 7
+    return library_model(
+        'CalendarEventRow',
+        calendar_event_id=f'ce-album-{i}',
+        summary=('Easter weekend', 'Midsummer party', 'Lisbon trip', 'Granny`s 80th')[i % 4],
+        start=f'2026-04-{day:02d}',
+        end=f'2026-04-{day + 2:02d}',
+        all_day=True,
+        **over,
+    )
+
+
+def album_card(i: int, **over: Any) -> dict[str, Any]:
+    """One `CalendarAlbumCard`: a suggestion for the entry `entry(i)`."""
+    e = entry(i)
+    return library_model(
+        'CalendarAlbumCard',
+        smart_album_id=f'alb-sug-{i}',
+        title=e['summary'],
+        state='suggested',
+        calendar_event=e,
+        photo_count=20 + i * 9,
+        cover_url=f'{LIBRARY_PREFIX}/library/photos/p202406-{i:05d}/thumbnail',
+        **over,
+    )
+
+
+def calendar_album(**over: Any) -> dict[str, Any]:
+    """The `SmartAlbum` of a calendar entry, saved, in the collections stub's list."""
+    return library_model(
+        'SmartAlbum',
+        smart_album_id=ALBUM_ID,
+        title='Easter weekend',
+        kind='calendar_album',
+        state='saved',
+        mode='sync',
+        calendar_event=entry(0),
+        count=14,
+        n_added=2,
+        n_removed=1,
+        pinned=False,
+        cover_url=None,
+        **over,
+    )
 
 
 def event_card(i: int, kind: str = 'event', **over: Any) -> dict[str, Any]:
@@ -147,6 +217,12 @@ class CalendarData:
     events: list[dict[str, Any]]
     settings: dict[str, Any]
     things: dict[str, Any]
+    albums: list[dict[str, Any]] = field(default_factory=list)
+    album: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, dict[str, Any]] = field(default_factory=dict)
+    answered: list[tuple[str, str]] = field(default_factory=list)
+    created: list[dict[str, Any]] = field(default_factory=list)
+    album_writes: list[tuple[str, Any]] = field(default_factory=list)
     google_client_configured: bool = True
     browser_hint: str = 'loopback'
     next_account: int = 1
@@ -167,10 +243,16 @@ def serve_calendar(
     google_client_configured: bool = True,
     browser_hint: str = 'loopback',
     things_on: bool = True,
+    n_albums: int = 3,
+    offer: str | None = None,
+    with_album_page: bool = False,
 ) -> CalendarData:
     """Serve a library project and the create routes; returns what is served. `accounts` is the
-    served list (the wire example's connected Google account and an ICS link when left out)."""
-    serve_library(stub)
+    served list (the wire example's connected Google account and an ICS link when left out).
+    `n_albums` suggestions are served; `offer` puts a trust offer on the Family calendar;
+    `with_album_page` also serves the collections routes and one saved calendar album, for its
+    page."""
+    collections = serve_collections(stub) if with_album_page else serve_library(stub)
     served = [account(), ics_account()] if accounts is None else accounts
     events = [event_card(i) for i in range(n_events)] + [
         event_card(i, 'trip') for i in range(n_trips)
@@ -179,7 +261,7 @@ def serve_calendar(
         accounts=served,
         sources={
             GOOGLE_ID: [
-                source(SOURCE_FAMILY, 'Family'),
+                {**source(SOURCE_FAMILY, 'Family'), 'trust': trust(offer)},
                 source(SOURCE_WORK, 'Work', enabled=False),
                 source('src-birthdays', 'Birthdays'),
             ],
@@ -187,7 +269,10 @@ def serve_calendar(
         },
         matches={
             'suggested': [match(f'm-{i}', i) for i in range(n_matches)],
-            'accepted': [match('m-done', 3)],
+            'accepted': [
+                {**match('m-done', 3), 'decided_by': 'auto'},
+                {**match('m-you', 4), 'decided_by': 'person'},
+            ],
             'rejected': [],
         },
         events=events,
@@ -196,7 +281,12 @@ def serve_calendar(
         google_client_configured=google_client_configured,
         browser_hint=browser_hint,
     )
+    data.albums = [album_card(i) for i in range(n_albums)]
+    data.album = calendar_album()
+    if with_album_page:
+        collections.smart_albums.append(data.album)
     _serve_accounts(stub, data)
+    _serve_albums(stub, data)
     _serve_matches(stub, data)
     _serve_events(stub, data)
     _serve_settings(stub, data)
@@ -287,7 +377,7 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
         for change in request.post_data_json['sources']:
             for row in data.sources[match['id']]:
                 if row['source_id'] == change['source_id']:
-                    row['enabled'] = change['enabled']
+                    row.update({k: v for k, v in change.items() if k != 'source_id'})
         _find(data, match['id'])['sources_enabled'] = sum(
             1 for r in data.sources[match['id']] if r['enabled']
         )
@@ -349,6 +439,64 @@ def _serve_matches(stub: Any, data: CalendarData) -> None:
     stub.on('POST', r'/library/calendar/matches/(?P<id>[^/]+)/reject$', decide('rejected'))
 
 
+def _serve_albums(stub: Any, data: CalendarData) -> None:
+    def listing(request: Any, _match: Any) -> Any:
+        query = parse_qs(urlparse(request.url).query)
+        start = int(query.get('cursor', ['0'])[0])
+        end = min(len(data.albums), start + int(query.get('limit', ['12'])[0]))
+        return library_model(
+            'CalendarAlbums',
+            albums=data.albums[start:end],
+            total=len(data.albums),
+            total_capped=False,
+            total_unknown=False,
+            next_cursor=str(end) if end < len(data.albums) else None,
+        )
+
+    def answer(verb: str, state: str) -> Any:
+        def run(_request: Any, match: Any) -> Any:
+            data.answered.append((verb, match['id']))
+            data.albums[:] = [a for a in data.albums if a['smart_album_id'] != match['id']]
+            return library_model('SmartAlbum', smart_album_id=match['id'], state=state)
+
+        return run
+
+    def create(request: Any, _match: Any) -> Any:
+        body = request.post_data_json
+        data.created.append(body)
+        if body['calendar_event_id'] == 'ce-none':
+            return (409, {'detail': SENTENCE_NO_PHOTOS})
+        return (
+            201,
+            library_model(
+                'SmartAlbum',
+                smart_album_id='alb-new',
+                title='Easter weekend',
+                kind='calendar_album',
+                mode=body['mode'],
+            ),
+        )
+
+    def mode(request: Any, _match: Any) -> Any:
+        data.album['mode'] = request.post_data_json['mode']
+        data.album_writes.append(('mode', data.album['mode']))
+        return data.album
+
+    def take_out(request: Any, _match: Any) -> Any:
+        ids = request.post_data_json['image_ids']
+        data.album_writes.append(('remove', ids))
+        data.album['n_removed'] += len(ids)
+        return data.album
+
+    base = r'/library/calendar/albums'
+    stub.on('GET', rf'{base}$', listing)
+    stub.on('POST', rf'{base}$', create)
+    stub.on('POST', rf'{base}/(?P<id>[^/]+)/save$', answer('save', 'saved'))
+    stub.on('POST', rf'{base}/(?P<id>[^/]+)/dismiss$', answer('dismiss', 'dismissed'))
+    stub.on('PATCH', r'/library/smart_albums/(?P<id>[^/]+)/mode$', mode)
+    stub.on('POST', r'/library/smart_albums/(?P<id>[^/]+)/photos/remove$', take_out)
+
+
 def _serve_events(stub: Any, data: CalendarData) -> None:
     def listing(request: Any, _match: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
@@ -366,8 +514,18 @@ def _serve_events(stub: Any, data: CalendarData) -> None:
 
     def detail(_request: Any, match: Any) -> Any:
         card = next(e for e in data.events if e['event_id'] == match['id'])
-        return event_detail(card)
+        return event_detail(card, **data.extras.get(card['event_id'], {}))
 
+    def patch(request: Any, match: Any) -> Any:
+        body = request.post_data_json
+        card = next(e for e in data.events if e['event_id'] == match['id'])
+        extra = data.extras.setdefault(card['event_id'], {'note': None, 'revision': 2})
+        if body['expected_revision'] != extra['revision']:
+            return (409, {'detail': SENTENCE_STALE_EVENT})
+        extra.update(note=body['note'] or None, revision=extra['revision'] + 1)
+        return event_detail(card, **extra)
+
+    stub.on('PATCH', r'/library/events/(?P<id>[^/]+)$', patch)
     stub.on('GET', r'/library/events$', listing)
     stub.on('GET', r'/library/events/(?P<id>[^/]+)$', detail)
     stub.on(
