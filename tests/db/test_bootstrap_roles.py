@@ -50,10 +50,12 @@ def test_the_schema_vec_is_owned_by_the_owner_role_and_the_trigram_extension_is_
     assert catalog.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'").fetchone()
 
 
-def test_the_statement_statistics_extension_is_installed(catalog) -> None:
+def test_the_statement_statistics_extension_is_installed_outside_public(catalog) -> None:
+    # Its reset function is superuser-only; in ``public`` the owner's GRANT EXECUTE ON ALL FUNCTIONS
+    # IN SCHEMA public (apply_grants) is refused for it, so the extension lives in schema ``stats``.
     assert catalog.execute(
-        "SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'"
-    ).fetchone()
+        "SELECT extnamespace::regnamespace::text FROM pg_extension WHERE extname = 'pg_stat_statements'"
+    ).fetchone() == ('stats',)
 
 
 def test_the_unaccent_extension_is_installed(catalog) -> None:

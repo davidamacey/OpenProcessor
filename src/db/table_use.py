@@ -440,4 +440,24 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the render routes and the render sweep (lane L-C4b)',
         'chapter 5',
     ),
+    'memory_surfaced': (
+        'the daily pick of memories (lane L-M2)',
+        'the Today and memories routes and the next pick (lane L-M2)',
+        'chapter 8',
+    ),
+    'person_details': (
+        'the entity fold of person_birth_date_set claims (lane B8)',
+        'the person edit, the photo age and the birthday memories (lanes L-P, L-M2)',
+        'chapter 8',
+    ),
+    'photo_exposure': (
+        'the featured picks, the surfacing of a memory and the view beacon (lanes L-X, L-M2)',
+        'the rediscover candidates (lane L-M3)',
+        'chapter 8',
+    ),
+    'smart_album_overrides': (
+        'the calendar album add and remove routes (lane L-K1)',
+        'the calendar album list statement (lane L-K1)',
+        'chapter 8',
+    ),
 }

@@ -1,0 +1,89 @@
+"""Plans of the chapter 8 statements that read an index of revision 0024 (pending the wave run: PostgreSQL 18).
+
+The frame: a project beside a neighbour that holds as many rows, each table loaded by a function registered
+with ``@seeded`` (one ``generate_series`` statement per table, with the foreign-key triggers off, the rows
+consistent), every table analysed, the planner on its defaults. A lane that adds a statement appends a loader
+for the rows it needs and one test function that explains the statement and asserts the index it names and no
+sequential scan of its table; it edits nothing above its own lines.
+
+Statement P1 (lanes L-P, L-M2), the birthdays of a day, is B8's.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+import psycopg
+import pytest
+from _plan_seed import analyse
+from _research_seed import make_project
+
+
+pytestmark = pytest.mark.db
+
+PERSONS = 30_000
+SEEDED: list[tuple[str, Callable[[Any, uuid.UUID, int], None]]] = []
+"""``(table, loader)``: ``loader(conn, project, base)`` writes the project's rows, entity keys above ``base``."""
+
+
+def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Callable[..., None]]:
+    def register(loader: Callable[[Any, uuid.UUID, int], None]) -> Callable[..., None]:
+        SEEDED.append((table, loader))
+        return loader
+
+    return register
+
+
+def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
+    rows = conn.execute('EXPLAIN ' + statement, params)
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:
+    found = explain(conn, statement, params)
+    assert index in found, f'{index} is not used:\n{found}'
+    assert f'Seq Scan on {table}' not in found, found
+    assert f'Parallel Seq Scan on {table}' not in found, found
+
+
+@seeded('person_details')
+def _persons(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A person in 30,000 has a birth date, spread over the 366 days of a year (29 February included)."""
+    conn.execute(
+        'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day, birth_year) '
+        'SELECT %(base)s + g, %(p)s, m, d, 1950 + mod(g, 70) FROM generate_series(1, %(n)s) g '
+        "CROSS JOIN LATERAL (SELECT EXTRACT(month FROM DATE '2024-01-01' + mod(g, 366))::int AS m, "
+        "EXTRACT(day FROM DATE '2024-01-01' + mod(g, 366))::int AS d) AS day",
+        {'p': project, 'base': base, 'n': PERSONS},
+    )
+
+
+@pytest.fixture(scope='module')
+def planner(pg):
+    """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        project = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
+        other = make_project(conn, f'm8-{uuid.uuid4().hex[:8]}')
+        conn.execute('SET session_replication_role = replica')
+        for _table, loader in SEEDED:
+            loader(conn, project, 0)
+            loader(conn, other, 1_000_000)
+        conn.execute('RESET session_replication_role')
+        analyse(conn, *sorted({table for table, _ in SEEDED}))
+        yield conn, {'p': project, 'month': 3, 'day': 14}
+
+
+def test_p1_the_birthdays_of_a_day_use_the_birthday_index(planner) -> None:
+    conn, params = planner
+    assert_plan(
+        conn,
+        params,
+        'SELECT entity_key, birth_year FROM person_details WHERE project_id = %(p)s '
+        'AND birth_month = %(month)s AND birth_day = %(day)s',
+        'person_details',
+        'ix_person_details_birthday',
+    )

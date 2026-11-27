@@ -40,14 +40,17 @@ EXCLUSION_DECISIONS = ('forced', 'released')
 CANDIDATE_EVIDENCE = ('face', 'context', 'body')
 MEMORY_KINDS = (
     'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme', 'prompt',
-    'period',
+    'period', 'rediscover', 'tradition',
 )  # fmt: skip
+MEMORY_STAGES = ('draft', 'ready')
 MOODS = ('calm', 'warm', 'upbeat')
 TITLE_SOURCES = ('calendar', 'holiday', 'birthday', 'vlm', 'template')
 MEMORY_ROLES = ('cover', 'key', 'member')
 CALENDAR_PROVIDERS = ('google', 'ics_file', 'ics_url', 'caldav')
 CALENDAR_ACCOUNT_STATES = ('active', 'needs_reauth', 'disabled')
 CALENDAR_MATCH_STATES = ('suggested', 'accepted', 'rejected')
+CALENDAR_MATCH_DECIDERS = ('person', 'auto')
+TRUST_OFFERS = ('disable', 'auto_accept')
 RENDER_PRESETS = ('landscape_1080p', 'portrait_1080p', 'square_1080p')
 RENDER_STATES = ('queued', 'running', 'done', 'failed', 'stale')
 IDENTITY_TEXT_MODES = ('off', 'raw')
@@ -226,6 +229,7 @@ class MemoryDetail(Base):
         check('kind', in_list('kind', MEMORY_KINDS)),
         check('mood', 'mood IS NULL OR ' + in_list('mood', MOODS)),
         check('title_source', in_list('title_source', TITLE_SOURCES)),
+        check('stage', in_list('stage', MEMORY_STAGES)),
     )
 
     entity_key: Mapped[int] = mapped_column(BigInteger, _entity_fk(), primary_key=True)
@@ -241,6 +245,11 @@ class MemoryDetail(Base):
     generator_version: Mapped[str]
     seen_at: Mapped[dt.datetime | None]
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    stage: Mapped[str] = mapped_column(server_default=text("'ready'"))
+    ready_at: Mapped[dt.datetime | None]
+    built_at: Mapped[dt.datetime | None]
+    n_new_photos: Mapped[int] = mapped_column(Integer, server_default=text('0'))
+    score_terms: Mapped[Any | None] = mapped_column(JSONB)
 
 
 class MemoryChapter(Base):
@@ -349,6 +358,17 @@ class CalendarSource(Base):
     __table_args__ = (
         UniqueConstraint('project_id', 'source_id', name='uq_calendar_sources_source_id'),
         UniqueConstraint('account_key', 'external_id', name='uq_calendar_sources_account_external'),
+        check(
+            'auto_album_min_photos', 'auto_album_min_photos IS NULL OR auto_album_min_photos >= 1'
+        ),
+        check(
+            'auto_accept_min_score',
+            'auto_accept_min_score IS NULL OR auto_accept_min_score BETWEEN 0.5 AND 1',
+        ),
+        check(
+            'trust_offer_dismissed',
+            'trust_offer_dismissed IS NULL OR ' + in_list('trust_offer_dismissed', TRUST_OFFERS),
+        ),
     )
 
     source_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -365,6 +385,9 @@ class CalendarSource(Base):
     full_synced_at: Mapped[dt.datetime | None]
     instances_from: Mapped[dt.datetime | None]
     instances_to: Mapped[dt.datetime | None]
+    auto_album_min_photos: Mapped[int | None] = mapped_column(Integer)
+    auto_accept_min_score: Mapped[float | None] = mapped_column(REAL)
+    trust_offer_dismissed: Mapped[str | None]
 
 
 class CalendarEvent(Base):
@@ -444,6 +467,9 @@ class CalendarMatch(Base):
         UniqueConstraint('calendar_event_key', 'event_entity_key', name='uq_calendar_matches_pair'),
         fk_index('calendar_matches', 'event_entity_key'),
         check('state', in_list('state', CALENDAR_MATCH_STATES)),
+        check(
+            'decided_by', 'decided_by IS NULL OR ' + in_list('decided_by', CALENDAR_MATCH_DECIDERS)
+        ),
     )
 
     match_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -457,6 +483,8 @@ class CalendarMatch(Base):
     reasons: Mapped[Any] = mapped_column(JSONB)
     state: Mapped[str]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    decided_by: Mapped[str | None]
+    decided_at: Mapped[dt.datetime | None]
 
 
 class MusicTrack(Base):

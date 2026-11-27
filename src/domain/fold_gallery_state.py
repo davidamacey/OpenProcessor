@@ -101,6 +101,18 @@ class EntityStateRow:
     merged_into: int | None = None
     state: str = 'active'
     revision: int = 0
+    note: str | None = None
+    """A person's note on an event, trip or memory (the newest live ``entity_note_set``)."""
+
+
+@dataclass(frozen=True)
+class BirthDateRow:
+    """One ``person_details`` row's values (the newest live ``person_birth_date_set``); the writer keys it
+    by the person it folded. A date with no year has ``year`` ``None``."""
+
+    month: int
+    day: int
+    year: int | None = None
 
 
 @dataclass(frozen=True)

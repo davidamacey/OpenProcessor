@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import _library_advanced_plan as advanced
 import _library_plan as library
+import _memories8_plan as memories8
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -322,8 +323,10 @@ ADDED_COLUMNS_0020 = advanced.ADDED_COLUMNS
 # revision 0020a: the stored verdict of the metadata utility rule
 ADDED_COLUMNS_0020A = {'photo_state': ('utility_by_metadata',)}
 DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
+# revision 0024 (chapter 8, B8): the columns it appends to existing tables; written out in _memories8_plan.py
+ADDED_COLUMNS_0024 = memories8.ADDED_COLUMNS
 
-COLUMNS_NOW = {
+_COLUMNS_BEFORE_0024 = {
     **{
         t: (
             *(x for x in c if x not in DROPPED_COLUMNS_0020.get(t, ())),
@@ -343,6 +346,10 @@ COLUMNS_NOW = {
     **library.COLUMNS_ERASED_ORIGINALS,
     **advanced.COLUMNS,
 }
+COLUMNS_NOW = {
+    **{t: (*c, *ADDED_COLUMNS_0024.get(t, ())) for t, c in _COLUMNS_BEFORE_0024.items()},
+    **memories8.COLUMNS,
+}
 TABLES_NOW = (
     TABLES
     | TABLES_0011
@@ -351,6 +358,7 @@ TABLES_NOW = (
     | library.TABLES
     | library.TABLES_0019F
     | advanced.TABLES
+    | memories8.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

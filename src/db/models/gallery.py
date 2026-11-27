@@ -29,7 +29,9 @@ from sqlalchemy.types import REAL
 from src.db.base import Base
 from src.db.models.photos import SOURCE_STATES
 from src.db.models.storage_common import fk_index, project_column
+from src.db.search_config import SEARCH_CONFIG
 from src.db.types import NOW, UUIDV7, check, in_list
+from src.domain.claim_payloads import NOTE_MAX_CHARS
 
 
 ENTITY_KINDS = ('person', 'place', 'event', 'trip', 'album', 'keyword', 'memory', 'meaning')
@@ -38,6 +40,16 @@ ALBUM_SORTS = ('position', 'taken_asc', 'taken_desc')
 MEMBERSHIP_SOURCES = ('machine', 'human')
 PERSON_STATES = ('unassigned', 'suggested', 'assigned', 'confirmed')
 FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar')
+COLLECTION_KINDS = ('event', 'trip', 'album', 'memory')
+# the entity kinds a typed-words search finds as collections (statement N1)
+COLLECTION_WORDS = (
+    f"to_tsvector('{SEARCH_CONFIG}', (((coalesce(name, '') || ' ') || coalesce(description, '')) "
+    "|| ' ') || coalesce(note, ''))"
+)
+# the one expression of ``ix_entity_state_words`` and of statement N1: a statement that writes it
+# differently cannot use the index. It is written with the parentheses PostgreSQL stores (left-associative
+# ``||``) because ``alembic check`` compares the reflected text with this one
+COLLECTION_WORDS_WHERE = 'kind IN (' + ', '.join(f"'{k}'" for k in COLLECTION_KINDS) + ')'
 
 
 def _photo_key() -> Mapped[int]:
@@ -115,6 +127,14 @@ class EntityState(Base):
         fk_index('entity_state', 'parent_key', partial=True),
         fk_index('entity_state', 'cover_photo_key', partial=True),
         check('sort', 'sort IS NULL OR ' + in_list('sort', ALBUM_SORTS)),
+        check('note', f'note IS NULL OR char_length(note) <= {NOTE_MAX_CHARS}'),
+        # N1 (0024): collections found by typed words; the statement uses COLLECTION_WORDS
+        Index(
+            'ix_entity_state_words',
+            text(COLLECTION_WORDS),
+            postgresql_using='gin',
+            postgresql_where=text(COLLECTION_WORDS_WHERE),
+        ),
     )
 
     entity_key: Mapped[int] = _entity_key()
@@ -137,6 +157,7 @@ class EntityState(Base):
     member_count: Mapped[int] = mapped_column(Integer, server_default='0')
     revision: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime]
+    note: Mapped[str | None]
 
 
 # L-A5, L-P2: the people, album and keyword lists

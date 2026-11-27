@@ -18,7 +18,6 @@ from src.db.models.library_advanced import (
     IDENTITY_TEXT_MODES,
     MEANING_KINDS,
     MEANING_MODES,
-    MEMORY_KINDS,
     MEMORY_ROLES,
     MOODS,
     RENDER_PRESETS,
@@ -28,6 +27,12 @@ from src.db.models.library_advanced import (
     TITLE_SOURCES,
 )
 
+
+# the closed list as 0020 made it; ``0024`` widens it (the model's list grows with the chapters)
+MEMORY_KINDS_0020 = (
+    'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme', 'prompt',
+    'period',
+)  # fmt: skip
 
 _ENTITY = 'bigint NOT NULL -> entities(entity_key) CASCADE'
 _PHOTO = 'bigint NOT NULL -> photos(photo_key) CASCADE'
@@ -139,7 +144,7 @@ MEMORY_DETAILS = Table(
     ),
     (
         pk('entity_key'),
-        ck('kind', closed_set('kind', MEMORY_KINDS)),
+        ck('kind', closed_set('kind', MEMORY_KINDS_0020)),
         ck('mood', _NULLABLE_MOOD + closed_set('mood', MOODS)),
         ck('title_source', closed_set('title_source', TITLE_SOURCES)),
     ),

@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+import _memories8_plan as chapter8
 import pytest
 from _storage_render import create_table_columns, create_tables, statements
 from alembic.migration import MigrationContext
@@ -82,7 +83,7 @@ def test_every_planned_table_is_created_once_with_its_columns_in_order() -> None
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        later = plan.later_columns(table)
+        later = (*plan.later_columns(table), *chapter8.ADDED_COLUMNS.get(table, ()))
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
