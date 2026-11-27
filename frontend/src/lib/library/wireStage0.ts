@@ -21,6 +21,11 @@ export interface PersonBirth {
   age_years?: number | null;
 }
 
+/** What a person on a photo gains: their age when the photo was taken. */
+export interface PersonAge {
+  age_years?: number | null;
+}
+
 /** What the library settings gain. */
 export interface TimeZoneSettings {
   time_zone: string | null;

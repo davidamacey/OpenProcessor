@@ -13,7 +13,12 @@
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { MediaMetadata, PhotoDetail } from '$contracts/ts/libraryWire';
+  import type {
+    MediaMetadata,
+    PhotoDetail,
+    PhotoPersonWire,
+  } from '$contracts/ts/libraryWire';
+  import type { PersonAge } from '$lib/library/wireStage0';
   import { apiErrorText } from '$lib/api_errors';
   import { getMediaMetadata } from '$lib/api_libraryMetadata';
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
@@ -64,6 +69,15 @@
     );
     return () => ctrl.abort();
   });
+
+  /** The served age of each person on this photo (their age when it was taken), by person id. */
+  const ages = $derived(
+    new Map(
+      (photo.people as (PhotoPersonWire & PersonAge)[]).flatMap((p) =>
+        p.age_years == null ? [] : [[p.person_id, p.age_years] as const],
+      ),
+    ),
+  );
 
   /** The person being named, from a face with no name yet. */
   let naming = $state<string | null>(null);
@@ -311,7 +325,10 @@
                   libraryHref(
                     `/library/people/${encodeURIComponent(f.person_id)}`,
                   ) as '/',
-                )}>{f.name}</a
+                )}
+                >{f.name}{#if ages.has(f.person_id)}<span data-testid="info-face-age"
+                    >, {ages.get(f.person_id)}</span
+                  >{/if}</a
               >
             {:else}
               <span class="text-body text-fg-2">Unnamed person</span>
