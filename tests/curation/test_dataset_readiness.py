@@ -176,7 +176,7 @@ def test_machine_labels_are_counted_per_class_worst_first() -> None:
     assert (check.severity, check.count) == ('warn', 792)
     assert [(r.class_name, r.count) for r in check.classes] == [('car', 412), ('person', 380)]
     assert check.message.startswith('792 machine labels are not checked (car 412, person 380)')
-    assert 'Check machine labels' in check.message
+    assert 'Use the link to check them' in check.message
 
 
 @pytest.mark.parametrize(

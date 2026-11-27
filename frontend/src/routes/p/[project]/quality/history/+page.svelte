@@ -9,6 +9,7 @@
   import LabelOpDialog from '$lib/components/labelOps/LabelOpDialog.svelte';
   import LabelOpsList from '$lib/components/labelOps/LabelOpsList.svelte';
   import { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
+  import { formatCount } from '$lib/format/count';
 
   const ctl = new LabelOpsController();
 
@@ -31,11 +32,14 @@
     >
   </header>
   <p class="text-meta text-fg-2">
-    Labels and moves recorded for this project, single or bulk. An undo restores only the
-    items still carrying the operation's label; anything edited since, in the test holdout
-    or whose restore class was renamed is kept as it is.
-    {#if ctl.retention != null && ctl.singleRetention != null}The newest {ctl.retention} bulk
-      operations and the newest {ctl.singleRetention} single labels are kept.{/if}
+    Labels and moves recorded for this project, one at a time or in bulk. Undoing one puts
+    back only the items that still carry its label. An item is left as it is when someone
+    changed it since, when it is in the test set (crops kept back for testing), or when
+    the class it would go back to was renamed.
+    {#if ctl.retention != null && ctl.singleRetention != null}The newest {formatCount(
+        ctl.retention,
+      )} bulk operations and the newest {formatCount(ctl.singleRetention)} single labels are
+      kept.{/if}
   </p>
 
   {#if ctl.loading && ctl.items.length === 0 && !ctl.loadError}
