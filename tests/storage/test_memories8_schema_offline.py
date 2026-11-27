@@ -65,8 +65,8 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == module.revision
-    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [module.revision]
+    assert code_head() == '0026_memory_ready_claim'
+    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
 def test_every_planned_table_is_created_once_in_dependency_order_with_its_columns() -> None:

@@ -973,8 +973,8 @@ build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `
 
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
 result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
-nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline or photo added or removed,
-even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
+nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
+added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
 tonight's build did not find it again, and it was last built more than `stale_days` ago. A saved, edited,
 rendered or recently shown memory is never removed. A stopped or cancelled build removes nothing. Each batch
 locks the memories it removes and decides again after the lock: an edit that lands first keeps the memory, and an
@@ -984,7 +984,8 @@ edit sent while a batch holds it waits and then answers `404`, so no edit is los
 the person's midnight. A trip, an event or a calendar memory whose last photo was taken less than
 `lifecycle.quiet_days` (7) before the library's day is still collecting: its `stage` is `draft`, and it is
 listed only with `stage=draft` until the quiet days pass or the person presses "Finish now"
-(`POST {L}/memories/{memory_id}/ready`); then it is `ready` for good. The stage keys on when the photos were
+(`POST {L}/memories/{memory_id}/ready`, recorded as your decision in the operation `memory_edit`, so the
+clean-up keeps the memory); then it is `ready` for good. The stage keys on when the photos were
 taken, never on when they arrived, so an old trip imported today is ready at once. A memory you saved is yours:
 the nightly build does not change it, it only sets `n_new_photos` (the eligible photos of its pool that arrived
 since it was built), and `POST {L}/memories/{memory_id}/refresh` (the job `library_memory_refresh`; `404`

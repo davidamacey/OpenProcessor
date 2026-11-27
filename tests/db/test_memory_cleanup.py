@@ -32,7 +32,7 @@ from src.schemas.curation.library_create import (
     RenderRequest,
 )
 from src.services.library import operations, renders as render_service
-from src.services.library.memories import cleanup, detail, edits, job
+from src.services.library.memories import cleanup, detail, edits, job, refresh
 
 
 # the library tier's worlds live in tests/library
@@ -406,3 +406,28 @@ async def test_a_photo_removed_as_the_memory_is_cleaned_answers_404(
             )
     assert refused.value.status_code == 404
     assert 'not_found' in str(refused.value.detail)
+
+
+async def test_a_memory_the_person_finished_stays_and_one_the_generator_finished_goes(
+    world: dict[str, Any],
+) -> None:
+    """ "Finish now" is the person's decision on the memory: a claim, so the clean-up keeps it. The
+    generator's own ``ready_at`` (every memory built ready) is no reason to keep one."""
+    async with bound(world):
+        for day in (3, 4):
+            await night(world, dt.date(2020, 6, day))
+        (finished, built) = sorted(stored(world).values())
+        async with async_session_factory()() as session:
+            await refresh.finish_now(session, world['project'], finished[1])
+        ready = _sql(
+            world['pg'],
+            'SELECT count(*) FROM memory_details WHERE project_id = %s AND ready_at IS NOT NULL',
+            world['project'],
+        )
+        assert ready == [(2,)]  # both are ready: one by the person, one by the generator
+        cleaned = await cleanup.clean_memories(
+            world['project'], ['on_this_day'], [], now=at(dt.date(2020, 7, 4))
+        )
+    assert cleaned == {'on_this_day': 1}
+    assert {k for k, _id in stored(world).values()} == {finished[0]}
+    assert built[0] not in {k for k, _id in stored(world).values()}

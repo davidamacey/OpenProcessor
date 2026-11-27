@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0024_memories_calendar'
+HEAD = '0026_memory_ready_claim'
 
 
 def test_there_is_exactly_one_head() -> None:
