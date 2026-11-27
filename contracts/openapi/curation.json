@@ -37901,6 +37901,33 @@
         "title": "PhotoTile",
         "type": "object"
       },
+      "PhotosViewedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/viewed``: answers 204.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "PhotosViewedRequest",
+        "type": "object"
+      },
       "PipelinePauseState": {
         "properties": {
           "paused": {
@@ -87529,6 +87556,53 @@
         "summary": "Trash Photos",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/viewed": {
+      "post": {
+        "description": "The viewer opened these photos (at most 200). Photos the library does not hold, or does not show\n(trash, hidden, archived, or left out by a rule), are ignored. The record stays on the host.",
+        "operationId": "photos_viewed_curation_projects__project__library_photos_viewed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotosViewedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photos Viewed",
+        "tags": [
+          "Curation",
+          "Library"
         ]
       }
     },

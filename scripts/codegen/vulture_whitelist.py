@@ -223,7 +223,6 @@ _.SmartAlbumModePatch  # src/schemas/curation/library_today.py: the body of PATC
 _.EventPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/events/{id}: first caller lane L-N (chapter 8); entry removed by that lane
 _.MemoryPhotosAddRequest  # src/schemas/curation/library_today.py: the body of POST {L}/memories/{id}/photos: first caller lane L-M3 (chapter 8); entry removed by that lane
 _.MemoryCandidates  # src/schemas/curation/library_today.py: the answer of GET {L}/memories/{id}/candidates: first caller lane L-M3 (chapter 8); entry removed by that lane
-_.PhotosViewedRequest  # src/schemas/curation/library_today.py: the body of the view beacon: first caller lane L-X (chapter 8); entry removed by that lane
 _.RankingStatus  # src/schemas/curation/library_today.py: the answer of GET {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.RankingPatch  # src/schemas/curation/library_today.py: the body of PATCH {L}/memories_ranking: first caller lane L-M5 (chapter 8); entry removed by that lane
 _.entity_note_set  # src/domain/claim_builders_library_advanced.py: the claim of a note on an event, trip or memory: first caller lane L-N (chapter 8); entry removed by that lane

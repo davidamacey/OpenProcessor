@@ -972,6 +972,16 @@ another utility photo, is below the culling profile's blur limit, is not the top
 `block` or `hide` exclusion rule is never picked, and the strip applies them again at every read, so a rule you add
 today removes the photo from today's strip.
 
+## What the library remembers about views
+
+For each photo the library keeps two times and two counts: when the product last showed it (as a featured photo or
+in a memory it surfaced) and how often, and when you last opened it and how often. A later pick of old photos uses
+this to bring back good photos nobody has looked at for years. The viewer reports the photos it opened with
+`POST {L}/photos/viewed` (1 to 200 image ids, answer 204 with no body): an id the library does not hold, and a
+photo in the trash, hidden, archived or left out by a `hide` rule, is ignored. Reading a photo with `GET` records
+nothing. The record stays on the host: it is in no log line, job, export or request to a model, and it is erased with
+the photo.
+
 ## Checking memories and calendar albums
 
 `scripts/bench/library_eval_memories_life.py` checks the chapter 8 rows on public photos only, through the

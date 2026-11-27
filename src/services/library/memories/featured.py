@@ -14,7 +14,11 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, Final
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import featured_reads as reads, library_memory_reads as eligible_reads
+from src.db.repos import (
+    featured_reads as reads,
+    library_memory_reads as eligible_reads,
+    photo_exposure,
+)
 from src.db.repos.photo_locks import lock_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -82,7 +86,10 @@ async def build_day(project: uuid.UUID, day: dt.date) -> int:
         return 0
     async with async_session_factory()() as session, project_tx(session, project):
         held = await lock_photos(session, picked)
-        return await reads.add_picks(session, project, day, held)
+        added = await reads.add_picks(session, project, day, held)
+        if added:
+            await photo_exposure.mark_shown(session, project, held, dt.datetime.now(dt.UTC))
+        return added
 
 
 async def run_featured_job(ctx: JobContext) -> dict[str, Any]:
