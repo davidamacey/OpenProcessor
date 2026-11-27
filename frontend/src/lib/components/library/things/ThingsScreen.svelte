@@ -115,7 +115,7 @@
                 href={hrefOf(t)}
                 title={t.label}
                 detail={pluralTotal(t.count, t.count_capped, 'photo')}
-                coverUrl={null}
+                coverUrl={t.cover_url}
                 icon="things"
                 testid="thing-card"
               />

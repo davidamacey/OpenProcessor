@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from src.db.repos import meaning_reads as reads
+from src.config.project_context import project_api_base
+from src.db.repos import meaning_reads as reads, photo_reads
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -23,6 +24,7 @@ from src.schemas.curation.library_create import (
     PhotoMeaning,
     PhotoMeanings,
 )
+from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import list_pages, query
 from src.services.library.meanings import document, status
@@ -65,10 +67,9 @@ def _view_applies(scope: FilterScope) -> bool:
 
 
 async def _counts(
-    session: AsyncSession, project: uuid.UUID, rows: Sequence[reads.MeaningRow]
+    session: AsyncSession, project: uuid.UUID, scope: FilterScope, rows: Sequence[reads.MeaningRow]
 ) -> dict[int, tuple[int, bool]]:
     """``{key: (count, capped)}``: the stored count, or the capped count over the filtered photos."""
-    scope = await query.library_scope(session, project, positions=False)
     if not _view_applies(scope):
         return {r.entity_key: (r.member_count, False) for r in rows}
     built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
@@ -84,11 +85,24 @@ async def _counts(
     }
 
 
+async def _covers(
+    session: AsyncSession, project: uuid.UUID, scope: FilterScope, rows: Sequence[reads.MeaningRow]
+) -> dict[int, str]:
+    """``{key: thumbnail url}`` of the best visible photo of each thing, in two set reads."""
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+    best = await reads.cover_photos(
+        session, project, [r.entity_key for r in rows], built.where, built.params
+    )
+    ids = await photo_reads.pin_image_ids(session, list(best.values()))
+    return {k: thumbnail_url(project_api_base(), ids[p]) for k, p in best.items() if p in ids}
+
+
 def _item(
     row: reads.MeaningRow,
     cur: status.Current,
     limits: Limits,
     count: tuple[int, bool],
+    cover: str | None,
 ) -> MeaningItem:
     assert cur.loaded is not None
     return MeaningItem(
@@ -100,6 +114,7 @@ def _item(
         count=count[0],
         count_capped=count[1],
         threshold=limits.source,
+        cover_url=cover,
     )
 
 
@@ -126,9 +141,15 @@ async def list_meanings(
             return MeaningPage(items=[], groups=[], next_cursor=None)
         rows = await reads.list_meanings_page(session, project, asked, after, limit + 1)
         page = rows[:limit]
-        counts = await _counts(session, project, page)
+        scope = await query.library_scope(session, project, positions=False)
+        counts = await _counts(session, project, scope, page)
+        covers = await _covers(session, project, scope, page)
     scored = [(r, cur.limits.get(r.name)) for r in page]
-    items = [_item(r, cur, lim, counts[r.entity_key]) for r, lim in scored if lim is not None]
+    items = [
+        _item(r, cur, lim, counts[r.entity_key], covers.get(r.entity_key))
+        for r, lim in scored
+        if lim is not None
+    ]
     last = page[-1] if len(rows) > limit else None
     return MeaningPage(
         items=items,
@@ -155,8 +176,10 @@ async def read_meaning(session: AsyncSession, project: uuid.UUID, meaning_id: st
         limits = cur.limits.get(row.name)
         if not cur.on or limits is None:
             raise not_found(meaning_id)
-        counts = await _counts(session, project, [row])
-    return _item(row, cur, limits, counts[row.entity_key])
+        scope = await query.library_scope(session, project, positions=False)
+        counts = await _counts(session, project, scope, [row])
+        covers = await _covers(session, project, scope, [row])
+    return _item(row, cur, limits, counts[row.entity_key], covers.get(row.entity_key))
 
 
 async def _row(session: AsyncSession, project: uuid.UUID, meaning_id: str) -> reads.MeaningRow:

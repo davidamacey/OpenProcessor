@@ -278,6 +278,11 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     session, project, meanings[-1], 200, where=built.where, params=built.params
                 ),
             )
+            await step(
+                'best visible photo of each meaning',
+                'ix_membership_state_weight',
+                reads.cover_photos(session, project, meanings, built.where, built.params),
+            )
             # the one caller (the removal of a match) asks about one photo: the primary key probe
             await step(
                 'members among photos',

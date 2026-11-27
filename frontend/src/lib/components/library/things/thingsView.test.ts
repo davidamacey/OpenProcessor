@@ -11,6 +11,7 @@ const item = (id: string, group: string): MeaningItem => ({
   count: 1,
   count_capped: false,
   threshold: 'measured',
+  cover_url: null,
 });
 
 describe('thingSections', () => {

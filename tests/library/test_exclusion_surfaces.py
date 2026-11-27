@@ -851,8 +851,8 @@ async def _thing_in_view(world: dict[str, Any]) -> dict[str, Any]:
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await meaning_reads.list_meanings_page(session, project, ['theme'], None, 10)
         (row,) = [r for r in rows if r.name == 'beach']
-        counted = (await browse._counts(session, project, [row]))[row.entity_key]
         scope = await query.library_scope(session, project, positions=False)
+        counted = (await browse._counts(session, project, scope, [row]))[row.entity_key]
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
         searched = await search.stored_match_keys(session, project, 'beach', built)
     async with async_session_factory()() as session:

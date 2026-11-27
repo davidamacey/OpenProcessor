@@ -491,6 +491,25 @@ def test_the_stored_matches_of_a_thing_come_best_first_inside_the_filter(
     assert asyncio.run(unbounded()) <= reads.TOP_LIMIT
 
 
+@db
+def test_a_thing_is_served_with_the_thumbnail_of_its_best_visible_photo(
+    w: MeaningWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    monkeypatch.setattr(browse, 'project_api_base', lambda: '/curation/projects/shelf')
+    _four_things(w, monkeypatch)
+    for n, weight in ((0, 0.2), (1, 0.9), (2, 0.5), (3, 0.7)):
+        w.match('beach', [n], weight)
+    with psycopg.connect(w.base.conninfo, autocommit=True) as conn:
+        conn.execute('UPDATE photo_state SET hidden = true WHERE photo_key = %s', (w.photo(1),))
+    beach = {i.name: i for i in _page(w).items}['beach']
+    best = w.base.ids[w.photo(3)]
+    assert beach.cover_url == f'/curation/projects/shelf/images/{best}/thumbnail', (
+        'the hidden photo 1 is the best match but is not visible, so photo 3 is the cover'
+    )
+
+
 # --- the stored matches of a thing named in a typed query (search) -----------------------------
 
 

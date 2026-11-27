@@ -1056,6 +1056,7 @@ export interface MeaningItem {
   count: number;
   count_capped: boolean;
   threshold: string;
+  cover_url: string | null;
 }
 
 export interface MeaningPage {

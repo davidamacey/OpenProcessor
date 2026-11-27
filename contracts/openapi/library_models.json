@@ -9252,6 +9252,7 @@
           {
             "count": 420,
             "count_capped": false,
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "group": "theme",
             "kind": "theme",
             "label": "Beach",
@@ -9269,6 +9270,18 @@
             "description": "More than `count`; the count stops at 10,000.",
             "title": "Count Capped",
             "type": "boolean"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The thumbnail of the photo that matches the thing best, among the photos a person can see; null when none is visible.",
+            "title": "Cover Url"
           },
           "group": {
             "title": "Group",
@@ -9314,7 +9327,8 @@
           "group",
           "count",
           "count_capped",
-          "threshold"
+          "threshold",
+          "cover_url"
         ],
         "title": "MeaningItem",
         "type": "object"
@@ -9333,6 +9347,7 @@
               {
                 "count": 420,
                 "count_capped": false,
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "group": "theme",
                 "kind": "theme",
                 "label": "Beach",
