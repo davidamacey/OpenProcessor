@@ -254,9 +254,15 @@ class CaptureMetadata:
     they are a person's edits, which a library imports as claims. ``None`` for every other file."""
 
 
+_READABLE_SERIAL: Final = re.compile(r'[A-Za-z0-9._-]+')
+
+
 def serial_suffix(serial: str | None) -> str | None:
-    """The last four characters of a camera serial, the only form that is ever served."""
-    return serial[-_SERIAL_SUFFIX:] if serial else None
+    """The last four characters of a camera serial, the only form that is ever served. A suffix that
+    holds anything but letters, digits, dots, dashes and underscores is a serial the file stored as
+    garbage bytes, so it is not served."""
+    suffix = serial[-_SERIAL_SUFFIX:] if serial else None
+    return suffix if suffix and _READABLE_SERIAL.fullmatch(suffix) else None
 
 
 def unknown_capture() -> CaptureMetadata:

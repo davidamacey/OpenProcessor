@@ -18,7 +18,7 @@ from src.config.project_context import project_api_base
 from src.db.repos import library_photo_reads as reads
 from src.db.repos.near_dup import photo_groups
 from src.db.repos.photo_reads import analyser_names
-from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata, serial_suffix
 from src.domain.country_names import country_name
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 
 _SIGNALS: Final = ('sharpness', 'exposure')
 _PERSON_STATES: Final = frozenset({'assigned', 'confirmed'})
-_SERIAL_SUFFIX: Final = 4
 _FORWARD_SLASHES: Final = str.maketrans('\\', '/')
 
 
@@ -113,7 +112,7 @@ def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -
         orientation=row['orientation'],
         location=_location(row, policy),
         has_location=bool(row['has_location']) or row['lat'] is not None,
-        serial_suffix=None if not serial else serial[-_SERIAL_SUFFIX:],
+        serial_suffix=serial_suffix(serial),
         software=row['software'],
         title=row['read_title'],
         caption=row['read_caption'],

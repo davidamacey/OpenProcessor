@@ -33,8 +33,8 @@
     { id: 'videos', label: 'Videos', align: 'right', value: (r) => r.videos },
     { id: 'first', label: 'First taken', value: (r) => r.first_taken ?? '' },
     { id: 'last', label: 'Last taken', value: (r) => r.last_taken ?? '' },
-    { id: 'sources', label: 'Where the time came from' },
-    { id: 'offsets', label: 'Time zone offsets' },
+    { id: 'sources', label: 'Where the time came from (photos)' },
+    { id: 'offsets', label: 'Time zone offsets (photos)' },
   ];
 </script>
 
@@ -43,7 +43,7 @@
     {#each breakdown(counts, labels) as l (l.key)}
       <li class="flex justify-between gap-3 whitespace-nowrap">
         <span class="text-fg-2">{l.label}</span>
-        <span class="tabular-nums">{l.count}</span>
+        <span class="tabular-nums" title="{l.count} photos">{l.count}</span>
       </li>
     {/each}
   </ul>

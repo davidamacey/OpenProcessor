@@ -517,3 +517,13 @@ def test_the_sidecar_tags_are_requested_by_the_reader() -> None:
     assert all(key in SIDECAR_TAGS for key in SIDECAR if key != 'Composite:GPSAltitude')
     assert 'Composite:GPSAltitude' in SIDECAR_TAGS
     assert FILE_ERROR_KEY in (*SIDECAR_TAGS, FILE_ERROR_KEY)
+
+
+def test_a_serial_stored_as_garbage_is_not_served_but_a_readable_one_is() -> None:
+    from src.domain.capture_metadata import serial_suffix
+
+    assert serial_suffix('0123456789') == '6789'
+    assert serial_suffix('AB-12') == 'B-12'
+    assert serial_suffix('xx|.h?') is None
+    assert serial_suffix('') is None
+    assert serial_suffix(None) is None
