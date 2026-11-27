@@ -262,7 +262,7 @@ def test_two_sources_preview_mapping_and_start(stub, page, app_url):
         expect(page.get_by_test_id('combine-confirm-body')).to_contain_text('18 images')
         expect(page.get_by_test_id('combine-confirm-body')).to_contain_text('15 items')
         expect(page.get_by_test_id('combine-confirm-body')).to_contain_text('2 unclassed')
-        page.get_by_role('button', name='Start combine', exact=True).click()
+        page.get_by_role('button', name='Combine projects', exact=True).click()
     assert req_info.value.post_data_json['expected_preview_sha'] == 'sha-1'
 
     page.wait_for_url(re.compile(rf'/projects/combine/{JOB_ID}$'), timeout=ACTION_TIMEOUT_MS)
@@ -449,7 +449,7 @@ def test_preview_stale_re_previews(stub, page, app_url):
         lambda r: r.method == 'POST' and r.url.endswith('/projects/combine/preview')
     ):
         page.get_by_test_id('combine-start').click()
-        page.get_by_role('button', name='Start combine', exact=True).click()
+        page.get_by_role('button', name='Combine projects', exact=True).click()
     refusal = page.get_by_test_id('combine-start-refusal')
     expect(refusal).to_contain_text(
         'a source changed since the preview; preview again', timeout=ACTION_TIMEOUT_MS
@@ -461,7 +461,7 @@ def test_preview_stale_re_previews(stub, page, app_url):
     # or preview; the button re-enables once the fresh preview is on screen).
     expect(page.get_by_test_id('combine-start')).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('combine-start').click()
-    page.get_by_role('button', name='Start combine', exact=True).click()
+    page.get_by_role('button', name='Combine projects', exact=True).click()
     page.wait_for_url(re.compile(rf'/projects/combine/{JOB_ID}$'), timeout=ACTION_TIMEOUT_MS)
     assert [s['expected_preview_sha'] for s in starts] == ['sha-1', 'sha-2']
 
