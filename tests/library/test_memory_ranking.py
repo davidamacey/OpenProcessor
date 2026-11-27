@@ -12,6 +12,7 @@ import ast
 import datetime as dt
 import json
 import random
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,35 @@ def test_a_stored_body_with_a_weight_outside_its_bounds_fails_to_load() -> None:
         MemoriesRankingBody.model_validate({'state': 'on'})
     with pytest.raises(ValidationError):
         MemoriesRankingBody.model_validate({**good, 'fitted_weights': None})
+
+
+@pytest.mark.asyncio
+async def test_the_persons_edit_of_the_profile_wins_over_the_fit_they_made_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ranking is on with a fit that scales ``people`` up. The person then edits ``recently_shown`` (never
+    learned) and ``size`` (learned): both edits are what the pick and the build use; ``people`` keeps the fit."""
+    body = MemoriesRankingBody(
+        state='on',
+        verdict='offered',
+        default_weights=DEFAULTS,
+        fitted_weights={**DEFAULTS, 'people': DEFAULTS['people'] * 1.5},
+    )
+
+    async def read(*_a: Any, **_k: Any) -> tuple[MemoriesRankingBody, int]:
+        return body, 1
+
+    monkeypatch.setattr(ranking, '_read', read)
+
+    async def used(**edited: float) -> dict[str, float]:
+        profile = MemoriesProfileBody(weights={**DEFAULTS, **edited})
+        return (await ranking.effective_weights(None, uuid.uuid4(), profile)).model_dump()  # type: ignore[arg-type]
+
+    assert (await used())['people'] == DEFAULTS['people'] * 1.5
+    after = await used(recently_shown=3.0, size=1.4)
+    assert after['recently_shown'] == 3.0
+    assert after['size'] == 1.4
+    assert after['people'] == DEFAULTS['people'] * 1.5
 
 
 def test_scikit_learn_is_imported_only_inside_the_function_that_fits() -> None:

@@ -214,21 +214,41 @@ async def _save(
     )
 
 
+def _fitted_in_force(
+    body: MemoriesRankingBody, defaults: dict[str, float]
+) -> dict[str, float] | None:
+    """The fitted weights that still apply to the profile's weights ``defaults``, or ``None`` for none.
+
+    The person's edit wins: a weight the fit did not learn (``recently_shown``, the show-less penalty) is
+    always the profile's, and a learned weight whose profile value changed since the fit (``body.default_weights``
+    holds what it was fitted around) is the profile's new value, so a fit made before the edit never undoes
+    it. The other learned weights stay until the next fit or a reset. The fit is not used at all when a
+    learned weight lies outside the bounds around the weights it was fitted around."""
+    fitted, made_for = body.fitted_weights, body.default_weights
+    if body.state != 'on' or fitted is None or made_for is None:
+        return None
+    if not rules.within_bounds(fitted, made_for):
+        return None
+    return {
+        name: fitted[name]
+        for name in rules.FITTED
+        if abs(defaults[name] - made_for[name]) <= rules.TOLERANCE
+    }
+
+
 async def effective_weights(
     session: AsyncSession, project: uuid.UUID, profile: MemoriesProfileBody
 ) -> ScoreWeights:
-    """The weights the build and the daily pick use: the fitted weights while the person has the ranking on and
-    they lie within the bounds around the profile's, else the profile's own. A stored document that does not
-    load gives the profile's."""
+    """The weights the build and the daily pick use: the profile's, with the fitted weights over those of the
+    learned terms the person has not edited since the fit, while the person has the ranking on and the fit lies
+    within its bounds (see :func:`_fitted_in_force`). A stored document that does not load
+    gives the profile's."""
     body, _revision = await _read(session, project)
     defaults = profile.weights.model_dump()
-    if (
-        body.state == 'on'
-        and body.fitted_weights is not None
-        and rules.within_bounds(body.fitted_weights, defaults)
-    ):
-        return ScoreWeights(**{**defaults, **body.fitted_weights})
-    return profile.weights
+    fitted = _fitted_in_force(body, defaults)
+    if fitted is None:
+        return profile.weights
+    return ScoreWeights(**{**defaults, **fitted})
 
 
 async def run_fit(project: uuid.UUID) -> dict[str, Any]:
