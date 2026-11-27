@@ -174,6 +174,8 @@ ErrorCode = Literal[
     'request_id_reused',
     'nothing_to_undo',
     'test_busy',
+    'image_engine_busy',
+    'image_engine_unavailable',
     'test_timeout',
     'vlm_transport_error',
     'vlm_unreachable',

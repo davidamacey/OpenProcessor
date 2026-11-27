@@ -387,7 +387,7 @@
         "a photo of a computer monitor showing software"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
       }
     },
     {
@@ -400,7 +400,7 @@
         "a long till receipt held in a hand"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
       }
     },
     {
@@ -415,7 +415,7 @@
         "a scanned page of a book or newspaper"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
       }
     },
     {
@@ -427,7 +427,7 @@
         "a whiteboard covered in diagrams and notes"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
       }
     },
     {
@@ -440,7 +440,7 @@
         "a projected slide in a meeting room"
       ],
       "thresholds": {
-        "pe_core_l14_336@1": {"photo": 0.1665}
+        "pe_core_l14_336@1": {"photo": 0.1665, "keep_out": 0.1374}
       }
     },
     {

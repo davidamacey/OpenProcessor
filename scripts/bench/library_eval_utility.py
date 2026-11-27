@@ -6,7 +6,10 @@ utility set (measured 2026-11-26). Phrases and thresholds come from a measuremen
 from a guess. The rule is the repo's (``utility_rule.py``): the threshold is the lowest cosine whose hits
 have a precision of at least 0.90; the photos are split by photo, seeded, into a tuning half (judge the
 phrases there) and a held-out half (the reported threshold, recall and precision come from there); every
-rate has a Wilson 95 % interval.
+rate has a Wilson 95 % interval. The union of the five meanings also gets its keep-out limit
+(``utility_rule.keep_out_report``): the highest cosine that still holds ``--recall`` of the utility photos
+on the tuning half, measured on the held-out half with the share of negative photos it would keep out of
+created outputs (``union.keep_out``).
 
 Two steps. First a truth file (photo id, class labels, set) for the library project; then the score.
 
@@ -20,7 +23,7 @@ Two steps. First a truth file (photo id, class labels, set) for the library proj
     python -I scripts/bench/library_eval_utility.py score --api http://127.0.0.1:4703 --project <slug> \
         --truth truth.json --profile now=examples/meanings/default.json \
         --profile cand=examples/meanings/candidates/utility.json [--seed N] [--out report.json] \
-        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]]
+        [--whiteboard-verified verified.json [--unverified-whiteboards drop|negative]] [--recall 0.98]
 
 The cosines are the ones the product serves: every phrase is sent once to ``GET {L}/library/search?q=<phrase>``
 (the library's own text tower against the stored frame vectors; no route serves the stored vectors
@@ -293,17 +296,22 @@ def _variant_report(
     photos: list[ur.Photo],
     tuning: set[str],
     held: set[str],
+    recall: float,
 ) -> dict[str, Any]:
     union_positives = {p.image_id for p in photos if p.classes}
     by_class = {c: {p.image_id for p in photos if c in p.classes} for c in ur.UTILITY_CLASSES}
     every = list(dict.fromkeys(ph for words in variant.phrases.values() for ph in words))
+    union_scores = ur.best_scores(phrase_scores, every, cuts)
     union = ur.fit_report(
-        ur.best_scores(phrase_scores, every, cuts),
+        union_scores,
         union_positives,
         tuning,
         held,
         ur.depth_floor(every, cuts),
         per_class=by_class,
+    )
+    union['keep_out'] = ur.keep_out_report(
+        union_scores, union_positives, tuning, held, recall, per_class=by_class
     )
     threshold = union['tuning']['threshold']
     union['phrases'] = (
@@ -335,6 +343,7 @@ def run_score(
     photos: list[ur.Photo],
     profiles: dict[str, dict[str, dict[str, Any]]],
     seed: int = ur.SEED,
+    recall: float = ur.RECALL,
 ) -> dict[str, Any]:
     """The report of every variant of ``profiles`` over the photos of the truth file."""
     tuning, held = ur.split_photos(photos, seed)
@@ -353,6 +362,7 @@ def run_score(
         'schema': REPORT_SCHEMA,
         'seed': seed,
         'precision_bar': ur.PRECISION,
+        'keep_out_recall': recall,
         'split': {
             'tuning': {'n': len(tuning), 'positives': len(tuning & positives)},
             'heldout': {'n': len(held), 'positives': len(held & positives)},
@@ -367,7 +377,7 @@ def run_score(
         'phrases': {ph: {'hits': len(phrase_scores[ph]), 'cut_at': cuts.get(ph)} for ph in phrases},
         'ignored_hits': len(ignored),
         'variants': [
-            _variant_report(v, phrase_scores, cuts, photos, tuning, held) for v in variants
+            _variant_report(v, phrase_scores, cuts, photos, tuning, held, recall) for v in variants
         ],
     }
 
@@ -387,7 +397,23 @@ def summary_lines(report: dict[str, Any]) -> list[str]:
             f'({pre["low95"]:.3f}-{pre["high95"]:.3f})'
             + (' [at the depth bound]' if block['at_depth_bound'] else '')
         )
+        lines.append(_keep_out_line(v['union']['keep_out']))
     return lines
+
+
+def _keep_out_line(report: dict[str, Any]) -> str:
+    block = report['heldout_at_tuning_threshold']
+    if block['threshold'] is None:
+        return (
+            f'  keep-out: no served cosine holds recall {report["target_recall"]} on the tuning half '
+            '(it needs photos below the search floor)'
+        )
+    rec, neg = block['recall'], block['negatives_at_or_above']
+    return (
+        f'  keep-out {block["threshold"]:.4f} (recall {report["target_recall"]} on tuning): held-out '
+        f'recall {rec["k"]}/{rec["n"]} ({rec["low95"]:.3f}-{rec["high95"]:.3f}), negatives kept out '
+        f'{neg["k"]}/{neg["n"]} ({neg["low95"]:.3f}-{neg["high95"]:.3f})'
+    )
 
 
 # ------------------------------------------------------------------ command line
@@ -412,6 +438,12 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument('--truth', type=Path, required=True)
     score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
     score.add_argument('--seed', type=int, default=ur.SEED)
+    score.add_argument(
+        '--recall',
+        type=float,
+        default=ur.RECALL,
+        help='the keep-out target: the share of utility photos a created output keeps out',
+    )
     score.add_argument(
         '--whiteboard-verified',
         type=Path,
@@ -461,7 +493,11 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
                 photos, load_verified(args.whiteboard_verified), args.unverified_whiteboards
             )
         report = run_score(
-            api or HttpApi(args.api, args.project), photos, _profiles(args.profile), args.seed
+            api or HttpApi(args.api, args.project),
+            photos,
+            _profiles(args.profile),
+            args.seed,
+            args.recall,
         )
         if whiteboards:
             report['whiteboard_truth'] = whiteboards

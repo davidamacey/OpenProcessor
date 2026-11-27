@@ -91,7 +91,7 @@
 </script>
 
 <section
-  class="surface flex flex-col gap-2 p-4 text-body"
+  class="surface flex min-w-0 flex-col gap-2 p-4 text-body"
   data-testid="config-active-panel"
   aria-label={copy.title}
 >
@@ -149,7 +149,13 @@
       </p>
     {/if}
     {#if a.applied && a.applied.length > 0}
-      <div class="overflow-x-auto">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="min-w-0 overflow-x-auto"
+        tabindex="0"
+        role="region"
+        aria-label="Where this config is applied"
+      >
         <table class="text-meta" data-testid="active-applied">
           <thead class="text-left text-fg-3">
             <tr>

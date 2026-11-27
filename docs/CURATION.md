@@ -1162,7 +1162,15 @@ caption truth, held-out half; snow 0.14, pets 0.185). Sunset, forest and water a
 public photos hold too few true sunsets (30) and forests to measure them, and for water the judge
 did not accept the caption truth, so they match few photos until a larger labelled set measures
 them. The five documents and screenshots carry one threshold (0.1665, PE only), measured on held-out public photos (COCO val2017 plus screenshots, receipts, documents, whiteboards and slides) at precision 0.90 or better; every other thing is judged by the encoder's general limit and is listed as
-not measured. Only `pets` has a guard (a detected cat, dog, bird or horse). The set is copied into the
+not measured. They also carry a keep-out limit (`keep_out`, 0.1374, PE only): a photo at or above it that is not
+listed is still kept out of created outputs. Listing a photo under Receipts is fitted for precision; keeping a
+screenshot out of a memory is fitted for recall, because a memory that loses an ordinary photo still works and one that
+shows a screenshot does not. The limit is the highest cosine that keeps 98 % of the utility photos of the tuning half
+out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); on the held-out half it keeps out
+186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
+2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
+label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
+screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse). The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
 with it; after that the library edits its own copy.
 

@@ -585,6 +585,23 @@ class MeaningDetail(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
+class MeaningKeepOut(Base):
+    """A photo a utility meaning keeps out of created outputs without listing it: its score is at or
+    above the meaning's keep-out limit and below its photo threshold (revision 0020b). The primary key
+    leads with the photo, the probe of the created-output clause."""
+
+    __tablename__ = 'meaning_keep_out'
+    __table_args__ = (
+        fk_index('meaning_keep_out', 'project_id'),
+        fk_index('meaning_keep_out', 'entity_key'),
+    )
+
+    photo_key: Mapped[int] = mapped_column(BigInteger, _photo_fk(), primary_key=True)
+    entity_key: Mapped[int] = mapped_column(BigInteger, _entity_fk(), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    score: Mapped[float] = mapped_column(REAL)
+
+
 class EventMeaning(Base):
     """The meanings an event matches. The primary key serves a batch of events
     (``entity_key = ANY(:keys)``); ``ix_event_meanings_meaning`` serves the foreign key and the

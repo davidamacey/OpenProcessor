@@ -137,3 +137,50 @@ def test_phrase_contributions_count_unique_true_and_false_hits_at_the_threshold(
     assert by_phrase['a']['false_hits'] == 1
     assert by_phrase['b']['unique_true_hits'] == 1  # p3
     assert by_phrase['c']['true_hits'] == 0
+
+
+def test_keep_out_limit_is_the_highest_score_that_still_holds_the_recall_target() -> None:
+    positives = {f'p{i}' for i in range(10)}
+    scores = {f'p{i}': 0.30 - i * 0.01 for i in range(10)}  # 0.30 .. 0.21
+    scores |= {'n1': 0.295, 'n2': 0.205, 'n3': 0.10}
+    ids = positives | {'n1', 'n2', 'n3'}
+    # 9 of 10 positives sit at or above 0.22, all 10 at or above 0.21
+    assert ur.fit_recall_threshold(scores, ids, positives, 0.90) == pytest.approx(0.22)
+    assert ur.fit_recall_threshold(scores, ids, positives, 0.95) == pytest.approx(0.21)
+    assert ur.fit_recall_threshold(scores, ids, positives, 1.0) == pytest.approx(0.21)
+
+
+def test_keep_out_limit_ignores_photos_outside_the_half() -> None:
+    scores = {'p1': 0.30, 'p2': 0.10, 'n1': 0.20}
+    assert ur.fit_recall_threshold(scores, {'p1', 'n1'}, {'p1', 'p2'}, 1.0) == pytest.approx(0.30)
+
+
+def test_keep_out_limit_is_none_when_the_target_needs_a_photo_below_the_search_floor() -> None:
+    # p3 is not served (below the search floor): its score is unknown, so no served cosine holds 3 of 3
+    scores = {'p1': 0.30, 'p2': 0.20, 'n1': 0.25}
+    ids = {'p1', 'p2', 'p3', 'n1'}
+    assert ur.fit_recall_threshold(scores, ids, {'p1', 'p2', 'p3'}, 1.0) is None
+    assert ur.fit_recall_threshold(scores, ids, {'p1', 'p2', 'p3'}, 0.6) == pytest.approx(0.20)
+
+
+def test_measure_reports_the_share_of_negatives_at_or_above_the_limit() -> None:
+    positives = {'p1'}
+    scores = {'p1': 0.3, 'n0': 0.3, 'n1': 0.2}
+    ids = positives | {f'n{i}' for i in range(4)}
+    block = ur.measure(scores, ids, positives, 0.2)
+    assert (block['negatives_at_or_above']['k'], block['negatives_at_or_above']['n']) == (2, 4)
+    low, _high = _eval_stats.wilson(2, 4)
+    assert block['negatives_at_or_above']['low95'] == pytest.approx(low)
+
+
+def test_keep_out_report_fits_on_the_tuning_half_and_measures_the_held_out_half() -> None:
+    positives = {'t1', 't2', 'h1', 'h2'}
+    scores = {'t1': 0.30, 't2': 0.20, 'tn': 0.25, 'h1': 0.30, 'h2': 0.15, 'hn': 0.22}
+    report = ur.keep_out_report(scores, positives, {'t1', 't2', 'tn'}, {'h1', 'h2', 'hn'}, 1.0)
+    assert report['target_recall'] == 1.0
+    assert report['tuning']['threshold'] == pytest.approx(0.20)
+    held = report['heldout_at_tuning_threshold']
+    assert held['threshold'] == pytest.approx(0.20)
+    assert (held['recall']['k'], held['recall']['n']) == (1, 2)
+    assert held['negatives_at_or_above']['k'] == 1
+    assert report['heldout']['threshold'] == pytest.approx(0.15)

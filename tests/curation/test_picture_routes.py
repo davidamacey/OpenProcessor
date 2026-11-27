@@ -10,7 +10,12 @@ from curation.derived_fakes import BOX, IMAGE_ID, JPEG, PROJECT_KEY, FakeDerived
 from curation.picture_world import BASE, PictureWorld, picture_client
 from src.domain import derived_keys
 from src.domain.region_boxes import RegionBox, boxes_write_fields
-from src.services.curation.ingest_gpu_decode import CALL_FAILED, DERIVED_FAILED, EngineFailure
+from src.services.curation.ingest_gpu_decode import (
+    CALL_FAILED,
+    DERIVED_FAILED,
+    OVERLOADED,
+    EngineFailure,
+)
 
 
 if TYPE_CHECKING:
@@ -403,3 +408,23 @@ def test_preview_box_places_the_box_inside_the_padded_cut(world: TestClient) -> 
     response = world.get(f'{BASE}/crops/{ITEM_ID}/preview_box', params={'pad': 0.5})
     assert response.status_code == 200
     assert response.json()['box'] == pytest.approx([40 / 280, 60 / 240, 200 / 280, 180 / 240])
+
+
+@pytest.mark.parametrize(
+    ('reason', 'code', 'words'),
+    [
+        (OVERLOADED, 'image_engine_busy', 'busy'),
+        (DERIVED_FAILED, 'image_engine_busy', 'busy'),
+        (CALL_FAILED, 'image_engine_unavailable', 'not running'),
+    ],
+)
+def test_a_503_names_whether_the_engine_is_busy_or_not_running(
+    world: TestClient, derived_engine: FakeDerivedEngine, reason: str, code: str, words: str
+) -> None:
+    derived_engine.failure = EngineFailure(reason, 'detail')
+    response = world.get(f'{BASE}/images/{IMAGE_ID}/thumbnail')
+    assert response.status_code == 503
+    assert int(response.headers['retry-after']) > 0
+    detail = response.json()['detail']
+    assert detail['error'] == code
+    assert words in detail['message']

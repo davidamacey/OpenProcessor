@@ -5,8 +5,9 @@ A run takes the photos the ``meanings`` ledger has not closed for the current an
 :func:`src.db.repos.analysers.photos_needing`, 5,000 at a time, resumable: the work list is the ledger), or
 the photos a request names. For each batch it reads the vectors (B2: by key, or by the frame stream when
 the batch is a dense run of keys, as in a full rebuild) and the guard facts (B3), scores them with the
-rule of :mod:`src.domain.meanings`, writes only the edges that differ (B4), refolds the pairs it touched
-with ``store_memberships`` once, and closes the ledger (B5). Group mode (:mod:`.group`) then judges the
+rule of :mod:`src.domain.meanings`, writes only the edges that differ (B4) and the keep-out rows of the
+utility meanings that differ (B4b: a photo at or above a keep-out limit that is not a match), refolds the
+pairs it touched with ``store_memberships`` once, and closes the ledger (B5). Group mode (:mod:`.group`) then judges the
 events of the batch's photos, and, after the last batch of a run that names no photos, the events the events
 job changed since their last judging (:func:`.group.judge_waiting_events`).
 
@@ -34,13 +35,18 @@ from src.db.repos.analysers import (
 )
 from src.db.repos.entities import lock_entities
 from src.db.repos.gallery_state import store_memberships
-from src.db.repos.meaning_writes import Pair, touch_details, write_edge_difference
+from src.db.repos.meaning_writes import (
+    Pair,
+    touch_details,
+    write_edge_difference,
+    write_keep_out_difference,
+)
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.repos.vector_stream import read_vectors_by_keys, stream_frame_vectors
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
-from src.domain.meanings import Guards, guards_hold, matches, score_photos
+from src.domain.meanings import Guards, guards_hold, kept_out, matches, score_photos
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
@@ -196,6 +202,29 @@ def match_batch(
     return wanted
 
 
+def keep_out_batch(
+    photo_keys: Sequence[int],
+    matrix: np.ndarray,
+    scored: Sequence[ScoredMeaning],
+    wanted: Mapping[Pair, float],
+) -> dict[Pair, float]:
+    """The ``(meaning entity key, photo key)`` pairs a meaning with a keep-out limit keeps out of
+    created outputs without listing them (at or above the limit, not in ``wanted``), with the score."""
+    out: dict[Pair, float] = {}
+    if not len(photo_keys):
+        return out
+    for s in scored:
+        if s.limits.keep_out is None:
+            continue
+        scores = score_photos(matrix, s.phrases)
+        listed = np.fromiter(
+            ((s.entity_key, k) in wanted for k in photo_keys), dtype=bool, count=len(photo_keys)
+        )
+        for i in np.flatnonzero(kept_out(scores, s.limits.keep_out, listed)):
+            out[(s.entity_key, photo_keys[int(i)])] = float(scores.score[int(i)])
+    return out
+
+
 @dataclass(frozen=True)
 class BatchCounts:
     photos: int = 0
@@ -240,9 +269,9 @@ async def build_batch(run: Run, keys: Sequence[int]) -> BatchCounts:
         )
     ordered = sorted(found)
     matrix = np.stack([found[k] for k in ordered]) if ordered else np.zeros((0, run.space.dim))
-    wanted = await asyncio.to_thread(
-        match_batch, ordered, matrix.astype(np.float32, copy=False), run.scored, facts
-    )
+    matrix = matrix.astype(np.float32, copy=False)
+    wanted = await asyncio.to_thread(match_batch, ordered, matrix, run.scored, facts)
+    kept = await asyncio.to_thread(keep_out_batch, ordered, matrix, run.scored, wanted)
     async with async_session_factory()() as session, project_tx(session, run.project):
         await lock_entities(session, run.keys.every)
         held = await lock_photos(session, ordered)
@@ -254,6 +283,12 @@ async def build_batch(run: Run, keys: Sequence[int]) -> BatchCounts:
             meaning_keys=run.keys.every,
             photo_keys=held,
             wanted={pair: s for pair, s in wanted.items() if pair[1] in in_hand},
+        )
+        await write_keep_out_difference(
+            session,
+            run.project,
+            photo_keys=held,
+            wanted={pair: s for pair, s in kept.items() if pair[1] in in_hand},
         )
         await store_memberships(session, run.project, write.pairs)
         await record_ledger(
@@ -455,6 +490,7 @@ __all__ = [
     'analyser_version',
     'build_batch',
     'guard_needs',
+    'keep_out_batch',
     'match_batch',
     'meanings_analyser',
     'prepare',

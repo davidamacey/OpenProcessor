@@ -18,6 +18,7 @@ from db._library_people_seed import PeopleWorld, new_people_world
 from sqlalchemy import text
 
 from src.core.exceptions import RequestRejectedError
+from src.db.queries.library_filter.meanings import utility_clause
 from src.db.repos import event_judge_work
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
@@ -40,6 +41,8 @@ pytestmark = pytest.mark.db
 MODEL = 'test_encoder@1'
 PHOTO_LIMIT = 0.5
 GROUP_LIMIT = 0.3
+KEEP_OUT_LIMIT = 0.3
+"""The keep-out limit of every ``utility`` meaning of the tests (``Lab.keep_out`` changes it)."""
 
 
 def _entry(name: str, axis: int, *, mode: str = 'photo', kind: str = 'theme') -> dict[str, Any]:
@@ -72,6 +75,7 @@ class Lab:
 
         self.space = asyncio.run(read())
         self.dim = int(self.space.dim)
+        self.keep_out = KEEP_OUT_LIMIT
 
     @property
     def project(self) -> Any:
@@ -125,7 +129,9 @@ class Lab:
         keys = await entities.sync(self.project, document.LoadedSet(body, revision), analyser)
         limits = {
             m.name: resolve_limits(
-                (PHOTO_LIMIT, GROUP_LIMIT if m.mode == 'group' else None), floor=None
+                (PHOTO_LIMIT, GROUP_LIMIT if m.mode == 'group' else None),
+                floor=None,
+                keep_out=self.keep_out if m.kind == 'utility' else None,
             )
             for m in body.meanings
         }
@@ -193,6 +199,24 @@ class Lab:
             self.project,
         )
         return {(r[0], r[1]) for r in rows}
+
+    def kept_out(self) -> set[tuple[str, int]]:
+        """``(meaning name, photo key)`` of every keep-out row."""
+        rows = self.sql(
+            'SELECT e.machine_name, k.photo_key FROM meaning_keep_out k JOIN entities e USING (entity_key) '
+            'WHERE k.project_id = %s',
+            self.project,
+        )
+        return {(r[0], r[1]) for r in rows}
+
+    def eligible(self) -> set[int]:
+        """The photos the created-output utility clause lets through, meanings on."""
+        rows = self.sql(
+            'SELECT s.photo_key FROM photo_state s WHERE s.project_id = %s AND '
+            + ' AND '.join(utility_clause(True)),
+            self.project,
+        )
+        return {r[0] for r in rows}
 
     def edge_versions(self, name: str) -> dict[int, str]:
         """``xmin`` of each edge of a meaning: it moves when the row is written."""
@@ -475,3 +499,40 @@ async def test_a_second_build_is_refused_while_one_is_queued_or_running(
     assert busy.value.status_code == 409
     assert busy.value.detail['error'] == 'job_busy'
     assert busy.value.detail['active_job_id'] == str(first.job.id)
+
+
+def test_a_photo_between_the_keep_out_limit_and_the_photo_threshold_is_kept_out_but_not_listed(
+    lab: Lab,
+) -> None:
+    body = _body(_entry('screenshot', 0, kind='utility'), _entry('beach', 1))
+    photos = lab.photos(
+        {
+            0: lab.axis(0),  # 1.0: a listed screenshot
+            1: lab.axis(0, tilt=0.4),  # between the keep-out limit (0.3) and the threshold (0.5)
+            2: lab.axis(0, tilt=0.2),  # below the keep-out limit
+            3: lab.axis(1),  # a beach photo
+        }
+    )
+    lab.build(body, 1, sorted(photos.values()))
+    assert lab.members() == {('screenshot', photos[0]), ('beach', photos[3])}
+    assert lab.kept_out() == {('screenshot', photos[1])}
+    assert lab.eligible() == {photos[2], photos[3]}
+
+    lab.keep_out = 0.45  # a later document puts the limit above the photo's score
+    lab.build(body, 2, sorted(photos.values()))
+    assert lab.kept_out() == set()
+    assert lab.eligible() == {photos[1], photos[2], photos[3]}
+    assert lab.members() == {('screenshot', photos[0]), ('beach', photos[3])}
+
+
+def test_a_keep_out_row_of_a_meaning_the_document_dropped_keeps_nothing_out(lab: Lab) -> None:
+    photos = lab.photos({0: lab.axis(0, tilt=0.4), 1: lab.axis(1)})
+    lab.build(
+        _body(_entry('screenshot', 0, kind='utility'), _entry('beach', 1)),
+        1,
+        sorted(photos.values()),
+    )
+    assert lab.eligible() == {photos[1]}
+    lab.build(_body(_entry('beach', 1), _entry('snow', 2)), 2, [photos[1]])
+    assert lab.kept_out() == {('screenshot', photos[0])}  # the photo was not rebuilt
+    assert lab.eligible() == {photos[0], photos[1]}  # its meaning is no longer active
