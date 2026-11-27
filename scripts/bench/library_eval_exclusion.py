@@ -20,7 +20,10 @@ Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled 
 (``heldout.fit_mask``, same seed): the fit reads the fit half only; ``--prepare`` and the scoring use
 the other half, whose identities the fit never saw. Half of the held-out identities are excluded
 (``POST {L}/exclusions``, a ``person`` rule at ``block``); the photos of the others are the control
-that measures false exclusion. Only counts and rates are printed, never a file name or an id.
+that measures false exclusion. The person of an identity is the one its own face is linked to (the served
+face at the photo's recorded main face box votes; bystanders never do); the result reports per
+identity how its main faces split, because the sweep must recover the identity's faces outside the person.
+A manifest without those boxes is refused: re-run ``--prepare``. Only counts and rates are printed, never a file name or an id.
 
 Registered before any score (bars are never moved). Every bar passes only when the point estimate and
 the one-sided 95 % Clopper-Pearson bound both pass (``_eval_stats``). A sample below its minimum
@@ -62,6 +65,7 @@ from scripts.bench._eval_api import (
     ingest,
     judge,
     paged,
+    refuse,
     report_ingest_failures,
     require_persons,
     wait_job,
@@ -94,10 +98,13 @@ FIRST_EVENT = '2019-01-05 10:00:00'
 # An identity can become a person only with enough gated faces to leave room for losses (twice the
 # group size) and a linked group of at least the group size; the rest cannot be scored as a person.
 MIN_GATED_FACES = 2 * MIN_PERSON_FACES
-# The person of an identity is the one most of its photos vote for, with at least MIN_PERSON_FACES
-# votes, at least half of the photos that hold a face, and a runner-up under this share of the winner's
-# votes: a near-tie (29 against 27 in the gate data) is a guess, not a person.
+# The person of an identity is the one its main faces vote for (a photo votes with the served face that
+# matches the identity's main face; bystanders never vote), with at least MIN_PERSON_FACES votes and a
+# runner-up under this share of the winner's votes: a near-tie is a guess, not a person. A split or
+# unassigned share of the main faces is what the sweep must recover; the recall bars score it.
 MAX_RUNNER_UP_SHARE = 0.9
+# A served face is the identity's main face when its box overlaps the recorded main box at least this much.
+MIN_MAIN_FACE_IOU = 0.5
 
 EXIT_NO_FIT = 2
 
@@ -177,15 +184,18 @@ def fit_thresholds(f: people.Faces, seed: int, face_model: str) -> tuple[dict[st
 
 
 def photo_records(path: Path) -> list[dict[str, Any]]:
-    """Every image of a stored extraction: file, identity and the side in px of its main face (null: no face)."""
+    """Every image of a stored extraction: file, identity, the side in px of its main face and its box
+    normalized to the photo (both null: no face)."""
     z = np.load(path)
     n = len(z['files'])
     row, _ = ft.main_face(z['face_img'], z['box'], n)
     out = []
     for i in range(n):
         side = None
+        main_box = None
         if row[i] >= 0:
             box = z['box'][row[i]]
+            main_box = [float(v) for v in box]
             side = float(
                 np.sqrt(
                     max((box[2] - box[0]) * z['width'][i], 0)
@@ -193,7 +203,12 @@ def photo_records(path: Path) -> list[dict[str, Any]]:
                 )
             )
         out.append(
-            {'file': str(z['files'][i]), 'identity': str(z['identity'][i]), 'face_side_px': side}
+            {
+                'file': str(z['files'][i]),
+                'identity': str(z['identity'][i]),
+                'face_side_px': side,
+                'main_box': main_box,
+            }
         )
     return out
 
@@ -316,7 +331,8 @@ def prepare(
 
 
 def person_of(api: Reader, image_ids: list[str]) -> str | None:
-    """The person of the identity's photos, or ``None`` when no person is a clear answer.
+    """The person most of ``image_ids`` hold, any face (the memories evaluation, whose manifest has no
+    main face box), or ``None`` when no person is a clear answer.
 
     A person needs ``MIN_PERSON_FACES`` votes, half of the photos that hold a face, and a runner-up
     under ``MAX_RUNNER_UP_SHARE`` of its votes; anything weaker would exclude a bystander."""
@@ -338,21 +354,73 @@ def person_of(api: Reader, image_ids: list[str]) -> str | None:
     return ranked[0][0]
 
 
+def _iou(a: list[float], b: list[float]) -> float:
+    wide = max(min(a[2], b[2]) - max(a[0], b[0]), 0.0)
+    high = max(min(a[3], b[3]) - max(a[1], b[1]), 0.0)
+    both = wide * high
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
+    return both / union if union > 0 else 0.0
+
+
+def main_face_person(
+    api: Reader, photos: list[dict[str, Any]]
+) -> tuple[str | None, dict[str, Any]]:
+    """The person the identity's own face is linked to, and how the identity's main faces split.
+
+    Each photo with a ``main_box`` votes with the served face that overlaps it best (``MIN_MAIN_FACE_IOU``
+    at least); a bystander's face never votes. The person needs ``MIN_PERSON_FACES`` votes and a runner-up
+    under ``MAX_RUNNER_UP_SHARE`` of its votes. The report holds the winner's votes, the runner-up's,
+    the main faces with no person and the photos with no served face at the main box."""
+    votes: dict[str, int] = {}
+    unassigned = unmatched = 0
+    for p in photos:
+        if p['main_box'] is None:
+            continue
+        faces = api.get(f'/library/photos/{p["image_id"]}')['faces']
+        best = max(faces, key=lambda f: _iou(f['box'], p['main_box']), default=None)
+        if best is None or _iou(best['box'], p['main_box']) < MIN_MAIN_FACE_IOU:
+            unmatched += 1
+        elif best['person_id'] is None:
+            unassigned += 1
+        else:
+            votes[best['person_id']] = votes.get(best['person_id'], 0) + 1
+    ranked = sorted(votes.items(), key=lambda kv: kv[1], reverse=True)
+    top = ranked[0][1] if ranked else 0
+    runner = ranked[1][1] if len(ranked) > 1 else 0
+    chosen = (
+        ranked[0][0] if top >= MIN_PERSON_FACES and runner <= MAX_RUNNER_UP_SHARE * top else None
+    )
+    return chosen, {
+        'person_votes': top,
+        'runner_up_votes': runner,
+        'unassigned_main_faces': unassigned,
+        'photos_without_matching_face': unmatched,
+    }
+
+
+def require_main_boxes(photos: list[dict[str, Any]]) -> None:
+    """Refuse a manifest written before ``main_box`` was recorded."""
+    if any('main_box' not in p for p in photos):
+        refuse('the manifest has no main face boxes: re-run --prepare')
+
+
 def exclude_identities(
     api: Api,
     photos: list[dict[str, Any]],
     timeout: float,
     rule_ids: dict[str, str] | None = None,
-) -> None:
+) -> dict[str, dict[str, Any]]:
     """One ``person`` rule at ``block`` per excluded identity; an identity with no person refuses the run
     (``require_persons``: its exclusion would be void, so no bar is scored on it).
     ``rule_ids`` (when given) receives each identity's rule id, and a sweep that does not complete stops
-    the run: the body link's scoring is void when its sweep failed (for example ``body_cut_missing``)."""
+    the run: the body link's scoring is void when its sweep failed (for example ``body_cut_missing``).
+    Returns per identity how its main faces split over persons (``main_face_person``)."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
-    persons = {
-        who: person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
+    found = {
+        who: main_face_person(api, [p for p in photos if p['identity'] == who])
         for who in identities
     }
+    persons = {who: person for who, (person, _) in found.items()}
     require_persons(sum(person is None for person in persons.values()))
     for who, person in persons.items():
         rule = api.post(
@@ -367,6 +435,7 @@ def exclude_identities(
                 )
         if rule_ids is not None:
             rule_ids[who] = rule['rule']['rule_id']
+    return {who: report for who, (_, report) in found.items()}
 
 
 def is_excluded(api: Api, image_id: str) -> bool:
@@ -380,7 +449,7 @@ def score(
     rule_ids: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Exclude the seeded identities, then read every photo's state; the result document and exit code."""
-    exclude_identities(api, photos, sweep_timeout, rule_ids)
+    split = exclude_identities(api, photos, sweep_timeout, rule_ids)
     state = {p['image_id']: is_excluded(api, p['image_id']) for p in photos}
     mine = [p for p in photos if p['excluded']]
     other = [p for p in photos if not p['excluded']]
@@ -403,6 +472,7 @@ def score(
     k, n, who = hits(faceless)
     result = {
         'bars': rows,
+        'identity_persons': split,
         'recall_no_visible_face': {
             **rate(k, n),
             'identities': who,
@@ -547,6 +617,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         ap.error('scoring needs --project and --work')
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
+    require_main_boxes(manifest['photos'])
     if args.ingest_root:
         failed = ingest(client, manifest['photos'], args.ingest_root, 'library_eval_exclusion')
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
