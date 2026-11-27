@@ -114,15 +114,14 @@ DECIDED_PHOTOS_SQL = (
 )
 """The photos a person decided under the rules (``ix_photo_exclusions_rule``)."""
 LIVE_DECISION_PHOTOS_SQL = (
-    'SELECT DISTINCT c.photo_key FROM claims c WHERE c.project_id = :project '
-    "AND c.kind IN ('exclusion_forced', 'exclusion_released') "
-    "AND c.payload ->> 'rule_id' = :rule_id AND c.photo_key IS NOT NULL "
-    'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id) '
+    'SELECT DISTINCT c.photo_key FROM public.op_rule_decision_claims(:rule_id) AS c '
+    'WHERE NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id) '
     'ORDER BY c.photo_key'
 )
 """The photos with a live ``exclusion_forced`` or ``exclusion_released`` claim naming one rule by its
-wire id (``ix_claims_exclusion_rule``, then ``uq_claims_withdraws`` per claim): what an undo of a
-delete refolds, whatever the delete's own list holds."""
+wire id (``ix_claims_exclusion_rule``, read for the bound project by the definer function: ``->>`` is
+not leakproof; then ``uq_claims_withdraws`` per claim): what an undo of a delete refolds, whatever the
+delete's own list holds."""
 RULE_TALLIES_SQL = (
     'SELECT r.rule_key, '
     '(SELECT count(*) FROM photo_exclusions d WHERE d.rule_key = r.rule_key) AS n_reviewed, '
