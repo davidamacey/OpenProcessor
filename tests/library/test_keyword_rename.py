@@ -21,8 +21,9 @@ import pytest
 from _metadata_world import Shot, world
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import library_keywords as repo
-from src.services.library.metadata import keywords
+from src.db.repos import library_keywords as repo, library_sidecars
+from src.db.session import async_session_factory, project_tx
+from src.services.library.metadata import keyword_import, keywords
 from src.services.record import human
 
 
@@ -283,3 +284,39 @@ def test_two_concurrent_renames_to_one_name_give_one_success_and_one_keyword_exi
     assert len(refused) == 1
     assert refused[0].entity_id is not None, 'the loser is told which keyword holds the name'
     assert sum(not isinstance(r, human.KeywordExistsError) for r in results) == 1
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_export_choice_adds_the_photos_of_a_renamed_keyword_whatever_the_edge(pg) -> None:
+    async def chosen(project: uuid.UUID) -> list[int]:
+        async with async_session_factory()() as session, project_tx(session, project):
+            return await library_sidecars.edited_photo_keys(session, project, 0, 100)
+
+    async def scenario() -> Any:
+        w = await world(
+            pg,
+            'renameexport',
+            [Shot(keywords=('Trips/Holidy',)), Shot(keywords=('Lisbon',)), Shot()],
+        )
+        await keyword_import.import_read_keywords(w.project)
+        before = await chosen(w.project)
+        async with async_session_factory()() as session:
+            page = (await keywords.keyword_page(session, w.project, None, 10))[0]
+        holidy = next(k for k in page if k.path == 'Trips/Holidy')
+        await keywords.patch_keyword(
+            w.project, holidy.keyword_id, name='Holiday', parent_id=None, move=False
+        )
+        by_name = await chosen(w.project)
+        trips = next(k for k in page if k.path == 'Trips')
+        await keywords.patch_keyword(
+            w.project, trips.keyword_id, name='Journeys', parent_id=None, move=False
+        )
+        return w, before, by_name, await chosen(w.project)
+
+    w, before, by_name, by_ancestor = asyncio.run(scenario())
+    assert before == [], 'keywords the import made, and file edges, are not an edit'
+    assert by_name == [w.keys[0]], (
+        'the file edge of a renamed keyword is chosen; the others are not'
+    )
+    assert by_ancestor == [w.keys[0]], 'a keyword under a renamed one follows its ancestor'

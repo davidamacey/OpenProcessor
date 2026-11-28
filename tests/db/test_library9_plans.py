@@ -619,3 +619,78 @@ def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner)
     found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found
+
+
+KEYWORDS = 2_000
+RENAMED_EVERY = 100
+KEYWORD_EDGES = 40_000
+"""A library's keywords and edges; the neighbour holds nine times as many (a library is a small part of the table)."""
+
+
+def _scaled(base: int, n: int) -> int:
+    return n if base == 0 else 9 * n
+
+
+@seeded('entity_state')
+def _keywords(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Keywords, one in ten a child of an earlier one."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, parent_key, path, '
+        "state, revision, updated_at) SELECT %(base)s + g, %(p)s, 'keyword', 'k' || g, 'k' || g, "
+        "CASE WHEN g > 10 AND mod(g, 10) = 0 THEN %(base)s + g / 10 END, 'k' || g, 'active', 1, now() "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': _scaled(base, KEYWORDS)},
+    )
+
+
+@seeded('claims')
+def _keyword_claims(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Every keyword was created (one operation each); one in a hundred was also renamed by a person
+    in an operation of its own."""
+    n = _scaled(base, KEYWORDS)
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, subject_entity_key, '
+        "payload) SELECT %(p)s, 'human', 'api', gen_random_uuid(), 'entity_created', 'entity', %(base)s + g, "
+        "'{}' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': n},
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, subject_entity_key, '
+        "payload) SELECT %(p)s, 'human', 'api', gen_random_uuid(), 'entity_named', 'entity', %(base)s + g, "
+        "'{}' FROM generate_series(1, %(n)s) g WHERE mod(g, %(every)s) = 0",
+        {'p': project, 'base': base, 'n': n, 'every': RENAMED_EVERY},
+    )
+
+
+@seeded('membership_state')
+def _keyword_edges(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT %(base)s + 1 + mod(g, %(k)s), %(p)s, 'photo', %(base)s + g, 'machine' "
+        'FROM generate_series(1, %(n)s) g',
+        {
+            'p': project,
+            'base': base,
+            'k': _scaled(base, KEYWORDS),
+            'n': _scaled(base, KEYWORD_EDGES),
+        },
+    )
+
+
+def test_st1_the_export_choice_probes_the_keywords_claims_and_edges_by_index(planner) -> None:
+    """The renamed branch of the sidecar export's choice (lane L-ST, part 1): the project's keywords,
+    each one's claims by ``ix_claims_entity_fields``, the subtree by its parent key, and one probe of the
+    membership primary key per keyword; no sequential scan of a large table."""
+    from src.db.repos import library_sidecars
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(library_sidecars._EDITED),
+        {**params, 'after': 0, 'n': 512},
+        project=params['p'],
+    )
+    for index in ('ix_entity_state_list', 'ix_claims_entity_fields', 'pk_membership_state'):
+        assert index in plan, f'{index} is not used:\n{plan}'
+    for table in ('claims', 'membership_state', 'entity_state'):
+        assert f'Seq Scan on {table}' not in plan, plan
