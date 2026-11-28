@@ -37,7 +37,7 @@
     title="Duplicates"
     describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
-      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of photos that are the same picture. Open a group to choose which one to keep.`
+      ? `${ctl.hasMore ? `${ctl.groups.length.toLocaleString()}+ groups` : plural(ctl.groups.length, 'group')} of identical photos. Open one to pick the keeper.`
       : undefined}
   >
     {#snippet actions()}
