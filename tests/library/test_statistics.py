@@ -1,0 +1,186 @@
+"""The library statistics: the figures equal the counts written in the test, a refresh while one runs answers
+the running job, and a request never counts (the offline half; the database half is pending the wave run)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+import pytest
+from db._library_people_seed import PeopleWorld, new_people_world
+
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import library_statistics as repo
+from src.db.repos.photo_state import store_photo_states
+from src.domain.tallies import UNDATED_BUCKET
+from src.services.library import statistics
+from src.services.rejections import rejection
+
+
+PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
+
+
+def test_photos_per_year_sum_the_months_and_leave_the_no_date_bucket_out() -> None:
+    months = [
+        (dt.date(2019, 1, 1), 3),
+        (dt.date(2019, 7, 1), 4),
+        (dt.date(2021, 2, 1), 5),
+        (UNDATED_BUCKET, 9),
+        (dt.date(2020, 5, 1), 0),
+    ]
+    assert statistics.years_of(months) == {'2019': 7, '2021': 5}
+
+
+class _Tx:
+    def __init__(self, *_: Any) -> None: ...
+
+    async def __aenter__(self) -> None: ...
+
+    async def __aexit__(self, *_: object) -> None: ...
+
+
+@pytest.mark.asyncio
+async def test_before_the_first_run_every_figure_is_zero_and_the_time_is_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def none(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(statistics, 'project_tx', _Tx)
+    monkeypatch.setattr(repo, 'read_snapshot', none)
+    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    assert served.computed_at is None
+    assert (served.n_photos, served.n_videos, served.days, served.photos_by_year) == (0, 0, [], {})
+    assert served.sentence == statistics.NOT_YET
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_is_served_with_its_time_and_its_figures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = {
+        'n_photos': 7, 'n_videos': 2, 'n_live_photos': 1, 'n_raw_pairs': 3,
+        'bytes_uploaded': 100, 'bytes_on_folders': 200, 'bytes_videos': 50,
+        'photos_by_year': {'2020': 7}, 'days': [{'day': '2026-11-27', 'photos': 4}],
+    }  # fmt: skip
+    at = dt.datetime(2026, 11, 28, 4, 15, tzinfo=dt.UTC)
+
+    async def read(*_: Any) -> repo.Snapshot:
+        return repo.Snapshot(at, body)
+
+    monkeypatch.setattr(statistics, 'project_tx', _Tx)
+    monkeypatch.setattr(repo, 'read_snapshot', read)
+    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    assert served.computed_at == '2026-11-28T04:15:00Z'
+    assert served.model_dump(exclude={'computed_at', 'sentence'}) == {
+        **body,
+        'days': [{'day': '2026-11-27', 'photos': 4}],
+    }
+    assert served.sentence == 'Computed on 2026-11-28.'
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_while_one_runs_answers_the_running_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def busy(*_: Any, **__: Any) -> None:
+        raise RequestRejectedError(
+            409, {'error': 'job_busy', 'message': 'busy', 'active_job_id': 'running-job-id'}
+        )
+
+    monkeypatch.setattr(statistics, 'start_job', busy)
+    ref = await statistics.start_refresh(None, PROJECT)  # type: ignore[arg-type]
+    assert (ref.id, ref.kind) == ('running-job-id', 'library_statistics')
+
+
+@pytest.mark.asyncio
+async def test_any_other_refusal_of_the_start_stands(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refused(*_: Any, **__: Any) -> None:
+        raise rejection(422, 'validation_failed', 'no')
+
+    monkeypatch.setattr(statistics, 'start_job', refused)
+    with pytest.raises(RequestRejectedError):
+        await statistics.start_refresh(None, PROJECT)  # type: ignore[arg-type]
+
+
+def test_the_statistics_route_only_reads_the_snapshot() -> None:
+    import inspect
+
+    from src.routers.curation import library_running
+
+    source = inspect.getsource(library_running)
+    assert 'compute(' not in source
+    assert 'repo' not in source
+
+
+# --- the database half: pending the wave run -------------------------------------------------------
+
+
+@pytest.fixture
+def w(pg, bound_async_engine) -> PeopleWorld:
+    return new_people_world(pg)
+
+
+@pytest.mark.db
+def test_the_job_counts_equal_the_counts_written_here(w: PeopleWorld) -> None:
+    keys = [w.photo(n) for n in range(1, 6)]
+    for key, (storage, size) in zip(
+        keys,
+        [('store/projects/1/originals/a', 100), ('store/projects/1/originals/b', 200),
+         ('source_root/trips/c.jpg', 400), ('source_root/trips/d.jpg', 800), ('source_root/e.jpg', 1600)],
+        strict=True,
+    ):  # fmt: skip
+        w.sql(
+            'UPDATE photos SET storage_key = %s, size_bytes = %s WHERE photo_key = %s',
+            storage,
+            size,
+            key,
+        )
+    w.sql(
+        "UPDATE photos SET created_at = now() - interval '800 days' WHERE photo_key = %s", keys[4]
+    )
+    for role, key in (('motion', keys[0]), ('motion', keys[1]), ('raw', keys[2])):
+        w.sql(
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+            'VALUES (%s, %s, %s, %s, 1)',
+            key, w.project, role, f'x/{role}/{key}',
+        )  # fmt: skip
+    for n, (size, trashed) in enumerate([(1000, False), (2000, False), (4000, True)]):
+        w.sql(
+            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, trashed_at) '
+            'VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END)',
+            w.project, f'v{n}', f'v{n}.mp4', size, trashed,
+        )  # fmt: skip
+    w.run(lambda s: store_photo_states(s, w.project, keys))
+
+    async def count(session: Any) -> dict[str, Any]:
+        return await statistics.compute(session, w.project)
+
+    body = w.run(count)
+    assert body['n_photos'] == 5
+    assert (body['n_videos'], body['bytes_videos']) == (2, 3000)
+    assert (body['n_live_photos'], body['n_raw_pairs']) == (2, 1)
+    assert (body['bytes_uploaded'], body['bytes_on_folders']) == (300, 2800)
+    assert (
+        sum(d['photos'] for d in body['days']) == 4
+    )  # the photo added 800 days ago is outside the 365
+    assert body['days'][-1]['day'] == dt.datetime.now(dt.UTC).date().isoformat()
+
+
+@pytest.mark.db
+def test_the_job_replaces_the_snapshot_and_a_read_returns_it(w: PeopleWorld) -> None:
+    async def twice(session: Any) -> None:
+        await repo.write_snapshot(session, w.project, {'n_photos': 1})
+        await repo.write_snapshot(session, w.project, {'n_photos': 2})
+
+    w.run(twice)
+
+    async def read(session: Any) -> Any:
+        return await repo.read_snapshot(session, w.project)
+
+    snapshot = w.run(read)
+    assert snapshot.body == {'n_photos': 2}
+    assert (
+        w.sql('SELECT count(*) FROM library_statistics WHERE project_id = %s', w.project)[0][0] == 1
+    )

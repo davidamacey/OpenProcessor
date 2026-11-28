@@ -24,6 +24,7 @@ from src.services.periodic import (
     library_places,
     library_render,
     library_source_scan,
+    library_statistics,
     library_trash,
     near_dup_ticks,
     open_vocab_sweep,
@@ -219,3 +220,9 @@ def project_size_reconcile_tick() -> None:
 def region_text_vote_tick() -> None:
     """Start the vote over the frames of one object in each project whose readings have settled."""
     run_periodic('region_text_vote', region_text_vote.tick())
+
+
+@app.task(name='op.periodic.library_statistics', **_TICK)
+def library_statistics_tick() -> None:
+    """Start the nightly statistics job in every library."""
+    run_periodic('library_statistics', library_statistics.tick())

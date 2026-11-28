@@ -66,6 +66,53 @@ def _persons(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+STATS_PHOTOS = 20_000
+"""Photos of the library the statistics read; the neighbour holds nine times as many (a library is a small part of the table)."""
+
+
+@seeded('photos')
+def _photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Photos two hours apart (a library spans years, so the last 365 days are a small part), uploaded and on folders."""
+    n = STATS_PHOTOS if base == 0 else 9 * STATS_PHOTOS
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, frame, '
+        "decode_route, source, created_at) SELECT %(p)s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), "
+        "CASE WHEN g %% 2 = 0 THEN 'store/projects/1/originals/' || g ELSE 'source_root/k/' || g END, 10, 640, 480, "
+        "1, 'gpu', 'test', now() - (%(n)s - g) * interval '2 hours' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'n': n},
+    )
+
+
+@seeded('photo_files')
+def _photo_files(conn: Any, project: uuid.UUID, base: int) -> None:
+    n = STATS_PHOTOS if base == 0 else 9 * STATS_PHOTOS
+    conn.execute(
+        'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+        "SELECT %(base)s + g, %(p)s, CASE WHEN g %% 2 = 0 THEN 'motion' ELSE 'raw' END, 'x/' || g, 1 "
+        'FROM generate_series(1, %(n)s / 10) g',
+        {'p': project, 'base': base, 'n': n},
+    )
+
+
+@seeded('library_videos')
+def _videos(conn: Any, project: uuid.UUID, base: int) -> None:
+    n = 2_000 if base == 0 else 18_000
+    conn.execute(
+        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, trashed_at) '
+        "SELECT %(p)s, %(base)s || '-' || g, 'v' || g || '.mp4', 1000 + g, CASE WHEN g %% 20 = 0 THEN now() END "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': n},
+    )
+
+
+@seeded('library_statistics')
+def _statistics(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        "INSERT INTO library_statistics (project_id, body) VALUES (%(p)s, '{}'::jsonb)",
+        {'p': project},
+    )
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     """``(connection, params)``: a project beside a neighbour that holds as many rows."""
@@ -94,3 +141,49 @@ predicate and order, so it reads ``ix_person_details_pinned``)."""
 def test_pp1_the_pinned_people_use_the_pinned_index(planner) -> None:
     conn, params = planner
     assert_plan(conn, params, PINNED_PEOPLE, 'person_details', 'ix_person_details_pinned')
+
+
+def test_s1_the_snapshot_is_read_by_its_primary_key(planner) -> None:
+    from src.db.repos.library_statistics import SNAPSHOT_SQL
+
+    conn, params = planner
+    statement = SNAPSHOT_SQL.text.replace(':project', '%(p)s')
+    assert_plan(conn, params, statement, 'library_statistics', 'library_statistics_pkey')
+
+
+def test_s1_the_photo_bytes_use_the_project_index_and_no_sequential_scan(planner) -> None:
+    from src.db.repos.library_statistics import PHOTO_BYTES_SQL
+
+    conn, params = planner
+    statement = (
+        PHOTO_BYTES_SQL.text.replace(':project', '%(p)s')
+        .replace(':uploaded', "'store/%%'")
+        .replace(':folders', "'source_root/%%'")
+    )
+    assert_plan(conn, params, statement, 'photos', 'ix_photos_')
+
+
+def test_s1_the_heatmap_reads_the_last_365_days_through_an_index(planner) -> None:
+    from src.db.repos.library_statistics import ADDED_DAYS_SQL
+
+    conn, params = planner
+    statement = ADDED_DAYS_SQL.text.replace(':project', '%(p)s').replace(
+        ':since', "now() - interval '365 days'"
+    )
+    assert_plan(conn, params, statement, 'photos', 'ix_photos_')
+
+
+def test_s1_the_motion_and_raw_counts_use_the_project_index(planner) -> None:
+    from src.db.repos.library_statistics import FILE_ROLES_SQL
+
+    conn, params = planner
+    statement = FILE_ROLES_SQL.text.replace(':project', '%(p)s')
+    assert_plan(conn, params, statement, 'photo_files', 'ix_photo_files_project_id')
+
+
+def test_s1_the_video_totals_are_an_index_only_scan_of_the_size_index(planner) -> None:
+    from src.db.repos.library_statistics import VIDEOS_SQL
+
+    conn, params = planner
+    statement = VIDEOS_SQL.text.replace(':project', '%(p)s')
+    assert_plan(conn, params, statement, 'library_videos', 'ix_library_videos_size')
