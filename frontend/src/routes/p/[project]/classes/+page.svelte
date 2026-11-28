@@ -244,7 +244,10 @@
 </script>
 
 <PageShell>
-  <PageHeader title="Classes">
+  <PageHeader
+    title="Classes"
+    description="The classes your labels and models use: rename, merge, group them and give each a hotkey."
+  >
     {#snippet actions()}
       <input
         type="search"

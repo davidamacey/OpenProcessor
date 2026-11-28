@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Classes has a one-line description; the Privacy tab of Text on objects titles its section for what it sets and lists its two state lines as a labelled list.
 - Every button is at least 44 px wide on a touch screen (a one-word button such as Up, Add or Edit was 24-40 px); the Workspace view bar wraps on a phone when the AI labeling chip shows a loop status instead of scrolling the page sideways; a prompt pack's map rows wrap; cut provenance words have a tooltip.
 - Train: the page's Refresh and the cohorts' Refresh both carry the refresh icon and say what they refresh ("Refresh page", "Refresh counts"); Past runs shows its "0 / 0" count only when there are runs.
 - Config editors: the active-state lines read "No VLM runs for this project", "Region detection is off" and "No open-vocabulary set is active" instead of starting with "off:" or "None:"; a new-preset list that is empty shows only its empty state (one New button, no table headers over it) and no longer repeats the scope chip the settings header already shows; the region profile editor drops the six "N advanced fields hidden" lines (the checkbox carries the count); Show impact says what it shows; a cut description shows in full as a tooltip; the VLM select of a test run has its label above it like the other fields.

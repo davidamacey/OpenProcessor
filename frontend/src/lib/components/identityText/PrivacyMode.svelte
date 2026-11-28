@@ -67,7 +67,7 @@
   <div data-testid="privacy-loading"><Skeleton block class="h-40" /></div>
 {:else}
   <Section
-    title="Text on objects"
+    title="Reading and keeping text"
     description="Choose whether the text on your objects is read and kept. Text that is already stored stays until whoever runs this installation removes it."
   >
     <div class="flex flex-col gap-3" data-testid="privacy-mode">
@@ -80,19 +80,28 @@
       <p class="text-meta text-fg-2" data-testid="privacy-mode-help">
         {words.mode(policy.mode).help}
       </p>
-      <div class="flex flex-wrap items-center gap-2 text-meta text-fg-2">
-        <span>In effect now</span>
-        <Chip tone={served.effective_mode === 'off' ? 'neutral' : 'accent'}>
-          <span data-testid="privacy-effective"
-            >{words.mode(served.effective_mode).label}</span
-          >
-        </Chip>
-        <span>This installation allows at most</span>
-        <Chip
-          ><span data-testid="privacy-ceiling">{words.mode(served.ceiling).label}</span
-          ></Chip
-        >
-      </div>
+      <dl class="flex flex-col gap-2 text-body text-fg-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <dt>In effect now</dt>
+          <dd>
+            <Chip tone={served.effective_mode === 'off' ? 'neutral' : 'accent'}>
+              <span data-testid="privacy-effective"
+                >{words.mode(served.effective_mode).label}</span
+              >
+            </Chip>
+          </dd>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <dt>This installation allows at most</dt>
+          <dd>
+            <Chip
+              ><span data-testid="privacy-ceiling"
+                >{words.mode(served.ceiling).label}</span
+              ></Chip
+            >
+          </dd>
+        </div>
+      </dl>
       {#if storing}
         <label class="flex max-w-xs flex-col gap-1 text-meta text-fg-2"
           >Keep stored text for (days)
