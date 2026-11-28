@@ -154,6 +154,15 @@ class Queues(LibraryResponse):
     sentence: str
 
 
+class ClearFailedRequest(LibraryWire):
+    """``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is
+    the one the page showed; a different count now answers 409 ``confirm_mismatch``."""
+
+    model_config = example(confirm_count=2)
+
+    confirm_count: int = Field(ge=0)
+
+
 class StageRunRequest(LibraryWire):
     """``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served."""
 

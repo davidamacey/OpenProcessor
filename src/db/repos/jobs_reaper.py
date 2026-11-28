@@ -23,6 +23,7 @@ from src.domain.queue_words import EXEMPT_KINDS
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import timedelta
 
     from sqlalchemy.orm import Session
@@ -224,14 +225,32 @@ def _unreferenced_jobs_conditions(session: Session) -> list[Any]:
     return conditions
 
 
-def delete_old_terminal_jobs(session: Session, max_age: timedelta, batch: int = BATCH) -> int:
-    """Delete terminal rows older than ``max_age`` that no kept row still points at."""
+def delete_old_terminal_jobs(
+    session: Session,
+    max_age: timedelta,
+    batch: int = BATCH,
+    *,
+    project_id: uuid.UUID | None = None,
+    kinds: Sequence[str] | None = None,
+    statuses: Sequence[str] | None = None,
+) -> int:
+    """Delete terminal rows older than ``max_age`` that no kept row still points at.
+
+    Rule f calls it with no filter. "Clear failed" narrows the same delete to one project, some kinds and
+    some terminal statuses (``ix_jobs_project_recent``: project, then kind).
+    """
     conditions = _unreferenced_jobs_conditions(session)
+    narrowed = []
+    if project_id is not None:
+        narrowed.append(Job.project_id == project_id)
+    if kinds is not None:
+        narrowed.append(Job.kind.in_(sorted(kinds)))
     ids = (
         select(Job.id)
         .where(
-            Job.status.in_(sorted(js.TERMINAL)),
+            Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
             Job.finished_at < func.now() - max_age,
+            *narrowed,
             *conditions,
         )
         .order_by(Job.finished_at)

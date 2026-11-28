@@ -12,6 +12,7 @@ import uuid
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
 from fixtures.reaper_support import Broker, environment, reaper, status
+from psycopg.types.json import Jsonb
 
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
@@ -84,7 +85,7 @@ HOUR = dt.timedelta(hours=1)
 
 
 @pytest.fixture
-def broker() -> Broker:
+def reaper_broker() -> Broker:
     return Broker()
 
 
@@ -140,7 +141,9 @@ async def test_pausing_twice_changes_nothing_the_second_time(env) -> None:
 @db
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine')
-async def test_resume_starts_the_wait_again_and_the_next_tick_sends_the_jobs(env, broker) -> None:
+async def test_resume_starts_the_wait_again_and_the_next_tick_sends_the_jobs(
+    env, reaper_broker
+) -> None:
     project = make_project(env)
     long_ago = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
     waiting = insert_row(
@@ -149,16 +152,16 @@ async def test_resume_starts_the_wait_again_and_the_next_tick_sends_the_jobs(env
     )  # fmt: skip
     person_paused = insert_row(env, project, 'paused', kind='library_places', queue='library')
     await call(service.pause_queue, project, 'library')
-    reaper(broker).tick()
-    assert broker.sent == []
+    reaper(reaper_broker).tick()
+    assert reaper_broker.sent == []
     assert status(env, waiting) == 'queued'  # not failed for the held time
 
     view = await call(service.resume_queue, project, 'library')
     assert not state_of(view, 'library').paused
     assert state_of(view, 'library').counts['paused'] == 1
-    report = reaper(broker).tick()
+    report = reaper(reaper_broker).tick()
     assert report.queue_wait_failed == 0  # the wait began again at the resume
-    assert [j for _k, j in broker.sent] == [waiting]  # sent within one tick
+    assert [j for _k, j in reaper_broker.sent] == [waiting]  # sent within one tick
     assert status(env, person_paused) == 'paused'  # a person's pause stands
 
 
@@ -203,3 +206,84 @@ async def test_a_stage_counts_the_photos_with_an_open_ledger_row(env) -> None:
     places = next(s for s in view.stages if s.stage == 'places')
     assert (places.n_missing, places.scopes, places.job_kind) == (2, ['missing'], 'library_places')
     assert next(s for s in view.stages if s.stage == 'meanings').n_missing == 0
+
+
+# --- retry and clear failed -------------------------------------------------------------------
+
+
+def test_a_job_has_a_word_from_its_stage_or_its_queue() -> None:
+    assert words.kind_word('library_places') == 'Places'
+    assert words.kind_word('library_render') == 'Movies and music'
+
+
+def failed(env, project, kind: str = 'library_places', queue: str = 'library', **columns):
+    return insert_row(env, project, 'failed', kind=kind, queue=queue, **columns)
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_failed_job_with_its_budget_spent_runs_again_as_a_new_job(
+    env, broker, wakes
+) -> None:
+    project = make_project(env)
+    old = failed(env, project, retry_count=3, max_attempts=3, params=Jsonb({'n': 1}))
+    ref = await call(service.retry_job, project, old)
+    assert ref.id != str(old)
+    assert (ref.kind, ref.kind_label) == ('library_places', 'Places')
+    assert sql(env, 'SELECT status, retry_count, params FROM jobs WHERE id = %s', ref.id) == [
+        ('queued', 0, {'n': 1})
+    ]
+    assert status(env, old) == 'failed'  # the old row keeps its history
+    assert broker.sent() == [ref.id]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_only_a_failed_job_of_this_library_can_be_retried(env, broker, wakes) -> None:
+    project, other = make_project(env), make_project(env)
+    done = insert_row(env, project, 'completed', kind='library_places', queue='library')
+    with pytest.raises(RequestRejectedError) as refused:
+        await call(service.retry_job, project, done)
+    assert (refused.value.status_code, refused.value.detail['error']) == (409, 'invalid_transition')
+    with pytest.raises(RequestRejectedError) as refused:
+        await call(service.retry_job, project, failed(env, other))
+    assert refused.value.status_code == 404
+    with pytest.raises(RequestRejectedError) as refused:
+        await call(service.retry_job, project, uuid.uuid4())
+    assert refused.value.status_code == 404
+    assert broker.sent() == []
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_clear_failed_removes_this_librarys_failed_jobs_of_the_queue_only(env) -> None:
+    project, other = make_project(env), make_project(env)
+    gone = [failed(env, project), failed(env, project, kind='library_people_assign')]
+    kept = [
+        failed(env, other),  # another library's
+        failed(env, project, kind='library_render', queue='media_render'),  # another queue's
+        insert_row(env, project, 'completed', kind='library_places', queue='library'),
+        insert_row(env, project, 'queued', kind='library_places', queue='library'),
+    ]
+    view = await call(service.clear_failed, project, 'library', 2)
+    assert state_of(view, 'library').counts['failed'] == 0
+    assert state_of(view, 'media_render').counts['failed'] == 1
+    assert view.sentence == 'Removed 2 failed jobs.'
+    left = {r[0] for r in sql(env, 'SELECT id FROM jobs')}
+    assert left.isdisjoint(gone)
+    assert set(kept) <= left
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_clear_failed_with_a_stale_count_removes_nothing(env) -> None:
+    project = make_project(env)
+    jobs = [failed(env, project), failed(env, project)]
+    with pytest.raises(RequestRejectedError) as refused:
+        await call(service.clear_failed, project, 'library', 1)
+    assert (refused.value.status_code, refused.value.detail['error']) == (409, 'confirm_mismatch')
+    assert {r[0] for r in sql(env, 'SELECT id FROM jobs')} == set(jobs)

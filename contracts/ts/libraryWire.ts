@@ -399,6 +399,10 @@ export interface CleanupMergeRequest {
   dry_run: boolean;
 }
 
+export interface ClearFailedRequest {
+  confirm_count: number;
+}
+
 export interface CollectionHit {
   kind: string;
   kind_label: string;

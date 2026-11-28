@@ -84,3 +84,12 @@ STAGES: Final[tuple[Stage, ...]] = (
 def kinds_of(queue: str) -> tuple[str, ...]:
     """Every job kind that runs on ``queue``."""
     return tuple(sorted(name for name, spec in KINDS.items() if spec.queue == queue))
+
+
+def kind_word(kind: str) -> str:
+    """The word for a job kind in an answer: its stage, else its queue, else the kind itself."""
+    for stage in STAGES:
+        if stage.job_kind == kind:
+            return stage.label
+    queue = KINDS[kind].queue
+    return QUEUE_LABELS.get(queue, kind.replace('_', ' ').capitalize())

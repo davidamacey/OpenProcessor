@@ -1,4 +1,4 @@
-"""The queues page: what each pausable queue holds, hold and resume.
+"""The queues page: what each pausable queue holds, hold and resume, retry and clear what failed.
 
 A hold is a deployment-wide row (:mod:`src.db.repos.queue_controls`); the worker's claim and the reaper
 obey it, so a message already sent to the broker is held too. Celery's worker remote control
@@ -9,11 +9,18 @@ queue is held finishes what it started.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.config.job_kinds import KINDS
-from src.db.repos import library_stage_runs as stage_repo, queue_controls as repo
+from src.db.repos import (
+    jobs as jobs_repo,
+    jobs_reaper,
+    library_stage_runs as stage_repo,
+    queue_controls as repo,
+)
 from src.db.session import deployment_tx, project_tx
+from src.domain import job_states as js
 from src.domain.queue_words import (
     COUNT_LABELS,
     COUNT_OF_STATUS,
@@ -21,9 +28,12 @@ from src.domain.queue_words import (
     QUEUE_LABELS,
     QUEUES_SENTENCE,
     STAGES,
+    kind_word,
     kinds_of,
 )
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import Queues, QueueStage, QueueState
+from src.services.jobs.service import start_job
 from src.services.rejections import rejection
 
 
@@ -33,6 +43,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 REQUESTER = 'api'
+CLEAR_BATCHES = 50
+"""Batches of ``jobs_reaper.BATCH`` rows one clear removes at most, so a request stays bounded."""
 
 
 def _require_pausable(queue: str) -> None:
@@ -118,3 +130,59 @@ async def resume_queue(session: AsyncSession, project: uuid.UUID, queue: str) ->
         if released:
             await session.run_sync(lambda s: repo.restart_waits(s, queue))
     return await read_queues(session, project, f'{QUEUE_LABELS[queue]} is running again.')
+
+
+async def retry_job(session: AsyncSession, project: uuid.UUID, job_id: uuid.UUID) -> JobRefWire:
+    """A failed job again, as a new job of the same kind and parameters; the old row keeps its history."""
+    async with project_tx(session, project):
+        failed = await session.run_sync(lambda s: jobs_repo.get(s, job_id))
+    if failed is None:
+        raise rejection(404, 'not_found', 'This job is not in your library.')
+    if failed.status != js.FAILED:
+        raise rejection(409, 'invalid_transition', 'Only a failed job can be tried again.')
+    started = await start_job(
+        session,
+        failed.kind,
+        project,
+        params=dict(failed.params or {}),
+        scope=failed.scope,
+        requested_by=REQUESTER,
+    )
+    word = kind_word(failed.kind)
+    return JobRefWire(kind=failed.kind, kind_label=word, id=str(started.job.id), label=word)
+
+
+async def clear_failed(
+    session: AsyncSession, project: uuid.UUID, queue: str, confirm_count: int
+) -> Queues:
+    """Remove this library's failed jobs of the queue's kinds, once the served count is confirmed.
+
+    The retention delete of the reaper (rule f), narrowed to the project, the kinds and ``failed``: a failed
+    job that a run or an import still points at is kept, as it is there.
+    """
+    _require_pausable(queue)
+    kinds = kinds_of(queue)
+    async with project_tx(session, project):
+        counts = await session.run_sync(lambda s: repo.job_counts(s, project, kinds, [js.FAILED]))
+        failed = sum(counts.values())
+        if confirm_count != failed:
+            raise rejection(
+                409,
+                'confirm_mismatch',
+                f'{failed} failed jobs are in this queue now, not {confirm_count}. Look again.',
+            )
+        removed = 0
+        for _ in range(CLEAR_BATCHES):
+            batch = await session.run_sync(
+                lambda s: jobs_reaper.delete_old_terminal_jobs(
+                    s,
+                    dt.timedelta(0),
+                    project_id=project,
+                    kinds=kinds,
+                    statuses=(js.FAILED,),
+                )
+            )
+            removed += batch
+            if batch < jobs_reaper.BATCH:
+                break
+    return await read_queues(session, project, f'Removed {removed} failed jobs.')

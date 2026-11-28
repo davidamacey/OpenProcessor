@@ -2,8 +2,9 @@
 
 ``GET {L}/queues`` shows the queues a person may hold, this library's jobs in each by state and the
 stages that can run again. A pause is deployment-wide (one server, one machine): ``POST
-{L}/queues/{queue}/pause`` and ``.../resume`` change it for every library and answer the same view. Every
-route needs a library project (409 ``project_not_library``).
+{L}/queues/{queue}/pause`` and ``.../resume`` change it for every library and answer the same view. ``POST
+{L}/queues/{queue}/clear_failed`` removes this library's failed jobs of the queue after the served count is
+confirmed. Every route needs a library project (409 ``project_not_library``).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from fastapi import Depends
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
-from src.schemas.curation.library_running import Queues
+from src.schemas.curation.library_running import ClearFailedRequest, Queues
 from src.services.jobs import queue_controls
 from src.services.library.scope import require_library
 
@@ -43,3 +44,16 @@ async def pause_library_queue(session: DbSessionDep, queue: str) -> Queues:
 async def resume_library_queue(session: DbSessionDep, queue: str) -> Queues:
     """Release the queue; its waiting jobs are sent again within one reaper tick. Idempotent."""
     return await queue_controls.resume_queue(session, current_project_id(), queue)
+
+
+@router.post(
+    '/library/queues/{queue}/clear_failed', response_model=Queues, tags=[TAG], dependencies=LIBRARY
+)
+async def clear_library_failed_jobs(
+    session: DbSessionDep, queue: str, body: ClearFailedRequest
+) -> Queues:
+    """Remove this library's failed jobs of the queue's kinds. 409 `confirm_mismatch` when `confirm_count`
+    is not the number of failed jobs now; a failed job a run or an import still points at is kept."""
+    return await queue_controls.clear_failed(
+        session, current_project_id(), queue, body.confirm_count
+    )

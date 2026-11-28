@@ -1315,6 +1315,10 @@ queues, the word for each count and the stages that can run again.
   for waiting. Resuming starts the waiting time again and the reaper sends the jobs within one tick.
 - Erasing photos is never held: the trash, an expiry and a person's erase request run while the queue is paused.
 - The beat's own ticks and the work a person waits for are not queues you can hold.
+- A failed job is tried again with `POST /curation/projects/{project}/jobs/{job_id}/retry`: it starts a new job with the
+  same kind and parameters, and the failed row keeps its history. Only a failed job can be tried again.
+- `POST .../library/queues/{queue}/clear_failed` removes this library's failed jobs of the queue. Send the count the page
+  showed as `confirm_count`; if the count changed, nothing is removed and the answer names the new count.
 
 ## Library settings
 

@@ -3338,6 +3338,27 @@
         "title": "CleanupMergeRequest",
         "type": "object"
       },
+      "ClearFailedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",
+        "examples": [
+          {
+            "confirm_count": 2
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "minimum": 0,
+            "title": "Confirm Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm_count"
+        ],
+        "title": "ClearFailedRequest",
+        "type": "object"
+      },
       "CollectionHit": {
         "additionalProperties": false,
         "description": "A collection (event, trip, album or memory) found by the words of its title or note.",

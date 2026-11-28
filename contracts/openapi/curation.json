@@ -8236,6 +8236,27 @@
         "title": "ClassifyResult",
         "type": "object"
       },
+      "ClearFailedRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/queues/{queue}/clear_failed``: removes this library's failed jobs of the queue. The count is\nthe one the page showed; a different count now answers 409 ``confirm_mismatch``.",
+        "examples": [
+          {
+            "confirm_count": 2
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "minimum": 0.0,
+            "title": "Confirm Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm_count"
+        ],
+        "title": "ClearFailedRequest",
+        "type": "object"
+      },
       "CloneSettingsRequest": {
         "description": "``POST {prefix}/clone_settings`` (P3).",
         "properties": {
@@ -81143,6 +81164,59 @@
         ]
       }
     },
+    "/curation/projects/{project}/jobs/{job_id}/retry": {
+      "post": {
+        "description": "A failed job again, as a new job of the same kind and parameters; the failed row keeps its\nhistory. 409 `invalid_transition` for a job that did not fail, 409 `job_busy` while another job\nof its group is active, 404 `not_found` for another project's id.",
+        "operationId": "retry_project_job_curation_projects__project__jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Project Job",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
     "/curation/projects/{project}/keymap": {
       "get": {
         "operationId": "get_keymap_curation_projects__project__keymap_get",
@@ -92849,6 +92923,69 @@
           }
         },
         "summary": "Get Library Queues",
+        "tags": [
+          "Curation",
+          "Library queues"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/queues/{queue}/clear_failed": {
+      "post": {
+        "description": "Remove this library's failed jobs of the queue's kinds. 409 `confirm_mismatch` when `confirm_count`\nis not the number of failed jobs now; a failed job a run or an import still points at is kept.",
+        "operationId": "clear_library_failed_jobs_curation_projects__project__library_queues__queue__clear_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue",
+            "required": true,
+            "schema": {
+              "title": "Queue",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Queues"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Library Failed Jobs",
         "tags": [
           "Curation",
           "Library queues"
