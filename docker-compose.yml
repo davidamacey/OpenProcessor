@@ -658,7 +658,7 @@ services:
       - triton_net
 
   valkey:
-    image: valkey/valkey:9.1.3-alpine3.24@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2342,7 +2342,7 @@ services:
       - triton_net
 
   node-exporter:
-    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.10.2}
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.13.1}
     logging: *default-logging
     mem_reservation: 64m
     restart: always
@@ -2397,7 +2397,7 @@ services:
   # Valkey has no /metrics of its own; this exporter turns INFO into Prometheus series for the
   # memory alert (monitoring/alerts/jobs-alerts.yml).
   valkey-exporter:
-    image: ${VALKEY_EXPORTER_IMAGE:-oliver006/redis_exporter:v1.84.0-alpine@sha256:9f382eef9bff285d41d03c15c1dc9c889ab75687bea248d5fa0318efa08069d9}
+    image: ${VALKEY_EXPORTER_IMAGE:-oliver006/redis_exporter:v1.99.0-alpine@sha256:7c3fbd30b73ffa151654f092713ff7b39a98dcbf35266439c4e8f08ad93b005e}
     logging: *default-logging
     mem_reservation: 32m
     restart: always
@@ -2419,7 +2419,7 @@ services:
         condition: service_healthy
 
   prometheus:
-    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.12.0}
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}
     logging: *default-logging
     mem_reservation: 512m
     restart: always
@@ -2459,7 +2459,7 @@ services:
         condition: service_healthy
 
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.1.0}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.2}
     logging: *default-logging
     mem_reservation: 256m
     restart: always
@@ -2506,7 +2506,7 @@ services:
     # Runs as the image's builtin non-root user (uid 10001). Existing
     # root-owned loki_data volumes need a one-time chown — see
     # docs/MIGRATION_TRITON_26.md.
-    image: ${LOKI_IMAGE:-grafana/loki:3.6.12}
+    image: ${LOKI_IMAGE:-grafana/loki:3.7.11}
     logging: *default-logging
     mem_reservation: 512m
     restart: always
@@ -2523,7 +2523,7 @@ services:
 
 # Log shipper: Grafana Alloy (Promtail reached EOL 2026-03-02).
   alloy:
-    image: ${ALLOY_IMAGE:-grafana/alloy:v1.17.1}
+    image: ${ALLOY_IMAGE:-grafana/alloy:v1.22.0}
     logging: *default-logging
     mem_reservation: 256m
     restart: always

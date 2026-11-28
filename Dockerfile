@@ -30,7 +30,7 @@
 # -----------------------------------------------------------------------------
 # base: the Debian runtime shared by every target
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS base
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
@@ -108,7 +108,7 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
 # -----------------------------------------------------------------------------
 # builder: the runtime dependency set, with compilers (never reaches an image)
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS builder
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /build
