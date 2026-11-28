@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import current_project
+from src.config.project_context import current_project, current_project_id
 from src.config.projects import CORE_SLUG
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.detector_class_map import ensure_detector_classes
@@ -13,9 +14,11 @@ from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
+from src.services.curation.ingest_library import is_library
 from src.services.curation.ingest_policy_store import get_ingest_policy
-from src.services.curation.ingest_recipe import CoreFlags, core_recipe
+from src.services.curation.ingest_recipe import CoreFlags, core_recipe, curation_recipe
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.library.people.face_switch import library_values
 
 
 if TYPE_CHECKING:
@@ -55,6 +58,11 @@ async def get_ingest_service(
         )
     if recipe is None and current_project().record.slug == CORE_SLUG:
         recipe = core_recipe(CoreFlags())
+    if is_library():
+        # the library's own settings (its face switch) ride on the recipe: one more short read per service
+        recipe = dataclasses.replace(
+            recipe or curation_recipe(), library_values=await library_values(current_project_id())
+        )
     return CurationIngestService(
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),

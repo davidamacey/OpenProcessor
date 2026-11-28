@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.faces import faces_enabled
-from src.db.session import project_tx
+from src.db.session import async_session_factory, project_tx
 from src.domain import people_words as words
 from src.services.library import settings
 from src.services.rejections import rejection
@@ -34,6 +34,13 @@ def off_sentence(values: settings.LibraryValues) -> str | None:
     if faces_on(values):
         return None
     return words.FACES_OFF_LIBRARY if not values.faces_enabled else words.FACES_OFF_DEPLOYMENT
+
+
+async def library_values(project: uuid.UUID) -> settings.LibraryValues:
+    """The project's stored library settings, read in a short transaction of its own (for a caller
+    that holds no session of the project: an ingest service being built)."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await settings.read_values(session, project)
 
 
 async def require_faces_on(session: AsyncSession, project: uuid.UUID) -> None:

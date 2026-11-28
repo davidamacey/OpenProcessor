@@ -308,3 +308,124 @@ def test_the_purge_removes_the_faces_of_this_library_only(
     run(purges.erase_all_faces(uuid.UUID(done.job_id), mine.project))
     assert count(mine.project) == (0, 0)
     assert count(other.project) == others
+
+
+# --- the ingest of a library whose switch is off ---------------------------------------------------
+
+
+def _off_service(tmp_path: Any) -> Any:
+    import dataclasses
+
+    from curation.engine_fakes import engine_service
+
+    svc, *_ = engine_service(tmp_path)
+    svc.recipe = dataclasses.replace(svc.recipe, library_values=OFF)
+    return svc
+
+
+def test_the_plan_of_a_library_that_is_off_has_no_face_branch_while_another_library_keeps_it(
+    tmp_path: Any,
+) -> None:
+    from curation.engine_fakes import engine_service
+
+    from src.services.curation import ingest_gpu_decode
+
+    other, *_ = engine_service(tmp_path)
+    plan = ingest_gpu_decode.ingest_engine_plan(_off_service(tmp_path), library=True)
+    assert plan.branches == ('detect', 'embed_frame', 'embed_crops', 'ocr', 'signals')
+    assert plan.faces is None
+    assert 'faces' in ingest_gpu_decode.ingest_engine_plan(other, library=True).branches
+
+
+@pytest.mark.asyncio
+async def test_a_library_that_is_off_loads_no_face_model(tmp_path: Any, bound_library: Any) -> None:
+    from curation.engine_fakes import engine_service
+
+    from src.config.faces import FRAME_ENGINE_FACE_MODELS
+    from src.services.curation import ingest_gpu_decode
+
+    ingest_gpu_decode._READY.clear()
+    svc, _os, triton, _engine, _sizes = engine_service(tmp_path)
+    svc.recipe = _off_service(tmp_path).recipe
+    assert await ingest_gpu_decode.engine_ready(svc) is True
+    assert not FRAME_ENGINE_FACE_MODELS & set(triton.loaded)
+    ingest_gpu_decode._READY.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_photo_of_a_library_that_is_off_is_stored_with_faces_skipped(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import dataclasses
+
+    from test_library_ingest import _run, _stage
+
+    from src.config.project_context import bind_project
+    from src.services.curation.ingest_gpu_decode import EngineStaged
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    svc, calls = _stage(tmp_path, monkeypatch)
+    svc.recipe = _off_service(tmp_path).recipe
+    with bind_project(dataclasses.replace(library_record, lock_key=7)):
+        staged = await _run(svc)
+    assert isinstance(staged, EngineStaged)
+    lib = staged.frame.library
+    assert lib is not None
+    assert (lib.faces_status, lib.faces) == ('skipped', None)
+    assert lib.text is not None
+    assert not calls.plans[0].runs('faces')
+
+
+def test_the_core_recipe_drops_the_face_flag_of_a_library_that_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation.ingest_recipe import CoreFlags, core_recipe
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    assert core_recipe(CoreFlags()).runs('faces', default=False)
+    off = core_recipe(CoreFlags(), OFF)
+    assert not off.runs('faces', default=True)
+    assert off.library_values == OFF
+
+
+@pytest.mark.asyncio
+async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
+    monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import src.main as main_module
+    from src.app import resources
+    from src.config.project_context import bind_project
+    from src.services.curation import ingest_service_factory as factory
+
+    profile = SimpleNamespace(detector_model='det')
+    seen: list[uuid.UUID] = []
+
+    async def profiles() -> Any:
+        return SimpleNamespace(detectors=[profile])
+
+    async def policy() -> Any:
+        from src.services.curation.ingest_policy import IngestPolicy
+
+        return IngestPolicy()
+
+    async def values(project: uuid.UUID) -> settings.LibraryValues:
+        seen.append(project)
+        return OFF
+
+    class Registry:
+        async def snapshot(self) -> Any:
+            return SimpleNamespace(classes=[])
+
+    monkeypatch.setattr(resources, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources, 'get_frame_engine_pool', lambda: None)
+    monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
+    monkeypatch.setattr(factory, 'refreshed_ingest_profiles', profiles)
+    monkeypatch.setattr(factory, 'get_ingest_policy', policy)
+    monkeypatch.setattr(factory, 'library_values', values)
+    monkeypatch.setattr(factory, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
+    import dataclasses
+
+    with bind_project(dataclasses.replace(library_record, id=PROJECT)):
+        service = await factory.get_ingest_service(Registry())
+    assert service.recipe.library_values == OFF
+    assert seen == [PROJECT]

@@ -42,7 +42,7 @@ from src.clients.pe_encoder import (
     PE_SIZE,
     _l2_normalize,
 )
-from src.config.faces import FRAME_ENGINE_FACE_MODELS, faces_enabled
+from src.config.faces import FRAME_ENGINE_FACE_MODELS
 from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
@@ -79,6 +79,7 @@ from src.services.engine_inference import (
     frame_embed_spec,
     ocr_spec,
 )
+from src.services.library.people.face_switch import faces_on
 from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import TRITON_CALL_ERRORS
@@ -336,7 +337,11 @@ async def engine_ready(service: CurationIngestService) -> bool:
         *later_detector_specs(service, embed_crops=False),
     )
     key = tuple((spec.model, spec.input_size, spec.letterbox_fill) for spec in specs)
-    face_models = sorted(FRAME_ENGINE_FACE_MODELS) if is_library() and faces_enabled() else []
+    face_models = (
+        sorted(FRAME_ENGINE_FACE_MODELS)
+        if is_library() and faces_on(service.recipe.library_values)
+        else []
+    )
     key += tuple((model, 0, 0) for model in face_models)
     verdict = _READY.get(key)
     if verdict is not None and time.monotonic() - verdict < READY_TTL_S:
@@ -511,7 +516,7 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         embed_classes = _embed_class_ids(service, service.profile)
     faces = ocr = None
     if library:
-        if faces_enabled() and recipe.runs('faces', default=True):
+        if recipe.runs_faces():
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
         if recipe.runs('ocr', default=True):
@@ -613,7 +618,7 @@ async def run_engine_stage(
             answer,
             width,
             height,
-            faces_on=faces_enabled() and service.recipe.runs('faces', default=True),
+            faces_on=service.recipe.runs_faces(),
             text_on=service.recipe.runs('ocr', default=True),
         )
         if library

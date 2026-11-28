@@ -11,16 +11,17 @@ plan, so nothing is computed and nothing is stored for it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.config.faces import faces_enabled
 from src.domain.processing_plan import PlanRequest, ResolvedPlan, resolve
 from src.services.curation.ingest_gpu_decode import crop_embed_spec, embed_spec
 from src.services.engine_inference import (
     crop_embed_spec as core_crop_embed_spec,
     frame_embed_spec as core_frame_embed_spec,
 )
+from src.services.library.people.face_switch import faces_on
+from src.services.library.settings import LibraryValues
 
 
 if TYPE_CHECKING:
@@ -37,10 +38,17 @@ class IngestRecipe:
     crop_embed: wire.CropEmbedSpec
     plan: ResolvedPlan | None = None
     """The branches the request asked for; ``None`` for a workspace project (its policy decides)."""
+    library_values: LibraryValues = field(default_factory=LibraryValues)
+    """The settings of the library the photos go to (the defaults for a workspace, which has no faces)."""
 
     def runs(self, branch: Branch, *, default: bool) -> bool:
         """Whether ``branch`` runs: the plan's answer, or ``default`` when the recipe has no plan."""
         return default if self.plan is None else self.plan.runs(branch)
+
+    def runs_faces(self) -> bool:
+        """Whether the engine plan has the face branches: face recognition is on for the library (the
+        deployment's switch and the library's, :func:`faces_on`) and the request did not drop them."""
+        return faces_on(self.library_values) and self.runs('faces', default=True)
 
     @property
     def models(self) -> tuple[str, ...]:
@@ -67,30 +75,34 @@ class CoreFlags:
     """``detect_near_duplicates`` and not ``defer_heavy_ops``."""
 
 
-def core_recipe(flags: CoreFlags) -> IngestRecipe:
+def core_recipe(flags: CoreFlags, values: LibraryValues | None = None) -> IngestRecipe:
     """The recipe of a core ingest request: the deployment's encoder and the branches ``flags`` leave on.
 
-    A face flag is dropped when the deployment has faces off (the route's documented behaviour);
+    A face flag is dropped when face recognition is off (the deployment's switch, or the library's in
+    ``values``: the route's documented behaviour);
     the candidate lookup needs the frame vector, so it is dropped with ``clip``. Every branch off is
     a valid recipe: the photo is stored (decoded, thumbnailed) with no analysis, as a library stores
     any photo.
     """
+    values = LibraryValues() if values is None else values
     wanted: list[Branch] = []
     if flags.detection:
         wanted += ['detect', 'embed_crops']
     if flags.clip:
         wanted.append('embed_frame')
-    if flags.faces and faces_enabled():
+    if flags.faces and faces_on(values):
         wanted += ['faces', 'face_embed']
     if flags.ocr:
         wanted.append('ocr')
     if flags.near_duplicates and flags.clip:
         wanted.append('near_duplicates')
     plan = (
-        resolve('ingest_core', PlanRequest(tuple(wanted)), faces_enabled=faces_enabled())
+        resolve('ingest_core', PlanRequest(tuple(wanted)), faces_enabled=faces_on(values))
         if wanted
         else ResolvedPlan(
             'ingest_core', ()
         )  # resolve() refuses an empty plan; a bare store is valid
     )
-    return IngestRecipe('ingest_core', core_frame_embed_spec(), core_crop_embed_spec(), plan)
+    return IngestRecipe(
+        'ingest_core', core_frame_embed_spec(), core_crop_embed_spec(), plan, values
+    )
