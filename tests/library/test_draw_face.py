@@ -133,6 +133,78 @@ def test_the_engine_reads_the_stored_content_of_the_photo() -> None:
     assert got == PhotoFile('source/a/b.jpg', ContentRef(10, 'ab', 'cd' * 32))
 
 
+# --- a face already there --------------------------------------------------------------------------
+
+
+def _stored(monkeypatch: pytest.MonkeyPatch, box: list[float], person_key: int | None) -> None:
+    async def faces(_s: Any, _p: Any, _k: Any) -> list[dict[str, Any]]:
+        return [
+            {
+                'face_id': uuid.UUID(int=9),
+                'bbox': box,
+                'person_state': None if person_key is None else 'confirmed',
+                'person_entity_key': person_key,
+            }
+        ]
+
+    async def ends(_s: Any, _p: Any, keys: Any) -> dict[int, tuple[uuid.UUID, str | None]]:
+        return {k: (uuid.UUID(int=k), 'Ana') for k in keys}
+
+    monkeypatch.setattr(service.photo_reads, 'photo_faces', faces)
+    monkeypatch.setattr(service.photo_reads, 'merged_person_ends', ends)
+    monkeypatch.setattr(service, 'async_session_factory', _fake_sessions)
+    monkeypatch.setattr(service, 'project_tx', _fake_tx)
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_a: Any) -> None:
+        return None
+
+
+def _fake_sessions() -> Any:
+    return _Session
+
+
+def _fake_tx(*_a: Any) -> _Session:
+    return _Session()
+
+
+def _refuse(box: list[float]) -> None:
+    asyncio.run(service._refuse_a_duplicate(uuid.UUID(int=1), PHOTO, box))  # type: ignore[arg-type]
+
+
+def test_a_box_on_a_face_already_there_is_refused_with_the_persons_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    _stored(monkeypatch, [0.40, 0.40, 0.60, 0.60], 5)
+    with pytest.raises(RequestRejectedError) as refused:
+        _refuse([0.41, 0.41, 0.61, 0.61])
+    assert refused.value.status_code == 409
+    assert refused.value.detail['message'] == words.face_exists('Ana')
+
+
+def test_the_duplicate_threshold_is_an_overlap_of_one_half() -> None:
+    assert face_draw.DUPLICATE_IOU == 0.5
+
+
+def test_a_box_at_half_overlap_is_a_duplicate_and_just_under_it_is_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    _stored(monkeypatch, [0.0, 0.0, 0.5, 0.5], None)
+    assert face_draw.iou([0.0, 0.0, 0.5, 0.5], [0.0, 0.0, 0.5, 1.0]) == 0.5  # exact in binary
+    with pytest.raises(RequestRejectedError) as refused:
+        _refuse([0.0, 0.0, 0.5, 1.0])
+    assert refused.value.detail['message'] == words.face_exists(None)
+    _refuse([0.0, 0.0, 0.5, 1.0625])  # 0.47: a different face
+
+
 # --- the row --------------------------------------------------------------------------------------
 
 

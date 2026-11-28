@@ -22,6 +22,10 @@ MIN_IOU = 0.3
 """The least overlap (intersection over union) at which a detection is the face that was drawn."""
 
 
+DUPLICATE_IOU = 0.5
+"""The overlap at which a drawn box is a face the photo already holds, not a new one."""
+
+
 def iou(a: Sequence[float], b: Sequence[float]) -> float:
     """Intersection over union of two ``x1, y1, x2, y2`` boxes."""
     width = min(a[2], b[2]) - max(a[0], b[0])

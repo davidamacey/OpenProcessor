@@ -19,7 +19,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_key
-from src.db.repos import erasure, faces_drawn as repo, library_people_reads as reads
+from src.db.repos import (
+    erasure,
+    faces_drawn as repo,
+    library_people_reads as reads,
+    library_photo_reads as photo_reads,
+)
 from src.db.repos.claims import live_claims_of_operation
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.entities import create_entity
@@ -220,6 +225,26 @@ async def _write(
     return _Written(op_id, face_id, list(row.bbox), person_id)
 
 
+_PERSON_STATES = frozenset({'assigned', 'confirmed'})
+
+
+async def _refuse_a_duplicate(project: uuid.UUID, source: PhotoSource, box: list[float]) -> None:
+    """409 ``face_exists`` naming the person when the photo holds a face at an overlap of at least
+    :data:`~src.domain.face_draw.DUPLICATE_IOU` with ``box``: one read of the photo's faces by key
+    (``ix_faces_photo_key``)."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        stored = await photo_reads.photo_faces(session, project, source.photo_key)
+        for face in stored:
+            if face_draw.iou(box, face['bbox']) < face_draw.DUPLICATE_IOU:
+                continue
+            key = face['person_entity_key']
+            name = None
+            if key is not None and face['person_state'] in _PERSON_STATES:
+                ends = await photo_reads.merged_person_ends(session, project, [key])
+                name = ends[key][1] if key in ends else None
+            raise rejection(409, 'face_exists', words.face_exists(name))
+
+
 async def draw_face(
     project: uuid.UUID, image_id: str, request: PhotoFaceDrawRequest
 ) -> PhotoFaceDrawn:
@@ -228,7 +253,7 @@ async def draw_face(
 
     Raises:
         RequestRejectedError: 404 for an unknown photo or person, 409 ``in_use`` for a person being
-            forgotten, 422 for a name with no letter, 400 for a picture the engine cannot decode, 503
+            forgotten, 409 ``face_exists`` for a box on a face the photo holds, 422 for a name with no letter, 400 for a picture the engine cannot decode, 503
             when the engine is down.
     """
     async with async_session_factory()() as session:
@@ -242,6 +267,7 @@ async def draw_face(
             name = face_draw.tidy_name(request.name or '')
         except ValueError as exc:
             raise rejection(422, 'validation_failed', str(exc)) from exc
+    await _refuse_a_duplicate(project, source, request.box)
     found = await _look_for_face(source, request.box)
     written = await _write(project, source, request.box, found, person=person, name=name)
     async with async_session_factory()() as session, project_tx(session, project):

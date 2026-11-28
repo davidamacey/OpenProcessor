@@ -18,6 +18,13 @@ def pin_limit(most: int) -> str:
     return f'You can pin at most {most} people. Unpin one first.'
 
 
+def face_exists(name: str | None) -> str:
+    """Said when a drawn box lies on a face the photo already holds."""
+    if name is None:
+        return 'This photo already has a face there.'
+    return f'This photo already has a face there: {name}.'
+
+
 def no_vector(name: str | None) -> str:
     """Said after a drawn face the detector found no landmarks in: it is kept and named, but has no
     match data to find more of the person by."""

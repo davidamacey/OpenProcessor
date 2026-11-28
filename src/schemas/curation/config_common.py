@@ -43,6 +43,8 @@ ErrorCode = Literal[
     'target_not_empty',
     'preview_stale',
     'in_use',
+    # a face drawn where the photo already holds one
+    'face_exists',
     # A trained model of the project was trained on these photos: delete the model first.
     'protected_by_model',
     'detector_in_use',

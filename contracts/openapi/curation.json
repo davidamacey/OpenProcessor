@@ -10476,6 +10476,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "face_exists",
               "protected_by_model",
               "detector_in_use",
               "slug_invalid",
@@ -92428,7 +92429,7 @@
     },
     "/curation/projects/{project}/library/photos/{image_id}/faces": {
       "post": {
-        "description": "Add a face the detector missed: a box drawn on the photo, given to an existing person\n(`person_id`) or to a new one (`name`). The engine looks for the face in the box; its vector is\nstored when it finds one, and `has_vector` is false (with a `sentence`) when it does not: the face is\nkept and named either way. The face is the person's own, so no regrouping moves it. One operation\n(`op_id`): its undo removes the face. 404 for an unknown photo or person, 409 `in_use` while the\nperson is being forgotten, 422 for a box outside the photo.",
+        "description": "Add a face the detector missed: a box drawn on the photo, given to an existing person\n(`person_id`) or to a new one (`name`). The engine looks for the face in the box; its vector is\nstored when it finds one, and `has_vector` is false (with a `sentence`) when it does not: the face is\nkept and named either way. The face is the person's own, so no regrouping moves it. One operation\n(`op_id`): its undo removes the face. 404 for an unknown photo or person, 409 `in_use` while the\nperson is being forgotten, 409 `face_exists` (naming the person, if any) when the box lies on a face\nthe photo already holds (overlap of at least one half), 422 for a box outside the photo.",
         "operationId": "draw_face_curation_projects__project__library_photos__image_id__faces_post",
         "parameters": [
           {
