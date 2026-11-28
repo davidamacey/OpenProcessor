@@ -29,12 +29,12 @@ def test_the_loading_report_shows_four_tiles_and_table_rows(stub, page, app_url)
     expect(page.get_by_test_id('report-rows-skeleton')).to_be_visible()
 
 
-def _report_at_430(stub, page, app_url):
+def _report_at(stub, page, app_url, viewport):
     cameras = [camera_row(0, make='Canon', model=LONG_MODEL), camera_row(1), camera_row(2)]
     report = metadata_report()
     report['cameras'] = cameras
     serve_report(stub, report)
-    page.set_viewport_size(NARROW)
+    page.set_viewport_size(viewport)
     page.goto(f'{app_url}{LIBRARY_URL}/metadata')
     page.get_by_test_id('data-table').wait_for(timeout=ACTION_TIMEOUT_MS)
 
@@ -42,7 +42,7 @@ def _report_at_430(stub, page, app_url):
 def test_the_camera_table_scrolls_inside_its_card_with_a_fade_and_sortable_headers(
     stub, page, app_url
 ):
-    _report_at_430(stub, page, app_url)
+    _report_at(stub, page, app_url, NARROW)
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     table = page.get_by_test_id('data-table')
     assert table.evaluate('(el) => el.scrollWidth > el.clientWidth')
@@ -57,25 +57,24 @@ def test_the_camera_table_scrolls_inside_its_card_with_a_fade_and_sortable_heade
     expect(page.get_by_test_id('data-table-fade')).to_have_count(0)
 
 
-def test_a_long_camera_name_is_cut_in_the_middle_with_the_whole_name_as_the_tooltip(
-    stub, page, app_url
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_a_long_camera_name_is_one_line_cut_by_the_cell_with_the_whole_name_as_the_tooltip(
+    stub, page, app_url, viewport
 ):
-    _report_at_430(stub, page, app_url)
-    name = page.get_by_test_id('data-table').locator('td span[title^="Canon"]').first
+    _report_at(stub, page, app_url, viewport)
     full = f'Canon {LONG_MODEL}'
-    assert name.get_attribute('title') == full
-    shown = name.inner_text()
-    assert '…' in shown and len(shown) <= 28
-    assert shown.startswith('Canon') and shown.endswith(LONG_MODEL[-4:])
-
-
-def test_camera_names_stay_on_one_line_at_430(stub, page, app_url):
-    _report_at_430(stub, page, app_url)
-    names = page.get_by_test_id('data-table').locator('tbody td:first-child span[title]')
-    assert names.count() >= 3
-    heights = names.evaluate_all('(els) => els.map((e) => e.getBoundingClientRect().height)')
-    line = names.first.evaluate('(e) => parseFloat(getComputedStyle(e).lineHeight)')
-    assert max(heights) <= line + 1, (heights, line)
+    cell = page.get_by_test_id('data-table').locator('tbody td:first-child').first
+    assert cell.get_attribute('title') == full
+    assert cell.inner_text() == full
+    # The row is as tall as its tallest cell, so count the lines of the name itself.
+    height, line = cell.locator('span').evaluate(
+        '(e) => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)]'
+    )
+    style = cell.evaluate(
+        '(e) => [getComputedStyle(e).whiteSpace, getComputedStyle(e).textOverflow]'
+    )
+    assert height <= line + 1, (height, line)
+    assert style == ['nowrap', 'ellipsis']
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
 
 

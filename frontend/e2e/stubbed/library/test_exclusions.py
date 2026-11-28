@@ -54,7 +54,7 @@ def test_the_list_shows_every_rule_with_its_served_counts_and_level(stub, page, 
     freedom = _row(page, 'Freedom Day')
     expect(freedom).to_contain_text('Off')
     expect(freedom.get_by_test_id('rule-counts')).to_contain_text('4 not processed yet')
-    expect(freedom.get_by_role('link', name='Review')).to_have_count(0)
+    expect(freedom.get_by_test_id('rule-review-link')).to_have_count(0)
 
 
 def test_turning_a_rule_off_writes_against_its_revision_and_undo_turns_it_on(stub, page, app_url):
