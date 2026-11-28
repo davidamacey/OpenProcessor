@@ -547,11 +547,17 @@ def is_page_cancelled(failure: str | None) -> bool:
 class PageLog:
     """Console errors and failed requests of one page; `stub_gaps` are the requests the audit's
     stub did not serve (501) or could not answer (its handler raised), kept apart because they are
-    not findings about the product. Set `stub` to the page's stub to know the second kind."""
+    not findings about the product. Set `stub` to the page's stub to know the second kind.
 
-    def __init__(self, page: Any) -> None:
+    `refusals` are the statuses the view's stub answers on purpose (a served refusal the screen
+    words for the person); a response with one of them is kept in `refused_requests`, not
+    `failed_requests`. Any other status is still a failure."""
+
+    def __init__(self, page: Any, refusals: tuple[int, ...] = ()) -> None:
         self.console_errors: list[str] = []
         self.failed_requests: list[str] = []
+        self.refusals = refusals
+        self.refused_requests: list[str] = []
         self.stub_gaps: list[str] = []
         self.blocked_writes: list[str] = []  # writes the live write guard refused (live mode)
         self.open_ms: dict[str, int] = {}  # where opening the page took its time (live mode)
@@ -577,6 +583,8 @@ class PageLog:
         line = f'{response.request.method} {response.url} {response.status}'
         if response.status == STUB_GAP_STATUS or self._stub_raised(response):
             self.stub_gaps.append(line)
+        elif response.status in self.refusals:
+            self.refused_requests.append(line)
         elif response.status >= 400:
             self.failed_requests.append(line)
 
@@ -906,7 +914,7 @@ class Session:
             self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
-        self.log = PageLog(self.page)
+        self.log = PageLog(self.page, refusals=self.state.refusals)
         if self.live:
             live_views.open_live(self.page, self.app_url, self.view, self.log)
             return

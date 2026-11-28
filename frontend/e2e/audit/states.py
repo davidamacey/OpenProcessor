@@ -75,6 +75,9 @@ class State:
     ready: str | None = None  # selector proving the data loaded; None: settle for a moment
     reveal: Reveal | None = None  # opens a panel or dialog the state shows
     expects_failures: bool = False  # the view shows a failed read or file on purpose
+    # The statuses the stub answers on purpose for a refusal the screen words (a 409 the person is
+    # told about); any other failed request still fails the state.
+    refusals: tuple[int, ...] = ()
 
     @property
     def quiet(self) -> bool:
