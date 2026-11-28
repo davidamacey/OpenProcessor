@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.config.advisory_locks import LIBRARY_PEOPLE_PINS
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
@@ -341,6 +342,17 @@ def people_page_statement(
         f'WHERE {where}{" AND " + keyset_sql if keyset_sql else ""} '
         f'ORDER BY {order_terms(sort)} LIMIT :limit'
     ).bindparams(_STATES)
+
+
+_LOCK_PINS = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_PEOPLE_PINS}, hashtext(CAST(:p AS text)))'  # nosec B608  an int constant
+)
+
+
+async def lock_pins(session: AsyncSession, project: uuid.UUID) -> None:
+    """Hold the project's pin lock to the end of the transaction: the count of pinned people and the
+    pin's claim that follows are one step (a short write section, as the calendar albums' cap)."""
+    await session.execute(_LOCK_PINS, {'p': project})
 
 
 def pinned_people_statement(

@@ -166,7 +166,10 @@ def _person(*, pinned: bool) -> reads.PersonRow:
     return reads.PersonRow(5, uuid.UUID(int=5), 'Ana', False, 3, 1, 'active', None, pinned)
 
 
-def _held(monkeypatch: pytest.MonkeyPatch, n: int) -> None:
+def _held(monkeypatch: pytest.MonkeyPatch, n: int) -> list[str]:
+    """``n`` people are pinned; the list records the order of the lock and the count of the write."""
+    calls: list[str] = []
+
     @asynccontextmanager
     async def no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
         yield
@@ -179,11 +182,17 @@ def _held(monkeypatch: pytest.MonkeyPatch, n: int) -> None:
             return None
 
     async def pinned(_s: Any, _p: Any, **_kw: Any) -> list[dict[str, Any]]:
+        calls.append('count')
         return [{}] * n
+
+    async def lock(_s: Any, _p: Any) -> None:
+        calls.append('lock')
 
     monkeypatch.setattr(edits, 'project_tx', no_tx)
     monkeypatch.setattr(edits, 'async_session_factory', lambda: lambda: Session())
     monkeypatch.setattr(reads, 'pinned_people', pinned)
+    monkeypatch.setattr(reads, 'lock_pins', lock)
+    return calls
 
 
 @pytest.mark.asyncio
@@ -192,32 +201,58 @@ async def test_a_pin_is_asked_only_when_it_changes_something(
 ) -> None:
     _held(monkeypatch, 3)
     patch = PersonPatch(pinned=True, expected_revision=1)
-    assert await edits._pin_change(PROJECT, _person(pinned=False), patch) is True
-    assert await edits._pin_change(PROJECT, _person(pinned=True), patch) is None
+    assert edits._pin_change(_person(pinned=False), patch) is True
+    assert edits._pin_change(_person(pinned=True), patch) is None
     unpin = PersonPatch(pinned=False, expected_revision=1)
-    assert await edits._pin_change(PROJECT, _person(pinned=True), unpin) is False
-    assert await edits._pin_change(PROJECT, _person(pinned=False), unpin) is None
+    assert edits._pin_change(_person(pinned=True), unpin) is False
+    assert edits._pin_change(_person(pinned=False), unpin) is None
     other = PersonPatch(name='Ana', expected_revision=1)
-    assert await edits._pin_change(PROJECT, _person(pinned=False), other) is None
+    assert edits._pin_change(_person(pinned=False), other) is None
+
+
+@pytest.mark.asyncio
+async def test_the_limit_is_checked_in_the_write_not_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A check made before the write's own transaction can be passed by two pins at once: the pin
+    only reports what was asked, the count is the write's."""
+    calls = _held(monkeypatch, reads.PINNED_MAX)
+    patch = PersonPatch(pinned=True, expected_revision=1)
+    assert edits._pin_change(_person(pinned=False), patch) is True
+    assert calls == []
 
 
 @pytest.mark.asyncio
 async def test_a_pin_past_the_limit_is_refused_with_its_sentence_and_an_unpin_never_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _held(monkeypatch, reads.PINNED_MAX)
+    calls = _held(monkeypatch, reads.PINNED_MAX)
+
+    def drafts(_op: str) -> list[Any]:
+        return []
+
+    refusing = edits._pinning(PROJECT, drafts, pin=True)
     with pytest.raises(RequestRejectedError) as raised:
-        await edits._pin_change(
-            PROJECT, _person(pinned=False), PersonPatch(pinned=True, expected_revision=1)
-        )
+        await refusing(object(), 'op-1')  # type: ignore[arg-type]
     assert raised.value.status_code == 422
     assert raised.value.detail['message'] == words.pin_limit(reads.PINNED_MAX)
-    assert (
-        await edits._pin_change(
-            PROJECT, _person(pinned=True), PersonPatch(pinned=False, expected_revision=1)
-        )
-        is False
-    )
+    assert calls == ['lock', 'count']  # the lock is taken before the count is read
+    assert await edits._pinning(PROJECT, drafts, pin=False)(object(), 'op-1') is not None  # type: ignore[arg-type]
+
+    calls_one_less = _held(monkeypatch, reads.PINNED_MAX - 1)
+    builder = await edits._pinning(PROJECT, drafts, pin=True)(object(), 'op-1')  # type: ignore[arg-type]
+    assert builder(None) == []  # type: ignore[arg-type]
+    assert calls_one_less == ['lock', 'count']
+
+
+@pytest.mark.asyncio
+async def test_an_unpin_and_an_edit_without_a_pin_take_no_lock_and_never_hit_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _held(monkeypatch, reads.PINNED_MAX)
+    for pin in (False, None):
+        await edits._pinning(PROJECT, lambda _op: [], pin=pin)(object(), 'op-1')  # type: ignore[arg-type]
+    assert calls == []
 
 
 @pytest.mark.asyncio
@@ -362,3 +397,45 @@ def test_a_merged_person_keeps_the_survivors_pin(world: PeopleWorld) -> None:
     w.sql('UPDATE entity_state SET merged_into = NULL WHERE entity_key = %s', ada)
     w.merge(dee, cy)
     assert _wire_of(w, dee) not in _list(w), 'a person merged away is not listed, pinned or not'
+
+
+@pytest.mark.db
+def test_two_pins_at_once_never_pass_the_limit(world: PeopleWorld) -> None:
+    """49 people are pinned and two more pin at the same time: one wins, the other is told the limit
+    (the count and the claim are one transaction under the project's pin lock)."""
+    keys = [world.person() for _ in range(reads.PINNED_MAX + 1)]
+    for person in keys:
+        for face in put_faces(world, [(look(person % 5), 100 * person)]):
+            world.assign(face, person)
+    for person in keys[: reads.PINNED_MAX - 1]:
+        _pin(world, person)
+    a, b = keys[reads.PINNED_MAX - 1], keys[reads.PINNED_MAX]
+
+    async def pin_both() -> list[Any]:
+        async def one(key: int) -> Any:
+            revision = world.sql('SELECT revision FROM entity_state WHERE entity_key = %s', key)[0][
+                0
+            ]
+            patch = PersonPatch(pinned=True, expected_revision=int(revision))
+            return await edits.edit_person(world.project, _wire_of(world, key), patch)
+
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(one(a)), group.create_task(one(b))]
+        return [t.result() for t in tasks]
+
+    outcomes: list[Any] = []
+
+    async def run() -> None:
+        try:
+            outcomes.extend(await pin_both())
+        except* RequestRejectedError as refused:
+            outcomes.extend(refused.exceptions)
+
+    with world.bound():
+        asyncio.run(run())
+    held = world.sql(
+        'SELECT count(*) FROM person_details WHERE project_id = %s AND pinned_at IS NOT NULL',
+        world.project,
+    )[0][0]
+    assert held == reads.PINNED_MAX
+    assert sum(isinstance(o, RequestRejectedError) for o in outcomes) == 1
