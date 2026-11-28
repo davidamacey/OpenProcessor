@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import timedelta
 
+    from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
 BATCH = 200
@@ -225,6 +226,35 @@ def _unreferenced_jobs_conditions(session: Session) -> list[Any]:
     return conditions
 
 
+def oldest_terminal_ids(
+    conditions: Sequence[Any],
+    max_age: timedelta,
+    batch: int,
+    *,
+    project_id: uuid.UUID | None = None,
+    kinds: Sequence[str] | None = None,
+    statuses: Sequence[str] | None = None,
+) -> Select[Any]:
+    """The ids a retention delete takes next: terminal rows older than ``max_age``, oldest first."""
+    narrowed = []
+    if project_id is not None:
+        narrowed.append(Job.project_id == project_id)
+    if kinds is not None:
+        narrowed.append(Job.kind.in_(sorted(kinds)))
+    return (
+        select(Job.id)
+        .where(
+            Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
+            Job.finished_at < func.now() - max_age,
+            *narrowed,
+            *conditions,
+        )
+        .order_by(Job.finished_at)
+        .limit(batch)
+        .with_for_update(skip_locked=True)
+    )
+
+
 def delete_old_terminal_jobs(
     session: Session,
     max_age: timedelta,
@@ -239,23 +269,13 @@ def delete_old_terminal_jobs(
     Rule f calls it with no filter. "Clear failed" narrows the same delete to one project, some kinds and
     some terminal statuses (``ix_jobs_project_recent``: project, then kind).
     """
-    conditions = _unreferenced_jobs_conditions(session)
-    narrowed = []
-    if project_id is not None:
-        narrowed.append(Job.project_id == project_id)
-    if kinds is not None:
-        narrowed.append(Job.kind.in_(sorted(kinds)))
-    ids = (
-        select(Job.id)
-        .where(
-            Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
-            Job.finished_at < func.now() - max_age,
-            *narrowed,
-            *conditions,
-        )
-        .order_by(Job.finished_at)
-        .limit(batch)
-        .with_for_update(skip_locked=True)
+    ids = oldest_terminal_ids(
+        _unreferenced_jobs_conditions(session),
+        max_age,
+        batch,
+        project_id=project_id,
+        kinds=kinds,
+        statuses=statuses,
     )
     return _count(session.execute(delete(Job).where(Job.id.in_(ids))))
 
