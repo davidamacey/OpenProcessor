@@ -20,6 +20,7 @@ from playwright.sync_api import expect
 
 DETECTOR = {
     'model': 'widget_detector_v1',
+    'display_name': 'Widget detector',
     'version': '2',
     'input_size': 640,
     'assigns_class': False,
@@ -208,7 +209,7 @@ def test_settings_sidebar_links_to_the_page(stub, page, app_url):
     )
 
 
-def test_no_active_profile_says_the_deployment_detector_is_used(stub, page, app_url):
+def test_no_active_profile_says_the_installed_detector_is_used(stub, page, app_url):
     _stub_policy(stub, lambda _req, _m: POLICY)
     stub.on(
         'GET',
@@ -217,8 +218,8 @@ def test_no_active_profile_says_the_deployment_detector_is_used(stub, page, app_
     )
     page.goto(f'{app_url}/p/default/settings/ingest-policy')
     note = page.get_by_test_id('active-ingest-profile-none')
-    expect(note).to_contain_text('deployment', timeout=ACTION_TIMEOUT_MS)
-    expect(note).to_contain_text('widget_detector_v1')
+    expect(note).to_contain_text('this installation came with', timeout=ACTION_TIMEOUT_MS)
+    expect(note).to_contain_text('Widget detector')
     expect(note).not_to_contain_text('refused')
     shot_dir = os.environ.get('OP_E2E_SHOT_DIR')
     if shot_dir:
