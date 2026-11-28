@@ -37,8 +37,7 @@ CheckResult = tuple[Severity, str, dict[str, Any]]
 _SPLIT_WORDS = {'train': 'for training', 'val': 'for validation'}
 
 NO_VALIDATED_ITEMS_REASON = (
-    'No item has a class checked by a person that is also not excluded or dismissed in '
-    'review. Check some labels before exporting'
+    'No object has a label that a person has checked and kept. Check some labels before exporting'
 )
 
 

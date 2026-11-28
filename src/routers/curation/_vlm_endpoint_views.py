@@ -36,8 +36,8 @@ if TYPE_CHECKING:
     from src.services.labeling.vlm_endpoints import VlmEndpoint
 
 NO_KEY_HELP = (
-    'A reference to a key file, never the key itself. Write the file on the host with '
-    '`openprocessor vlm key set <slug>`, then pick it here.'
+    'Keys are kept on the server, never in this page. Ask whoever runs this installation to '
+    'add one, then pick it here.'
 )
 
 
@@ -62,6 +62,7 @@ async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpo
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointSummary(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,
@@ -89,6 +90,7 @@ async def doc_of(
     sends = locality is not None and sends_images_externally(locality)
     return VlmEndpointDoc(
         name=endpoint.name,
+        display_name=endpoint.display_name,
         source=endpoint.source,
         read_only=endpoint.source == 'env',
         revision=endpoint.revision,

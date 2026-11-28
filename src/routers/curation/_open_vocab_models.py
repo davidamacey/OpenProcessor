@@ -120,6 +120,9 @@ class OpenVocabList(BaseModel):
 
 class OpenVocabDoc(BaseModel):
     name: str
+    display_name: str = Field(
+        description="The name to show: the set's own display name, else its id spelt out."
+    )
     source: SetSourceWire
     read_only: bool
     revision: int | None

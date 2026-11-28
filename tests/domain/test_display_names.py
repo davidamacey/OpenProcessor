@@ -1,0 +1,55 @@
+"""The words served for ids: every id has a display name a person can read."""
+
+from __future__ import annotations
+
+import pytest
+
+from src.domain.display_names import (
+    class_display_name,
+    encoder_display_name,
+    endpoint_display_name,
+    humanize_id,
+    licence_label,
+    model_display_name,
+)
+
+
+@pytest.mark.parametrize(
+    ('identifier', 'words'),
+    [
+        ('dining_table', 'Dining table'),
+        ('tv', 'TV'),
+        ('local-vlm', 'Local VLM'),
+        ('generic_item_v1', 'Generic item v1'),
+        ('', ''),
+    ],
+)
+def test_humanize_id(identifier: str, words: str) -> None:
+    assert humanize_id(identifier) == words
+
+
+def test_a_class_keeps_its_id_and_gets_words() -> None:
+    assert class_display_name('potted_plant') == 'Potted plant'
+
+
+def test_shipped_models_have_their_own_names_and_others_are_spelt_out() -> None:
+    assert model_display_name('yolov11_small_trt_end2end') == 'YOLO11 small'
+    assert model_display_name('my_trained_model') == 'My trained model'
+
+
+def test_encoder_name_says_which_version() -> None:
+    assert (
+        encoder_display_name('pe_core_l14_336', 1)
+        == 'Perception Encoder (whole photos, 336 px), version 1'
+    )
+    assert encoder_display_name('mobileclip2_s2') == 'MobileCLIP2 S2'
+
+
+def test_a_licence_that_points_at_a_file_is_named() -> None:
+    assert 'ATTRIBUTION' not in licence_label('mobileclip2_s2', 'see ATTRIBUTION.md')
+    assert licence_label('pe_core_l14_336', 'Apache-2.0') == 'Apache-2.0'
+
+
+def test_the_built_in_endpoint_is_not_called_env() -> None:
+    assert endpoint_display_name('env', built_in=True) == 'Built-in VLM'
+    assert endpoint_display_name('local-vlm', built_in=False) == 'Local VLM'

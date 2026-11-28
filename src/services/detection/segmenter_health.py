@@ -59,7 +59,7 @@ async def configured_segmenter_health() -> tuple[str, str | None]:
 
     url = first_segmenter_url()
     if url is None:
-        return 'unavailable', 'OP_SEGMENTER_URL is not configured'
+        return 'unavailable', 'No segmenter is set up for this installation.'
     return await _segmenter_health(url)
 
 
@@ -112,7 +112,7 @@ async def build_segmenter_entry(
             'exec_count': None,
             'inference_failed': None,
             'avg_latency_ms': None,
-            'last_error': 'OP_SEGMENTER_URL is not configured',
+            'last_error': 'No segmenter is set up for this installation.',
             'endpoint': '',
             'unloadable': False,
             'optional': False,

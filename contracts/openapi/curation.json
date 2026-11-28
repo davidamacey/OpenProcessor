@@ -7217,6 +7217,11 @@
             "title": "Deprecated",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "group": {
             "default": "",
             "title": "Group",
@@ -7276,7 +7281,8 @@
         },
         "required": [
           "class_id",
-          "class_name"
+          "class_name",
+          "display_name"
         ],
         "title": "ClassEntry",
         "type": "object"
@@ -7597,6 +7603,11 @@
             "title": "Adequacy",
             "type": "string"
           },
+          "adequacy_label": {
+            "description": "Words for `adequacy`: too few, borderline or enough.",
+            "title": "Adequacy Label",
+            "type": "string"
+          },
           "aug_gap": {
             "title": "Aug Gap",
             "type": "integer"
@@ -7616,6 +7627,11 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
           },
           "test_count": {
             "description": "Frozen test-holdout crops of the class.",
@@ -7645,11 +7661,13 @@
         "required": [
           "class_id",
           "class_name",
+          "display_name",
           "count",
           "validated_count",
           "trainable",
           "trainable_gap",
           "adequacy",
+          "adequacy_label",
           "aug_target",
           "aug_gap",
           "test_count",
@@ -8920,6 +8938,11 @@
             "title": "Counts Unknown",
             "type": "array"
           },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "kind": {
             "description": "`class`: an active registry class. `detector`: a label the detector named on items without a class, for which the registry has no class.",
             "enum": [
@@ -8933,6 +8956,7 @@
         "required": [
           "class_id",
           "class_name",
+          "display_name",
           "kind",
           "counts",
           "counts_unknown"
@@ -14791,12 +14815,27 @@
       },
       "EmbeddingModelEntry": {
         "properties": {
+          "availability_label": {
+            "description": "Whether it can back a space now, as a sentence.",
+            "title": "Availability Label",
+            "type": "string"
+          },
           "available": {
             "title": "Available",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The encoder by name, with its version.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "licence": {
             "title": "Licence",
+            "type": "string"
+          },
+          "licence_label": {
+            "description": "The licence in words, to show instead of `licence`.",
+            "title": "Licence Label",
             "type": "string"
           },
           "matryoshka_dims": {
@@ -14840,11 +14879,14 @@
         "required": [
           "model_key",
           "version",
+          "display_name",
           "modalities",
           "native_dim",
           "matryoshka_dims",
           "licence",
-          "available"
+          "licence_label",
+          "available",
+          "availability_label"
         ],
         "title": "EmbeddingModelEntry",
         "type": "object"
@@ -15238,6 +15280,11 @@
             "title": "Dim",
             "type": "integer"
           },
+          "display_name": {
+            "description": "The space by its encoder and size; `space_key` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "docs_with_vector": {
             "anyOf": [
               {
@@ -15249,6 +15296,11 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "encoder_name": {
+            "description": "The encoder by name, with its version.",
+            "title": "Encoder Name",
+            "type": "string"
           },
           "model_key": {
             "title": "Model Key",
@@ -15279,6 +15331,10 @@
             "title": "Role",
             "type": "string"
           },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -15303,6 +15359,18 @@
             "description": "Mode of that run (build, backfill, clear).",
             "title": "Run Mode"
           },
+          "run_mode_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words for `run_mode`.",
+            "title": "Run Mode Label"
+          },
           "run_status": {
             "anyOf": [
               {
@@ -15314,6 +15382,18 @@
             ],
             "description": "The run's job status (queued, running, succeeded, failed, cancelled ...).",
             "title": "Run Status"
+          },
+          "run_status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words for `run_status`.",
+            "title": "Run Status Label"
           },
           "space_key": {
             "title": "Space Key",
@@ -15331,18 +15411,26 @@
             "title": "Status",
             "type": "string"
           },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
           "target": {
             "$ref": "#/components/schemas/Target"
           }
         },
         "required": [
           "space_key",
+          "display_name",
+          "encoder_name",
           "target",
           "model_key",
           "model_version",
           "dim",
           "role",
+          "role_label",
           "status",
+          "status_label",
           "ready_at",
           "docs_with_vector"
         ],
@@ -21111,6 +21199,11 @@
             "title": "Confidence Floor Applies",
             "type": "boolean"
           },
+          "display_name": {
+            "description": "The name to show; `model` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "input_size": {
             "title": "Input Size",
             "type": "integer"
@@ -21137,6 +21230,7 @@
         },
         "required": [
           "model",
+          "display_name",
           "version",
           "input_size",
           "assigns_class",
@@ -32255,6 +32349,18 @@
             ],
             "title": "Current"
           },
+          "current_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name to show for `current`.",
+            "title": "Current Label"
+          },
           "dims": {
             "anyOf": [
               {
@@ -32812,6 +32918,28 @@
             "title": "Name",
             "type": "string"
           },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "next_step_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Path"
+          },
           "optional": {
             "anyOf": [
               {
@@ -32897,6 +33025,10 @@
             "title": "Status",
             "type": "string"
           },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
           "unloadable": {
             "anyOf": [
               {
@@ -32926,7 +33058,8 @@
           "role",
           "kind",
           "model_type",
-          "status"
+          "status",
+          "status_label"
         ],
         "title": "ModelStatusEntry",
         "type": "object"
@@ -34564,6 +34697,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show: the set's own display name, else its id spelt out.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -34619,6 +34757,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -40168,6 +40307,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -40236,6 +40380,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -40569,6 +40714,11 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -40616,6 +40766,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -42169,6 +42320,11 @@
             "title": "Name",
             "type": "string"
           },
+          "profile_display_name": {
+            "description": "The name to show; `name` is the id.",
+            "title": "Profile Display Name",
+            "type": "string"
+          },
           "read_only": {
             "title": "Read Only",
             "type": "boolean"
@@ -42229,6 +42385,7 @@
         },
         "required": [
           "name",
+          "profile_display_name",
           "source",
           "read_only",
           "revision",
@@ -42627,6 +42784,11 @@
             ],
             "title": "Active Revision"
           },
+          "detector_display_name": {
+            "description": "The name to show; empty without a detector.",
+            "title": "Detector Display Name",
+            "type": "string"
+          },
           "detector_model": {
             "title": "Detector Model",
             "type": "string"
@@ -42657,6 +42819,11 @@
             },
             "title": "Parent Classes",
             "type": "array"
+          },
+          "profile_display_name": {
+            "description": "The name to show for the profile; `name` is the id. `display_name` is the label of its regions.",
+            "title": "Profile Display Name",
+            "type": "string"
           },
           "read_only": {
             "title": "Read Only",
@@ -42713,6 +42880,7 @@
         },
         "required": [
           "name",
+          "profile_display_name",
           "source",
           "read_only",
           "revision",
@@ -42723,6 +42891,7 @@
           "text_reader",
           "reads_text",
           "detector_model",
+          "detector_display_name",
           "segmenter_text_prompt",
           "parent_classes",
           "max_regions_per_item",
@@ -59292,6 +59461,10 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -59401,6 +59574,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",
@@ -59420,6 +59594,10 @@
           "active": {
             "title": "Active",
             "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
           },
           "locality": {
             "title": "Locality",
@@ -59481,6 +59659,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "model",
           "locality",
@@ -59803,6 +59982,10 @@
             "title": "Description",
             "type": "string"
           },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
           "etag": {
             "title": "Etag",
             "type": "string"
@@ -59906,6 +60089,7 @@
         },
         "required": [
           "name",
+          "display_name",
           "source",
           "read_only",
           "revision",

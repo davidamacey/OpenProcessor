@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.domain.display_names import class_display_name
 from src.services.curation.training_cohorts import CohortSpec
 from src.utils.class_names import normalize_class_name
 
@@ -79,6 +80,7 @@ def build_summary(
         return {
             'class_id': class_id,
             'class_name': name,
+            'display_name': class_display_name(name),
             'kind': kind,
             'counts': dict.fromkeys(cohort_ids, 0),
             'counts_unknown': list(unknown_ids),

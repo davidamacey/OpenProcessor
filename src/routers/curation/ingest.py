@@ -34,6 +34,7 @@ from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import PhotoFile
+from src.domain.display_names import model_display_name
 from src.routers._errors import server_error
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
@@ -244,6 +245,7 @@ def _detector_info(profile: DetectionProfile) -> IngestDetectorInfo | None:
     labels = detector_labels(profile)
     return IngestDetectorInfo(
         model=profile.detector_model,
+        display_name=model_display_name(profile.detector_model),
         version=profile.detector_version,
         input_size=profile.input_size,
         assigns_class=profile.assigns_class,

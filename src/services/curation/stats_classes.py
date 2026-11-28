@@ -13,6 +13,7 @@ from src.config.project_context import current_project_id
 from src.db.queries.item_filter import item_filter_sql
 from src.db.repos.item_reads import resolve_scope
 from src.db.session import project_tx
+from src.domain.display_names import class_display_name
 from src.services.curation.class_counts import read_class_counts
 from src.services.curation.dataset_thresholds import (
     MIN_TEST_CROPS_PER_CLASS,
@@ -46,6 +47,9 @@ CLASS_SORT_LABELS: dict[str, str] = {
 }
 DEFAULT_CLASS_SORT = 'class_id:asc'
 # A bare field sorts names and ids ascending and every count largest first.
+#: What a class's adequacy tier says to a person.
+ADEQUACY_LABELS = {'block': 'Too few', 'warn': 'Borderline', 'ok': 'Enough'}
+
 ASCENDING_BY_DEFAULT = frozenset({'class_name', 'class_id'})
 CLASS_SORT_OPTIONS: list[SortOption] = [
     {'id': f'{field}:{direction}', 'label': f'{label} ({direction})'}
@@ -119,11 +123,13 @@ async def class_stats(
                 {
                     'class_id': c.class_id,
                     'class_name': c.class_name,
+                    'display_name': class_display_name(c.class_name),
                     'count': counts.count.get(c.class_id, 0),
                     'validated_count': n_valid,
                     'trainable': n_trainable,
                     'trainable_gap': max(0, hard_min - n_trainable),
                     'adequacy': adequacy(n_valid),
+                    'adequacy_label': ADEQUACY_LABELS[adequacy(n_valid)],
                     'aug_target': target,
                     'aug_gap': target - n_valid,
                     'test_count': test,

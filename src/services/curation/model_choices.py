@@ -16,6 +16,7 @@ from src.config import get_curation_config
 from src.config.env import env_optional_str, env_str
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
+from src.domain.display_names import model_display_name
 from src.services.curation.ingest_detector import IngestProfiles, project_ingest_profiles
 
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 
 def _choice(value: str) -> dict[str, str]:
-    return {'id': value, 'label': value}
+    return {'id': value, 'label': model_display_name(value)}
 
 
 def _row(
@@ -38,12 +39,14 @@ def _row(
     reason: str | None = None,
     choices: list[str] | None = None,
     dims: int | None = None,
+    current_label: str | None = None,
 ) -> dict[str, Any]:
     return {
         'role': role,
         'label': label,
         'scope': scope,
         'current': current,
+        'current_label': current_label or (model_display_name(current) if current else None),
         'dims': dims,
         'choices': [_choice(c) for c in (choices or [])],
         'settable': settable,
@@ -66,7 +69,7 @@ def _ingest_row(
             current,
             settable=True,
             settable_via='Activate an ingest profile on Settings, Ingest policy',
-            reason=f'Set by the active ingest profile {ingest.ref[0]!r}; the environment is overridden.',
+            reason=f'Set by the active ingest profile {ingest.ref[0]!r}.',
         )
     return _row(
         role,
@@ -75,7 +78,7 @@ def _ingest_row(
         current,
         settable=False,
         settable_via=env_name,
-        reason='Ingest detectors are deployment configuration; changing one needs a restart.',
+        reason='Ingest detectors belong to the installation; changing one needs a restart.',
     )
 
 
@@ -143,6 +146,7 @@ def _vlm_rows() -> list[dict[str, Any]]:
             active.name if active else None,
             settable=True,
             settable_via='Activate an endpoint on Settings, Models and VLM, or pick one for a single run',
+            current_label=active.display_name if active else None,
             choices=endpoints,
         ),
         _row(
@@ -207,8 +211,8 @@ def build_model_choices(
             'deployment',
             profile.segmenter_name if profile is not None else None,
             settable=False,
-            settable_via='Set up when this installation is configured; the prompt is set per region profile',
-            reason='One segmenter service backs the deployment; its prompt is set per profile.',
+            settable_via='Set when this software is installed; the prompt is set per region profile',
+            reason='One segmenter service backs this installation; its prompt is set per profile.',
         ),
         _row(
             'region_ocr',
@@ -228,8 +232,8 @@ def build_model_choices(
             settable=False,
             dims=config.encoder_embedding_dim,
             reason=(
-                'Changing it changes vector dimensions and needs a full re-index and '
-                're-cluster (future work).'
+                'Changing it changes the vector size, so every photo would have to be '
+                'indexed and clustered again. This cannot be changed here.'
             ),
         ),
         _row(
@@ -240,7 +244,8 @@ def build_model_choices(
             settable=False,
             dims=config.embedding_dim,
             reason=(
-                'Changing it changes vector dimensions and needs a full re-index (future work).'
+                'Changing it changes the vector size, so every photo would have to be '
+                'indexed again. This cannot be changed here.'
             ),
         ),
         _row(
@@ -248,6 +253,12 @@ def build_model_choices(
             'Face models',
             'deployment',
             f'{TritonModelConfig.FACE_DETECT_MODEL} + {TritonModelConfig.ARCFACE_MODEL}'
+            if faces_enabled()
+            else None,
+            current_label=(
+                f'{model_display_name(TritonModelConfig.FACE_DETECT_MODEL)} + '
+                f'{model_display_name(TritonModelConfig.ARCFACE_MODEL)}'
+            )
             if faces_enabled()
             else None,
             settable=False,

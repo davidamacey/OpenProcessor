@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.domain.display_names import class_display_name
 from src.routers.curation._class_hotkeys import project_reserved_hotkeys
 from src.routers.curation._class_models import ClassEntry, ClassListResponse
 from src.routers.curation._common import get_class_registry, router
@@ -58,6 +59,7 @@ async def list_classes(session: DbSessionDep) -> ClassListResponse:
             ClassEntry(
                 class_id=c.class_id,
                 class_name=c.class_name,
+                display_name=class_display_name(c.class_name),
                 group=c.group,
                 sample_count=counts.count.get(c.class_id, 0),
                 validated_count=counts.validated.get(c.class_id, 0),

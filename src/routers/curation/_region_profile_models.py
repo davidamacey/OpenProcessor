@@ -124,6 +124,9 @@ class RegionProfileEffective(BaseModel):
 
 class RegionProfileSummary(BaseModel):
     name: str
+    profile_display_name: str = Field(
+        description='The name to show for the profile; `name` is the id. `display_name` is the label of its regions.'
+    )
     source: ProfileSourceWire
     read_only: bool
     revision: int | None
@@ -134,6 +137,7 @@ class RegionProfileSummary(BaseModel):
     text_reader: str
     reads_text: bool
     detector_model: str
+    detector_display_name: str = Field(description='The name to show; empty without a detector.')
     segmenter_text_prompt: str
     parent_classes: list[str]
     max_regions_per_item: int
@@ -161,6 +165,7 @@ class RegionProfileList(BaseModel):
 
 class RegionProfileDoc(BaseModel):
     name: str
+    profile_display_name: str = Field(description='The name to show; `name` is the id.')
     source: ProfileSourceWire
     read_only: bool
     revision: int | None

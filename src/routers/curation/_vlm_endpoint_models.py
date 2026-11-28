@@ -62,6 +62,7 @@ class VlmProbeResult(BaseModel):
 
 class VlmEndpointSummary(BaseModel):
     name: str
+    display_name: str
     source: SourceWire
     read_only: bool
     revision: int | None
@@ -106,6 +107,7 @@ class VlmEndpointList(BaseModel):
 
 class VlmEndpointDoc(BaseModel):
     name: str
+    display_name: str
     source: SourceWire
     read_only: bool
     revision: int | None
