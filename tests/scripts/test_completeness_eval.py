@@ -414,3 +414,52 @@ def test_the_makers_write_only_inside_the_work_folder(tmp_path: Path) -> None:
     assert {k for k in after if k not in before and not k.startswith('sandbox/')} == set()
     assert {k for k in before if k.startswith('sandbox/pool')} == set()
     assert all(k.startswith('sandbox/') for k in after if k not in before)
+
+
+def test_the_planted_faults_are_what_the_manifest_says(tmp_path: Path) -> None:
+    set_dir, m = health_set(tmp_path)
+    plan = m['truth']['plan']
+    before = tree_files(set_dir / 'photos')
+    assert len(before) == sets.HEALTH_PHOTOS
+    sets.apply_faults(set_dir, plan)
+    after = tree_files(set_dir / 'photos')
+    removed, flipped = plan['removed']['file'], plan['flipped']['file']
+    assert set(before) - set(after) == {removed}
+    assert set(after) - set(before) == {sets.UNKNOWN_FAULT, sets.DECOY_FILE}
+    assert {k for k in after if k in before and after[k] != before[k]} == {flipped}
+    assert after[flipped] == plan['flipped']['sha256_after']
+    damaged = (set_dir / 'photos' / flipped).read_bytes()
+    original = (tmp_path / 'pool' / flipped).read_bytes()
+    assert [i for i in range(len(damaged)) if damaged[i] != original[i]] == [
+        plan['flipped']['offset']
+    ]
+    assert after[sets.DECOY_FILE] == before[plan['decoy']['of']]
+    assert after[sets.UNKNOWN_FAULT] not in set(before.values())
+    assert len({removed, flipped, plan['decoy']['of']}) == 3
+
+
+def test_repairing_the_faults_restores_the_original_bytes(tmp_path: Path) -> None:
+    set_dir, m = health_set(tmp_path)
+    plan = m['truth']['plan']
+    before = tree_files(set_dir / 'photos')
+    originals = {n: (set_dir / 'photos' / n).read_bytes() for n in before}
+    sets.apply_faults(set_dir, plan)
+    sets.repair_faults(set_dir, plan, originals)
+    after = tree_files(set_dir / 'photos')
+    assert {k: v for k, v in after.items() if k != sets.DECOY_FILE} == before
+
+
+def test_the_cosines_mode_prints_the_cut(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    classes = {
+        'edit_pair': [0.99, 0.98, 0.97, 0.96],
+        'edit_vs_own_frame': [0.97, 0.96],
+        'unrelated': [0.80, 0.85, 0.93],
+    }
+    path = tmp_path / 'cos.json'
+    path.write_text(json.dumps(classes))
+    assert kit.main(['--cosines', str(path)]) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer['edited_copy_cut'] == 0.93
+    assert answer['classes'] == {'edit_pair': 4, 'edit_vs_own_frame': 2, 'unrelated': 3}

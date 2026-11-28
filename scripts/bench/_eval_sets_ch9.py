@@ -24,14 +24,15 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
     import numpy as np
 
@@ -95,6 +96,8 @@ class Exif(Protocol):
 
     def set_tags(self, path: Path, tags: Mapping[str, str | int | float]) -> None: ...
 
+    def write_xmp(self, path: Path, packet: bytes) -> None: ...
+
 
 class ExifToolSession:
     """One long-running ExifTool process (PyExifTool's ``ExifToolHelper``) behind the ``Exif`` protocol."""
@@ -111,6 +114,13 @@ class ExifToolSession:
 
     def set_tags(self, path: Path, tags: Mapping[str, str | int | float]) -> None:
         self._helper.set_tags(str(path), dict(tags), params=list(EXIFTOOL_PARAMS))
+
+    def write_xmp(self, path: Path, packet: bytes) -> None:
+        """Copy a whole XMP packet into ``path`` (``-xmp<=file``, https://exiftool.org/exiftool_pod.html)."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'packet.xmp'
+            source.write_bytes(packet)
+            self._helper.execute(EXIFTOOL_PARAMS[0], f'-xmp<={source}', str(path))
 
 
 class WorkTree:
@@ -157,8 +167,8 @@ def finish(
 ) -> dict[str, Any]:
     """Write ``<work>/<name>/manifest.json`` for everything under ``<work>/<name>/``.
 
-    ``origin`` maps a path prefix (relative to the set folder; ``''`` matches every file) to the name of a
-    source; the longest prefix wins, and a file no prefix covers is an error: the manifest lists every file's
+    ``origin`` maps a path prefix (relative to the set folder; ``''`` matches every file), or ``*<suffix>`` for a
+    file-name ending, to the name of a source; a suffix rule beats a prefix, then the longest key wins, and a file no prefix covers is an error: the manifest lists every file's
     source and licence.
     """
     base = tree.under(name)
@@ -174,7 +184,9 @@ def finish(
     )
     for path in sorted(p for p in base.rglob('*') if p.is_file() and p.name != MANIFEST_NAME):
         rel = path.relative_to(base).as_posix()
-        prefixes = [k for k in origin if rel.startswith(k)]
+        prefixes = [k for k in origin if rel.endswith(k[1:]) if k.startswith('*')] or [
+            k for k in origin if not k.startswith('*') and rel.startswith(k)
+        ]
         if not prefixes:
             raise ValueError(f'{name}/{rel} has no source in the manifest')
         files.append(
@@ -580,3 +592,22 @@ def make_edited(
             }
         )
     return finish(tree, 'edited', seed=seed, sources=sources, origin=origin, truth=truth)
+
+
+def apply_faults(set_dir: Path, plan: Mapping[str, Any]) -> None:
+    """Plant the faults of ``plan`` in ``<set_dir>/photos`` (the folder the library's source reads)."""
+    photos, faults = set_dir / 'photos', set_dir / 'faults'
+    (photos / plan['removed']['file']).unlink()
+    target = photos / plan['flipped']['file']
+    target.write_bytes(flip_byte(target.read_bytes(), plan['flipped']['offset']))
+    for item in (plan['unknown'], plan['decoy']):
+        (photos / item['file']).write_bytes((faults / item['file']).read_bytes())
+
+
+def repair_faults(set_dir: Path, plan: Mapping[str, Any], originals: Mapping[str, bytes]) -> None:
+    """Undo :func:`apply_faults` for the three real faults (the repeat is left): the row's "repaired" step."""
+    photos = set_dir / 'photos'
+    (photos / plan['unknown']['file']).unlink()
+    for key in ('removed', 'flipped'):
+        name = plan[key]['file']
+        (photos / name).write_bytes(originals[name])
