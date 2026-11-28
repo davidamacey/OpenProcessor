@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Accuracy audit: the sample form is a card of its own (not inside the dashed empty-state box, with centred labels), and its inputs are wide enough to show their whole placeholder.
 - Projects: each row's Open and More buttons are named for the project, the search box has a visible "Find a project" label like Status and Sort by, and an image card's Details button is named for its photo.
 - A focused tab keeps its ring inside the tab, so the tab strip no longer clips its top and bottom (the global focus rule reads `--focus-offset`; an `outline-offset` utility never beat it), and the Save bar is as wide as the content column with its text padded inside.
 - Settings, Keyboard: a group heading names the act and where it applies (no longer repeated by its one row), a group on one page has no per-page list, the key chips of every table share one left edge, and a jump list links to each section.
