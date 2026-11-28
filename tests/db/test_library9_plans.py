@@ -619,3 +619,50 @@ def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner)
     found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found
+
+
+# --- lane L-EC: the edited-copy pass --------------------------------------------------------------------
+
+EC_PHOTOS = 100_000
+
+
+@seeded('photo_capture')
+def _capture_rows(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The capture rows of the 100,000 photos of ``_located_photos``: one photo in three carries a software
+    tag (a phone's version, an editor's name), one camera model in eight."""
+    conn.execute(
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, taken_local, '
+        'camera_make, camera_model, software) '
+        "SELECT %(base)s + g, %(p)s, 1, 'ok', TIMESTAMP '2019-01-01' + g * interval '3 minutes', 'SONY', "
+        "'ILCE-' || (g %% 8), CASE WHEN g %% 3 = 0 THEN 'Snapseed 2.0' END "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': EC_PHOTOS},
+    )
+
+
+def test_ec2_the_edit_keys_page_walks_the_added_index_by_key(planner) -> None:
+    from src.db.repos.library_edited_copies import EDIT_KEYS_SQL
+
+    conn, params = planner
+    named = {**params, 'project': params['p'], 'after': 1 << 62, 'lim': 200}
+    found = explain(conn, _named(EDIT_KEYS_SQL), named, project=params['p'])
+    assert 'ix_photo_state_added' in found, found
+    assert 'Seq Scan on photo_state' not in found, found
+    assert 'Seq Scan on photo_capture' not in found, found
+
+
+def test_ec1_the_candidates_of_a_page_probe_the_taken_index_of_the_window(planner) -> None:
+    from src.db.repos.library_edited_copies import CANDIDATES_SQL
+    from src.domain.edited_copies import WINDOW_SECONDS
+
+    conn, params = planner
+    named = {
+        **params,
+        'project': params['p'],
+        'keys': list(range(40_000, 40_200)),
+        'window': WINDOW_SECONDS,
+    }
+    found = explain(conn, _named(CANDIDATES_SQL), named, project=params['p'])
+    assert 'ix_photo_state_taken' in found, found
+    assert 'Seq Scan on photo_state' not in found, found
+    assert 'Seq Scan on photo_capture' not in found, found

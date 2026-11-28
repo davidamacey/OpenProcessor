@@ -1,0 +1,70 @@
+"""The edited-copy rule: who is the original, which cut an encoder has, which candidate an edit joins.
+
+Pure: no database. The pair rule is the INTERFACE section 6 "Edited copies" row; a burst (same camera, same
+software) is never a pair, and an edit of burst frame k joins frame k, never frame k + 1.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from src.domain import edited_copies as rule
+
+
+CUTS = {'pe': 0.90, 'mobileclip': 0.88}
+
+
+@pytest.mark.parametrize(
+    'software',
+    [None, '', '  ', '17.1.2', '1.0.3', 'Ver.1.10', 'Version 2.0', 'v1.0.3', 'G991BXXU5CVL1',
+     'ILCE-7M3 v3.01', 'Firmware Version 1.0.1'],
+)  # fmt: skip
+def test_a_camera_own_tag_or_none_is_unedited(software: str | None) -> None:
+    assert rule.is_unedited(software, 'ILCE-7M3')
+
+
+@pytest.mark.parametrize(
+    'software',
+    ['Adobe Photoshop Lightroom Classic 12.0 (Windows)', 'Snapseed 2.0', 'GIMP 2.10.34', 'Picasa', 'Photos'],
+)  # fmt: skip
+def test_an_editing_program_is_edited(software: str) -> None:
+    assert not rule.is_unedited(software, 'ILCE-7M3')
+
+
+def test_a_pair_needs_one_edit_and_one_unedited() -> None:
+    assert rule.is_edit_of('Snapseed 2.0', '17.1', 'iPhone 14')
+    assert rule.is_edit_of('Snapseed 2.0', None, 'iPhone 14')
+    assert not rule.is_edit_of('17.1', 'Snapseed 2.0', 'iPhone 14')
+    assert not rule.is_edit_of(None, '17.1', 'iPhone 14')
+    assert not rule.is_edit_of('Snapseed 2.0', 'Lightroom 12', 'iPhone 14')
+    assert not rule.is_edit_of('Snapseed 2.0', 'Snapseed 2.0', 'iPhone 14')
+    assert not rule.is_edit_of(None, None, 'iPhone 14')
+
+
+def test_the_cut_is_per_encoder_and_a_missing_one_refuses() -> None:
+    assert rule.edited_copy_cut('pe', CUTS) == 0.90
+    assert rule.edited_copy_cut('mobileclip', CUTS) == 0.88
+    with pytest.raises(rule.EditedCopyCutMissingError):
+        rule.edited_copy_cut('some_new_encoder', CUTS)
+
+
+def test_the_shipped_table_names_only_known_encoders() -> None:
+    assert set(rule.EDITED_COPY_CUT_BY_ENCODER) <= {'pe', 'mobileclip'}
+
+
+def test_an_edit_joins_its_best_candidate_at_or_above_the_cut() -> None:
+    assert rule.best_original([(1, 0.80), (2, 0.93), (3, 0.91)], 0.90) == (2, 0.93)
+
+
+def test_an_edit_of_burst_frame_k_joins_frame_k_never_the_neighbour() -> None:
+    frames = [(10, 0.95), (11, 0.93), (12, 0.91)]
+    assert rule.best_original(frames, 0.90) == (10, 0.95)
+
+
+def test_nothing_at_or_above_the_cut_is_no_original() -> None:
+    assert rule.best_original([(1, 0.80), (2, 0.8999)], 0.90) is None
+    assert rule.best_original([], 0.90) is None
+
+
+def test_a_tie_goes_to_the_lowest_key() -> None:
+    assert rule.best_original([(7, 0.92), (5, 0.92)], 0.90) == (5, 0.92)
