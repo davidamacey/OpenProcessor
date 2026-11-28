@@ -19,7 +19,9 @@
     "calendar": "Made from the photos taken during a calendar entry.",
     "theme": "Made from photos that show the same thing.",
     "prompt": "Made from the words you wrote.",
-    "period": "Made from all the photos of one month or year."
+    "period": "Made from all the photos of one month or year.",
+    "rediscover": "Made from good photos you have not looked at in a long time.",
+    "tradition": "Made from the photos of a calendar entry that repeats every year."
   },
   "years": {
     "list": "Photos from {years}",
