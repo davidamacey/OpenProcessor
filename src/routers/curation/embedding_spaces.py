@@ -21,9 +21,11 @@ from src.domain.display_names import (
     SPACE_ROLE_LABELS,
     SPACE_STATUS_LABELS,
     SPACE_TARGET_LABELS,
+    docs_count_note,
     encoder_display_name,
     label_of,
     licence_label,
+    smaller_sizes_label,
 )
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.routers.curation._common import router
@@ -101,6 +103,7 @@ def _view(
         status_label=SPACE_STATUS_LABELS[row.status.value],
         ready_at=row.ready_at,
         docs_with_vector=docs,
+        docs_with_vector_note=None if docs is not None else docs_count_note(row.status.value),
         run_id=None if run is None else str(run.run_id),
         run_mode=None if run is None else run.mode,
         run_status=None if run is None else run.job_status,
@@ -123,6 +126,7 @@ async def list_embedding_models(session: DbSessionDep) -> EmbeddingModelListResp
                 modalities=list(e.model.modalities),
                 native_dim=e.model.native_dim,
                 matryoshka_dims=list(e.model.matryoshka_dims),
+                smaller_sizes_label=smaller_sizes_label(e.model.matryoshka_dims),
                 licence=e.model.licence,
                 licence_label=licence_label(e.model.model_key, e.model.licence),
                 available=e.availability.available,

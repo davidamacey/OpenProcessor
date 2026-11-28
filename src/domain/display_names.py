@@ -9,6 +9,7 @@ that; any other id is spelt out by :func:`humanize_id`.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from src.config.faces import (
     FACE_SPACE_ENCODER,
@@ -16,6 +17,10 @@ from src.config.faces import (
     FRAME_ENGINE_FACE_RECOGNISER,
 )
 from src.config.settings import TritonModelConfig
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 _ACRONYMS = frozenset({'vlm', 'ocr', 'id', 'nms', 'iou', 'tv', 'gpu', 'cpu', 'api', 'url', 'gpx'})
@@ -130,6 +135,24 @@ def licence_label(model_key: str, licence: str) -> str:
     return _LICENCE_NAMES.get(model_key) or 'See the credits page'
 
 
+_NO_COUNT_NOTES: dict[str, str] = {
+    'pending': 'Not built yet',
+    'failed': 'Not counted after a failed build',
+    'retired': 'Not counted, space retired',
+}
+
+
+def docs_count_note(status: str) -> str:
+    """Why a space shows no document count: it holds no vector field in this state, or (for a space
+    that should have one) the index could not answer."""
+    return _NO_COUNT_NOTES.get(status, 'Count unavailable right now')
+
+
+def smaller_sizes_label(dims: Sequence[int]) -> str:
+    """The smaller vector sizes an encoder can also make, or the plain fact that it has none."""
+    return ', '.join(str(d) for d in dims) or 'None, one size only'
+
+
 def label_of(labels: dict[str, str], key: str | None) -> str | None:
     """The words for a state; a state the table lacks is spelt out from its id."""
     return None if key is None else labels.get(key) or humanize_id(key)
@@ -154,6 +177,7 @@ __all__ = [
     'SPACE_STATUS_LABELS',
     'SPACE_TARGET_LABELS',
     'class_display_name',
+    'docs_count_note',
     'encoder_display_name',
     'endpoint_display_name',
     'humanize_id',
@@ -161,4 +185,5 @@ __all__ = [
     'licence_label',
     'model_display_name',
     'pack_display_name',
+    'smaller_sizes_label',
 ]

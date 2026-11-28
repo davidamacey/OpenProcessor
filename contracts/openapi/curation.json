@@ -14902,6 +14902,11 @@
             "title": "Native Dim",
             "type": "integer"
           },
+          "smaller_sizes_label": {
+            "description": "The smaller sizes the encoder can also make, or that it has none.",
+            "title": "Smaller Sizes Label",
+            "type": "string"
+          },
           "unavailable_reason": {
             "anyOf": [
               {
@@ -14925,6 +14930,7 @@
           "modalities",
           "native_dim",
           "matryoshka_dims",
+          "smaller_sizes_label",
           "licence",
           "licence_label",
           "available",
@@ -15338,6 +15344,18 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "docs_with_vector_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `docs_with_vector` is null, in words; null when the count is served.",
+            "title": "Docs With Vector Note"
           },
           "encoder_name": {
             "description": "The encoder by name, with its version.",

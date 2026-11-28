@@ -44,7 +44,7 @@
       {:else if col.id === 'native'}
         <span class="text-meta">{m.native_dim}</span>
       {:else if col.id === 'smaller'}
-        <span class="text-meta tabular-nums">{m.matryoshka_dims.join(', ') || '—'}</span>
+        <span class="block min-w-32 text-meta tabular-nums">{m.smaller_sizes_label}</span>
       {:else if col.id === 'licence'}
         <span class="block min-w-40 whitespace-normal text-meta">{m.licence_label}</span>
       {:else if col.id === 'available'}

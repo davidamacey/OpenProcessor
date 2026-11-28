@@ -107,7 +107,9 @@
           {s.ready_at ? formatInstant(s.ready_at) : 'Not yet'}
         </span>
       {:else if col.id === 'docs'}
-        <span class="text-meta {WIDTH.docs}">{s.docs_with_vector ?? '—'}</span>
+        <span class="text-meta {WIDTH.docs}">
+          {s.docs_with_vector ?? s.docs_with_vector_note}
+        </span>
       {:else if col.id === 'build'}
         <span class="block {WIDTH.build}">
           {#if run}
