@@ -55,6 +55,9 @@ class Recorder:
     def __init__(self) -> None:
         self.tags: list[tuple[str, Mapping[str, Any]]] = []
 
+    def get_tag(self, path: Path, tag: str) -> str | None:
+        return None
+
     def set_tags(self, path: Path, tags: Mapping[str, Any]) -> None:
         self.tags.append((path.name, dict(tags)))
 

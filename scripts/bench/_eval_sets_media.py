@@ -60,6 +60,7 @@ CRAFTED_FROM_CLIP = {
 }
 CRAFTED = (*CRAFTED_FROM_FILE, *CRAFTED_FROM_CLIP, *CRAFTED_TEXT)
 PADDING_PAST_END = 10**9
+GPANO_TAG = 'XMP-GPano:ProjectionType'
 
 
 def motion_packet(length: str, padding: str = '0') -> str:
@@ -218,4 +219,35 @@ def make_formats(
         sources=list(used.values()),
         origin=origin,
         truth={'made_by': made},
+    )
+
+
+def make_panoramas(
+    tree: WorkTree, rows: Sequence[Mapping[str, Any]], exif: Exif, seed: int = DEFAULT_SEED
+) -> dict[str, Any]:
+    """Fetched equirectangular photos (``rows``: path, source). A file that lacks the GPano projection gets
+    ``ProjectionType=equirectangular`` written and the truth says ``written``; the others stay ``present``."""
+    from pathlib import Path
+
+    gpano: dict[str, str] = {}
+    used: dict[str, Source] = {}
+    origin: dict[str, str] = {}
+    for row in rows:
+        source = Source(**row['source'])
+        path = Path(row['path'])
+        dest = tree.copy(path, 'panorama', 'photos', path.name)
+        if exif.get_tag(dest, GPANO_TAG) is None:
+            exif.set_tags(dest, {GPANO_TAG: 'equirectangular'})
+            gpano[path.name] = 'written'
+        else:
+            gpano[path.name] = 'present'
+        used[source.name] = source
+        origin[f'photos/{path.name}'] = source.name
+    return finish(
+        tree,
+        'panorama',
+        seed=seed,
+        sources=list(used.values()),
+        origin=origin,
+        truth={'gpano': gpano},
     )

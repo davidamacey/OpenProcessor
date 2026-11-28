@@ -96,6 +96,8 @@ class Exif(Protocol):
 
     def set_tags(self, path: Path, tags: Mapping[str, str | int | float]) -> None: ...
 
+    def get_tag(self, path: Path, tag: str) -> str | None: ...
+
     def write_xmp(self, path: Path, packet: bytes) -> None: ...
 
 
@@ -114,6 +116,11 @@ class ExifToolSession:
 
     def set_tags(self, path: Path, tags: Mapping[str, str | int | float]) -> None:
         self._helper.set_tags(str(path), dict(tags), params=list(EXIFTOOL_PARAMS))
+
+    def get_tag(self, path: Path, tag: str) -> str | None:
+        found = self._helper.get_tags(str(path), [tag], params=['-G1'])
+        values = [v for k, v in found[0].items() if k != 'SourceFile']
+        return str(values[0]) if values else None
 
     def write_xmp(self, path: Path, packet: bytes) -> None:
         """Copy a whole XMP packet into ``path`` (``-xmp<=file``, https://exiftool.org/exiftool_pod.html)."""

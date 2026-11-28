@@ -190,6 +190,11 @@ def merged_op(api: Api, stack_ids: list[str], timeout: float) -> str:
 
 
 def cleanup_merge(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """The merge and undo check over the first ``MERGE_STACKS`` near-copy stacks of the project.
+
+    The edited set holds 23 bursts, too few for the bar's 200, so this row is run against the project that holds
+    the chapter 5 near-copy library; on a smaller library the bar reports ``too_few`` instead of passing.
+    """
     api = run.api
     listed = [(r['group_id'], wire.stack_reason(r)) for r in paged(api, wire.STACKS, 'stacks')]
     details = {
