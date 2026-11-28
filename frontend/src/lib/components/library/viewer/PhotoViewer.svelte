@@ -13,6 +13,9 @@
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
+  import DrawFace from '$components/library/viewer/DrawFace.svelte';
+  import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
+  import type { Box } from '$components/library/viewer/drawBox';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
@@ -53,6 +56,9 @@
   let zoom = $state(1);
   let showFaces = $state(false);
   let showText = $state(false);
+  // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
+  let drawing = $state(false);
+  let drawn = $state<Box | null>(null);
   const narrow = new MediaQuery('max-width: 767px');
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? !narrow.current);
@@ -83,6 +89,8 @@
     zoom = 1;
     showFaces = false;
     showText = false;
+    drawing = false;
+    drawn = null;
     showOriginal = false;
     loaded = false;
     picture.reset();
@@ -129,7 +137,17 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    // The text and zoom buttons of the toolbar are hidden below md: the menu holds them.
+    // The text, face and zoom buttons of the toolbar are hidden below md: the menu holds them.
+    ...(narrow.current
+      ? [
+          {
+            id: 'draw-face',
+            label: 'Add a face',
+            icon: 'square-dashed' as const,
+            onselect: () => (drawing = true),
+          },
+        ]
+      : []),
     ...(narrow.current && hasText
       ? [
           {
@@ -314,6 +332,17 @@
       data-testid="viewer-faces"
       onclick={() => (showFaces = !showFaces)}
     />
+    <Button
+      variant="ghost"
+      icon="square-dashed"
+      aria-label="Add a face"
+      aria-pressed={drawing}
+      title={noPhoto ?? 'Draw a box round a face the detector missed'}
+      class="max-md:hidden {BAR} {drawing ? 'text-info-text' : ''}"
+      disabled={!detail}
+      data-testid="viewer-draw-face"
+      onclick={() => (drawing = !drawing)}
+    />
     {#if hasText}
       <Button
         variant="ghost"
@@ -427,6 +456,12 @@
               {#if showText}
                 <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
               {/if}
+              {#if drawing && !drawn}
+                <DrawFace
+                  onconfirm={(box) => (drawn = box)}
+                  oncancel={() => (drawing = false)}
+                />
+              {/if}
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
               {/if}
@@ -504,6 +539,22 @@
     {/if}
   </div>
 </Modal>
+
+{#if drawn && detail}
+  <DrawFaceDialog
+    imageId={detail.image_id}
+    box={drawn}
+    onclose={() => {
+      drawn = null;
+      drawing = false;
+    }}
+    onsaved={async () => {
+      // Reading the detail again resets the view; the faces are shown once it has the new one.
+      await viewer.refresh();
+      showFaces = true;
+    }}
+  />
+{/if}
 
 {#if info && infoShown && narrow.current}
   <Drawer
