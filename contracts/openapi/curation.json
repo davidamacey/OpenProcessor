@@ -11708,7 +11708,7 @@
         "description": "A photo tile with what culling suggests and why. Never applied without the person.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -11860,7 +11860,7 @@
             },
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -16448,7 +16448,7 @@
         "description": "A photo tile with why the rule might cover it.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -16585,7 +16585,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -19101,7 +19101,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -19137,7 +19137,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -27854,7 +27854,7 @@
           {
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -31107,7 +31107,7 @@
                 "idx": 0,
                 "photos": [
                   {
-                    "alt": "Photo of 14 June 2019 in Lisbon",
+                    "alt": "Photo of June 14, 2019 in Lisbon",
                     "aspect": 1.5,
                     "badges": [
                       "location",
@@ -31431,7 +31431,7 @@
             "idx": 0,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -31593,7 +31593,7 @@
         "description": "A photo of a memory, with its place in it.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -37395,7 +37395,7 @@
         "description": "One photo in a grid.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -49735,7 +49735,7 @@
             "count_unknown": false,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -51790,7 +51790,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -53433,7 +53433,7 @@
             "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
             "members": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -53553,7 +53553,7 @@
         "description": "A member of a stack with its rank, score and why it ranks there.",
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",
@@ -53713,7 +53713,7 @@
             "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
             "size": 5,
             "top": {
-              "alt": "Photo of 14 June 2019 in Lisbon",
+              "alt": "Photo of June 14, 2019 in Lisbon",
               "aspect": 1.5,
               "badges": [
                 "location",
@@ -53795,7 +53795,7 @@
                 "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
                 "size": 5,
                 "top": {
-                  "alt": "Photo of 14 June 2019 in Lisbon",
+                  "alt": "Photo of June 14, 2019 in Lisbon",
                   "aspect": 1.5,
                   "badges": [
                     "location",
@@ -55202,7 +55202,7 @@
             "bucket": "2019-06",
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -57049,7 +57049,7 @@
             "n_videos": 0,
             "photos": [
               {
-                "alt": "Photo of 14 June 2019 in Lisbon",
+                "alt": "Photo of June 14, 2019 in Lisbon",
                 "aspect": 1.5,
                 "badges": [
                   "location",
@@ -57191,7 +57191,7 @@
         "additionalProperties": false,
         "examples": [
           {
-            "alt": "Photo of 14 June 2019 in Lisbon",
+            "alt": "Photo of June 14, 2019 in Lisbon",
             "aspect": 1.5,
             "badges": [
               "location",

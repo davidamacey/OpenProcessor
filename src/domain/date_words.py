@@ -1,0 +1,39 @@
+"""The one rule for a date written into a served sentence: month first, "June 14, 2019".
+
+A date that stands alone is served as ISO beside its text and formatted by the screen
+(``formatDay`` of ``frontend/src/lib/format/date.ts``); a sentence that must stay served (an alt
+text, a rule's reason, an event title) writes its dates through these functions so no text puts
+the day before the month. Only English is shipped.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+
+_MONTHS = (
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+)  # fmt: skip
+
+
+def annual_words(month: int, day: int) -> str:
+    """ "June 14": a day of a month with no year."""
+    return f'{_MONTHS[month - 1]} {day}'
+
+
+def day_words(day: dt.date, *, with_year: bool = True) -> str:
+    """ "June 14, 2019", or "June 14" without the year; a datetime reads as its calendar day."""
+    words = annual_words(day.month, day.day)
+    return f'{words}, {day.year}' if with_year else words
+
+
+def month_words(year: int, month: int) -> str:
+    """ "June 2019"."""
+    return f'{_MONTHS[month - 1]} {year}'
+
+
+__all__ = ['annual_words', 'day_words', 'month_words']

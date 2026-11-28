@@ -37,6 +37,7 @@ from src.db.queries.totals import scalar_in_budget
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
+from src.domain.date_words import day_words, month_words
 from src.domain.library_filter import UNDATED, UNDATED_BUCKET, parse_bucket
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP
 from src.domain.wire_ids import WireIdError
@@ -332,22 +333,20 @@ async def neighbours(
     )
 
 
-_MONTHS = (
-    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-    'October', 'November', 'December',
-)  # fmt: skip
 _REVISION_BITS = 53
 
 
 def bucket_label(key: str) -> str:
-    """The served label of a bucket key: ``2019``, ``June 2019``, ``14 June 2019`` or ``No date``."""
+    """The served label of a bucket key: ``2019``, ``June 2019``, ``June 14, 2019`` or ``No date``."""
     if key == UNDATED:
         return 'No date'
     year = key[:4]
     if len(key) == 4:
         return year
-    month = _MONTHS[int(key[5:7]) - 1]
-    return f'{month} {year}' if len(key) == 7 else f'{int(key[8:10])} {month} {year}'
+    month = int(key[5:7])
+    if len(key) == 7:
+        return month_words(int(year), month)
+    return day_words(dt.date(int(year), month, int(key[8:10])))
 
 
 def buckets_revision(served: Sequence[tuple[str, int]]) -> int:

@@ -149,7 +149,7 @@ def default_rules() -> list[dict[str, Any]]:
             'rule-003',
             'date_range',
             {'from': '2019-06-01', 'to': '2019-06-30'},
-            '1 June 2019 to 30 June 2019',
+            'June 1, 2019 to June 30, 2019',
             n_excluded=87,
         ),
         rule(

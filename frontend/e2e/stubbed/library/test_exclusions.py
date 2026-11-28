@@ -333,7 +333,7 @@ def test_a_photo_covered_by_rules_carries_a_notice_and_a_section_in_its_panel(st
             {
                 'rule_id': 'rule-003',
                 'level': 'block',
-                'reason_label': '1 June 2019 to 30 June 2019',
+                'reason_label': 'June 1, 2019 to June 30, 2019',
             },
         ],
     )
@@ -341,7 +341,7 @@ def test_a_photo_covered_by_rules_carries_a_notice_and_a_section_in_its_panel(st
         page, app_url, f'{LIBRARY_URL}/photo/{photo_id("2024-12", 2)}?info=1', ready='photo-viewer'
     )
     banner = page.get_by_test_id('excluded-banner')
-    expect(banner).to_contain_text('Ana (hide); 1 June 2019 to 30 June 2019 (block)')
+    expect(banner).to_contain_text('Ana (hide); June 1, 2019 to June 30, 2019 (block)')
     expect(banner.get_by_role('link', name='See the rules')).to_have_attribute(
         'href', EXCLUSIONS_URL
     )
