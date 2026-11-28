@@ -20,6 +20,10 @@ runs a statement).
 Statement PP1 (lane L-PP), the pinned people first, is B9's. Statements J1 (lane L-JB): the claim and the
 reaper's rules c and d with the held-queue test, the status counts of the queues page, the stage's open
 ledger rows and the narrowed retention delete.
+
+
+Statement PP1 (lane L-PP), the pinned people first, is planned twice: its shape on the frame's 30,000 people (B9),
+and the statement the people list sends (``reads.pinned_people_statement``) on the library of ``seed_people``.
 """
 
 from __future__ import annotations
@@ -35,13 +39,20 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _library_people_seed import seed_people
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import LibraryScope
-from src.db.repos import jobs, jobs_reaper, library_stage_runs, queue_controls
+from src.db.repos import (
+    jobs,
+    jobs_reaper,
+    library_people_reads as reads,
+    library_stage_runs,
+    queue_controls,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -267,8 +278,8 @@ def library_planner(pg):
         yield conn, project
 
 
-def _psycopg(sql: str) -> str:
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
+def _psycopg(statement: Any) -> str:
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
 def _explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
@@ -467,3 +478,92 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner) -> None:
     found = explain(conn, statement, {}, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found
+
+
+# --- lane L-PP: what waits for the person (the library of ``seed_people``) -----------------------------
+
+
+@pytest.fixture(scope='module')
+def people_planner(pg):
+    """``(connection, params)``: the 100,000-face library of ``seed_people``, 2,000 people, beside a
+    neighbour of 200,000 photos."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        people = seed_people(conn, app_role=pg.settings.user('app'))
+        conn.execute(
+            'INSERT INTO person_details (entity_key, project_id, pinned_at) '
+            'SELECT entity_key, project_id, CASE WHEN entity_key % 100 = 0 THEN now() END '
+            "FROM entities WHERE kind = 'person' ON CONFLICT DO NOTHING"
+        )
+        conn.execute('ANALYZE person_details')
+        yield (
+            conn,
+            {
+                'p': people.project,
+                'states': list(reads.OWNING),
+                'review_states': list(reads.SUGGESTED),
+                'cap': 10_001,
+            },
+        )
+
+
+def _assert_bounded(plan: str, *, probes: str) -> None:
+    assert probes in plan, f'{probes} is not used:\n{plan}'
+    assert 'Seq Scan on entity_state' not in plan, plan
+    assert 'Limit' in plan, f'the count does not stop at its cap:\n{plan}'
+
+
+def test_the_unnamed_people_count_uses_the_people_list_index(people_planner) -> None:
+    conn, params = people_planner
+    statement = _psycopg(reads.people_total_statement(include_hidden=False, named=False))
+    _assert_bounded(
+        explain(conn, statement, params, project=params['p']), probes='ix_entity_state_list'
+    )
+
+
+def test_the_review_faces_count_probes_each_person_by_its_key_and_stops_at_the_cap(
+    people_planner,
+) -> None:
+    """No index leads with ``person_state``: the count reads the project's faces and stops at its cap
+    (and at its time budget), as the unassigned count does."""
+    conn, params = people_planner
+    statement = _psycopg(reads.review_faces_statement())
+    _assert_bounded(explain(conn, statement, params, project=params['p']), probes='pk_entity_state')
+
+
+def test_the_unassigned_faces_count_stops_at_its_cap(people_planner) -> None:
+    conn, params = people_planner
+    plan = explain(conn, _psycopg(reads._FACES_UNASSIGNED), params, project=params['p'])
+    assert 'uq_faces_face_id' in plan or 'pk_face_state' in plan, plan
+    assert 'Limit' in plan, plan
+
+
+def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person(
+    people_planner,
+) -> None:
+    conn, params = people_planner
+    plan = explain(conn, _psycopg(reads.review_person_statement()), params, project=params['p'])
+    assert 'ix_entity_state_list' in plan, plan
+    assert 'ix_face_state_person_entity_key' in plan, plan
+    assert 'Seq Scan on entity_state' not in plan, plan
+
+
+def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_planner) -> None:
+    conn, params = people_planner
+    plan = explain(conn, _psycopg(reads._FACES_HELD), params, project=params['p'])
+    assert 'uq_faces_face_id' in plan, plan
+    assert 'ix_faces_photo_key' in plan, plan
+    assert 'Seq Scan on faces' not in plan, plan
+
+
+def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each_person_by_key(
+    people_planner,
+) -> None:
+    conn, params = people_planner
+    statement = _psycopg(reads.pinned_people_statement(include_hidden=False, named=None))
+    plan = explain(conn, statement, {**params, 'pinned_max': reads.PINNED_MAX}, project=params['p'])
+    assert 'ix_person_details_pinned' in plan, plan
+    assert 'pk_entity_state' in plan, plan
+    assert 'Seq Scan on entity_state' not in plan, plan
+    assert 'Seq Scan on person_details' not in plan, plan

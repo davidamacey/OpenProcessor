@@ -41,23 +41,43 @@ from src.schemas.curation.library_people import (
     Person,
     PersonPatch,
     PersonPhotosQuery,
+    ReviewCounts,
     SplitRequest,
     SplitResponse,
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import edits, faces, forget, grouping, listing, photos
+from src.services.library.people import (
+    edits,
+    face_purge,
+    face_switch,
+    faces,
+    forget,
+    grouping,
+    listing,
+    photos,
+    review_counts,
+)
 from src.services.library.scope import require_library
 from src.services.rejections import rejection
 
 
 TAG = 'Library people'
 LIBRARY = [Depends(require_library)]
+
+
+async def _require_faces_on(session: DbSessionDep) -> None:
+    await face_switch.require_faces_on(session, current_project_id())
+
+
+FACES_ON = [*LIBRARY, Depends(_require_faces_on)]
+"""The library guard, then face recognition on for this library (409 `faces_off` while it is off). The
+grouping status, the forget of a person, a face crop and the purge need no recognition: they stay on `LIBRARY`."""
 # the crop is written once under a key of the box and size, so its bytes at a URL never change
 _THUMBNAIL_HEADERS = {'Cache-Control': 'public, max-age=31536000, immutable'}
 
 
-@router.get('/library/people', response_model=People, tags=[TAG], dependencies=LIBRARY)
+@router.get('/library/people', response_model=People, tags=[TAG], dependencies=FACES_ON)
 async def list_people(session: DbSessionDep, q: Annotated[PeopleQuery, Query()]) -> People:
     """The people with at least one photo, most photos first (or by name, or most recently changed).
     A person whose faces were all moved away is not listed; its id still answers."""
@@ -67,7 +87,7 @@ async def list_people(session: DbSessionDep, q: Annotated[PeopleQuery, Query()])
         raise cursor_refused(exc) from exc
 
 
-@router.post('/library/people/merge', response_model=Person, tags=[TAG], dependencies=LIBRARY)
+@router.post('/library/people/merge', response_model=Person, tags=[TAG], dependencies=FACES_ON)
 async def merge_people(body: PeopleMergeRequest) -> Person:
     """Merge `person_ids` into `into_person_id`; every person is checked against its revision
     (409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives
@@ -82,7 +102,7 @@ async def merge_people(body: PeopleMergeRequest) -> Person:
     status_code=202,
     response_model=JobRefWire,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def start_grouping_run(body: GroupingRunRequest, session: DbSessionDep) -> JobRefWire:
     """Queue a grouping run: `full` regroups every face into people, `incremental` places the faces
@@ -104,7 +124,17 @@ async def get_grouping_status(session: DbSessionDep) -> GroupingStatus:
     return await grouping.status(session, current_project_id())
 
 
-@router.get('/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY)
+@router.get(
+    '/library/people/review_counts', response_model=ReviewCounts, tags=[TAG], dependencies=FACES_ON
+)
+async def get_review_counts(session: DbSessionDep) -> ReviewCounts:
+    """What waits for the person: the unnamed people, the faces in the review band and the faces no
+    person holds. Each count equals the total of the list it opens (capped as that list is; `*_unknown`
+    says a count ran over its time budget)."""
+    return await review_counts.review_counts(session, current_project_id())
+
+
+@router.get('/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=FACES_ON)
 async def get_person(person_id: str, session: DbSessionDep) -> Person:
     """One person with its face counts and the `revision` to edit against. A person merged into
     another answers as that one; 404 for a deleted or forgotten person."""
@@ -112,7 +142,7 @@ async def get_person(person_id: str, session: DbSessionDep) -> Person:
 
 
 @router.patch(
-    '/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY
+    '/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=FACES_ON
 )
 async def patch_person(person_id: str, body: PersonPatch) -> Person:
     """Name, hide or unhide, and set the cover (one of the person's faces) in one operation, edited
@@ -121,10 +151,22 @@ async def patch_person(person_id: str, body: PersonPatch) -> Person:
 
 
 @router.post(
+    '/library/people/purge', response_model=ForgetResponse, tags=[TAG], dependencies=LIBRARY
+)
+async def purge_faces(body: ForgetRequest) -> ForgetResponse:
+    """Remove every face and person face recognition found in this library: the "Remove faces found so
+    far" of a library whose face recognition is off. A dry run serves the face count (`n_faces`) the
+    person confirms by sending it back as `confirm_count`; without `dry_run` the answer carries the
+    `job_id` of the erasure job (subject `faces_all`, this library only). 409 `faces_on` while face
+    recognition is on, 409 `confirm_mismatch` when the faces are not the number confirmed."""
+    return await face_purge.purge_faces(current_project_id(), body)
+
+
+@router.post(
     '/library/people/{person_id}/faces/confirm',
     response_model=PeopleWriteResponse,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def confirm_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
     """Say these faces are this person: a later grouping run keeps them there."""
@@ -135,7 +177,7 @@ async def confirm_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResp
     '/library/people/{person_id}/faces/reject',
     response_model=PeopleWriteResponse,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def reject_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
     """Say these faces are not this person: no grouping run puts them back."""
@@ -146,7 +188,7 @@ async def reject_faces(person_id: str, body: FaceActRequest) -> PeopleWriteRespo
     '/library/people/{person_id}/split',
     response_model=SplitResponse,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def split_person(person_id: str, body: SplitRequest) -> SplitResponse:
     """Move faces of the person to a new person (named `new_name` when given); 422 for a face the
@@ -172,7 +214,7 @@ async def forget_person(person_id: str, body: ForgetRequest) -> ForgetResponse:
     '/library/people/{person_id}/photos',
     response_model=TimelinePhotos,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def list_person_photos(
     person_id: str, session: DbSessionDep, q: Annotated[PersonPhotosQuery, Query()]
@@ -189,7 +231,7 @@ async def list_person_photos(
 
 
 @router.get(
-    '/library/people/{person_id}/faces', response_model=Faces, tags=[TAG], dependencies=LIBRARY
+    '/library/people/{person_id}/faces', response_model=Faces, tags=[TAG], dependencies=FACES_ON
 )
 async def list_person_faces(
     person_id: str, session: DbSessionDep, q: Annotated[FacesQuery, Query()]
@@ -205,7 +247,7 @@ async def list_person_faces(
     '/library/people/{person_id}/suggestions',
     response_model=Faces,
     tags=[TAG],
-    dependencies=LIBRARY,
+    dependencies=FACES_ON,
 )
 async def list_person_suggestions(
     person_id: str, session: DbSessionDep, q: Annotated[FacesQuery, Query()]

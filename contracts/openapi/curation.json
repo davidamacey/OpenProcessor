@@ -10651,7 +10651,9 @@
               "render_not_ready",
               "render_stale",
               "rules_unreadable",
-              "storage_unavailable"
+              "storage_unavailable",
+              "faces_off",
+              "faces_on"
             ],
             "title": "Error",
             "type": "string"
@@ -50361,6 +50363,96 @@
           "source"
         ],
         "title": "RetryDeadResult",
+        "type": "object"
+      },
+      "ReviewCounts": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/review_counts``: what waits for the person; each count equals the list it\nopens, with the same cap.",
+        "examples": [
+          {
+            "review_faces": 140,
+            "review_faces_capped": false,
+            "review_faces_unknown": false,
+            "review_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "unassigned_faces": 2300,
+            "unassigned_faces_capped": false,
+            "unassigned_faces_unknown": false,
+            "unnamed_people": 18,
+            "unnamed_people_capped": false,
+            "unnamed_people_unknown": false
+          }
+        ],
+        "properties": {
+          "review_faces": {
+            "description": "Faces in the review band, waiting for a yes or no.",
+            "minimum": 0.0,
+            "title": "Review Faces",
+            "type": "integer"
+          },
+          "review_faces_capped": {
+            "title": "Review Faces Capped",
+            "type": "boolean"
+          },
+          "review_faces_unknown": {
+            "title": "Review Faces Unknown",
+            "type": "boolean"
+          },
+          "review_person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first listed person (most photos first) with faces in the review band: where the banner link opens. Null when none, or when the read ran over its time budget.",
+            "title": "Review Person Id"
+          },
+          "unassigned_faces": {
+            "description": "Faces that belong to no person yet.",
+            "minimum": 0.0,
+            "title": "Unassigned Faces",
+            "type": "integer"
+          },
+          "unassigned_faces_capped": {
+            "title": "Unassigned Faces Capped",
+            "type": "boolean"
+          },
+          "unassigned_faces_unknown": {
+            "title": "Unassigned Faces Unknown",
+            "type": "boolean"
+          },
+          "unnamed_people": {
+            "description": "People with faces and no name.",
+            "minimum": 0.0,
+            "title": "Unnamed People",
+            "type": "integer"
+          },
+          "unnamed_people_capped": {
+            "description": "At least `unnamed_people`.",
+            "title": "Unnamed People Capped",
+            "type": "boolean"
+          },
+          "unnamed_people_unknown": {
+            "description": "The count timed out; it means nothing.",
+            "title": "Unnamed People Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unnamed_people",
+          "unnamed_people_capped",
+          "unnamed_people_unknown",
+          "review_faces",
+          "review_faces_capped",
+          "review_faces_unknown",
+          "review_person_id",
+          "unassigned_faces",
+          "unassigned_faces_capped",
+          "unassigned_faces_unknown"
+        ],
+        "title": "ReviewCounts",
         "type": "object"
       },
       "ReviewEmptyState": {
@@ -90586,6 +90678,104 @@
           }
         },
         "summary": "Merge People",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/purge": {
+      "post": {
+        "description": "Remove every face and person face recognition found in this library: the \"Remove faces found so\nfar\" of a library whose face recognition is off. A dry run serves the face count (`n_faces`) the\nperson confirms by sending it back as `confirm_count`; without `dry_run` the answer carries the\n`job_id` of the erasure job (subject `faces_all`, this library only). 409 `faces_on` while face\nrecognition is on, 409 `confirm_mismatch` when the faces are not the number confirmed.",
+        "operationId": "purge_faces_curation_projects__project__library_people_purge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Purge Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/review_counts": {
+      "get": {
+        "description": "What waits for the person: the unnamed people, the faces in the review band and the faces no\nperson holds. Each count equals the total of the list it opens (capped as that list is; `*_unknown`\nsays a count ran over its time budget).",
+        "operationId": "get_review_counts_curation_projects__project__library_people_review_counts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewCounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Counts",
         "tags": [
           "Curation",
           "Library people"

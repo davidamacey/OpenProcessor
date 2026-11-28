@@ -2274,6 +2274,7 @@ export interface ReviewCounts {
   review_faces: number;
   review_faces_capped: boolean;
   review_faces_unknown: boolean;
+  review_person_id: string | null;
   unassigned_faces: number;
   unassigned_faces_capped: boolean;
   unassigned_faces_unknown: boolean;

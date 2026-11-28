@@ -63,6 +63,7 @@ def card_of(row: reads.PersonRow) -> PersonCard:
         hidden=row.hidden,
         photo_count=row.photo_count,
         cover_url=None if row.cover_face_id is None else face_thumbnail_url(row.cover_face_id),
+        pinned=row.pinned,
     )
 
 
@@ -145,7 +146,9 @@ def _carried(cursor: str | None, sort_id: str) -> Total | None:
 
 async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery) -> People:
     """One page of the people with a photo, in the order ``q.sort``; hidden people only with
-    ``include_hidden``.
+    ``include_hidden``. The first page starts with the pinned people the filter keeps (at most
+    :data:`~src.db.repos.library_people_reads.PINNED_MAX`, in the order they were pinned, whatever the
+    sort); the pages never list a pinned person again, and the total counts every listed person once.
 
     Raises:
         CursorError: a cursor of another sort or garbage (400).
@@ -160,6 +163,9 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
             total = await reads.people_total(
                 session, project, include_hidden=q.include_hidden, named=q.named, view=left_out
             )
+        pinned = await reads.pinned_people(
+            session, project, include_hidden=q.include_hidden, named=q.named, view=left_out
+        )
         rows = await reads.people_page(
             session,
             project,
@@ -168,11 +174,19 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
             named=q.named,
             after=after,
             limit=q.limit + 1,
-            view=left_out,
+            view=_without(left_out, [r['entity_key'] for r in pinned]),
         )
         page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
-        cards = await viewed_rows(session, project, view, [reads.person_row(r) for r in page])
+        shown = [] if q.cursor is not None else pinned
+        cards = await viewed_rows(
+            session, project, view, [reads.person_row(r) for r in [*shown, *page]]
+        )
     return People(people=[card_of(r) for r in cards], next_cursor=next_cursor, **total.as_wire())
+
+
+def _without(view: reads.PeopleView, keys: Sequence[int]) -> reads.PeopleView:
+    """``view`` that also leaves out ``keys``: the people the pinned block already shows."""
+    return dataclasses.replace(view, exclude_keys=[*view.exclude_keys, *keys])
 
 
 def people_view(view: ViewFilter) -> reads.PeopleView:

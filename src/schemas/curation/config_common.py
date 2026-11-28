@@ -252,6 +252,9 @@ ErrorCode = Literal[
     'render_stale',
     'rules_unreadable',
     'storage_unavailable',
+    # the library's face switch
+    'faces_off',
+    'faces_on',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

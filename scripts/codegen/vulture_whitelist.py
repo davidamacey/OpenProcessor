@@ -209,7 +209,6 @@ _.CullingApplyRequest  # src/schemas/curation/library_curate.py: wire model of t
 _.exclusion_forced  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
-_.person_pinned_set  # src/domain/claim_builders_library_advanced.py: claim builder of a person pin: first caller lane L-PP (chapter 9); entry removed by that lane
 _.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4b (chapter 5, the music lane builds the music seed); entry removed by that lane
 _.fits_preset  # src/domain/framing.py: the blurred-fill test the renderer reads: first caller lane L-C4b (chapter 5); entry removed by that lane
 _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among given photos: first caller lane L-B3 (chapter 5); entry removed by that lane
@@ -234,7 +233,6 @@ _.HealthReport  # src/schemas/curation/library_running.py: wire model of a chapt
 _.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-CT (chapter 9); entry removed by that lane
-_.ReviewCounts  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-PP (chapter 9); entry removed by that lane
 _.PhotoFaceDrawRequest  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
 _.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
 _.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane
