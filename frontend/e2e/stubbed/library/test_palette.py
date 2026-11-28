@@ -40,11 +40,11 @@ def test_ctrl_k_opens_the_palette_with_every_screen_and_the_served_presets(stub,
     expect(_palette(page)).to_be_visible()
     expect(page.get_by_test_id('palette-input')).to_be_focused()
     expect(_options(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    names = _options(page).all_inner_texts()
     for screen in ('Photos', 'Folders', 'Clean up', 'What leaves this host'):
-        assert any(screen in n for n in names), (screen, names)
+        expect(_options(page).filter(has_text=screen).first).to_be_attached()
+    # The presets are read when the palette opens, so they arrive after the screens.
     for _, title, _help in PRESETS:
-        assert any(title in n for n in names), (title, names)
+        expect(_options(page).filter(has_text=title)).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
     stub.assert_fail_closed()
 
 
