@@ -20,6 +20,7 @@ EXPECTED = {
     'QueueState',
     'QueueStage',
     'StageRunRequest',
+    'ClearFailedRequest',
     'LibraryStatistics',
     'StatisticsDay',
     'Outbound',
