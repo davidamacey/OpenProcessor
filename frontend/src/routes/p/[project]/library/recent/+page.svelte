@@ -9,7 +9,7 @@
 
 <LibraryPhotoList
   title="Recently added"
-  help="Newest additions first, in the month they were taken."
+  help="Grouped by the month each photo was taken. Inside a month, the photos you added most recently come first."
   filter={NO_FILTER}
   order="added"
   failedTitle="Your recent photos did not load"

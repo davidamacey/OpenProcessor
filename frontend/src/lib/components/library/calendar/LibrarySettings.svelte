@@ -169,7 +169,7 @@
 <PageShell data-testid="settings-page">
   <PageHeader
     title="Library settings"
-    description="How your library finds events, writes titles and makes memories."
+    description="How your library finds events, writes titles and makes memories. Switches and choices save as soon as you change them; the holiday country and region have their own Save button."
   />
 
   {#if status === 'loading'}
@@ -201,7 +201,7 @@
         <label class="block text-body">
           <span class="mb-1 block text-meta text-fg-2">Language of titles</span>
           <select
-            class="select w-full max-w-sm max-md:min-h-11"
+            class="select w-full max-w-sm touch:min-h-11"
             value={settings.language}
             disabled={busy}
             data-testid="setting-language"
@@ -219,14 +219,14 @@
               <option value={code}>{languageName(code)}</option>
             {/each}
           </select>
-          <span class="mt-1 block text-caption text-fg-3"
+          <span class="mt-1 block text-meta text-fg-2"
             >Only the languages this version ships titles for are listed.</span
           >
         </label>
         <label class="block text-body">
           <span class="mb-1 block text-meta text-fg-2">Who writes memory titles</span>
           <select
-            class="select w-full max-w-sm max-md:min-h-11"
+            class="select w-full max-w-sm touch:min-h-11"
             value={settings.vlm_titles}
             disabled={busy}
             data-testid="setting-vlm-titles"
@@ -244,7 +244,7 @@
               <option value={code}>{label}</option>
             {/each}
           </select>
-          <span class="mt-1 block text-caption text-fg-3"
+          <span class="mt-1 block text-meta text-fg-2"
             >Templates are filled on this computer. A hosted service gets facts such as
             dates and places as text, never pictures.</span
           >
@@ -279,14 +279,14 @@
           {#if suggestion}
             <div class="mt-2 flex flex-wrap items-center gap-2">
               <Button
-                class="max-md:min-h-11"
+                class="touch:min-h-11"
                 icon="location"
                 disabled={busy}
                 data-testid="use-suggested-home"
                 onclick={() => setHome(suggestion.key, suggestion.name)}
                 >Use {suggestion.name} as home</Button
               >
-              <span class="text-meta text-fg-3"
+              <span class="text-meta text-fg-2"
                 >Where most of your photos are taken at night.</span
               >
             </div>
@@ -295,19 +295,23 @@
             <Button
               size="sm"
               variant="ghost"
-              class="mt-2 max-md:min-h-11"
+              class="mt-2 touch:min-h-11"
               disabled={busy}
               data-testid="clear-home"
               onclick={() => setHome(null, '')}>Clear home place</Button
             >
           {/if}
         </div>
-        <HomePlacePicker disabled={busy} onpick={(key, name) => setHome(key, name)} />
+        <HomePlacePicker
+          hasHome={settings.home_place !== null}
+          disabled={busy}
+          onpick={(key, name) => setHome(key, name)}
+        />
         <form class="flex flex-col gap-3" onsubmit={saveHoliday}>
           <label class="block text-body">
             <span class="mb-1 block text-meta text-fg-2">Holiday country</span>
             <input
-              class="input w-32 max-md:min-h-11"
+              class="input w-32 touch:min-h-11"
               type="text"
               maxlength="2"
               autocomplete="off"
@@ -315,7 +319,7 @@
               oninput={() => (country = country.toUpperCase())}
               data-testid="setting-holiday-country"
             />
-            <span class="mt-1 block text-caption text-fg-3">
+            <span class="mt-1 block text-meta text-fg-2">
               {country.length === 2
                 ? regionName(country)
                 : 'Two letters, for example PT. Leave empty for no holidays.'}
@@ -324,14 +328,14 @@
           <label class="block text-body">
             <span class="mb-1 block text-meta text-fg-2">Holiday region</span>
             <input
-              class="input w-48 max-md:min-h-11"
+              class="input w-48 touch:min-h-11"
               type="text"
               maxlength="16"
               autocomplete="off"
               bind:value={subdivision}
               data-testid="setting-holiday-subdivision"
             />
-            <span class="mt-1 block text-caption text-fg-3"
+            <span class="mt-1 block text-meta text-fg-2"
               >Optional. For holidays that only apply in one region.</span
             >
           </label>
@@ -339,7 +343,7 @@
             <Button
               type="submit"
               variant="primary"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               loading={busy}
               disabled={!dirty}
               title={dirty ? undefined : 'Change the country or region first'}
@@ -397,9 +401,7 @@
           </p>
           {#if things.state === 'on'}
             <p class="mt-1 text-meta text-fg-2 tabular-nums">
-              {plural(things.n_meanings, 'thing')}{things.n_not_measured > 0
-                ? `, ${things.n_not_measured.toLocaleString()} not measured yet`
-                : ''}{things.last_run_at
+              {plural(things.n_meanings, 'thing')}{things.last_run_at
                 ? `. Last updated ${formatInstant(things.last_run_at)}`
                 : ''}
             </p>

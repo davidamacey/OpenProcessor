@@ -104,13 +104,13 @@
       {#if track && !track.video_id}<MoveToTrashButton kind="track" id={trackId} />{/if}
       {#if track?.video_id}
         <a
-          class="btn btn-primary max-md:min-h-11"
+          class="btn btn-primary touch:min-h-11"
           href={resolve(videoHref(track.video_id) as '/')}
           data-testid="track-play-video"><Icon name="play" size={16} />Play the video</a
         >
       {/if}
       <a
-        class="btn max-md:min-h-11"
+        class="btn touch:min-h-11"
         href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a
       >
     {/snippet}
@@ -179,9 +179,9 @@
           {#if position}
             <p class="text-body text-fg-1 tabular-nums" data-testid="track-position">
               {formatUtc(Date.parse(position.t_utc))}{typeof speed === 'number'
-                ? `, ${speed.toLocaleString(undefined, { maximumFractionDigits: 1 })} m/s`
+                ? `, speed ${speed.toLocaleString(undefined, { maximumFractionDigits: 1 })} m/s`
                 : ''}{typeof altitude === 'number'
-                ? `, ${Math.round(altitude).toLocaleString()} m high`
+                ? `, altitude ${Math.round(altitude).toLocaleString()} m`
                 : ''}
             </p>
           {/if}
@@ -210,7 +210,7 @@
               {#each track.photos_along as photo (photo.image_id)}
                 <li>
                   <a
-                    class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
+                    class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
                     href={resolve(photoHref(photo.image_id) as '/')}
                     data-testid="photo-along"
                     data-image-id={photo.image_id}
@@ -256,7 +256,7 @@
                 {#each videos.items as along (along.video_id)}
                   <li>
                     <a
-                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
+                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
                       href={resolve(videoHref(along.video_id) as '/')}
                       data-testid="video-along"
                       data-video-id={along.video_id}
@@ -278,7 +278,7 @@
                 <div class="flex justify-center py-2">
                   <Button
                     loading={videos.loadingMore}
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     data-testid="videos-more"
                     onclick={() => void videos.loadMore()}>Show more videos</Button
                   >
