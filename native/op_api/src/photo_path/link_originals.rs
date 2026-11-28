@@ -1,10 +1,12 @@
 //! `POST /internal/photo-path/v1/link_originals`: the readable tree of uploaded originals
 //! (`readable/<project slug>/<path>` beside the store's `projects/` folder).
 //!
-//! Two forms, exactly one per call. `links` makes a hard link, one per `{key, path}` item, to a
+//! Three forms, exactly one per call. `links` makes a hard link, one per `{key, path}` item, to a
 //! kept original ([`std::fs::hard_link`], <https://doc.rust-lang.org/std/fs/fn.hard_link.html>; Linux
 //! `link(2)`, <https://man7.org/linux/man-pages/man2/link.2.html>, refuses a link across file
 //! systems with `EXDEV`). `remove` deletes link files by path and the folders they leave empty.
+//! `remove_tree: true` deletes the project's whole tree (a project delete); a missing tree, or a
+//! bucket store with no tree at all, answers `removed: false`, not an error.
 //!
 //! A link is the original's own inode, so the call never renames or moves an original and never
 //! writes through a link. A link that already exists with the same inode is a no-op; any other file
@@ -59,6 +61,7 @@ struct LinkRequest {
     slug: String,
     links: Option<Vec<Link>>,
     remove: Option<Vec<String>>,
+    remove_tree: Option<bool>,
 }
 
 /// One link to make: the original's key and the path of the link under the project's tree.
@@ -84,6 +87,9 @@ async fn link_originals(
         state.metrics.photo_path_call(CALL, CallOutcome::Rejected);
         Err(error)
     };
+    if request.remove_tree == Some(true) && request.links.is_none() && request.remove.is_none() {
+        return remove_tree(&state, &request.slug).await;
+    }
     let Some(root) = state.durable.local_root().map(Path::to_path_buf) else {
         return refuse(ApiError::coded(
             StatusCode::CONFLICT,
@@ -95,15 +101,65 @@ async fn link_originals(
         return refuse(body_field_refusal("slug", None, detail, "value_error"));
     }
     let tree = root.join(READABLE).join(&request.slug);
-    match (request.links, request.remove) {
-        (Some(links), None) => link(&state, request.project_key, root, tree, links).await,
-        (None, Some(paths)) => remove(&state, tree, paths).await,
+    match (request.links, request.remove, request.remove_tree) {
+        (Some(links), None, None) => link(&state, request.project_key, root, tree, links).await,
+        (None, Some(paths), None) => remove(&state, tree, paths).await,
         _ => refuse(body_field_refusal(
             "links",
             None,
-            "send either links or remove",
+            "send exactly one of links, remove or remove_tree",
             "value_error",
         )),
+    }
+}
+
+/// Delete the project's whole tree: its link files and folders, never an original (a link is a
+/// second name for the inode, and `remove_dir_all` does not follow a symbolic link).
+async fn remove_tree(state: &AppState, slug: &str) -> Result<Json<ItemResults>, ApiError> {
+    let Some(root) = state.durable.local_root().map(Path::to_path_buf) else {
+        state.metrics.photo_path_call(CALL, CallOutcome::Ok);
+        return Ok(Json(ItemResults {
+            results: vec![json!({"removed": false})],
+        }));
+    };
+    if let Err(detail) = check_segment(slug) {
+        state.metrics.photo_path_call(CALL, CallOutcome::Rejected);
+        return Err(body_field_refusal("slug", None, detail, "value_error"));
+    }
+    let tree = root.join(READABLE).join(slug);
+    match on_blocking(move || remove_tree_at(&tree))
+        .await
+        .and_then(|r| r)
+    {
+        Ok(removed) => {
+            state.metrics.photo_path_call(CALL, CallOutcome::Ok);
+            Ok(Json(ItemResults {
+                results: vec![json!({"removed": removed})],
+            }))
+        }
+        Err(e) => {
+            state
+                .metrics
+                .photo_path_call(CALL, CallOutcome::Unavailable);
+            Err(ApiError::coded(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "store_failed",
+                format!(
+                    "the store could not remove the tree, repeat the call: {}",
+                    e.detail
+                ),
+            )
+            .with_retry_after(1))
+        }
+    }
+}
+
+/// `Ok(false)` when there is no tree.
+fn remove_tree_at(tree: &Path) -> Result<bool, ItemError> {
+    match fs::remove_dir_all(tree) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == IoKind::NotFound => Ok(false),
+        Err(e) => Err(io_failure("remove", tree, &e)),
     }
 }
 
@@ -497,6 +553,24 @@ mod tests {
         assert!(!remove_one(&s.tree, "2024/05/a.jpg").unwrap());
         assert!(s.tree.exists());
         assert_eq!(fs::read(s.root.join(KEY)).unwrap(), b"the original bytes");
+    }
+
+    #[test]
+    fn a_tree_remove_deletes_the_whole_tree_and_touches_nothing_outside_it() {
+        let s = store();
+        link_one(&s.root, &s.tree, KEY, "2024/05/a.jpg").unwrap();
+        link_one(&s.root, &s.tree, KEY, "b.jpg").unwrap();
+        let other = s.root.join(READABLE).join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("keep.jpg"), b"theirs").unwrap();
+        assert!(remove_tree_at(&s.tree).unwrap());
+        assert!(!s.tree.exists());
+        assert_eq!(fs::read(other.join("keep.jpg")).unwrap(), b"theirs");
+        assert_eq!(fs::read(s.root.join(KEY)).unwrap(), b"the original bytes");
+        assert!(
+            !remove_tree_at(&s.tree).unwrap(),
+            "a missing tree is not an error"
+        );
     }
 
     #[test]

@@ -725,6 +725,14 @@ class PhotoPathClient:
         )
         return [_error_of(e, p) or bool(e['removed']) for e, p in zip(entries, paths, strict=True)]
 
+    async def remove_tree(self, project_key: int, slug: str) -> bool:
+        """Delete the project's whole readable tree (a project delete). ``False`` when there was no
+        tree, which is not an error; any other failure raises."""
+        answer = await self._post(
+            'link_originals', {'project_key': project_key, 'slug': slug, 'remove_tree': True}
+        )
+        return bool(answer['results'][0]['removed'])
+
     async def forget_originals(self, project_key: int, keys: Sequence[str] | None = None) -> int:
         """Remove kept originals; ``None`` removes every original of the project. Returns the count."""
         if keys is None:

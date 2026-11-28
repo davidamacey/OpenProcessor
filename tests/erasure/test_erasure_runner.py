@@ -138,6 +138,10 @@ def project_step(
     """The calls ``erase_project_files`` makes, in order, on a fake front and a fake bucket."""
     calls: list[str] = []
 
+    async def remove_tree(project_key: int, slug: str) -> bool:
+        calls.append(f'tree {project_key} {slug}')
+        return True
+
     async def forget_originals(project_key: int, keys: object = None) -> int:
         calls.append(f'originals {project_key} {keys}')
         return 1
@@ -146,7 +150,9 @@ def project_step(
         calls.append(f'derived {project_key} {args} {kwargs}')
         return 1
 
-    client = SimpleNamespace(forget_originals=forget_originals, forget_derived=forget_derived)
+    client = SimpleNamespace(
+        remove_tree=remove_tree, forget_originals=forget_originals, forget_derived=forget_derived
+    )
     incoming = _FakeIncoming(
         calls, {SLUG: ['incoming/cars/0123/0.jpg'], 'vans': ['incoming/vans/4567/0.jpg']}
     )
@@ -163,6 +169,7 @@ async def test_a_project_erase_sends_all_to_the_front_then_clears_only_its_own_i
     calls, incoming = project_step
     await runner.erase_project_files(PROJECT_KEY, SLUG)
     assert calls == [
+        f'tree {PROJECT_KEY} {SLUG}',
         f'originals {PROJECT_KEY} None',
         f'derived {PROJECT_KEY} () {{}}',
         f'incoming {SLUG}',
@@ -183,6 +190,7 @@ async def test_a_project_erase_that_failed_at_the_bucket_repeats_every_call_when
     await runner.erase_project_files(PROJECT_KEY, SLUG)
 
     one_run = [
+        f'tree {PROJECT_KEY} {SLUG}',
         f'originals {PROJECT_KEY} None',
         f'derived {PROJECT_KEY} () {{}}',
         f'incoming {SLUG}',

@@ -543,11 +543,12 @@ async def sweep_renders(project_id: uuid.UUID, job_id: uuid.UUID) -> None:
 
 
 async def erase_project_files(project_key: int, project_slug: str) -> None:
-    """A project delete's files: every kept original, then every derived file of the project (the
+    """A project delete's files: the readable tree of links (first, while its slug is known), every kept original, then every derived file of the project (the
     front calls with no keys send ``all``), then the project's unfinished direct uploads in the
     bucket (``incoming/<slug>/``; none with a folder store). A failure rises for the caller to
     answer, and every step is repeatable."""
     client = get_photo_path_client()
+    await client.remove_tree(project_key, project_slug)
     await client.forget_originals(project_key)
     await client.forget_derived(project_key)
     rooted = build_rooted_store(storage_root_paths())
