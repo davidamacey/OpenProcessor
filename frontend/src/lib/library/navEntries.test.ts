@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ICONS } from '$components/ui/iconRegistry';
-import {
-  filterOf,
-  libraryPathOf,
-  withoutClass,
-  withStackTerms,
-} from '$lib/library/libraryUrl';
+import { filterOf, libraryPathOf, withStackTerms } from '$lib/library/libraryUrl';
 import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
 
 describe('the library sidebar entries', () => {
@@ -114,15 +109,11 @@ describe('the library sidebar entries', () => {
     expect(libraryPathOf('/p/holiday/workspace')).toBeNull();
   });
 
-  it('reads the classes a list is narrowed to from the URL, and takes one out', () => {
+  it('reads the classes a list is narrowed to from the URL', () => {
     const url = new URL('http://x/p/h/library?class=widget&class=gadget&q=1');
     expect(filterOf(url).class_name).toEqual(['widget', 'gadget']);
     expect(filterOf(new URL('http://x/p/h/library')).class_name).toBeNull();
     expect(filterOf(url).visibility).toBe('default');
-    expect(withoutClass(url, 'widget')).toBe('/p/h/library?q=1&class=gadget');
-    expect(withoutClass(new URL('http://x/p/h/library?class=widget'), 'widget')).toBe(
-      '/p/h/library',
-    );
   });
 
   it('reads the stack and quality terms from the URL, and leaves them out when absent', () => {
