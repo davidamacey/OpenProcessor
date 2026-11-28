@@ -34,6 +34,7 @@ from test_embedding_view import serve as serve_embedding
 from test_fresh_run_cosmetics import EMPTY_PROPOSALS
 from test_gallery_view import serve as serve_gallery
 from test_ingest_policy import PREVIEW, _stub_policy
+from test_ingest_profile_picker import LIST as INGEST_PROFILES
 from test_label_ops import serve as serve_label_ops
 from test_map_view import _cells as map_cells, _meta as map_meta
 from test_near_duplicates import _serve as serve_near_dups
@@ -135,6 +136,7 @@ def serve_long_policy_preview(stub) -> None:
         {'name': f'class_{i:02d}', 'would_embed': i, 'would_not_embed': 40 - i} for i in range(40)
     ]
     _stub_policy(stub, lambda _req, _m: {})
+    stub.on('GET', r'/ingest_profiles(\?|$)', INGEST_PROFILES)
     stub.on('POST', r'/ingest/policy/preview(\?|$)', {**PREVIEW, 'by_class': classes})
 
 
