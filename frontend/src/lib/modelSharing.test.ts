@@ -67,10 +67,17 @@ describe('canToggleSharing', () => {
 
 describe('copy', () => {
   it('counts come from the served summary', () => {
-    expect(mappingText({ mapped_count: 1, unmapped: [] })).toBe('1 class maps');
-    expect(mappingText({ mapped_count: 7, unmapped: ['x'] })).toBe('7 classes map');
+    expect(mappingText({ mapped_count: 1, unmapped: [] })).toBe(
+      '1 class matches a class in this project',
+    );
+    expect(mappingText({ mapped_count: 7, unmapped: ['x'] })).toBe(
+      '7 classes match classes in this project',
+    );
     expect(unmappedText({ mapped_count: 7, unmapped: ['x', 'y'] })).toBe(
-      '2 not in this project',
+      'Show the 2 classes this project does not have',
+    );
+    expect(unmappedText({ mapped_count: 7, unmapped: ['x'] })).toBe(
+      'Show the 1 class this project does not have',
     );
   });
 

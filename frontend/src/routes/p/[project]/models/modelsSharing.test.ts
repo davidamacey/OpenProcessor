@@ -224,7 +224,7 @@ describe('/models sharing', () => {
       'Share with other projects',
     );
     expect(mine.querySelector('[data-testid="model-mapped-count"]')!.textContent).toBe(
-      '3 classes map',
+      '3 classes match classes in this project',
     );
     expect(mine.querySelector('[data-testid="model-unmapped"]')).toBeNull();
 
@@ -246,7 +246,7 @@ describe('/models sharing', () => {
     );
     expect(q('model-share-toggle-beta__det')).toBeNull();
     expect(theirs.querySelector('[data-testid="model-mapped-count"]')!.textContent).toBe(
-      '2 classes map',
+      '2 classes match classes in this project',
     );
     expect(
       theirs.querySelector('[data-testid="model-unmapped-names"]')!.textContent!.trim(),

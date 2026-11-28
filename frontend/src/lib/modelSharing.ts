@@ -3,6 +3,7 @@
  * (projects P2, §5.5). Everything here reads served fields; nothing
  * derives a mapping, a count or an owner.
  */
+import { plural } from '$lib/format/plural';
 import type {
   ModelInfo,
   ModelClassMappingSummary,
@@ -32,11 +33,13 @@ export function canToggleSharing(
 
 export function mappingText(summary: ModelClassMappingSummary): string {
   const n = summary.mapped_count;
-  return n === 1 ? '1 class maps' : `${n} classes map`;
+  return n === 1
+    ? '1 class matches a class in this project'
+    : `${plural(n, 'class', 'classes')} match classes in this project`;
 }
 
 export function unmappedText(summary: ModelClassMappingSummary): string {
-  return `${summary.unmapped.length} not in this project`;
+  return `Show the ${plural(summary.unmapped.length, 'class', 'classes')} this project does not have`;
 }
 
 export function shareConfirmText(name: string): string {
