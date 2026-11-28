@@ -34,7 +34,7 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.domain.library_filter import LibraryFilterSpec, parse_bucket
-from src.services.library import query
+from src.services.library import query, timeline
 from src.services.library.tiles import TILES_SQL
 
 
@@ -57,9 +57,10 @@ def _built(
     order: str = 'taken',
     buckets: str | None = None,
     max_key: int | None = None,
+    scope: LibraryScope | None = None,
     **f: Any,
 ) -> query.BuiltList:
-    scope = LibraryScope(project_id=project, location_policy='store')
+    scope = scope or LibraryScope(project_id=project, location_policy='store')
     spec = query.ListSpec(
         LibraryFilterSpec(**f),
         order,
@@ -136,6 +137,30 @@ def _bounds(p: Any, _mid: int) -> Statement:
     }
 
 
+def _event_count(p: Any, _mid: int) -> Statement:
+    built = _built(p, event=(str(seed.EVENT_ID),))
+    return capped_count_sql(built.where, cap_param='cap'), {**built.params, 'cap': 10_001}
+
+
+def _hidden_low_quality(buckets: str | None) -> Maker:
+    """The summary's grouped count while ``hide_low_quality`` is on: the default list (``timeline.defaulted``),
+    whole or its ``undated`` bucket, counted as ``query.count`` does."""
+
+    def make(p: Any, _mid: int) -> Statement:
+        scope = LibraryScope(
+            project_id=p, location_policy='store', blur_max=seed.BLUR_MAX, hide_low_quality=True
+        )
+        plain = timeline.defaulted(scope, LibraryFilterSpec())
+        built = query.build(
+            scope,
+            query.ListSpec(plain, buckets=None if buckets is None else (parse_bucket(buckets),)),
+        )
+        sql = capped_count_sql(built.where, cap_param='cap', joins=built.joins)
+        return sql, {**built.params, 'cap': 10_001}
+
+    return make
+
+
 def _summary(p: Any, _mid: int) -> Statement:
     return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
 
@@ -198,6 +223,10 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
     ('grouped buckets', 'ix_photo_state_favourite', _grouped),
     ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),
     ('summary buckets', 'sum_timeline', _summary),
+    ('photos of one event', 'ix_photo_state_taken', _page(event=(str(seed.EVENT_ID),))),
+    ('count of one event', 'ix_membership_state_weight', _event_count),
+    ('count with low quality hidden', 'ix_photo_state_added', _hidden_low_quality(None)),
+    ('undated count with low quality hidden', 'ix_photo_state_taken', _hidden_low_quality('undated')),
     ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
     ('year facet', 'ix_photo_state_favourite', _facet('year')),
     # a facet whose rows are few (classes, keywords) may be read from its own side, each photo
@@ -223,6 +252,7 @@ def planner(pg):
             project = row[0]
         else:
             project = seed.seed_library_query(conn)
+            seed.events_and_sharpness(conn, project)
         keys = [
             r[0]
             for r in conn.execute(
