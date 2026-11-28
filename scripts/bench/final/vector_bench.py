@@ -452,8 +452,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     signal.signal(signal.SIGALRM, _on_alarm)
     signal.alarm(args.timeout_s or mode.timeout_s)
+    finished = False
     try:
         run_benchmark(args, result)
+        finished = True
     except _TimeoutError:
         result.update(status='timeout', error='wall-clock limit reached')
         _tear_down(args)
@@ -461,6 +463,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         result.update(status='failed', error=str(exc))
     finally:
         signal.alarm(0)
+        if not finished and result['status'] == 'ok':
+            # Any other error (a missing package, a bug) still leaves a report; it then propagates.
+            kind, value, _ = sys.exc_info()
+            name = kind.__name__ if kind else 'interrupted'
+            result.update(status='failed', error=f'{name}: {value}')
+            write_report(result, args.out_dir)
     js, md = write_report(result, args.out_dir)
     sys.stdout.write(f'{js}\n{md}\n')
     return 0 if result['status'] == 'ok' else 2

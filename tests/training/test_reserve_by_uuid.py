@@ -58,6 +58,17 @@ def test_a_card_held_by_another_job_refuses_and_a_repeat_by_its_holder_is_a_no_o
     assert refused.value.gpu_uuid == CARD_A
 
 
+def test_a_reservation_records_its_card_in_the_same_transaction(world) -> None:
+    from sqlalchemy.orm import Session
+
+    pg, project = world
+    job = _job(pg, project)
+    with Session(pg.engine('app')) as session, sync_project_tx(session, project):
+        reservations.reserve(session, job, [_card(CARD_A, 0)])
+    assert sql(pg, 'SELECT gpu_uuid FROM gpu_devices') == [(CARD_A,)]
+    assert sql(pg, 'SELECT gpu_uuid FROM gpu_reservations') == [(CARD_A,)]
+
+
 def test_release_frees_every_card_the_job_holds(world) -> None:
     from sqlalchemy.orm import Session
 

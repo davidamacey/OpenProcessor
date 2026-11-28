@@ -21,7 +21,7 @@ RUN npm run build
 # Runtime: nginx as a non-root user (uid 101) listening on 8080.
 # Pinned to an exact patch + Alpine tag (not a floating minor) so a base
 # rebuild never silently changes what's shipped; Dependabot bumps this.
-FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 USER root
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or

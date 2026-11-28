@@ -50,7 +50,7 @@ Runbook (the coordinator runs it at the chapter 6 gate; ``OUT`` is
    -p vecdb -f docker/bench/vectordb/compose.yml --profile pgvector up -d pgvector`` (its data volume
    is on the root disk unless an override file binds it to NVMe); ``PY
    scripts/bench/final/vectors_10m.py run --npz SYNTH.npz --disk-path DIR --out-dir OUT``. It needs
-   an environment that has the ``pgvector`` Python package (the shared ``.venv`` does not).
+   the ``pgvector`` Python package, which ``requirements-test.txt`` pins.
 8. ``PY scripts/bench/final/report.py --dir OUT --out OUT/table.md``; the section goes into
    ``docs/PERFORMANCE.md`` and the numbers of step 6 into the hardware section of INSTALLATION.md.
 Never delete OUT. Check each row's ``failed``, ``duplicates`` and ``library_count_matches``.

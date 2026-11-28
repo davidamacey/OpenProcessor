@@ -64,7 +64,6 @@ _ALLOWLIST = {
     # The api image's src/tasks/app.py uses build_app(), never make_app(), so its jobs, periodic,
     # open-vocab and cluster workers never reach the import.
     'pynvml': 'nvidia-ml-py in the GPU worker images only; the api image never calls make_app()',
-    'starlette': 'transitive dependency of fastapi (ASGI types in src/core/request_origin.py)',
     # Pillow is a transitive dependency of ultralytics; requirements.txt
     # documents this in a comment rather than pinning it directly.
     'PIL': 'transitive dependency of ultralytics (see requirements.txt comment)',
