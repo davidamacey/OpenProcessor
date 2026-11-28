@@ -19,6 +19,12 @@ MONTHS = (
 )  # fmt: skip
 
 
+def _day(moment: datetime, *, year: bool = True) -> str:
+    """ "June 13, 2026": month first, as the screens write a date (``formatDay`` of the front)."""
+    text = f'{MONTHS[moment.month - 1]} {moment.day}'
+    return f'{text}, {moment.year}' if year else text
+
+
 def event_title(
     kind: str, start: datetime, end: datetime, place_label: str | None, language: str = 'en'
 ) -> str:
@@ -32,5 +38,5 @@ def event_title(
         return f'Trip to {place_label}, {month}' if place_label else f'Trip, {month}'
     if start.date() == end.date():
         weekday = WEEKDAYS[start.weekday()]
-        return f'{weekday}{where}' if place_label else f'{weekday} {start.day} {month}'
-    return f'{start.day} {MONTHS[start.month - 1]} to {end.day} {MONTHS[end.month - 1]}{where}'
+        return f'{weekday}{where}' if place_label else f'{weekday}, {_day(start)}'
+    return f'{_day(start, year=False)} to {_day(end, year=False)}{where}'

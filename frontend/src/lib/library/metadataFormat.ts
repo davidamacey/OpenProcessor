@@ -6,7 +6,8 @@
  */
 import type { CaptureWire, OpSample, OverrideRow } from '$contracts/ts/libraryWire';
 
-/** `2019-06-14T18:22:05` (no zone) as "14 Jun 2019, 18:22:05" in the person's locale. The
+/** `2019-06-14T18:22:05` (no zone) as "Jun 14, 2019, 6:22:05 PM" in the person's locale (the
+ *  same date style and clock as every other screen, with seconds). The
  *  string is wall-clock time, so it is formatted as UTC to stay exactly as written. A string
  *  that carries its own zone (`...Z`, a served UTC instant) is the instant, shown in UTC. */
 export function formatLocalTime(iso: string | null, locale?: string): string {
@@ -14,13 +15,8 @@ export function formatLocalTime(iso: string | null, locale?: string): string {
   const d = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
+    dateStyle: 'medium',
+    timeStyle: 'medium',
     timeZone: 'UTC',
   }).format(d);
 }

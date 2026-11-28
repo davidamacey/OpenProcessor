@@ -43,6 +43,12 @@ describe('formatLocalTime', () => {
     expect(formatLocalTime('2019-01-01T00:00:00', 'en-GB')).toBe('1 Jan 2019, 00:00:00');
   });
 
+  it('follows the locale clock, as the rest of the app does', () => {
+    expect(formatLocalTime('2019-06-14T18:22:05', 'en-US')).toBe(
+      'Jun 14, 2019, 6:22:05 PM',
+    );
+  });
+
   it('says there is no time, and keeps what it cannot read', () => {
     expect(formatLocalTime('2024-12-25T09:00:00Z', 'en-GB')).toBe(
       '25 Dec 2024, 09:00:00',

@@ -44,6 +44,9 @@ def test_the_cards_show_what_the_server_says_with_its_total(stub, page, app_url)
     expect(cards).to_have_count(len(data.events))
     first = cards.first
     expect(first).to_contain_text(data.events[0]['title'])
+    title = first.locator('p').first
+    expect(title).to_have_attribute('title', data.events[0]['title'])
+    assert 'line-clamp-2' in title.get_attribute('class')
     expect(first).to_contain_text('Sintra, Portugal')
     expect(first).to_contain_text('20 photos')
     expect(first).to_have_attribute('href', f'{EVENTS}/{data.events[0]["event_id"]}')

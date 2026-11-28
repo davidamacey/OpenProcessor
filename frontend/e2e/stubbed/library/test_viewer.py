@@ -332,7 +332,9 @@ def test_at_430_the_acts_are_reachable_without_sideways_scroll(stub, page, app_u
 def test_the_info_panel_shows_each_value_with_where_it_came_from(stub, page, app_url):
     _open(stub, page, app_url)
     panel = page.get_by_test_id('info-panel')
-    expect(panel.get_by_test_id('info-time')).to_have_text(re.compile(r'^Dec 25, 2024, 12:00:00$'))
+    expect(panel.get_by_test_id('info-time')).to_have_text(
+        re.compile(r'^Dec 25, 2024, 12:00:00 PM$')
+    )
     expect(panel.get_by_test_id('info-offset')).to_have_text('UTC+00:00')
     expect(panel.get_by_test_id('info-place')).to_contain_text('Faro, Portugal')
     expect(panel.get_by_test_id('info-coordinates')).to_have_text('38.7223, -9.1393')

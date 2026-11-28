@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cut text in the library keeps its words: the search placeholder fits at 430 px, event titles wrap to two lines, and the metadata Camera column ends with one ellipsis and the full name as a tooltip.
+- Dates read one way: the viewer time follows the locale clock like every other screen (12-hour in en-US), and an event title without a place is "Saturday, June 13, 2026", month first like the dates beside it.
 - The photo viewer no longer prints the internal folder under the file name; it is in the file name tooltip.
 - Albums with only Favourites says "You have not made an album yet" instead of "No albums yet" under a Favourites card.
 - "Hide low-quality photos" is one setting in one set of words on Library settings and the culling screen (no "blur limit"), and the things status says "may be less exact" instead of "use the general limit".
