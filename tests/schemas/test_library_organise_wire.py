@@ -319,16 +319,6 @@ def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> N
 
 SCOPE = FilterScope(project_id=uuid.uuid4())
 PENDING_TERMS = [
-    (
-        {
-            'rule': json.dumps(
-                {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
-            )
-        },
-        'rule_groups',
-    ),
-    ({'size_min_bytes': 1_000_000}, 'size'),
-    ({'size_max_bytes': 5_000_000}, 'size'),
     ({'colour': ['red']}, 'colour'),
 ]
 

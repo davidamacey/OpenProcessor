@@ -25,12 +25,16 @@ the events, trips, albums and memories whose title, description or note match th
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from sqlalchemy import text as sql_text
+
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
+from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
 from src.db.repos import (
     entity_words,
     library_event_reads,
@@ -46,14 +50,16 @@ from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
 from src.domain.embedding_spaces import Target
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_rules import MEANING_LIKE, holds_meaning, split_meaning
 from src.domain.list_totals import Total
 from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import LibraryFilter, PhotoNeighbours
+from src.schemas.curation.library_organise import DEFAULT_PAGE, LibraryFilter, PhotoNeighbours
 from src.schemas.curation.library_search import (
     LibrarySearch,
+    SearchQuery,
     SearchSuggest,
     SearchTile,
     SuggestItem,
@@ -82,7 +88,7 @@ if TYPE_CHECKING:
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
     from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile, SearchTerms
-    from src.schemas.curation.library_search import SearchQuery, SuggestQuery
+    from src.schemas.curation.library_search import SuggestQuery
     from src.services.curation.semantic_search_run import QueryVector
 
 # The constant of reciprocal rank fusion and the research run R3's confirmation of it: a hit at rank
@@ -279,16 +285,130 @@ class TextEncoder:
     executor: Any
 
 
+EXAMPLE_ERASED_SENTENCE = (
+    'The example photo of this saved search was erased; these are the photos found without it.'
+)
+
+
+async def _stored_rule(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str
+) -> dict[str, Any] | None:
+    """The stored rule of the smart album ``smart_album_id`` (``None``: none such, or not an id)."""
+    try:
+        wanted = str(uuid.UUID(smart_album_id))
+    except ValueError:
+        return None
+    row = (
+        await session.execute(
+            sql_text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': [wanted]}
+        )
+    ).first()
+    return None if row is None else dict(row[1])
+
+
+async def photo_present(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> bool:
+    try:
+        found = await photo_keys_by_image_id(session, project_id, [image_id])
+    except WireIdError:
+        return False
+    return bool(found)
+
+
+def _anded(rest: dict[str, Any] | None, own: str | None) -> str | None:
+    """The rule a list asks for: the saved search's remaining terms and the caller's own ``rule``,
+    both kept as groups of one AND."""
+    if own is None:
+        return None if rest is None else json.dumps(rest)
+    if rest is None:
+        return own
+    return json.dumps({'match': 'all', 'rules': [{'group': json.loads(own)}, {'group': rest}]})
+
+
+async def saved_terms(
+    session: AsyncSession, project_id: uuid.UUID, rule: dict[str, Any]
+) -> tuple[dict[str, Any], str | None]:
+    """What a saved search's ``rule`` asks of the search route as search terms (``q``,
+    ``example_image_id`` and the ``rule`` of its other terms), and the sentence to serve when its
+    example photo was erased (the search then runs without it)."""
+    meaning, rest = split_meaning(rule)
+    words: str | None = None
+    example: str | None = None
+    note: str | None = None
+    if meaning['op'] == MEANING_LIKE:
+        async with project_tx(session, project_id):
+            present = await photo_present(session, project_id, str(meaning['value']))
+        example = str(meaning['value']) if present else None
+        note = None if present else EXAMPLE_ERASED_SENTENCE
+    else:
+        words = str(meaning['value'])
+    return {'q': words, 'example_image_id': example, 'rule': rest}, note
+
+
+async def open_saved[Q: (SearchQuery, NeighboursQuery)](
+    session: AsyncSession, project_id: uuid.UUID, q: Q
+) -> tuple[Q, str | None]:
+    """``q`` with its ``smart_album`` replaced by what that saved search keeps (its words or example
+    photo, and its other terms ANDed with ``q``'s own ``rule``), and the sentence to serve when the
+    example photo was erased. A ``smart_album`` that holds no meaning search (or none at all) is left to
+    the filter.
+
+    Raises:
+        ValueError: ``q`` also has words or an example photo (400).
+    """
+    if q.smart_album is None:
+        return q, None
+    async with project_tx(session, project_id):
+        rule = await _stored_rule(session, project_id, q.smart_album)
+    if rule is None or not holds_meaning(rule):
+        return q, None
+    if _words_of(q.q) is not None or q.example_image_id is not None:
+        msg = 'give typed words or a saved search, not both'
+        raise ValueError(msg)
+    terms, note = await saved_terms(session, project_id, rule)
+    update = {
+        'smart_album': None,
+        'q': terms['q'],
+        'example_image_id': terms['example_image_id'],
+        'rule': _anded(terms['rule'], q.rule),
+    }
+    return q.model_copy(update=update), note
+
+
 async def search_library(
     session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
 ) -> LibrarySearch:
     """One page of the search ``q``: the photos of the filter ranked by words and meaning, or like
     the example photo. With neither, the photos the filter selects, newest taken first (the
-    timeline's list and cursor, score 0.0); no photos when there is no filter either.
+    timeline's list and cursor, score 0.0); no photos when there is no filter either. A ``smart_album``
+    that is a saved search runs as its words or example photo and terms (:func:`open_saved`); its
+    ``query_echo`` then says so when its example photo was erased.
 
     Raises 400 (``ValueError``) for a query with both words and an example photo, a malformed filter
     value (a person id included) or cursor.
     """
+    opened, note = await open_saved(session, project_id, q)
+    found = await _search(session, project_id, opened, encoder)
+    return found if note is None else found.model_copy(update={'query_echo': note})
+
+
+async def preview_saved(
+    session: AsyncSession, project_id: uuid.UUID, rule: dict[str, Any], encoder: TextEncoder
+) -> LibrarySearch:
+    """The first page of the search a saved-search ``rule`` stands for (the preview of an unsaved one)."""
+    terms, note = await saved_terms(session, project_id, rule)
+    asked = SearchQuery(
+        q=terms['q'],
+        example_image_id=terms['example_image_id'],
+        rule=None if terms['rule'] is None else json.dumps(terms['rule']),
+        limit=DEFAULT_PAGE,
+    )
+    found = await _search(session, project_id, asked, encoder)
+    return found if note is None else found.model_copy(update={'query_echo': note})
+
+
+async def _search(
+    session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
+) -> LibrarySearch:
     f = timeline.filter_of(q)
     prepared = await _prepare(q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():
@@ -348,6 +468,7 @@ async def search_neighbours(
         PhotoNotInLibraryError: the photo is not in the library (404).
         ValueError: both words and an example photo, or a malformed filter value (400).
     """
+    q, _note = await open_saved(session, project_id, q)
     f = timeline.filter_of(q)
     prepared = await _prepare(q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():

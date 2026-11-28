@@ -52066,6 +52066,92 @@
         "title": "RuleGroup",
         "type": "object"
       },
+      "RulePreset": {
+        "additionalProperties": false,
+        "description": "A ready-made rule the person can save as a smart album; its list equals the same rule\nwritten by hand.",
+        "examples": [
+          {
+            "help": "Photos that have no position yet, so you can place them.",
+            "preset_id": "no_place",
+            "rule": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "has_location",
+                  "op": "is",
+                  "value": false
+                }
+              ]
+            },
+            "title": "Photos with no place"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "preset_id": {
+            "description": "Stable; a preset the grammar cannot express is not served.",
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/LibraryRule-Output"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id",
+          "title",
+          "help",
+          "rule"
+        ],
+        "title": "RulePreset",
+        "type": "object"
+      },
+      "RulePresets": {
+        "additionalProperties": false,
+        "description": "``GET {L}/rules/presets``: a short, closed list, so not paged.",
+        "examples": [
+          {
+            "presets": [
+              {
+                "help": "Photos that have no position yet, so you can place them.",
+                "preset_id": "no_place",
+                "rule": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "field": "has_location",
+                      "op": "is",
+                      "value": false
+                    }
+                  ]
+                },
+                "title": "Photos with no place"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/RulePreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "RulePresets",
+        "type": "object"
+      },
       "RulePreview": {
         "additionalProperties": false,
         "description": "Count and first page of an unsaved rule.",
@@ -53980,6 +54066,66 @@
           "semantic_score"
         ],
         "title": "SearchItemDoc",
+        "type": "object"
+      },
+      "SearchSaveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/search/save``: keep a search as a saved search; answers a ``SmartAlbum``. Words\nor an example photo are kept and run again on the library's encoder; a filter alone is saved as\na plain smart album.",
+        "examples": [
+          {
+            "filter": {
+              "taken_from": "2019-06-01"
+            },
+            "q": "beach",
+            "title": "Beach days"
+          }
+        ],
+        "properties": {
+          "example_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Find photos like this one.",
+            "title": "Example Image Id"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SearchSaveRequest",
         "type": "object"
       },
       "SearchSimilarResponse": {
@@ -93278,6 +93424,50 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/rules/presets": {
+      "get": {
+        "description": "The ready-made rules the library can run; saving one is `POST {L}/smart_albums`.",
+        "operationId": "get_rule_presets_curation_projects__project__library_rules_presets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePresets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rule Presets",
+        "tags": [
+          "Curation",
+          "Library smart albums"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/rules/schema": {
       "get": {
         "description": "The fields a rule may test, their operators and value editors, and the limits.",
@@ -93970,6 +94160,53 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/search/save": {
+      "post": {
+        "description": "Keep a search as a saved search: its filter and its words or example photo, run again on the\nlibrary's encoder when opened (`GET {L}/search?smart_album=<id>`). With neither words nor an\nexample it is a plain smart album.",
+        "operationId": "post_search_save_curation_projects__project__library_search_save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "`rule_invalid`: `detail` is a `RuleInvalidDetail`."
+          }
+        },
+        "summary": "Post Search Save",
+        "tags": [
+          "Curation",
+          "Library smart albums"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/search/suggest": {
       "get": {
         "description": "Places, keywords, albums, classes and the words themselves that start with the typed text.",
@@ -94349,7 +94586,7 @@
     },
     "/curation/projects/{project}/library/smart_albums/preview": {
       "post": {
-        "description": "The count and first photos of an unsaved rule; writes nothing.",
+        "description": "The count and first photos of an unsaved rule; writes nothing. A saved search's meaning is\nranked by the search route's own list.",
         "operationId": "post_smart_album_preview_curation_projects__project__library_smart_albums_preview_post",
         "parameters": [
           {

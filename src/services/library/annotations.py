@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from src.db.queries.library_filter import filter_rule
 from src.db.repos.library_annotations import PhotoMarks, photo_marks
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.records import get_label_operation, new_label_operation_id, save_label_operation
@@ -135,13 +136,14 @@ async def selection_scope(
     session: AsyncSession, project: uuid.UUID, selection: LibrarySelection
 ) -> Any:
     """The scope the resolver reads the selection under: the classes and the people its filter names,
-    resolved."""
+    and those its ``rule`` names, resolved (the same reads :func:`timeline.scope_for` makes for a list)."""
     f = selection.filter
     return await query.library_scope(
         session,
         project,
         positions=False,
         class_names=[] if f is None else f.class_name or [],
+        rules=() if f is None or f.rule is None else (filter_rule(f.rule),),
         persons=() if f is None else query.persons_of(f),
     )
 

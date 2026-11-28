@@ -28,6 +28,7 @@ from src.db.queries.keyset import before_clause, before_segments, column_label
 from src.db.queries.library_filter import (
     capped_count_sql,
     exact_count_sql,
+    filter_rule,
     row_sql,
     summary_buckets_sql,
 )
@@ -89,6 +90,7 @@ async def scope_for(
         project_id,
         class_names=f.class_name or (),
         smart_albums=() if f.smart_album is None else (f.smart_album,),
+        rules=() if f.rule is None else (filter_rule(f.rule),),
         persons=query.persons_of(f),
     )
 

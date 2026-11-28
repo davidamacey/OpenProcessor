@@ -30,6 +30,8 @@ RULE_FIELDS = (
         ('contains_any', 'contains_all', 'contains_none'),
         facet=True,
     ),
+    RuleFieldSpecRow('not_in_album', 'In no album', 'bool', ('is',)),
+    RuleFieldSpecRow('has_keyword', 'Has a keyword', 'bool', ('is',)),
 )
 
 # a photo's keywords (one membership per keyword and photo), valued by the path the filter takes
@@ -97,9 +99,28 @@ def _keywords(paths: list[str], b: Binder) -> str:
     )
 
 
+def _no_album(value: Any) -> str:
+    if not isinstance(value, bool):
+        msg = 'not_in_album: give true or false'
+        raise ValueError(msg)
+    return f'NOT {_any_album()}' if value else _any_album()
+
+
+def _has_keyword(value: Any) -> str:
+    if not isinstance(value, bool):
+        msg = 'has_keyword: give true or false'
+        raise ValueError(msg)
+    held = _exists(
+        "es.kind = 'keyword'", join=' JOIN entity_state es ON es.entity_key = m.entity_key'
+    )
+    return held if value else f'NOT {held}'
+
+
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     """One null-free test of this family."""
     del scope
+    if field in ('not_in_album', 'has_keyword') and op == 'is':
+        return _no_album(value) if field == 'not_in_album' else _has_keyword(value)
     if field == 'keyword':
         paths = _paths(value)
         if op == 'contains_any':
@@ -118,7 +139,7 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     if f.album is not None:
         out.append(in_album(f.album, scope, b))
     if f.not_in_album is not None:
-        out.append(f'NOT {_any_album()}' if f.not_in_album else _any_album())
+        out.append(_no_album(f.not_in_album))
     if f.keyword:
         out.append(condition('keyword', 'contains_all', list(f.keyword), scope, b))
     return out
