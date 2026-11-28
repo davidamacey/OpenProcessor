@@ -17,6 +17,7 @@ import type {
   PeopleWriteResponse,
   Person,
   PersonPatch,
+  ReviewCounts,
   SplitRequest,
   SplitResponse,
 } from '$contracts/ts/libraryWire';
@@ -145,6 +146,12 @@ export function startGrouping(): Promise<JobRefWire> {
     method: 'POST',
     ...json({ mode: 'incremental' }),
   });
+}
+
+/** `GET {L}/people/review_counts`: what waits for the person (people to name, faces to review,
+ *  faces in no group), each count as the list it opens counts. */
+export function getReviewCounts(signal?: AbortSignal): Promise<ReviewCounts> {
+  return apiFetch<ReviewCounts>(`${scoped()}/library/people/review_counts`, {}, signal);
 }
 
 /** The edge range the face thumbnail route serves (`size`, pinned to the contract by a test). */

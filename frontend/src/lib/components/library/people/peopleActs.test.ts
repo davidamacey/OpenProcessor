@@ -21,6 +21,7 @@ import {
   mergeInto,
   personLabel,
   setPeopleHidden,
+  setPeoplePinned,
 } from '$lib/components/library/people/peopleActs';
 import { toastStore } from '$stores/toast.svelte';
 import { person } from '$lib/test/fixtures/libraryWire';
@@ -139,5 +140,49 @@ describe('setPeopleHidden', () => {
     toast.action!.run();
     await vi.waitFor(() => expect(vi.mocked(patchPerson)).toHaveBeenCalledTimes(4));
     expect(vi.mocked(patchPerson).mock.calls[2]![1].hidden).toBe(false);
+  });
+});
+
+describe('setPeoplePinned', () => {
+  it('pins each person against its own revision, says the count and undoes with the opposite write', async () => {
+    const push = vi.spyOn(toastStore, 'push');
+    vi.mocked(getPerson).mockImplementation(async (id) =>
+      person({ person_id: id, revision: id === 'a' ? 4 : 7 }),
+    );
+    vi.mocked(patchPerson).mockResolvedValue(person());
+    const onchanged = vi.fn();
+    expect(await setPeoplePinned(['a', 'b'], true, onchanged)).toBe(true);
+    expect(patchPerson).toHaveBeenNthCalledWith(1, 'a', {
+      name: null,
+      hidden: null,
+      cover_face_id: null,
+      pinned: true,
+      expected_revision: 4,
+    });
+    expect(patchPerson).toHaveBeenNthCalledWith(2, 'b', {
+      name: null,
+      hidden: null,
+      cover_face_id: null,
+      pinned: true,
+      expected_revision: 7,
+    });
+    const toast = push.mock.calls[0]![0];
+    expect(toast.text).toBe('2 people pinned to the top');
+    expect(onchanged).toHaveBeenCalledTimes(1);
+    toast.action!.run();
+    await vi.waitFor(() => expect(patchPerson).toHaveBeenCalledTimes(4));
+    expect(vi.mocked(patchPerson).mock.calls[2]![1]).toMatchObject({ pinned: false });
+  });
+
+  it('shows the served refusal and reads the list again when a write fails', async () => {
+    const error = vi.spyOn(toastStore, 'error');
+    vi.mocked(getPerson).mockResolvedValue(person());
+    vi.mocked(patchPerson).mockRejectedValue(
+      new Error('At most 50 people can be pinned'),
+    );
+    const onchanged = vi.fn();
+    expect(await setPeoplePinned(['a'], true, onchanged)).toBe(false);
+    expect(error).toHaveBeenCalledWith('At most 50 people can be pinned');
+    expect(onchanged).toHaveBeenCalledTimes(1);
   });
 });

@@ -32,6 +32,7 @@ function open(over: Partial<Person> = {}) {
     person: { ...person, ...over },
     onrename: noop,
     onhide: noop,
+    onpin: noop,
     onforget: noop,
   });
   host.querySelector<HTMLButtonElement>('[data-testid=person-menu]')!.click();
@@ -43,15 +44,26 @@ function open(over: Partial<Person> = {}) {
 
 describe('PersonMenu', () => {
   it('offers rename, hide and forget, and nothing else while the person.menu slot is empty', () => {
-    expect(open()).toEqual(['Rename', 'Hide from people', 'Forget this person']);
+    expect(open()).toEqual([
+      'Rename',
+      'Hide from people',
+      'Pin to the top',
+      'Forget this person',
+    ]);
   });
 
   it('says what each act does for an unnamed or a hidden person', () => {
     expect(open({ name: null, hidden: true })).toEqual([
       'Name this person',
       'Show in people',
+      'Pin to the top',
       'Forget this person',
     ]);
+  });
+
+  it('offers Unpin for a pinned person', () => {
+    expect(open({ pinned: true })).toContain('Unpin');
+    expect(open({ pinned: true })).not.toContain('Pin to the top');
   });
 
   it('adds the items of the person.menu slot before forget, with the person', () => {
@@ -61,6 +73,7 @@ describe('PersonMenu', () => {
     expect(open()).toEqual([
       'Rename',
       'Hide from people',
+      'Pin to the top',
       'More about Ana',
       'Forget this person',
     ]);
