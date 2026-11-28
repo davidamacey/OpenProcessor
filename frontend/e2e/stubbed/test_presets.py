@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -693,4 +694,20 @@ def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url
     assert trigger is not None
     assert trigger['width'] >= 24, trigger
     assert trigger['height'] >= 24, trigger
+
+    crumbs = page.get_by_test_id('breadcrumb')
+    expect(crumbs).to_contain_text('Near-duplicate profiles')
+    expect(crumbs.locator('[aria-current="page"]')).to_have_text('strict')
+    current = crumbs.locator('[aria-current="page"]').bounding_box()
+    assert current is not None and current['width'] >= 24
+    shown = crumbs.locator('[aria-current="page"]').evaluate('e => e.scrollWidth <= e.clientWidth')
+    assert shown, 'the current page is cut short'
+    overflow = page.get_by_test_id('breadcrumb-overflow')
+    expect(crumbs.get_by_role('button', name='Earlier breadcrumb items')).to_have_count(1)
+    overflow.click()
+    items = page.get_by_test_id('breadcrumb-overflow-item')
+    expect(items.first).to_be_visible()
+    expect(items).to_have_text(['Settings', 'Presets'])
+    expect(items.first).to_have_attribute('href', re.compile(r'/settings$'))
+    page.keyboard.press('Escape')
     shot(page, 'top-bar-long-breadcrumb', widths=(1440,))
