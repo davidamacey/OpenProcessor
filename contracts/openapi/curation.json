@@ -10527,6 +10527,9 @@
           "reprocess": {
             "$ref": "#/components/schemas/ReprocessVocabulary"
           },
+          "segmenter_status": {
+            "$ref": "#/components/schemas/SegmenterAvailability"
+          },
           "segmenters": {
             "items": {
               "$ref": "#/components/schemas/SegmenterEntry"
@@ -10555,6 +10558,7 @@
         "required": [
           "detectors",
           "segmenters",
+          "segmenter_status",
           "vlm",
           "ocr",
           "text_reader_modes",
@@ -15417,6 +15421,11 @@
           },
           "target": {
             "$ref": "#/components/schemas/Target"
+          },
+          "target_label": {
+            "description": "Words for `target`.",
+            "title": "Target Label",
+            "type": "string"
           }
         },
         "required": [
@@ -15424,6 +15433,7 @@
           "display_name",
           "encoder_name",
           "target",
+          "target_label",
           "model_key",
           "model_version",
           "dim",
@@ -50105,6 +50115,11 @@
             "title": "Field",
             "type": "string"
           },
+          "label": {
+            "description": "The scorer by name; the key is its id.",
+            "title": "Label",
+            "type": "string"
+          },
           "n_scored": {
             "title": "N Scored",
             "type": "integer"
@@ -50119,6 +50134,7 @@
           }
         },
         "required": [
+          "label",
           "field",
           "n_scored",
           "total",
@@ -52124,6 +52140,23 @@
             "title": "Configured",
             "type": "boolean"
           },
+          "message": {
+            "description": "What is the case, as a sentence.",
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about it; null when the segmenter is ready.",
+            "title": "Next Step"
+          },
           "reachable": {
             "title": "Reachable",
             "type": "boolean"
@@ -52131,7 +52164,8 @@
         },
         "required": [
           "configured",
-          "reachable"
+          "reachable",
+          "message"
         ],
         "title": "SegmenterAvailability",
         "type": "object"
@@ -59428,6 +59462,10 @@
             "title": "Active In",
             "type": "array"
           },
+          "api_key_label": {
+            "title": "Api Key Label",
+            "type": "string"
+          },
           "api_key_present": {
             "title": "Api Key Present",
             "type": "boolean"
@@ -59581,6 +59619,7 @@
           "etag",
           "description",
           "body",
+          "api_key_label",
           "api_key_present",
           "locality",
           "sends_images_externally",
@@ -59948,6 +59987,10 @@
             "title": "Active In",
             "type": "array"
           },
+          "api_key_label": {
+            "title": "Api Key Label",
+            "type": "string"
+          },
           "api_key_present": {
             "title": "Api Key Present",
             "type": "boolean"
@@ -60102,6 +60145,7 @@
           "sends_images_externally",
           "warning",
           "api_key_ref",
+          "api_key_label",
           "api_key_present",
           "status",
           "last_probe_at"

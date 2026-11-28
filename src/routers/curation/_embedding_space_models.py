@@ -35,6 +35,7 @@ class EmbeddingSpaceView(BaseModel):
     )
     encoder_name: str = Field(description='The encoder by name, with its version.')
     target: Target
+    target_label: str = Field(description='Words for `target`.')
     model_key: str
     model_version: int
     dim: int

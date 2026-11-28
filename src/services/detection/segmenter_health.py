@@ -63,6 +63,23 @@ async def configured_segmenter_health() -> tuple[str, str | None]:
     return await _segmenter_health(url)
 
 
+SEGMENTER_NOT_SET_UP = (
+    'Ask whoever installed this to set up a segmenter. Open-vocabulary sets and text finding '
+    'need one.'
+)
+SEGMENTER_DOWN = 'Check that the segmenter service is running, then refresh this page.'
+
+
+def segmenter_words(*, configured: bool, reachable: bool) -> tuple[str, str | None]:
+    """``(what is the case, what to do next)`` for the segmenter: the next step is ``None`` when it
+    is ready."""
+    if not configured:
+        return 'No segmenter is set up for this installation.', SEGMENTER_NOT_SET_UP
+    if not reachable:
+        return 'The segmenter is set up but does not answer.', SEGMENTER_DOWN
+    return 'The segmenter is ready.', None
+
+
 async def segmenter_availability() -> tuple[bool, bool]:
     """``(configured, reachable)``: the one fact the models roster and the
     open-vocabulary page both read. ``reachable`` implies ``configured``."""

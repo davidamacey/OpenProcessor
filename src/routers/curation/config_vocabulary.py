@@ -21,6 +21,8 @@ from pydantic import BaseModel, Field
 
 from src.domain.display_names import class_display_name, model_display_name
 from src.routers.curation._common import get_class_registry, router
+from src.routers.curation._open_vocab_models import SegmenterAvailability
+from src.routers.curation._segmenter_status import segmenter_status
 from src.services.curation.reprocess_vocabulary import (
     VocabEntry,
     filter_field_vocabulary,
@@ -178,6 +180,7 @@ class ReprocessVocabulary(BaseModel):
 class ConfigVocabularyResponse(BaseModel):
     detectors: list[DetectorEntry]
     segmenters: list[SegmenterEntry]
+    segmenter_status: SegmenterAvailability
     vlm: VlmBlock
     ocr: OcrBlock
     model_choices: list[ModelChoice] = Field(default_factory=list)
@@ -454,6 +457,7 @@ async def get_config_vocabulary(include_other_projects: bool = False) -> ConfigV
     return ConfigVocabularyResponse(
         detectors=detectors,
         segmenters=await _build_segmenter(),
+        segmenter_status=await segmenter_status(),
         vlm=await _build_vlm(),
         ocr=ocr,
         model_choices=_build_model_choices(detectors, ocr),

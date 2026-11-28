@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.domain.display_names import pack_display_name
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K, DIVERSE_SELECT_MAX_K
 from src.services.curation.strategy_flags import (
     VIZ_PROJECTION_PURITY,
@@ -242,7 +243,7 @@ def _prompt_pack_strategies(default_id: str | None) -> list[dict[str, Any]]:
         {
             'id': name,
             'axis': 'prompt_pack',
-            'label': name,
+            'label': pack_display_name(name),
             'status': 'stable',
             'default': name == default_id,
         }

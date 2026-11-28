@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.domain.display_names import pack_display_name
+
 
 def axis_copy() -> list[dict[str, str]]:
     """One entry per axis the registry builds strategy entries for."""
@@ -85,7 +87,7 @@ def detection_profile_strategies(default_id: str | None) -> list[dict[str, Any]]
         {
             'id': profile.name,
             'axis': 'detection_profile',
-            'label': profile.name,
+            'label': pack_display_name(profile.name),
             'status': 'stable',
             'default': profile.name == default_id,
         }
@@ -99,7 +101,7 @@ def detection_profile_strategies(default_id: str | None) -> list[dict[str, Any]]
             {
                 'id': 'off',
                 'axis': 'detection_profile',
-                'label': 'off',
+                'label': 'Off',
                 'status': 'stable',
                 'default': default_id is None,
             }

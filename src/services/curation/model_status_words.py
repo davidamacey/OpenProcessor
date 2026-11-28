@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.services.detection.segmenter_health import SEGMENTER_DOWN, SEGMENTER_NOT_SET_UP
 from src.services.labeling.vlm_endpoints import STATUS_LABELS as VLM_STATUS_LABELS
 
 
@@ -20,11 +21,6 @@ SERVICE_STATUS_LABELS: dict[str, str] = {
     'not_installed': 'Not installed',
 }
 
-SEGMENTER_NOT_SET_UP = (
-    'Ask whoever installed this to set up a segmenter. Open-vocabulary sets and text finding '
-    'need one.'
-)
-SEGMENTER_DOWN = 'Check that the segmenter service is running, then refresh this page.'
 VLM_DOWN = 'Test the endpoint on Models and VLM, or switch to another one.'
 MODEL_LOADING = (
     'The model server is still loading it, or it failed to load. Check the model server log.'

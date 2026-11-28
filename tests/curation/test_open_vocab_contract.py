@@ -193,17 +193,19 @@ def test_the_list_serves_the_segmenter_fact(
     client: TestClient, segmenter: dict[str, Any], state: str, configured: bool, reachable: bool
 ) -> None:
     segmenter['status'] = state
-    assert client.get(PREFIX).json()['segmenter'] == {
-        'configured': configured,
-        'reachable': reachable,
-    }
+    served = client.get(PREFIX).json()['segmenter']
+    assert (served['configured'], served['reachable']) == (configured, reachable)
+    assert served['message']
+    assert (served['next_step'] is None) == reachable
 
 
 def test_an_unconfigured_segmenter_is_never_reachable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv('OP_SEGMENTER_URL')
-    assert client.get(PREFIX).json()['segmenter'] == {'configured': False, 'reachable': False}
+    served = client.get(PREFIX).json()['segmenter']
+    assert (served['configured'], served['reachable']) == (False, False)
+    assert 'Ask whoever installed this' in served['next_step']
 
 
 def test_the_image_id_of_the_trial_is_documented_as_the_item_wire_image_id() -> None:

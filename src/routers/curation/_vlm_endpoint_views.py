@@ -57,6 +57,17 @@ def _key_present(endpoint: VlmEndpoint) -> bool:
     return api_key_present(endpoint.body.api_key_ref, is_env_builtin=endpoint.source == 'env')
 
 
+def _key_label(endpoint: VlmEndpoint) -> str:
+    """The key in words: never the reference the registry stores it by."""
+    ref = endpoint.body.api_key_ref
+    if ref is None:
+        return 'No key'
+    if endpoint.source == 'env':
+        return 'The key this installation was set up with' if _key_present(endpoint) else 'No key'
+    slug = ref.removeprefix('secret:')
+    return slug if _key_present(endpoint) else f'{slug} (not found on the server)'
+
+
 async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpointSummary:
     locality = await locality_of(endpoint)
     sends = locality is not None and sends_images_externally(locality)
@@ -75,6 +86,7 @@ async def summary_of(endpoint: VlmEndpoint, *, active_in: list[str]) -> VlmEndpo
         sends_images_externally=sends,
         warning=external_warning(endpoint.body.base_url, locality) if locality else None,
         api_key_ref=endpoint.body.api_key_ref,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         status=endpoint.status,
         last_probe_at=endpoint.last_probe.probed_at if endpoint.last_probe else None,
@@ -97,6 +109,7 @@ async def doc_of(
         etag=endpoint.etag,
         description=endpoint.description,
         body=endpoint.body,
+        api_key_label=_key_label(endpoint),
         api_key_present=_key_present(endpoint),
         locality=locality,
         sends_images_externally=sends,

@@ -75,6 +75,7 @@ class VlmEndpointSummary(BaseModel):
     sends_images_externally: bool
     warning: str | None
     api_key_ref: str | None
+    api_key_label: str
     api_key_present: bool
     status: EndpointStatusWire
     last_probe_at: str | None
@@ -114,6 +115,7 @@ class VlmEndpointDoc(BaseModel):
     etag: str
     description: str
     body: VlmEndpointBody
+    api_key_label: str
     api_key_present: bool
     locality: LocalityWire | None
     sends_images_externally: bool

@@ -62,6 +62,13 @@ SPACE_STATUS_LABELS: dict[str, str] = {
     'retired': 'Retired',
     'failed': 'Failed',
 }
+SPACE_TARGET_LABELS: dict[str, str] = {
+    'item': 'Item',
+    'box': 'Box',
+    'frame': 'Frame',
+    'item_text': 'Item text',
+    'face': 'Face',
+}
 RUN_MODE_LABELS: dict[str, str] = {
     'build': 'Full build',
     'backfill': 'Fill in the gaps',
@@ -137,6 +144,7 @@ __all__ = [
     'RUN_STATUS_LABELS',
     'SPACE_ROLE_LABELS',
     'SPACE_STATUS_LABELS',
+    'SPACE_TARGET_LABELS',
     'class_display_name',
     'encoder_display_name',
     'endpoint_display_name',

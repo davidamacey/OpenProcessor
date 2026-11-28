@@ -107,6 +107,10 @@ class SegmenterAvailability(BaseModel):
 
     configured: bool
     reachable: bool
+    message: str = Field(description='What is the case, as a sentence.')
+    next_step: str | None = Field(
+        default=None, description='What to do about it; null when the segmenter is ready.'
+    )
 
 
 class OpenVocabList(BaseModel):
