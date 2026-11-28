@@ -6,12 +6,13 @@ import PageShell from './PageShell.svelte';
 import Section from './Section.svelte';
 
 describe('PageShell', () => {
-  it('has one content column width, 7xl, and none for full', () => {
+  it('has one content column width, 7xl, and full is capped at the wide page width', () => {
     const w = (width?: 'default' | 'full') =>
       mountUi(PageShell, { width, children: snip('<p>x</p>') }).firstElementChild!;
     expect(w().className).toContain('max-w-7xl');
     expect(w().className).not.toContain('max-w-6xl');
-    expect(w('full').className).not.toMatch(/max-w-/);
+    expect(w('full').className).toContain('max-w-page-wide');
+    expect(w('full').className).not.toContain('max-w-7xl');
     expect(w().className).toContain('px-4');
     expect(w().className).toContain('md:px-gutter');
   });
@@ -28,6 +29,7 @@ describe('PageHeader', () => {
     expect(h1.textContent).toBe('Quality');
     expect(h1.className).toContain('text-h1');
     expect(el.textContent).toContain('Audit and duplicates');
+    expect(el.querySelector('p')!.className).toContain('max-w-prose');
     expect(el.querySelector('button')!.textContent).toBe('Run');
   });
 
