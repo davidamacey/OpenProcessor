@@ -695,6 +695,20 @@ def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url
     assert trigger['width'] >= 24, trigger
     assert trigger['height'] >= 24, trigger
 
+    # the project name keeps its first 8 characters (the whole name when shorter)
+    name_room = page.get_by_test_id('project-switcher-current').evaluate(
+        """e => {
+            const text = e.firstChild;
+            const range = document.createRange();
+            range.setStart(text, 0);
+            range.setEnd(text, Math.min(8, text.length));
+            return [e.clientWidth, Math.ceil(range.getBoundingClientRect().width)];
+        }"""
+    )
+    assert name_room[0] >= name_room[1], (
+        f'project name cut: room {name_room[0]}, needs {name_room[1]}'
+    )
+
     crumbs = page.get_by_test_id('breadcrumb')
     expect(crumbs).to_contain_text('Near-duplicate profiles')
     expect(crumbs.locator('[aria-current="page"]')).to_have_text('strict')

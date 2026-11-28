@@ -92,8 +92,8 @@ def test_the_switcher_lists_libraries_first_with_an_icon(stub, page, app_url):
 
     page.keyboard.press('Enter')
     page.wait_for_url(re.compile(rf'/p/{LIBRARY_SLUG}/'), timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('project-switcher-kind')).to_have_text(
-        'Library', timeout=ACTION_TIMEOUT_MS
+    expect(page.get_by_test_id('project-switcher-trigger')).to_have_attribute(
+        'aria-label', re.compile(r'^Library '), timeout=ACTION_TIMEOUT_MS
     )
 
 

@@ -67,6 +67,15 @@
   let root = $state<HTMLDivElement | null>(null);
 
   const current = $derived(projectsStore.current);
+
+  // The kind chip shows only below md (the space switch beside the button names the kind from
+  // there up), so the button's name carries the kind for everyone else. It starts with the
+  // visible text (kind, then name) so the name contains the label (WCAG 2.5.3).
+  const triggerLabel = $derived(
+    current
+      ? `${KIND_WORD[kindOf(current)]} ${current.display_name}, switch project`
+      : 'Switch project',
+  );
   const picker = new ProjectPickerController();
   let filterInput = $state<HTMLInputElement | null>(null);
   onDestroy(() => picker.dispose());
@@ -181,12 +190,13 @@
     aria-haspopup="listbox"
     aria-expanded={open}
     title="Switch project"
+    aria-label={triggerLabel}
     data-testid="project-switcher-trigger"
     onclick={toggle}
     onkeydown={onKeydown}
   >
     {#if current}
-      <span class="shrink-0 md:max-lg:hidden" data-testid="project-switcher-kind">
+      <span class="shrink-0 md:hidden" data-testid="project-switcher-kind">
         <Chip
           icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
           title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip
