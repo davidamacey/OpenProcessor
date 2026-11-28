@@ -956,6 +956,7 @@ export interface GroupingStatus {
 export interface HealthFinding {
   finding_id: string;
   kind: string;
+  kind_label: string;
   state: string;
   sentence: string;
   image_id: string | null;

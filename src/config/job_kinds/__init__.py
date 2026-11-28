@@ -19,6 +19,7 @@ from src.config.job_kinds import (
     library_erasure,
     library_events,
     library_exclusion,
+    library_health,
     library_meanings,
     library_memories,
     library_metadata,
@@ -80,6 +81,7 @@ _MODULES = (
     library_exclusion,
     library_meanings,
     library_statistics,
+    library_health,
 )
 
 

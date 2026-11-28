@@ -21,6 +21,10 @@ configured root), or that lists no file while photos of it are ``present``, is s
 and named in the result's ``root_unmounted``. A source has no marker file (sources are read-only), so
 the signal is the listing itself; the scan never marks a whole root missing.
 
+After the repoints and the missing marks, :func:`record_scan_findings` writes the health report's findings from
+what the scan holds (the files no photo holds, the photos with no file, the roots it could not reach); it changes
+no photo and no file.
+
 Photos only: videos and members keep the ``source_state`` the metadata scan gives them.
 """
 
@@ -54,6 +58,7 @@ from src.domain.sidecar_tags import sidecar_relative
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 from src.services.jobs.bound import bound_job_project
+from src.services.library.health_report import MissingPhoto, RootReading, record_scan_findings
 from src.tasks.runtime.context import JobResult
 
 
@@ -431,6 +436,8 @@ async def scan_sources(
     back: dict[int, str] = {}
     unknown: set[str] = set()
     prefixes: list[str] = []
+    source_ids = {source.name: source.source_id for source in sources}
+    read: list[tuple[RootReading, list[Gone]]] = []
     for root in roots:
         if ctx.cancelled():
             return JobResult({'cancelled': True})
@@ -440,6 +447,14 @@ async def scan_sources(
         gone += reading.gone
         back |= reading.back
         unknown |= reading.unknown
+        read.append(
+            (
+                RootReading(
+                    root.name, root.prefix, root.path, source_ids[root.name], set(reading.unknown)
+                ),
+                list(reading.gone),
+            )
+        )
         await ctx.progress(len(gone), None, STEP_READ, tally.counters())
     tally.present_again += await _set_states(ctx, project_id, back, prefixes, PRESENT)
     moved = await _repoint(ctx, client, project_id, gone, unknown, prefixes, tally)
@@ -447,6 +462,9 @@ async def scan_sources(
         return JobResult({'cancelled': True})
     lost = {g.photo_key: g.key for g in gone if g.state != MISSING and g.key not in moved}
     tally.missing += await _set_states(ctx, project_id, lost, prefixes, MISSING)
+    for found, gone_here in read:
+        found.missing = [MissingPhoto(g.photo_key, g.key) for g in gone_here if g.key not in moved]
+    await record_scan_findings(ctx, project_id, [found for found, _ in read], tally.root_unmounted)
     return JobResult(tally.counters(), with_errors=tally.failed > 0)
 
 

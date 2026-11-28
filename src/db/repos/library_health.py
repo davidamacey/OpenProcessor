@@ -1,0 +1,321 @@
+"""The statements of the health report: the findings table, the photos the nightly check walks and the ingest
+records the scan's findings step reads.
+
+Every function takes a session already inside the project's transaction and never commits. Each statement
+is a module constant so the plan test reads the very text the code sends; the index each one uses:
+
+* ``H1_NEXT_TO_CHECK_SQL``, ``H1_CHECKED_SINCE_SQL``: the next photos to check, never-checked first, and how many were
+  checked lately: ``ix_photos_checked``.
+* ``H2_OPEN_SQL``, ``H2B_CLOSED_SQL``: the open findings and the dismissed or resolved ones, newest first, by
+  keyset on ``finding_key``: ``ix_library_health_open`` and ``ix_library_health_closed`` (partial). ``closed``
+  asks for all of them, so it is two ordered reads merged.
+* ``H3_UPSERT_SQL`` and the resolve statements: ``uq_library_health_findings_target`` (project, kind, ...).
+* ``H4_UPLOADED_SQL``: the photos whose original the product kept, by ``photo_key``: ``ix_photos_project_photo``.
+* ``H5_INGEST_KNOWN_SQL``: the folder files an ingest source has a row for: ``pk_ingest_source_files``.
+
+``ON CONFLICT`` with an index expression as its target is PostgreSQL 18, INSERT, "conflict_target"
+(https://www.postgresql.org/docs/18/sql-insert.html); ``starts_with`` is a string function, a byte-wise prefix test
+that no collation can bend (https://www.postgresql.org/docs/18/functions-string.html).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+COUNT_CAP: Final = 10_000
+"""A list's total stops here (the storage design's rule); the count reads one row more to know it was capped."""
+FIRST_PAGE: Final = 2**63 - 1
+"""``finding_key`` bound of the first page: every key is below it."""
+
+
+H1_NEXT_TO_CHECK_SQL = text(
+    'SELECT photo_key, storage_key, content_sha256, source_identifier FROM photos '
+    'WHERE project_id = :project AND photo_key <> ALL(CAST(:skip AS bigint[])) '
+    'ORDER BY checked_at ASC NULLS FIRST, photo_key LIMIT :n'
+)
+H1_COUNT_SQL = text('SELECT count(*)::bigint FROM photos WHERE project_id = :project')
+H1_MARK_CHECKED_SQL = text(
+    'UPDATE photos SET checked_at = now() '
+    'WHERE project_id = :project AND photo_key = ANY(CAST(:keys AS bigint[]))'
+)
+H1_CHECKED_SINCE_SQL = text(
+    'SELECT count(*)::bigint FROM photos WHERE project_id = :project AND checked_at >= :since'
+)
+H2_OPEN_SQL = text(
+    'SELECT u.*, p.image_id FROM (SELECT finding_key, kind, photo_key, path, detail, found_at, '
+    'dismissed_at, resolved_at FROM library_health_findings '
+    'WHERE project_id = :project AND dismissed_at IS NULL AND resolved_at IS NULL '
+    'AND finding_key < :after '
+    'ORDER BY finding_key DESC LIMIT :n) u LEFT JOIN photos p ON p.photo_key = u.photo_key '
+    'ORDER BY u.finding_key DESC'
+)
+H2B_CLOSED_SQL = text(
+    'SELECT u.*, p.image_id FROM ('
+    'SELECT * FROM (SELECT finding_key, kind, photo_key, path, detail, found_at, '
+    'dismissed_at, resolved_at FROM library_health_findings '
+    'WHERE project_id = :project AND dismissed_at IS NULL AND resolved_at IS NULL '
+    'AND finding_key < :after '
+    'ORDER BY finding_key DESC LIMIT :n) o '
+    'UNION ALL '
+    'SELECT * FROM (SELECT finding_key, kind, photo_key, path, detail, found_at, '
+    'dismissed_at, resolved_at FROM library_health_findings '
+    'WHERE project_id = :project AND (dismissed_at IS NOT NULL OR resolved_at IS NOT NULL) '
+    'AND finding_key < :after '
+    'ORDER BY finding_key DESC LIMIT :n) c '
+    'ORDER BY finding_key DESC LIMIT :n) u LEFT JOIN photos p ON p.photo_key = u.photo_key '
+    'ORDER BY u.finding_key DESC'
+)
+H2_COUNT_OPEN_SQL = text(
+    'SELECT count(*)::bigint FROM (SELECT 1 FROM library_health_findings '
+    'WHERE project_id = :project AND dismissed_at IS NULL AND resolved_at IS NULL LIMIT :cap) c'
+)
+H2_COUNT_CLOSED_SQL = text(
+    'SELECT count(*)::bigint FROM (SELECT 1 FROM library_health_findings '
+    'WHERE project_id = :project AND (dismissed_at IS NOT NULL OR resolved_at IS NOT NULL) '
+    'LIMIT :cap) c'
+)
+H2_DISMISS_SQL = text(
+    'UPDATE library_health_findings SET dismissed_at = '
+    'CASE WHEN :dismissed THEN COALESCE(dismissed_at, now()) END '
+    'WHERE project_id = :project AND finding_key = :key RETURNING finding_key'
+)
+H3_UPSERT_SQL = text(
+    'INSERT INTO library_health_findings AS f (project_id, job_id, kind, photo_key, path, detail) '
+    'SELECT CAST(:project AS uuid), CAST(:job AS uuid), u.kind, u.photo_key, u.path, CAST(u.detail AS jsonb) '
+    'FROM unnest(CAST(:kinds AS text[]), CAST(:photo_keys AS bigint[]), CAST(:paths AS text[]), '
+    'CAST(:details AS text[])) AS u(kind, photo_key, path, detail) '
+    "ON CONFLICT (project_id, kind, (coalesce(photo_key, 0)), (coalesce(path, ''))) DO UPDATE SET "
+    'job_id = EXCLUDED.job_id, detail = EXCLUDED.detail, '
+    'found_at = CASE WHEN f.resolved_at IS NULL THEN f.found_at ELSE now() END, '
+    'dismissed_at = CASE WHEN f.resolved_at IS NULL THEN f.dismissed_at END, '
+    'resolved_at = NULL'
+)
+H3_RESOLVE_UNSEEN_SQL = text(
+    'UPDATE library_health_findings SET resolved_at = now() '
+    'WHERE project_id = :project AND kind = :kind AND resolved_at IS NULL '
+    'AND starts_with(path, :prefix) AND job_id IS DISTINCT FROM CAST(:job AS uuid)'
+)
+H3_RESOLVE_PHOTOS_SQL = text(
+    'UPDATE library_health_findings SET resolved_at = now() '
+    'WHERE project_id = :project AND kind = ANY(CAST(:kinds AS text[])) '
+    'AND photo_key = ANY(CAST(:keys AS bigint[])) AND resolved_at IS NULL'
+)
+H3_RESOLVE_PATHS_SQL = text(
+    'UPDATE library_health_findings SET resolved_at = now() '
+    'WHERE project_id = :project AND kind = :kind AND resolved_at IS NULL '
+    'AND path = ANY(CAST(:paths AS text[]))'
+)
+H4_UPLOADED_SQL = text(
+    'SELECT photo_key, storage_key, source_identifier FROM photos '
+    "WHERE project_id = :project AND photo_key > :after AND starts_with(storage_key, 'store/') "
+    'ORDER BY photo_key LIMIT :n'
+)
+H5_INGEST_KNOWN_SQL = text(
+    'SELECT file_key FROM ingest_source_files '
+    'WHERE source_id = CAST(:source AS uuid) AND file_key = ANY(CAST(:keys AS text[]))'
+)
+
+
+@dataclass(frozen=True)
+class NewFinding:
+    """A finding to record. ``detail`` holds names and short hashes only (the sentence is made at read)."""
+
+    kind: str
+    path: str | None = None
+    photo_key: int | None = None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FindingRow:
+    """A finding as a page serves it; ``image_id`` is the photo's wire uuid (``None``: no photo)."""
+
+    finding_key: int
+    kind: str
+    photo_key: int | None
+    path: str | None
+    detail: dict[str, Any]
+    found_at: dt.datetime
+    dismissed_at: dt.datetime | None
+    resolved_at: dt.datetime | None
+    image_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class CheckPhoto:
+    """A photo the nightly check reads: its key in the store or on a folder and the hash it was stored with."""
+
+    photo_key: int
+    storage_key: str
+    content_sha256: bytes | None
+    source_identifier: str | None
+
+
+@dataclass(frozen=True)
+class UploadedPhoto:
+    photo_key: int
+    storage_key: str
+    source_identifier: str | None
+
+
+async def upsert_findings(
+    session: AsyncSession,
+    project: uuid.UUID,
+    job_id: uuid.UUID | None,
+    findings: Sequence[NewFinding],
+) -> int:
+    """Record the findings. A finding the table already holds (same kind, photo and path) is kept, stamped with
+    this job so :func:`resolve_unseen` can tell it was seen again; one a later run had marked resolved is
+    opened again as new. The number of rows written."""
+    unique = {(f.kind, f.photo_key or 0, f.path or ''): f for f in findings}
+    if not unique:
+        return 0
+    rows = list(unique.values())
+    result = await session.execute(
+        H3_UPSERT_SQL,
+        {
+            'project': project,
+            'job': job_id,
+            'kinds': [f.kind for f in rows],
+            'photo_keys': [f.photo_key for f in rows],
+            'paths': [f.path for f in rows],
+            'details': [json.dumps(f.detail, sort_keys=True) for f in rows],
+        },
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def resolve_unseen(
+    session: AsyncSession, project: uuid.UUID, kind: str, prefix: str, job_id: uuid.UUID | None
+) -> int:
+    """Mark resolved the open findings of ``kind`` whose path starts with ``prefix`` that ``job_id`` did not
+    see again (a person's ``dismissed_at`` is a different fact and stays)."""
+    result = await session.execute(
+        H3_RESOLVE_UNSEEN_SQL, {'project': project, 'kind': kind, 'prefix': prefix, 'job': job_id}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def resolve_for_photos(
+    session: AsyncSession, project: uuid.UUID, kinds: Sequence[str], photo_keys: Sequence[int]
+) -> int:
+    """Mark resolved the open findings of these kinds about these photos."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        H3_RESOLVE_PHOTOS_SQL,
+        {'project': project, 'kinds': list(kinds), 'keys': sorted(photo_keys)},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def resolve_paths(
+    session: AsyncSession, project: uuid.UUID, kind: str, paths: Sequence[str]
+) -> int:
+    """Mark resolved the open findings of ``kind`` at exactly these paths."""
+    if not paths:
+        return 0
+    result = await session.execute(
+        H3_RESOLVE_PATHS_SQL, {'project': project, 'kind': kind, 'paths': sorted(paths)}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+def _row(r: Any) -> FindingRow:
+    return FindingRow(
+        r.finding_key, r.kind, r.photo_key, r.path, dict(r.detail or {}), r.found_at,
+        r.dismissed_at, r.resolved_at, r.image_id,
+    )  # fmt: skip
+
+
+async def findings_page(
+    session: AsyncSession, project: uuid.UUID, *, everything: bool, after: int | None, limit: int
+) -> list[FindingRow]:
+    """Up to ``limit`` findings below ``after`` (``None``: the first page), newest first: the open ones, or with
+    ``everything`` the open, dismissed and resolved ones together."""
+    statement = H2B_CLOSED_SQL if everything else H2_OPEN_SQL
+    rows = await session.execute(
+        statement,
+        {'project': project, 'after': FIRST_PAGE if after is None else after, 'n': limit},
+    )
+    return [_row(r) for r in rows]
+
+
+async def count_findings(
+    session: AsyncSession, project: uuid.UUID, *, closed: bool
+) -> tuple[int, bool]:
+    """How many open (or closed) findings there are, stopping at :data:`COUNT_CAP`; and whether it stopped."""
+    statement = H2_COUNT_CLOSED_SQL if closed else H2_COUNT_OPEN_SQL
+    found = int(
+        (await session.execute(statement, {'project': project, 'cap': COUNT_CAP + 1})).scalar_one()
+    )
+    return min(found, COUNT_CAP), found > COUNT_CAP
+
+
+async def set_dismissed(
+    session: AsyncSession, project: uuid.UUID, finding_key: int, dismissed: bool
+) -> bool:
+    """Hide a finding (or show it again); ``False`` when the project has no such finding."""
+    found = await session.execute(
+        H2_DISMISS_SQL, {'project': project, 'key': finding_key, 'dismissed': dismissed}
+    )
+    return found.first() is not None
+
+
+async def photo_count(session: AsyncSession, project: uuid.UUID) -> int:
+    return int((await session.execute(H1_COUNT_SQL, {'project': project})).scalar_one())
+
+
+async def checked_since(session: AsyncSession, project: uuid.UUID, since: dt.datetime) -> int:
+    """How many photos were checked at or after ``since`` (``ix_photos_checked`` range)."""
+    found = await session.execute(H1_CHECKED_SINCE_SQL, {'project': project, 'since': since})
+    return int(found.scalar_one())
+
+
+async def next_to_check(
+    session: AsyncSession, project: uuid.UUID, skip: Sequence[int], limit: int
+) -> list[CheckPhoto]:
+    """The photos checked longest ago (never-checked first), leaving out ``skip``."""
+    rows = await session.execute(
+        H1_NEXT_TO_CHECK_SQL, {'project': project, 'skip': sorted(skip), 'n': limit}
+    )
+    return [
+        CheckPhoto(r.photo_key, r.storage_key, r.content_sha256, r.source_identifier) for r in rows
+    ]
+
+
+async def mark_checked(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> None:
+    if photo_keys:
+        await session.execute(H1_MARK_CHECKED_SQL, {'project': project, 'keys': sorted(photo_keys)})
+
+
+async def uploaded_page(
+    session: AsyncSession, project: uuid.UUID, after: int, limit: int
+) -> list[UploadedPhoto]:
+    """The photos whose original the product kept, by ``photo_key`` after ``after``."""
+    rows = await session.execute(H4_UPLOADED_SQL, {'project': project, 'after': after, 'n': limit})
+    return [UploadedPhoto(r.photo_key, r.storage_key, r.source_identifier) for r in rows]
+
+
+async def ingest_known(session: AsyncSession, source_id: str, file_keys: Sequence[str]) -> set[str]:
+    """The ``file_key`` values among ``file_keys`` that the ingest source has a row for."""
+    if not file_keys:
+        return set()
+    rows = await session.execute(
+        H5_INGEST_KNOWN_SQL, {'source': source_id, 'keys': list(file_keys)}
+    )
+    return {r.file_key for r in rows}
