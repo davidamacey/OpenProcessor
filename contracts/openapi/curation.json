@@ -57232,6 +57232,81 @@
         "title": "StatisticsDay",
         "type": "object"
       },
+      "StorageTree": {
+        "additionalProperties": false,
+        "description": "``GET {L}/storage_tree``: the readable tree of hard links to uploaded originals.",
+        "examples": [
+          {
+            "enabled": true,
+            "last_built_at": "2026-11-27T02:00:00Z",
+            "n_links": 18200,
+            "n_pending": 40,
+            "sentence": "Share the tree read-only: its files are the originals.",
+            "template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "description": "The library setting `storage_tree`.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Built At"
+          },
+          "n_links": {
+            "minimum": 0.0,
+            "title": "N Links",
+            "type": "integer"
+          },
+          "n_pending": {
+            "description": "Photos with no link yet, or a stale one.",
+            "minimum": 0.0,
+            "title": "N Pending",
+            "type": "integer"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why the tree cannot be kept (a bucket store).",
+            "title": "Refusal"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "template": {
+            "description": "The library setting `storage_tree_template`.",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "template",
+          "n_links",
+          "n_pending",
+          "last_built_at",
+          "refusal",
+          "sentence"
+        ],
+        "title": "StorageTree",
+        "type": "object"
+      },
       "StrategyEntry": {
         "additionalProperties": true,
         "description": "One strategy/registry row across any axis (cluster / score / sort /\noverlay / export / detection_profile / prompt_pack).",
@@ -98039,6 +98114,94 @@
         "tags": [
           "Curation",
           "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/storage_tree": {
+      "get": {
+        "description": "The tree's state: `enabled`, the layout, the links made, the photos waiting, the last build, and `refusal`\n(why the tree cannot be kept; null when it can).",
+        "operationId": "get_storage_tree_curation_projects__project__library_storage_tree_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Storage Tree",
+        "tags": [
+          "Curation",
+          "Library tidy"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/storage_tree/build": {
+      "post": {
+        "description": "Make or repair the links (a job). 409 `invalid_request` while the tree is off or refused; while a build\nruns, the answer is that running job.",
+        "operationId": "build_storage_tree_curation_projects__project__library_storage_tree_build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Storage Tree",
+        "tags": [
+          "Curation",
+          "Library tidy"
         ]
       }
     },

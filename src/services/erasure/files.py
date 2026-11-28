@@ -8,6 +8,8 @@ is decided at the file step, under the lock) and ``upload:<key>`` a dataset-impo
 under the project's uploads folder (``source/project_state/<slug>/uploads/...``).
 ``face:<image id>/<box id>`` names every cached crop of one erased face of a person (chapter 1
 section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays).
+``link:<path under the tree>`` names the hard link of an uploaded original in the readable tree
+(``readable/<project slug>/<path>``; it is removed before the original, so no name outlives its photo).
 ``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
 (``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder). A file read
 in place from a source folder has no entry: it is never touched.
@@ -19,7 +21,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path import PhotoPathError, get_photo_path_client
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.db.repos import erasure as repo
@@ -45,6 +47,7 @@ ORIGINAL = 'original'
 UPLOAD = 'upload'
 FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
+LINK = 'link'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -131,6 +134,8 @@ class Pending:
     """entry -> (image id, box id)"""
     raw_previews: dict[str, str] = field(default_factory=dict)
     """entry -> path under the derived folder"""
+    links: dict[str, str] = field(default_factory=dict)
+    """entry -> path under the project's readable tree"""
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -144,6 +149,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.sidecars[entry] = value
         elif kind == RAW_PREVIEW and SHA256.fullmatch(value):
             pending.raw_previews[entry] = raw_preview_path(value)
+        elif kind == LINK and value:
+            pending.links[entry] = value
         elif kind == UPLOAD:
             pending.uploads[entry] = value
         elif kind == FACE and '/' in value:
@@ -189,6 +196,30 @@ async def _remove_originals(
     return row
 
 
+def link_entries(link_paths: Iterable[str]) -> list[str]:
+    """The pending entries of the readable-tree links of erased photos (read from the rows before they go)."""
+    return list(dict.fromkeys(f'{LINK}:{path}' for path in link_paths))
+
+
+async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str]) -> JobRow:
+    """Remove the links, :data:`GROUP` paths per call of the front, then clear them. A link already gone
+    counts as done; a link the front could not remove stays pending, so the originals are not removed
+    under a name that still shows them (the entries of the originals are cleared by their own step)."""
+    client = get_photo_path_client()
+    entries = sorted(links)
+    for start in range(0, len(entries), GROUP):
+        group = entries[start : start + GROUP]
+        results = await client.remove_links(
+            project.lock_key, project.slug, [links[e] for e in group]
+        )
+        failed = [e for e, r in zip(group, results, strict=True) if isinstance(r, PhotoPathError)]
+        if failed:
+            msg = f'{len(failed)} links of an erased photo could not be removed'
+            raise RuntimeError(msg)
+        row = await _clear(project, row, group, 0)
+    return row
+
+
 async def remove_pending(
     project: ProjectRow, row: JobRow, *, store: RootedStore | None = None
 ) -> JobRow:
@@ -220,6 +251,8 @@ async def remove_pending(
         for key in sorted(pending.uploads.values()):
             await asyncio.to_thread(rooted.delete_upload, key, project.slug)
         row = await _clear(project, row, pending.uploads, len(pending.uploads))
+    if pending.links:
+        row = await _remove_links(project, row, pending.links)
     if pending.originals:
         row = await _remove_originals(project, row, pending.originals)
     return row

@@ -1732,6 +1732,27 @@ timeline's own tallies, the no-date bucket left out) and the photos added per da
 starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
 0 and `computed_at` is null.
 
+## Readable folder tree
+
+An uploaded original is stored under a name made of its content hash, so no other tool can browse it. With the library setting
+`storage_tree` on, the product also keeps a tree of hard links to the uploaded originals, in folders named by the setting
+`storage_tree_template`, under `readable/<project slug>/` beside the store's `projects/` folder. The layout is a relative path
+of literal text and the tokens `{yyyy}`, `{MM}`, `{dd}`, `{filename}`, `{camera}` and `{album}`; its last part holds `{filename}`,
+and it has no `..` and no leading `/`. A photo with no capture date goes to `undated/`. Two photos that would share a path get
+` (2)`, ` (3)` by photo key. The tree is off by default, is never made for photos read from a watched folder, and never renames or
+moves an original.
+
+`GET /curation/projects/{project}/library/storage_tree` serves the setting, the layout, the links made, the photos still waiting,
+the time of the last build and `refusal`: why the tree cannot be kept (a bucket store has no folders to link, or the layout is
+refused). `POST /curation/projects/{project}/library/storage_tree/build` starts the job that makes or repairs the links, or
+answers the job already running; it is refused (409 `invalid_request`) while the tree is off or refused. A build first removes the
+links of an earlier layout, then links each uploaded photo; a second build with nothing new writes nothing. Emptying the trash
+removes a photo's link before its original.
+
+A link shares the original's inode, so the links are read-only (mode 0444): an editor that saves through the tree fails instead of
+changing the original. Share the tree read-only. The tree is also on one file system with the originals, which is the store's own
+volume; other tools can reach it only when the store is a folder on this host (`OP_DATA_DIR`), shared read-only.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

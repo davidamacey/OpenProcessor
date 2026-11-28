@@ -36,6 +36,7 @@ from src.config.task_routes import (
     library_source_scan,
     library_stack_rank,
     library_statistics,
+    library_storage_tree,
     library_video,
     library_zip,
     near_dup,
@@ -87,6 +88,7 @@ _MODULES = (
     library_meanings,
     library_statistics,
     library_zip,
+    library_storage_tree,
 )
 
 

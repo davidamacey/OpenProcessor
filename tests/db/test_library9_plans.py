@@ -686,3 +686,159 @@ def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
         assert 'Seq Scan on photos' not in found, found
         assert 'Seq Scan on photo_state' not in found, found
         assert 'photos_pkey' in found or 'pk_photos' in found, found
+
+
+KEYWORDS = 2_000
+RENAMED_EVERY = 100
+KEYWORD_EDGES = 40_000
+"""A library's keywords and edges; the neighbour holds nine times as many (a library is a small part of the table)."""
+
+
+def _scaled(base: int, n: int) -> int:
+    return n if base == 0 else 9 * n
+
+
+@seeded('entity_state')
+def _keywords(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Keywords, one in ten a child of an earlier one."""
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, parent_key, path, '
+        "state, revision, updated_at) SELECT %(base)s + g, %(p)s, 'keyword', 'k' || g, 'k' || g, "
+        "CASE WHEN g > 10 AND mod(g, 10) = 0 THEN %(base)s + g / 10 END, 'k' || g, 'active', 1, now() "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': _scaled(base, KEYWORDS)},
+    )
+
+
+@seeded('claims')
+def _keyword_claims(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Every keyword was created (one operation each); one in a hundred was also renamed by a person
+    in an operation of its own."""
+    n = _scaled(base, KEYWORDS)
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, subject_entity_key, '
+        "payload) SELECT %(p)s, 'human', 'api', gen_random_uuid(), 'entity_created', 'entity', %(base)s + g, "
+        "'{}' FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': n},
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, subject_entity_key, '
+        "payload) SELECT %(p)s, 'human', 'api', gen_random_uuid(), 'entity_named', 'entity', %(base)s + g, "
+        "'{}' FROM generate_series(1, %(n)s) g WHERE mod(g, %(every)s) = 0",
+        {'p': project, 'base': base, 'n': n, 'every': RENAMED_EVERY},
+    )
+
+
+@seeded('membership_state')
+def _keyword_edges(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+        "SELECT %(base)s + 1 + mod(g, %(k)s), %(p)s, 'photo', %(base)s + g, 'machine' "
+        'FROM generate_series(1, %(n)s) g',
+        {
+            'p': project,
+            'base': base,
+            'k': _scaled(base, KEYWORDS),
+            'n': _scaled(base, KEYWORD_EDGES),
+        },
+    )
+
+
+def test_st1_the_export_choice_probes_the_keywords_claims_and_edges_by_index(planner) -> None:
+    """The renamed branch of the sidecar export's choice (lane L-ST, part 1): the project's keywords,
+    each one's claims by ``ix_claims_entity_fields``, the subtree by its parent key, and one probe of the
+    membership primary key per keyword; no sequential scan of a large table."""
+    from src.db.repos import library_sidecars
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(library_sidecars._EDITED),
+        {**params, 'after': 0, 'n': 512},
+        project=params['p'],
+    )
+    for index in ('ix_entity_state_list', 'ix_claims_entity_fields', 'pk_membership_state'):
+        assert index in plan, f'{index} is not used:\n{plan}'
+    for table in ('claims', 'membership_state', 'entity_state'):
+        assert f'Seq Scan on {table}' not in plan, plan
+
+
+TREE_LINKS = 10_000
+
+
+@seeded('storage_tree_links')
+def _tree_links(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The links of a library's uploaded photos; the neighbour holds nine times as many, on other photo keys."""
+    n = TREE_LINKS if base == 0 else 9 * TREE_LINKS
+    conn.execute(
+        'INSERT INTO storage_tree_links (photo_key, project_id, link_path, template_rev) '
+        "SELECT %(base)s + g * 2, %(p)s, 'y/' || %(base)s || '/' || g || '.jpg', mod(g, 5) FROM generate_series(1, %(n)s) g",
+        {'p': project, 'base': base, 'n': n},
+    )
+
+
+def test_t1_the_holders_of_a_list_of_paths_use_the_unique_path_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    paths = [f'y/0/{g}.jpg' for g in range(1, 200)]
+    plan = explain(
+        conn,
+        _named(links.HOLDERS_SQL).replace('ANY(%(paths)s)', 'ANY(%(paths)s::text[])'),
+        {**params, 'paths': paths},
+        project=params['p'],
+    )
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_stale_links_walk_the_unique_path_index_in_path_order(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.STALE_SQL),
+        {**params, 'rev': 1, 'after': '', 'n': 500},
+        project=params['p'],
+    )
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_links_count_reads_the_project_through_the_unique_path_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(conn, _named(links.LINKS_COUNT_SQL), {**params, 'rev': 1}, project=params['p'])
+    assert 'uq_storage_tree_links_link_path' in plan, plan
+    assert 'Seq Scan on storage_tree_links' not in plan, plan
+
+
+def test_t1_the_uploads_count_is_a_range_count_of_the_collated_storage_key_index(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.UPLOADS_COUNT_SQL),
+        {**params, 'low': links.UPLOADED_FROM, 'high': links.UPLOADED_BELOW},
+        project=params['p'],
+    )
+    assert 'ix_photos_storage_key_c' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_t1_the_next_uploaded_photos_walk_the_project_photo_index_and_probe_by_key(planner) -> None:
+    from src.db.repos import storage_tree_links as links
+
+    conn, params = planner
+    plan = explain(
+        conn,
+        _named(links.FACTS_SQL),
+        {**params, 'after': 0, 'n': 500, 'album': False, 'uploads': 'store/%'},
+        project=params['p'],
+    )
+    assert 'ix_photos_project_photo' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan

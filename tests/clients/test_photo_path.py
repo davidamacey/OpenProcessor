@@ -19,6 +19,7 @@ from src.clients.photo_path import (
     PhotoPathCallError,
     PhotoPathClient,
     PhotoPathError,
+    PhotoPathRefusedError,
     PhotoPathUnavailableError,
     RawPreview,
     SidecarItem,
@@ -823,3 +824,60 @@ async def test_sidecar_sends_items_in_batches_and_turns_item_errors_into_values(
     bodies.clear()
     assert len(await _client(handler).sidecar(12, many)) == 600
     assert [len(b['items']) for _p, b in bodies] == [512, 88]
+
+
+@pytest.mark.asyncio
+async def test_link_originals_sends_rust_keys_in_batches_and_maps_each_entry() -> None:
+    bodies: list[Any] = []
+    first, second = (
+        f'store/projects/12/originals/ab/{SHA}',
+        f'store/projects/12/originals/cd/{SHA_B}',
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        entries: list[dict[str, Any]] = [
+            {'key': item['key'], 'linked': True} for item in body['links']
+        ]
+        if len(body['links']) == 2:
+            entries[1] = {
+                'key': body['links'][1]['key'],
+                'error': {'kind': 'conflict', 'detail': 'x'},
+            }
+        return httpx.Response(200, json={'results': entries})
+
+    got = await _client(handler).link_originals(
+        12, 'lib', [(first, 'a/1.jpg'), (second, 'a/2.jpg')]
+    )
+
+    assert bodies == [
+        {
+            'project_key': 12,
+            'slug': 'lib',
+            'links': [
+                {'key': f'projects/12/originals/ab/{SHA}', 'path': 'a/1.jpg'},
+                {'key': f'projects/12/originals/cd/{SHA_B}', 'path': 'a/2.jpg'},
+            ],
+        }
+    ]
+    assert got == [True, PhotoPathError(key=second, kind='conflict', detail='x')]
+
+
+@pytest.mark.asyncio
+async def test_remove_links_sends_paths_and_a_whole_call_refusal_carries_its_code() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body['slug'] == 'bucket':
+            return httpx.Response(
+                409, json={'detail': {'error': 'store_not_local', 'message': 'not a folder'}}
+            )
+        return httpx.Response(
+            200, json={'results': [{'path': p, 'removed': p == 'a.jpg'} for p in body['remove']]}
+        )
+
+    client = _client(handler)
+    assert await client.remove_links(12, 'lib', ['a.jpg', 'b.jpg']) == [True, False]
+    with pytest.raises(PhotoPathRefusedError) as refused:
+        await client.remove_links(12, 'bucket', ['a.jpg'])
+    assert refused.value.code == 'store_not_local'

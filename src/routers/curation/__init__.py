@@ -89,6 +89,7 @@ import src.routers.curation.library_search
 import src.routers.curation.library_send
 import src.routers.curation.library_settings
 import src.routers.curation.library_stacks
+import src.routers.curation.library_storage_tree
 import src.routers.curation.library_timeline
 import src.routers.curation.library_today
 import src.routers.curation.library_tracks
