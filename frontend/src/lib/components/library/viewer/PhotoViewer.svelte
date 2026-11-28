@@ -13,6 +13,7 @@
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
+  import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
@@ -51,6 +52,7 @@
   const STEP = 0.5;
   let zoom = $state(1);
   let showFaces = $state(false);
+  let showText = $state(false);
   const narrow = new MediaQuery('max-width: 767px');
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? !narrow.current);
@@ -80,6 +82,7 @@
     if (opened) viewBeacon.note(opened);
     zoom = 1;
     showFaces = false;
+    showText = false;
     showOriginal = false;
     loaded = false;
     picture.reset();
@@ -101,6 +104,7 @@
   );
   const annotations = $derived(detail?.annotations);
   const faceCount = $derived(detail?.faces.length ?? 0);
+  const hasText = $derived(detail?.has_text_lines ?? false);
   const glyph = (id: string) => keymapStore.glyph(id);
 
   const more = $derived<MenuItem[]>([
@@ -125,7 +129,17 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    // The zoom buttons of the toolbar are hidden below md (pinch zooms too): the menu holds them.
+    // The text and zoom buttons of the toolbar are hidden below md: the menu holds them.
+    ...(narrow.current && hasText
+      ? [
+          {
+            id: 'select-text',
+            label: showText ? 'Stop selecting text' : 'Select text',
+            icon: 'type' as const,
+            onselect: () => (showText = !showText),
+          },
+        ]
+      : []),
     ...(narrow.current
       ? [
           {
@@ -300,6 +314,18 @@
       data-testid="viewer-faces"
       onclick={() => (showFaces = !showFaces)}
     />
+    {#if hasText}
+      <Button
+        variant="ghost"
+        icon="type"
+        aria-label={showText ? 'Stop selecting text' : 'Select text'}
+        aria-pressed={showText}
+        title={showText ? 'Stop selecting text' : 'Select the text in this photo'}
+        class="max-md:hidden {BAR} {showText ? 'text-info-text' : ''}"
+        data-testid="viewer-text"
+        onclick={() => (showText = !showText)}
+      />
+    {/if}
     {#if info}
       <Button
         variant="ghost"
@@ -398,6 +424,9 @@
                 {showOriginal}
                 ontoggle={() => (showOriginal = !showOriginal)}
               />
+              {#if showText}
+                <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
+              {/if}
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
               {/if}
