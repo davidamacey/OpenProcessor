@@ -20,6 +20,7 @@ from typing import Any
 from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.label_ops import stub_label_op_undo
+from harness.screens import shot
 from harness.waits import settled_box, wait_for_paint
 from playwright.sync_api import expect
 
@@ -256,3 +257,15 @@ def test_three_boxes_and_two_class_changes_by_keyboard_in_under_a_minute(stub, p
     SCREENS.mkdir(parents=True, exist_ok=True)
     (SCREENS / 'keyboard-target.txt').write_text(f'{elapsed:.1f} seconds\n')
     assert elapsed < 60, elapsed
+
+
+def test_object_rows_of_one_label_are_told_apart_by_their_served_names(stub, page, app_url):
+    ed = Editor(stub)
+    ed.add_item('c3', 'car', [0.1, 0.6, 0.3, 0.9])
+    ed.boxes['c2']['row_name'] = 'car 1'
+    ed.boxes['c3']['row_name'] = 'car 2'
+    ed.open(page, app_url)
+    rows = page.get_by_test_id('object-list').locator('li[data-crop-id]')
+    expect(rows).to_have_count(3)
+    assert [r.strip() for r in rows.all_inner_texts()] == ['bus', 'car 1', 'car 2']
+    shot(page, 'images-image-id', widths=(360, 768, 1440, 2560), height=1400)

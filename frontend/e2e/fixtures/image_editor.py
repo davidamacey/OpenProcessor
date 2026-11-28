@@ -145,6 +145,7 @@ class Editor:
         )
         self.items[crop_id]['class_name'] = name
         self.boxes[crop_id]['label'] = name
+        self.boxes[crop_id]['row_name'] = name
         return crop_label_written(
             crop_id, request.post_data_json['class_id'], name, f'op-{crop_id}'
         )
