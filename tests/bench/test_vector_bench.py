@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -127,6 +128,23 @@ def test_a_report_of_a_failed_run_is_written_and_names_the_error(tmp_path: Path)
     js, md = vb.write_report(result, tmp_path)
     assert js.name == 'vector_bench_small.json'
     assert 'timeout`: wall-clock limit reached' in md.read_text()
+
+
+def test_an_unexpected_error_in_the_run_still_writes_a_failed_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(args: object, result: object) -> None:
+        raise ModuleNotFoundError("No module named 'pgvector'")
+
+    monkeypatch.setattr(vb, 'run_benchmark', broken)
+    out_dir = tmp_path / 'out'
+    argv = ['--mode', 'small', '--data-dir', str(tmp_path / 'data'), '--out-dir', str(out_dir)]
+    with pytest.raises(ModuleNotFoundError):
+        vb.main(argv)
+    report = json.loads((out_dir / 'vector_bench_small.json').read_text())
+    assert report['status'] == 'failed'
+    assert "ModuleNotFoundError: No module named 'pgvector'" in report['error']
+    assert (out_dir / 'vector_bench_small.md').exists()
 
 
 def test_a_folder_on_the_root_device_is_refused_and_another_device_is_not(tmp_path: Path) -> None:
