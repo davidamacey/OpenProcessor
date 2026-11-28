@@ -66,8 +66,20 @@ def on_host(session: Session, host: str) -> list[Card]:
 
 def at_positions(session: Session, positions: Sequence[int]) -> list[Card]:
     """The cards recorded at ``nvml_index`` in ``positions`` on any host (a CPU-side job names
-    host card numbers and has no card inventory of its own)."""
-    found = session.execute(select(GpuDevice).where(GpuDevice.nvml_index.in_(list(positions))))
+    host card numbers and has no card inventory of its own), one row per ``gpu_uuid``, the most
+    recently seen: a card that two hosts record at the same index is one card to reserve.
+
+    ``DISTINCT ON (gpu_uuid)`` with ``ORDER BY gpu_uuid, seen_at DESC`` keeps the first row of each
+    group (https://www.postgresql.org/docs/18/sql-select.html#SQL-DISTINCT); SQLAlchemy renders it
+    from ``Select.distinct(*expr)``
+    (https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#postgresql-distinct-on).
+    """
+    found = session.execute(
+        select(GpuDevice)
+        .where(GpuDevice.nvml_index.in_(list(positions)))
+        .distinct(GpuDevice.gpu_uuid)
+        .order_by(GpuDevice.gpu_uuid, GpuDevice.seen_at.desc())
+    )
     return _cards(found.scalars())
 
 
