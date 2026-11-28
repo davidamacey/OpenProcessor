@@ -4,7 +4,7 @@
 stages that can run again. A pause is deployment-wide (one server, one machine): ``POST
 {L}/queues/{queue}/pause`` and ``.../resume`` change it for every library and answer the same view. ``POST
 {L}/queues/{queue}/clear_failed`` removes this library's failed jobs of the queue after the served count is
-confirmed. Every route needs a library project (409 ``project_not_library``).
+confirmed. ``POST {L}/stages/{stage}/run`` starts a stage's job again for the photos that miss it. Every route needs a library project (409 ``project_not_library``).
 """
 
 from __future__ import annotations
@@ -14,8 +14,10 @@ from fastapi import Depends
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
-from src.schemas.curation.library_running import ClearFailedRequest, Queues
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_running import ClearFailedRequest, Queues, StageRunRequest
 from src.services.jobs import queue_controls
+from src.services.library import stage_runs
 from src.services.library.scope import require_library
 
 
@@ -57,3 +59,17 @@ async def clear_library_failed_jobs(
     return await queue_controls.clear_failed(
         session, current_project_id(), queue, body.confirm_count
     )
+
+
+@router.post(
+    '/library/stages/{stage}/run',
+    response_model=JobRefWire,
+    status_code=202,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def run_library_stage(session: DbSessionDep, stage: str, body: StageRunRequest) -> JobRefWire:
+    """Run a stage again for the photos that miss it (`scope` `missing`). 409 `validation_failed` for a
+    scope the stage does not offer (see `scopes` of `GET {L}/queues`) or while its queue is paused,
+    409 `job_busy` while its job runs, 404 `not_found` for an unknown stage."""
+    return await stage_runs.run_stage(session, current_project_id(), stage, body)

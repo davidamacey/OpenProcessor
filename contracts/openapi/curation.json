@@ -56433,6 +56433,43 @@
         "title": "Stacks",
         "type": "object"
       },
+      "StageRunRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served.",
+        "examples": [
+          {
+            "confirm_count": 48000,
+            "scope": "all"
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Count"
+          },
+          "scope": {
+            "enum": [
+              "missing",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "StageRunRequest",
+        "type": "object"
+      },
       "StartCampaignResponse": {
         "properties": {
           "campaign_id": {
@@ -96280,6 +96317,69 @@
         "tags": [
           "Curation",
           "Library stacks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/stages/{stage}/run": {
+      "post": {
+        "description": "Run a stage again for the photos that miss it (`scope` `missing`). 409 `validation_failed` for a\nscope the stage does not offer (see `scopes` of `GET {L}/queues`) or while its queue is paused,\n409 `job_busy` while its job runs, 404 `not_found` for an unknown stage.",
+        "operationId": "run_library_stage_curation_projects__project__library_stages__stage__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stage",
+            "required": true,
+            "schema": {
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Library Stage",
+        "tags": [
+          "Curation",
+          "Library queues"
         ]
       }
     },

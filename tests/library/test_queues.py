@@ -20,7 +20,9 @@ from src.core.exceptions import RequestRejectedError
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.session import async_session_factory
 from src.domain import queue_words as words
+from src.schemas.curation.library_running import StageRunRequest
 from src.services.jobs import queue_controls as service
+from src.services.library import stage_runs
 
 
 # --- the closed lists -------------------------------------------------------------------------
@@ -287,3 +289,52 @@ async def test_clear_failed_with_a_stale_count_removes_nothing(env) -> None:
         await call(service.clear_failed, project, 'library', 1)
     assert (refused.value.status_code, refused.value.detail['error']) == (409, 'confirm_mismatch')
     assert {r[0] for r in sql(env, 'SELECT id FROM jobs')} == set(jobs)
+
+
+# --- run a stage ------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_every_scope_but_missing_is_refused_and_an_unknown_stage_is_not_found() -> None:
+    project = uuid.uuid4()
+    every = StageRunRequest(scope='all', confirm_count=10)
+    for stage in words.STAGES:
+        with pytest.raises(RequestRejectedError) as refused:
+            await stage_runs.run_stage(None, project, stage.stage, every)  # type: ignore[arg-type]
+        assert refused.value.status_code == 409
+    with pytest.raises(RequestRejectedError) as refused:
+        await stage_runs.run_stage(None, project, 'signals', StageRunRequest(scope='missing'))  # type: ignore[arg-type]
+    assert refused.value.status_code == 404
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize(
+    ('stage', 'kind'), [('places', 'library_places'), ('people', 'library_people_assign')]
+)
+async def test_run_for_missing_starts_one_job_of_the_stage(
+    env, broker, wakes, stage: str, kind: str
+) -> None:
+    project = make_project(env)
+    ref = await call(stage_runs.run_stage, project, stage, StageRunRequest(scope='missing'))
+    assert (ref.kind, ref.id) == (kind, broker.sent()[0])
+    assert sql(env, 'SELECT kind, status, params FROM jobs WHERE id = %s', ref.id) == [
+        (kind, 'queued', {})
+    ]
+    with pytest.raises(RequestRejectedError) as busy:  # one job per stage at a time
+        await call(stage_runs.run_stage, project, stage, StageRunRequest(scope='missing'))
+    assert busy.value.detail['error'] == 'job_busy'
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_stage_is_refused_while_its_queue_is_paused(env, broker, wakes) -> None:
+    project = make_project(env)
+    await call(service.pause_queue, project, 'library')
+    with pytest.raises(RequestRejectedError) as refused:
+        await call(stage_runs.run_stage, project, 'places', StageRunRequest(scope='missing'))
+    assert refused.value.status_code == 409
+    assert refused.value.detail['message'] == words.PAUSED_REFUSAL
+    assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'library_places'") == [(0,)]

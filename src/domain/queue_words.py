@@ -53,6 +53,7 @@ COUNT_OF_STATUS: Final[dict[str, str]] = {
 }
 """A job status to the count that holds it: an interrupted job waits to resume, so it is waiting."""
 
+PAUSED_REFUSAL: Final = 'This work is paused. Resume the queue first.'
 QUEUES_SENTENCE: Final = (
     'A pause holds a queue for every library on this server. Work that has started finishes, and '
     'erasing photos is never held.'
@@ -84,6 +85,10 @@ STAGES: Final[tuple[Stage, ...]] = (
 def kinds_of(queue: str) -> tuple[str, ...]:
     """Every job kind that runs on ``queue``."""
     return tuple(sorted(name for name, spec in KINDS.items() if spec.queue == queue))
+
+
+def stage_of(name: str) -> Stage | None:
+    return next((s for s in STAGES if s.stage == name), None)
 
 
 def kind_word(kind: str) -> str:
