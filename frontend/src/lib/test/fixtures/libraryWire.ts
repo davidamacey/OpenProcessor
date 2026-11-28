@@ -1,4 +1,4 @@
-import type { Person, PhotoTile } from '$contracts/ts/libraryWire';
+import type { LibrarySettings, Person, PhotoTile } from '$contracts/ts/libraryWire';
 
 /** A served photo tile with every field present at its default; override what a test cares
  *  about. The one place the tile's defaulted fields are listed, so a new field is added here. */
@@ -35,6 +35,36 @@ export function person(over: Partial<Person> = {}): Person {
     revision: 1,
     birth_date: null,
     age_years: null,
+    ...over,
+  };
+}
+
+/** The served library settings with every field at its default; override what a test cares about. */
+export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySettings {
+  return {
+    language: 'en',
+    language_options: ['en'],
+    home_place: null,
+    home_place_suggestion: null,
+    holiday_country: null,
+    holiday_subdivision: null,
+    memories_enabled: true,
+    vlm_titles: 'templates',
+    calendar_store_descriptions: false,
+    hide_low_quality: false,
+    body_link: false,
+    time_zone: null,
+    time_zone_options: [],
+    faces_enabled: true,
+    quarantine: false,
+    quarantine_days: 30,
+    face_regions_import: false,
+    face_regions_export: false,
+    storage_tree: false,
+    storage_tree_template: '{yyyy}/{yyyy}-{MM}-{dd}/{filename}',
+    health_check_minutes: 60,
+    health_check_share: 0.05,
+    revision: 1,
     ...over,
   };
 }

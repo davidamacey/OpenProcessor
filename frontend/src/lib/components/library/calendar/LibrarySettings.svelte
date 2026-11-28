@@ -467,8 +467,8 @@
       </div>
     </Section>
 
-    <PeopleSettings />
-    <TidySettings />
+    <PeopleSettings {settings} {apply} {busy} />
+    <TidySettings {settings} {apply} {busy} />
 
     <Section
       title="Search model"
