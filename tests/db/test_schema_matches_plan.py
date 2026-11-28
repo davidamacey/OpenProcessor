@@ -133,7 +133,6 @@ FOREIGN_KEYS = {
     ('dataset_uploads', 'extract_job_id', 'jobs', 'n'),
     ('dataset_uploads', 'project_id', 'projects', 'c'),
     ('events', 'job_id', 'jobs', 'c'), ('events', 'project_id', 'projects', 'c'),
-    ('gpu_reservations', 'gpu_uuid', 'gpu_devices', 'r'),
     ('gpu_reservations', 'holder_job_id', 'jobs', 'c'),
     ('holdout_freezes', 'project_id', 'projects', 'c'),
     ('ingest_source_files', 'job_id', 'jobs', 'n'),

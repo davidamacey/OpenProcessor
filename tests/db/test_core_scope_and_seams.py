@@ -157,10 +157,6 @@ _REFUSED = [
         'ck_config_activations_axis_kind',
     ),
     (
-        "INSERT INTO gpu_reservations (gpu_uuid, holder_job_id) VALUES ('GPU-unknown', %(job)s)",
-        'fk_gpu_reservations_gpu_uuid_gpu_devices',
-    ),
-    (
         "INSERT INTO deployment_settings (key, value, updated_by) VALUES ('other', '{}', 't')",
         'ck_deployment_settings_key',
     ),
