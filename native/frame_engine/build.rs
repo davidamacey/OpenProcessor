@@ -1,5 +1,5 @@
 //! Generates the KServe v2 server from the model server's protos (`../gpu_frame/proto`, Triton
-//! tag r26.10, one copy for both crates) with protox, a protobuf compiler written in Rust, so the
+//! tag r26.11, one copy for both crates) with protox, a protobuf compiler written in Rust, so the
 //! build needs no `protoc` (https://docs.rs/protox/0.10.0/protox/fn.compile.html,
 //! https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html).
 //!

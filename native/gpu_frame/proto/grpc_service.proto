@@ -1,4 +1,4 @@
-// Triton Inference Server, tag r26.10: https://github.com/triton-inference-server/common/blob/r26.10/protobuf/grpc_service.proto (unchanged below this line)
+// Triton Inference Server, tag r26.11: https://github.com/triton-inference-server/common/blob/r26.11/protobuf/grpc_service.proto (unchanged below this line)
 // Copyright 2020-2024, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 //
 // Redistribution and use in source and binary forms, with or without
