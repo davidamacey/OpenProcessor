@@ -479,7 +479,15 @@ class TestRotaryLayoutStep:
 
         applied: list[tuple[Path, int]] = []
         onnx_path = tmp_path / 'pe.onnx'
-        monkeypatch.setattr(pe_export, 'export_via_perception_models', lambda path, **_: path)
+        checkpoint = tmp_path / 'pe.pt'
+        checkpoint.write_bytes(b'checkpoint')
+
+        def write_onnx(path: Path, **_kw: object) -> Path:
+            path.write_bytes(b'onnx')
+            return path
+
+        monkeypatch.setattr(pe_export, 'resolve_checkpoint', lambda *_a, **_kw: checkpoint)
+        monkeypatch.setattr(pe_export, 'export_via_perception_models', write_onnx)
         monkeypatch.setattr(pe_export, 'export_via_optimum', lambda path, **_: path)
         monkeypatch.setattr(
             pe_rope_layout,

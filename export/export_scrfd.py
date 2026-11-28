@@ -121,7 +121,7 @@ Examples:
     analyze_onnx(onnx_path)
 
     # Step 3: Make batch dynamic
-    dynamic_onnx = make_batch_dynamic(onnx_path)
+    dynamic_onnx = make_batch_dynamic(onnx_path, reuse=True)
 
     # Step 4: Test inference
     check_onnx_inference(dynamic_onnx, batch_size=1)

@@ -15,14 +15,26 @@ INDICES = 'indices'
 SCORES = 'scores'
 
 
-def add_argmax_outputs(onnx_path: str | Path, output_path: str | Path) -> Path:
-    """Write ``output_path``: ``onnx_path``'s only output ``[B, T, C]`` replaced by ``indices``
+def add_argmax_outputs(
+    onnx_path: str | Path, output_path: str | Path, *, reuse: bool = False
+) -> Path:
+    """With ``reuse``, an output already written from the same input by the same recipe is kept
+    untouched (``onnx_cache``). Write ``output_path``: ``onnx_path``'s only output ``[B, T, C]`` replaced by ``indices``
     (``int32 [B, T]``, ``ArgMax`` over the last axis) and ``scores`` (``float32 [B, T]``,
     ``ReduceMax``). ``ArgMax`` returns the first maximal index, as ``numpy.argmax`` does.
 
     Raises:
         ValueError: the graph does not have exactly one output.
     """
+    if reuse:
+        from onnx_cache import reuse_or_build
+
+        return reuse_or_build(
+            Path(output_path),
+            lambda: add_argmax_outputs(onnx_path, output_path),
+            inputs=[Path(onnx_path)],
+            params='add_argmax_outputs',
+        )
     import onnx
     from onnx import TensorProto, helper
 

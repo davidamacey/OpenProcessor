@@ -746,6 +746,9 @@ services:
         required: false
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      # The default project's record names the export folder, which a bucket store keeps under the scratch
+      # root; the setting is read while the record is built, nothing is written there (no volume).
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
       - OP_DB_NAME=${OP_DB_NAME:-openprocessor}

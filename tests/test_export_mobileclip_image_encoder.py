@@ -100,7 +100,7 @@ def mce(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delitem(sys.modules, 'trt_utils', raising=False)
     import trt_utils
 
-    monkeypatch.setattr(trt_utils, 'bake_fp16_onnx', lambda onnx_path: onnx_path)
+    monkeypatch.setattr(trt_utils, 'bake_fp16_onnx', lambda onnx_path, **_kw: onnx_path)
     monkeypatch.setattr(trt_utils, 'enable_fp16', lambda _builder, _config: True)
     monkeypatch.setattr(trt_utils, 'create_explicit_network', lambda _builder: MagicMock())
 
@@ -188,6 +188,8 @@ class TestMainExitsNonZeroOnTotalFailure:
             mce, 'load_mobileclip_model', lambda _model_name, _checkpoint_path: MagicMock()
         )
         monkeypatch.setattr(mce, 'export_to_onnx', lambda _model, _output_path: tmp_path / 'x.onnx')
+        # The reuse rule has its own tests (tests/export/test_onnx_cache.py); here the export runs.
+        monkeypatch.setattr(mce, 'reuse_or_build', lambda _output, build, **_kw: build())
         (tmp_path / 'x.onnx').write_bytes(b'fake')
         monkeypatch.setattr(mce, 'validate_onnx', lambda _encoder, _onnx_path: True)
         monkeypatch.setattr(mce, 'benchmark_onnx', lambda *_a, **_k: None)

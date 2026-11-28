@@ -283,6 +283,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "tests/curation/test_trainer_mlflow_guard.py" = ["E402"]
 "tests/export/test_export_worker_command.py" = ["E402"]
 "tests/export/test_ultralytics_export.py" = ["E402"]
+"tests/export/test_onnx_cache.py" = ["E402"]
 "tests/installer/test_trt_build_target.py" = ["E402"]
 "tests/test_docs_screenshot_public_data_guard.py" = ["E402"]
 "tests/test_docs_screenshot_seed.py" = ["E402"]

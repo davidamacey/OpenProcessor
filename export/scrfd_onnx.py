@@ -238,7 +238,9 @@ def _set_batched_outputs(model: Any, rename_map: dict[str, str]) -> None:
         model.graph.output.append(new_out)
 
 
-def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path:
+def make_batch_dynamic(
+    onnx_path: Path, output_path: Path | None = None, *, reuse: bool = False
+) -> Path:
     """
     Fix SCRFD ONNX to support dynamic batch dimension with Triton batching.
 
@@ -258,10 +260,23 @@ def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path
     Args:
         onnx_path: Input ONNX path
         output_path: Output path (default: adds _batched suffix)
+        reuse: Keep an output already written from the same input by the same recipe untouched
+            (``onnx_cache``); the build script sets it for the file it keeps in the model cache.
 
     Returns:
         Path to batch-compatible ONNX model
     """
+    if output_path is None:
+        output_path = onnx_path.parent / f'{onnx_path.stem}_batched.onnx'
+    if reuse:
+        from onnx_cache import reuse_or_build
+
+        return reuse_or_build(
+            output_path,
+            lambda: make_batch_dynamic(onnx_path, output_path),
+            inputs=[onnx_path],
+            params='scrfd make_batch_dynamic',
+        )
     import onnx
 
     logger.info('Patching ONNX for batch support (rename + transpose + reshape)...')
@@ -274,10 +289,6 @@ def make_batch_dynamic(onnx_path: Path, output_path: Path | None = None) -> Path
     _fix_reshape_shapes(model, reshape_init_names)
     _set_dynamic_batch_input(model)
     _set_batched_outputs(model, rename_map)
-
-    # --- Save ---
-    if output_path is None:
-        output_path = onnx_path.parent / f'{onnx_path.stem}_batched.onnx'
 
     onnx.save(model, str(output_path))
     logger.info(f'  Batch-compatible model saved: {output_path}')

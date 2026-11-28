@@ -48,11 +48,11 @@ def convert_to_tensorrt(
         parser = trt.OnnxParser(network, TRT_LOGGER)
 
         logger.info('  Baking FP16 (ModelOpt AutoCast, TRT 11 typed builds)...')
-        onnx_path = bake_fp16_onnx(onnx_path)
+        onnx_path = bake_fp16_onnx(onnx_path, reuse=True)
         if uint8:
-            from uint8_input import add_uint8_input
+            from uint8_input import add_uint8_input_reusing
 
-            onnx_path = add_uint8_input(
+            onnx_path = add_uint8_input_reusing(
                 onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN,
                 std=UINT8_STD, input_name=UINT8_INPUT_NAME,
             )  # fmt: skip
