@@ -27,6 +27,7 @@ from src.db.queries.library_filter import (
     capture,
     collections,
     events,
+    folders,
     location,
     media,
     objects,
@@ -110,6 +111,9 @@ FAMILIES: dict[str, LibraryFamily] = {
     'calendar': LibraryFamily(
         calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
     ),
+    'folders': LibraryFamily(
+        folders.FIELDS, folders.clauses, folders.condition, folders.RULE_FIELDS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
@@ -120,7 +124,6 @@ REGISTRY_FIELDS = frozenset({'smart_album'})
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
 PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
-        'folders': ('folder',),  # L-FT
         'rule_groups': ('rule',),  # L-SR
         'size': ('size_min_bytes', 'size_max_bytes'),  # L-SR
         'colour': ('colour',),  # L-COL

@@ -94,3 +94,42 @@ predicate and order, so it reads ``ix_person_details_pinned``)."""
 def test_pp1_the_pinned_people_use_the_pinned_index(planner) -> None:
     conn, params = planner
     assert_plan(conn, params, PINNED_PEOPLE, 'person_details', 'ix_person_details_pinned')
+
+
+MAP_PHOTOS = 100_000
+
+
+@seeded('photo_state')
+def _located_photos(conn: Any, project: uuid.UUID, base: int) -> None:
+    """100,000 photos with a time every three minutes and a position on 60 percent of them (the shape of
+    G0a's library: a map area is a few percent of the located photos)."""
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, time_source, lat, lon, '
+        'location_source, favourite, hidden, archived, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, TIMESTAMP '2019-01-01' + g * interval '3 minutes', 'exif', "
+        'CASE WHEN g %% 5 < 3 THEN 30 + (g %% 3000) / 100.0 END, '
+        'CASE WHEN g %% 5 < 3 THEN -10 + (g %% 4000) / 100.0 END, '
+        "CASE WHEN g %% 5 < 3 THEN 'exif' END, false, false, false, 1, now() "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': MAP_PHOTOS},
+    )
+
+
+def test_ft_the_list_of_a_map_area_with_a_date_range_reads_an_index(planner) -> None:
+    """Lane L-FT: the timeline follows the map area and a date range (INTERFACE section 6, row E9). The
+    statement is the one ``query.build`` compiles for ``geo_bbox`` with ``taken_from`` and ``taken_to``."""
+    import re
+
+    from src.db.queries.library_filter import LibraryScope
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.services.library import query
+
+    conn, params = planner
+    scope = LibraryScope(project_id=params['p'], location_policy='store')
+    spec = LibraryFilterSpec(
+        geo_bbox=(5.0, 38.0, 12.0, 41.0), taken_from='2019-03-01', taken_to='2019-06-01'
+    )
+    sql, bound = query.build(scope, query.ListSpec(spec)).statement('v', None, 100)
+    found = explain(conn, re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql), {**bound}, project=params['p'])
+    assert 'ix_photo_state_location' in found or 'ix_photo_state_taken' in found, found
+    assert 'Seq Scan on photo_state' not in found, found

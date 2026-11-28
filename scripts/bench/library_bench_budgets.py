@@ -131,6 +131,32 @@ BUDGETS: Final = (
         needs=('person',),
     ),
     Budget(
+        'folder_tree', '{L}/folders (one level: names by loose index scan, each count capped at 10,000)', 500, 1500,
+        'WITH RECURSIVE kids(n, seg) AS ('
+        "(SELECT 1, split_part(substr(p.storage_key, :cut), '/', 1) FROM photos p WHERE p.project_id = :p "
+        'AND p.storage_key COLLATE "C" >= CAST(:base AS text) AND p.storage_key COLLATE "C" < CAST(:high AS text) '
+        "AND strpos(substr(p.storage_key, :cut), '/') > 0 ORDER BY p.storage_key COLLATE \"C\" LIMIT 1) "
+        "UNION ALL SELECT kids.n + 1, split_part(substr(nx.storage_key, :cut), '/', 1) FROM kids "
+        'CROSS JOIN LATERAL (SELECT p.storage_key FROM photos p WHERE p.project_id = :p '
+        "AND p.storage_key COLLATE \"C\" >= CAST(:base AS text) || kids.seg || '0' "
+        'AND p.storage_key COLLATE "C" < CAST(:high AS text) '
+        "AND strpos(substr(p.storage_key, :cut), '/') > 0 ORDER BY p.storage_key COLLATE \"C\" LIMIT 1) nx "
+        'WHERE kids.n < 501) '
+        'SELECT k.seg, c.n FROM kids k CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM photos p '
+        'WHERE p.project_id = :p AND p.storage_key COLLATE "C" >= CAST(:base AS text) || k.seg || \'/\' '
+        "AND p.storage_key COLLATE \"C\" < CAST(:base AS text) || k.seg || '0' LIMIT 10001) q) c ORDER BY k.n",
+        needs=('base', 'high', 'cut'),
+    ),
+    Budget(
+        'folder_list', '{L}/timeline/photos of one folder (folder set), page 100', 150, 300,
+        'SELECT s.photo_key, s.taken_local FROM photo_state s WHERE s.project_id = :p '
+        'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived '
+        'AND s.photo_key IN (SELECT p.photo_key FROM photos p WHERE p.project_id = :p '
+        'AND p.storage_key COLLATE "C" >= CAST(:leaf AS text) AND p.storage_key COLLATE "C" < CAST(:leaf_high AS text)) '
+        'ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT 100',
+        needs=('leaf', 'leaf_high'),
+    ),
+    Budget(
         'today', '{L}/today (the picks of the day and the day before)', 60, 120,
         'SELECT s.surfaced_on, s.entity_key, s.slot, s.reason, s.years FROM memory_surfaced s '
         'WHERE s.project_id = :p AND s.surfaced_on = ANY(ARRAY[CURRENT_DATE, CURRENT_DATE - 1]) '
@@ -170,6 +196,12 @@ PROBES: Final = {
         'percentile_cont(0.75) WITHIN GROUP (ORDER BY lat) AS north '
         'FROM (SELECT lat, lon FROM photo_state WHERE project_id = :p AND lat IS NOT NULL LIMIT 20000) g'
     ),
+    'folder': (
+        "SELECT b AS base, left(b, -1) || '0' AS high, length(b) + 1 AS cut, "
+        "regexp_replace(k, '[^/]*$', '') AS leaf, left(regexp_replace(k, '[^/]*$', ''), -1) || '0' AS leaf_high "
+        "FROM (SELECT storage_key AS k, split_part(storage_key, '/', 1) || '/' AS b FROM photos "
+        'WHERE project_id = :p ORDER BY photo_key DESC LIMIT 1) t'
+    ),
     'track': 'SELECT track_key AS track FROM media_tracks WHERE project_id = :p ORDER BY track_key LIMIT 1',
     'person': (
         "SELECT entity_key AS person FROM entity_state WHERE project_id = :p AND kind = 'person' "
@@ -179,6 +211,7 @@ PROBES: Final = {
 PROBE_OF: Final = {
     'month': 'month', 'next_month': 'month', 'since': 'since', 'word': 'word',
     'west': 'box', 'south': 'box', 'east': 'box', 'north': 'box', 'track': 'track', 'person': 'person',
+    'base': 'folder', 'high': 'folder', 'cut': 'folder', 'leaf': 'folder', 'leaf_high': 'folder',
 }  # fmt: skip
 
 

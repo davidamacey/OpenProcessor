@@ -245,6 +245,26 @@ JSON Schema that describes each key, `expected_revision` 0 creates the document 
 ranks the stored tops of all stacks again in the background (job `library_stack_rank`); until it ends the
 stack routes serve the tops stored before. Nothing is refitted: the numbers are the ones a person saved.
 
+## Folders
+
+A library can be browsed as the folders its originals sit in. `GET {L}/folders` lists one level: the top
+level (empty `path`) has one node for each folder source, named as the source is, and one node `Uploads`
+for the photos uploaded into the library; a node's `path` opens the next level, and the same `path` passed
+as the filter field `folder` is the timeline of that folder and everything below it. There is no folder
+table: a folder is the start of the stored key, compared in byte order (`COLLATE "C"` over the index
+`ix_photos_storage_key_c`), because the database's own language-aware order would put `a-b/` between the
+files of `a/`. A `folder` filter is a plain start of the key, so the paths the route serves end in `/`;
+`Trips/2019` without it also holds `Trips/2019-b/`.
+
+Each node says how many stored photos it holds, in it and below, stopped at 10,000 (`count_capped`), and
+whether it has folders of its own. Photos lying directly in a folder are counted in it and are not listed;
+videos are not counted (the answer's `sentence` says they are on the videos page). A folder you open also
+serves `count_in_timeline`, the number the timeline shows for it with the view rules (trashed, archived and
+hidden photos, the repeats of a stack and what your views hide are left out), and a `timeline_note` that
+says why the two numbers differ. A page holds at most 500 folders and is paged by name; a path under no
+folder source and not the uploads is a 404. Uploads have no folders of their own (they are stored under
+their content).
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
