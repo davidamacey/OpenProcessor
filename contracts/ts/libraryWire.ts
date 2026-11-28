@@ -82,6 +82,60 @@ export interface AuditRow {
   sweep_state: string;
 }
 
+export interface Automation {
+  title: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  filter: LibraryRule;
+  actions: AutomationAction[];
+  rule_id: string | null;
+  revision: number | null;
+}
+
+export interface AutomationAction {
+  kind: string;
+  action_id: string | null;
+  album_id: string | null;
+  keyword: string | null;
+}
+
+export interface AutomationPreview {
+  n_photos: number;
+  n_photos_capped: boolean;
+  n_photos_unknown: boolean;
+  sentence: string;
+}
+
+export interface AutomationRun {
+  op_id: string;
+  action_id: string;
+  action: string;
+  n_photos: number;
+  ran_at: string;
+  undone: boolean;
+  sentence: string;
+}
+
+export interface AutomationRuns {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  runs: AutomationRun[];
+}
+
+export interface AutomationTrigger {
+  kind: string;
+}
+
+export interface Automations {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  automations: Automation[];
+}
+
 export interface BirthDate {
   month: number;
   day: number;
@@ -322,6 +376,29 @@ export interface ClassSubject {
   class_name: string;
 }
 
+export interface Cleanup {
+  categories: CleanupCategory[];
+}
+
+export interface CleanupCategory {
+  kind: string;
+  title: string;
+  count: number;
+  count_capped: boolean;
+  count_unknown: boolean;
+  bytes: number;
+  bytes_freed: number;
+  bytes_moved: number;
+  sentence: string;
+  filter: LibraryFilter | null;
+}
+
+export interface CleanupMergeRequest {
+  stack_ids: string[] | null;
+  all_near_copies: boolean;
+  dry_run: boolean;
+}
+
 export interface CollectionHit {
   kind: string;
   kind_label: string;
@@ -425,6 +502,22 @@ export interface CullingSuggestionsQuery {
 export interface DateRangeSubject {
   from: string;
   to: string;
+}
+
+export interface DuplicateFile {
+  image_id: string;
+  source_name: string;
+  path: string;
+  size_bytes: number;
+}
+
+export interface DuplicateFiles {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  files: DuplicateFile[];
+  sentence: string;
 }
 
 export interface EncoderProgress {
@@ -800,6 +893,29 @@ export interface GroupingStatus {
   model: string;
 }
 
+export interface HealthFinding {
+  finding_id: string;
+  kind: string;
+  state: string;
+  sentence: string;
+  image_id: string | null;
+  path: string | null;
+  found_at: string;
+  closed_at: string | null;
+}
+
+export interface HealthReport {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  findings: HealthFinding[];
+  last_run_at: string | null;
+  stopped_at_limit: boolean;
+  checked_share_30d: number;
+  sentence: string;
+}
+
 export interface Holiday {
   date: string;
   name: string;
@@ -867,6 +983,53 @@ export interface IdentityTextWords {
   tiers: Record<string, IdentityTextWord>;
   off_sentence: string;
   no_photos_sentence: string;
+}
+
+export interface ImportBatchRequest {
+  items: ImportItem[];
+}
+
+export interface ImportBatchResult {
+  n_items: number;
+  written: number;
+  unchanged: number;
+  kept_person_change: number;
+  refused: number;
+  refusals: string[];
+  op_id: string | null;
+  sentence: string;
+}
+
+export interface ImportItem {
+  subject_kind: string;
+  source_ref: string;
+  image_id: string | null;
+  title: string | null;
+  taken_local: string | null;
+  albums: string[] | null;
+  favourite: boolean | null;
+  description: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export interface ImportedItem {
+  source_kind: string;
+  subject_kind: string;
+  source_ref: string;
+  image_id: string | null;
+  album_id: string | null;
+  imported_at: string;
+  op_id: string | null;
+}
+
+export interface Imports {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  imports: ImportedItem[];
+  sentence: string;
 }
 
 export interface ItemFilter {
@@ -1093,6 +1256,20 @@ export interface LibrarySettingsPatch {
   body_link: boolean | null;
   time_zone: string | null;
   expected_revision: number;
+}
+
+export interface LibraryStatistics {
+  computed_at: string | null;
+  n_photos: number;
+  n_videos: number;
+  n_live_photos: number;
+  n_raw_pairs: number;
+  bytes_uploaded: number;
+  bytes_on_folders: number;
+  bytes_videos: number;
+  photos_by_year: Record<string, number>;
+  days: StatisticsDay[];
+  sentence: string;
 }
 
 export interface LibrarySummary {
@@ -1471,6 +1648,21 @@ export interface OperationRow {
   undone: boolean;
 }
 
+export interface Outbound {
+  entries: OutboundEntry[];
+  sentence: string;
+}
+
+export interface OutboundEntry {
+  entry_id: string;
+  label: string;
+  sends: string;
+  state: string;
+  scope: string;
+  setting: string;
+  where_to_change: string;
+}
+
 export interface OverrideRow {
   field: string;
   value: string | number | null;
@@ -1797,6 +1989,54 @@ export interface ProbeVideo {
   bitrate: number;
   framerate: number;
   transfer_function: string | null;
+}
+
+export interface Quarantine {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  enabled: boolean;
+  days: number;
+  items: QuarantineItem[];
+  refusals: string[];
+  sentence: string;
+}
+
+export interface QuarantineItem {
+  item_id: string;
+  source_name: string;
+  path: string;
+  size_bytes: number;
+  quarantined_at: string;
+  ready_to_delete: boolean;
+  state_label: string;
+}
+
+export interface QuarantineRestoreRequest {
+  item_ids: string[];
+}
+
+export interface QueueStage {
+  stage: string;
+  label: string;
+  job_kind: string;
+  scopes: string[];
+  n_missing: number;
+  n_all: number;
+}
+
+export interface QueueState {
+  queue: string;
+  label: string;
+  paused: boolean;
+  counts: Record<string, number>;
+}
+
+export interface Queues {
+  queues: QueueState[];
+  stages: QueueStage[];
+  sentence: string;
 }
 
 export interface RankingPatch {
@@ -2162,6 +2402,26 @@ export interface StacksQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+}
+
+export interface StageRunRequest {
+  scope: string;
+  confirm_count: number | null;
+}
+
+export interface StatisticsDay {
+  day: string;
+  photos: number;
+}
+
+export interface StorageTree {
+  enabled: boolean;
+  template: string;
+  n_links: number;
+  n_pending: number;
+  last_built_at: string | null;
+  refusal: string | null;
+  sentence: string;
 }
 
 export interface SuggestItem {
@@ -2609,4 +2869,25 @@ export interface Videos {
   total_capped: boolean;
   total_unknown: boolean;
   videos: VideoRow[];
+}
+
+export interface ZipExport {
+  export_id: string;
+  state: string;
+  state_label: string;
+  n_photos: number;
+  progress_photos: number;
+  location: string;
+  sidecars: boolean;
+  size_bytes: number | null;
+  created_at: string;
+  expires_at: string | null;
+  file_url: string | null;
+  sentence: string;
+}
+
+export interface ZipExportRequest {
+  selection: LibrarySelection;
+  location: string;
+  sidecars: boolean;
 }

@@ -605,6 +605,471 @@
         "title": "AuditRow",
         "type": "object"
       },
+      "Automation": {
+        "additionalProperties": false,
+        "description": "A rule: a trigger, a filter in the rule grammar and actions from the closed list. It is the\nbody of the revisioned document of kind ``library_automation``; an answer also names the rule\nand its revision (a request leaves them out: the path names the rule).",
+        "examples": [
+          {
+            "actions": [
+              {
+                "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "kind": "add_to_album"
+              }
+            ],
+            "enabled": true,
+            "filter": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "taken_at",
+                  "op": "between",
+                  "value": [
+                    "2019-06-01",
+                    "2019-08-31"
+                  ]
+                },
+                {
+                  "field": "favourite",
+                  "op": "is",
+                  "value": true
+                }
+              ]
+            },
+            "revision": 2,
+            "rule_id": "3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45",
+            "title": "Receipts to the Receipts album",
+            "trigger": {
+              "kind": "text_read"
+            }
+          }
+        ],
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationAction"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/LibraryRule"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set in an answer only.",
+            "title": "Revision"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set in an answer only.",
+            "title": "Rule Id"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": [
+          "title",
+          "trigger",
+          "filter",
+          "actions"
+        ],
+        "title": "Automation",
+        "type": "object"
+      },
+      "AutomationAction": {
+        "additionalProperties": false,
+        "description": "One thing a rule does. ``action_id`` is given at save and kept across revisions.",
+        "examples": [
+          {
+            "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "kind": "add_to_album"
+          }
+        ],
+        "properties": {
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null in a new action; set at save.",
+            "title": "Action Id"
+          },
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For `add_to_album`.",
+            "title": "Album Id"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A keyword path, for `add_keyword`.",
+            "title": "Keyword"
+          },
+          "kind": {
+            "enum": [
+              "add_to_album",
+              "add_keyword",
+              "set_favourite",
+              "archive"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AutomationAction",
+        "type": "object"
+      },
+      "AutomationPreview": {
+        "additionalProperties": false,
+        "description": "``POST {L}/automations/{rule_id}/preview``: how many photos the rule would act on now.",
+        "examples": [
+          {
+            "n_photos": 38,
+            "n_photos_capped": false,
+            "n_photos_unknown": false,
+            "sentence": "The rule would act on 38 photos now."
+          }
+        ],
+        "properties": {
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_photos_capped": {
+            "title": "N Photos Capped",
+            "type": "boolean"
+          },
+          "n_photos_unknown": {
+            "title": "N Photos Unknown",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_photos",
+          "n_photos_capped",
+          "n_photos_unknown",
+          "sentence"
+        ],
+        "title": "AutomationPreview",
+        "type": "object"
+      },
+      "AutomationRun": {
+        "additionalProperties": false,
+        "description": "One action of a rule on a batch of photos: one operation the person can undo.",
+        "examples": [
+          {
+            "action": "add_to_album",
+            "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+            "n_photos": 12,
+            "op_id": "op-7",
+            "ran_at": "2026-11-27T10:05:00Z",
+            "sentence": "Added 12 photos to Receipts.",
+            "undone": false
+          }
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "add_to_album",
+              "add_keyword",
+              "set_favourite",
+              "archive"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "ran_at": {
+            "title": "Ran At",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "action_id",
+          "action",
+          "n_photos",
+          "ran_at",
+          "undone",
+          "sentence"
+        ],
+        "title": "AutomationRun",
+        "type": "object"
+      },
+      "AutomationRuns": {
+        "additionalProperties": false,
+        "description": "``GET {L}/automations/{rule_id}/runs``, newest first.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "runs": [
+              {
+                "action": "add_to_album",
+                "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                "n_photos": 12,
+                "op_id": "op-7",
+                "ran_at": "2026-11-27T10:05:00Z",
+                "sentence": "Added 12 photos to Receipts.",
+                "undone": false
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "runs"
+        ],
+        "title": "AutomationRuns",
+        "type": "object"
+      },
+      "AutomationTrigger": {
+        "additionalProperties": false,
+        "description": "When a rule looks at a photo: a state the photo has reached.",
+        "examples": [
+          {
+            "kind": "text_read"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "ingested",
+              "text_read",
+              "meanings_done",
+              "person_confirmed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AutomationTrigger",
+        "type": "object"
+      },
+      "Automations": {
+        "additionalProperties": false,
+        "description": "``GET {L}/automations``.",
+        "examples": [
+          {
+            "automations": [
+              {
+                "actions": [
+                  {
+                    "action_id": "9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56",
+                    "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                    "kind": "add_to_album"
+                  }
+                ],
+                "enabled": true,
+                "filter": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "field": "taken_at",
+                      "op": "between",
+                      "value": [
+                        "2019-06-01",
+                        "2019-08-31"
+                      ]
+                    },
+                    {
+                      "field": "favourite",
+                      "op": "is",
+                      "value": true
+                    }
+                  ]
+                },
+                "revision": 2,
+                "rule_id": "3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45",
+                "title": "Receipts to the Receipts album",
+                "trigger": {
+                  "kind": "text_read"
+                }
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "automations": {
+            "items": {
+              "$ref": "#/components/schemas/Automation"
+            },
+            "title": "Automations",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "automations"
+        ],
+        "title": "Automations",
+        "type": "object"
+      },
       "BirthDate": {
         "additionalProperties": false,
         "description": "A birth date, with or without the year. The answer and the request share this shape.\n\n29 February is allowed with or without a year. The year bounds are the stored check\n(1850 to 2200); a date in the future is refused by the service, which knows today.",
@@ -2689,6 +3154,190 @@
         "title": "ClassSubject",
         "type": "object"
       },
+      "Cleanup": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cleanup``: the categories, in the order the page shows them.",
+        "examples": [
+          {
+            "categories": [
+              {
+                "bytes": 1830000000,
+                "bytes_freed": 1200000000,
+                "bytes_moved": 630000000,
+                "count": 412,
+                "count_capped": false,
+                "count_unknown": false,
+                "filter": {
+                  "quality": "low"
+                },
+                "kind": "blurry",
+                "sentence": "Emptying the trash frees 1.2 GB; 630 MB sit on your folders and only move.",
+                "title": "Blurry photos"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CleanupCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories"
+        ],
+        "title": "Cleanup",
+        "type": "object"
+      },
+      "CleanupCategory": {
+        "additionalProperties": false,
+        "description": "One category of ``GET {L}/cleanup``: how many, how many bytes, and what emptying the trash\nfrees apart from what quarantine only moves.",
+        "examples": [
+          {
+            "bytes": 1830000000,
+            "bytes_freed": 1200000000,
+            "bytes_moved": 630000000,
+            "count": 412,
+            "count_capped": false,
+            "count_unknown": false,
+            "filter": {
+              "quality": "low"
+            },
+            "kind": "blurry",
+            "sentence": "Emptying the trash frees 1.2 GB; 630 MB sit on your folders and only move.",
+            "title": "Blurry photos"
+          }
+        ],
+        "properties": {
+          "bytes": {
+            "description": "Bytes the category holds.",
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "bytes_freed": {
+            "description": "Uploaded originals: emptying the trash frees them.",
+            "minimum": 0,
+            "title": "Bytes Freed",
+            "type": "integer"
+          },
+          "bytes_moved": {
+            "description": "Folder originals quarantine would move; they keep their disk space until the person deletes the quarantine folder. 0 with quarantine off.",
+            "minimum": 0,
+            "title": "Bytes Moved",
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "At least `count` (the count stops at the list cap).",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "count_unknown": {
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The filter that opens the list; null when the list has its own route (`duplicate_files`) or is on the videos page (`large_videos`)."
+          },
+          "kind": {
+            "enum": [
+              "duplicate_files",
+              "near_copies",
+              "utility",
+              "blurry",
+              "large_videos"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "Served: says what is freed and what is only moved.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "count",
+          "count_capped",
+          "count_unknown",
+          "bytes",
+          "bytes_freed",
+          "bytes_moved",
+          "sentence",
+          "filter"
+        ],
+        "title": "CleanupCategory",
+        "type": "object"
+      },
+      "CleanupMergeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/cleanup/merge``: whole stacks of near copies, named or all of them; answers a\n``LibraryOpResponse``. A dry run changes nothing.",
+        "examples": [
+          {
+            "dry_run": true,
+            "stack_ids": [
+              "1c3e5a7b-9d0f-4a24-8b6c-2d4f6a8c0e67"
+            ]
+          }
+        ],
+        "properties": {
+          "all_near_copies": {
+            "default": false,
+            "description": "Every stack of the near-copy category.",
+            "title": "All Near Copies",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "stack_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stack Ids"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
+        "title": "CleanupMergeRequest",
+        "type": "object"
+      },
       "CollectionHit": {
         "additionalProperties": false,
         "description": "A collection (event, trip, album or memory) found by the words of its title or note.",
@@ -3676,6 +4325,121 @@
           "to"
         ],
         "title": "DateRangeSubject",
+        "type": "object"
+      },
+      "DuplicateFile": {
+        "additionalProperties": false,
+        "description": "A file on a watched folder that repeats a photo stored from another file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "path": "Trips/2019/IMG_0042 (copy).JPG",
+            "size_bytes": 4200000,
+            "source_name": "NAS photos"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "description": "The stored photo the file repeats.",
+            "title": "Image Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file, relative to its source folder.",
+            "title": "Path",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "The stored photo's size: the same bytes.",
+            "minimum": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "source_name",
+          "path",
+          "size_bytes"
+        ],
+        "title": "DuplicateFile",
+        "type": "object"
+      },
+      "DuplicateFiles": {
+        "additionalProperties": false,
+        "description": "``GET {L}/cleanup/duplicate_files``, paged by source, photo and file.",
+        "examples": [
+          {
+            "files": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "path": "Trips/2019/IMG_0042 (copy).JPG",
+                "size_bytes": 4200000,
+                "source_name": "NAS photos"
+              }
+            ],
+            "next_cursor": null,
+            "sentence": "These are files on your folders. The product never removes them.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "files",
+          "sentence"
+        ],
+        "title": "DuplicateFiles",
         "type": "object"
       },
       "EncoderProgress": {
@@ -7078,6 +7842,212 @@
         "title": "GroupingStatus",
         "type": "object"
       },
+      "HealthFinding": {
+        "additionalProperties": false,
+        "description": "One thing the nightly check found. The check only reports; it never repairs.",
+        "examples": [
+          {
+            "closed_at": null,
+            "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
+            "found_at": "2026-11-27T02:10:00Z",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "missing_original",
+            "path": "Trips/2019/IMG_0042.JPG",
+            "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
+            "state": "open"
+          }
+        ],
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was dismissed or resolved.",
+            "title": "Closed At"
+          },
+          "finding_id": {
+            "description": "Opaque; pass it back to dismiss or show again.",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "found_at": {
+            "title": "Found At",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo concerned; null for a file with none.",
+            "title": "Image Id"
+          },
+          "kind": {
+            "enum": [
+              "unknown_file",
+              "missing_original",
+              "checksum_mismatch",
+              "orphan_derived",
+              "root_unmounted"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "description": "`dismissed` is a person hiding it; `resolved` is a later run seeing it fixed.",
+            "enum": [
+              "open",
+              "dismissed",
+              "resolved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "kind",
+          "state",
+          "sentence",
+          "image_id",
+          "path",
+          "found_at",
+          "closed_at"
+        ],
+        "title": "HealthFinding",
+        "type": "object"
+      },
+      "HealthReport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/health_report``: open findings, or the closed ones behind \"show all\".",
+        "examples": [
+          {
+            "checked_share_30d": 0.62,
+            "findings": [
+              {
+                "closed_at": null,
+                "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
+                "found_at": "2026-11-27T02:10:00Z",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "missing_original",
+                "path": "Trips/2019/IMG_0042.JPG",
+                "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
+                "state": "open"
+              }
+            ],
+            "last_run_at": "2026-11-27T02:00:00Z",
+            "next_cursor": null,
+            "sentence": "Last night 1 problem was found.",
+            "stopped_at_limit": false,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "checked_share_30d": {
+            "description": "The share of photos whose checksum was checked in 30 days.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Checked Share 30D",
+            "type": "number"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/HealthFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null before the first run.",
+            "title": "Last Run At"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stopped_at_limit": {
+            "description": "The last run ran out of its time limit.",
+            "title": "Stopped At Limit",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "findings",
+          "last_run_at",
+          "stopped_at_limit",
+          "checked_share_30d",
+          "sentence"
+        ],
+        "title": "HealthReport",
+        "type": "object"
+      },
       "Holiday": {
         "additionalProperties": false,
         "examples": [
@@ -7630,6 +8600,442 @@
           "no_photos_sentence"
         ],
         "title": "IdentityTextWords",
+        "type": "object"
+      },
+      "ImportBatchRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/imports/{kind}/batch``: the source kind is in the path.",
+        "examples": [
+          {
+            "items": [
+              {
+                "albums": [
+                  "album:Trip to Lisbon"
+                ],
+                "description": "The first pastel de nata",
+                "favourite": true,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+                "subject_kind": "photo",
+                "taken_local": "2019-06-14T18:22:05"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ImportBatchRequest",
+        "type": "object"
+      },
+      "ImportBatchResult": {
+        "additionalProperties": false,
+        "description": "What one batch did, one count per outcome of its items.",
+        "examples": [
+          {
+            "kept_person_change": 1,
+            "n_items": 3,
+            "op_id": "op-7",
+            "refusals": [],
+            "refused": 0,
+            "sentence": "1 changed, 1 already up to date, 1 kept your change.",
+            "unchanged": 1,
+            "written": 1
+          }
+        ],
+        "properties": {
+          "kept_person_change": {
+            "description": "Items where a person changed the field since: their change stands.",
+            "minimum": 0,
+            "title": "Kept Person Change",
+            "type": "integer"
+          },
+          "n_items": {
+            "minimum": 0,
+            "title": "N Items",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation (undo it by id); null when none written.",
+            "title": "Op Id"
+          },
+          "refusals": {
+            "description": "Served: one sentence per refused item.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "array"
+          },
+          "refused": {
+            "minimum": 0,
+            "title": "Refused",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "unchanged": {
+            "description": "Items whose source values were already imported.",
+            "minimum": 0,
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "written": {
+            "description": "Items with at least one claim written.",
+            "minimum": 0,
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n_items",
+          "written",
+          "unchanged",
+          "kept_person_change",
+          "refused",
+          "refusals",
+          "op_id",
+          "sentence"
+        ],
+        "title": "ImportBatchResult",
+        "type": "object"
+      },
+      "ImportItem": {
+        "additionalProperties": false,
+        "description": "One item of an import batch. A field left null was not in the source and is never compared\nor written.",
+        "examples": [
+          {
+            "albums": [
+              "album:Trip to Lisbon"
+            ],
+            "description": "The first pastel de nata",
+            "favourite": true,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "latitude": 38.7223,
+            "longitude": -9.1393,
+            "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+            "subject_kind": "photo",
+            "taken_local": "2019-06-14T18:22:05"
+          }
+        ],
+        "properties": {
+          "albums": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Album `source_ref`s.",
+            "title": "Albums"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Favourite"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The id the product gave the file.",
+            "title": "Image Id"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90,
+                "minimum": -90,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180,
+                "minimum": -180,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Longitude"
+          },
+          "source_ref": {
+            "description": "The source's own id.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "subject_kind": {
+            "default": "photo",
+            "enum": [
+              "photo",
+              "album",
+              "person"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date-time, no zone.",
+            "title": "Taken Local"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Album title or name.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "source_ref"
+        ],
+        "title": "ImportItem",
+        "type": "object"
+      },
+      "ImportedItem": {
+        "additionalProperties": false,
+        "description": "One item an earlier import brought in.",
+        "examples": [
+          {
+            "album_id": null,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "imported_at": "2026-11-20T09:00:00Z",
+            "op_id": "op-7",
+            "source_kind": "takeout",
+            "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+            "subject_kind": "photo"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "imported_at": {
+            "title": "Imported At",
+            "type": "string"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Op Id"
+          },
+          "source_kind": {
+            "enum": [
+              "takeout",
+              "immich"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_ref": {
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "subject_kind": {
+            "enum": [
+              "photo",
+              "album",
+              "person"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_kind",
+          "subject_kind",
+          "source_ref",
+          "image_id",
+          "album_id",
+          "imported_at",
+          "op_id"
+        ],
+        "title": "ImportedItem",
+        "type": "object"
+      },
+      "Imports": {
+        "additionalProperties": false,
+        "description": "``GET {L}/imports``, newest first.",
+        "examples": [
+          {
+            "imports": [
+              {
+                "album_id": null,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "imported_at": "2026-11-20T09:00:00Z",
+                "op_id": "op-7",
+                "source_kind": "takeout",
+                "source_ref": "Google Photos/Trip/IMG_0042.JPG",
+                "subject_kind": "photo"
+              }
+            ],
+            "next_cursor": null,
+            "sentence": "Run the import script again to bring in changes.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedItem"
+            },
+            "title": "Imports",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "imports",
+          "sentence"
+        ],
+        "title": "Imports",
         "type": "object"
       },
       "ItemFilter": {
@@ -9802,6 +11208,118 @@
           "expected_revision"
         ],
         "title": "LibrarySettingsPatch",
+        "type": "object"
+      },
+      "LibraryStatistics": {
+        "additionalProperties": false,
+        "description": "``GET {L}/statistics``: the last snapshot, with its time. Before the first one, every\nfigure is 0 and ``computed_at`` is null.",
+        "examples": [
+          {
+            "bytes_on_folders": 410000000000,
+            "bytes_uploaded": 120000000000,
+            "bytes_videos": 88000000000,
+            "computed_at": "2026-11-27T03:00:00Z",
+            "days": [
+              {
+                "day": "2026-11-27",
+                "photos": 42
+              }
+            ],
+            "n_live_photos": 900,
+            "n_photos": 48000,
+            "n_raw_pairs": 1200,
+            "n_videos": 310,
+            "photos_by_year": {
+              "2018": 9000,
+              "2019": 12000
+            },
+            "sentence": "Computed last night."
+          }
+        ],
+        "properties": {
+          "bytes_on_folders": {
+            "description": "Originals read from watched folders.",
+            "minimum": 0,
+            "title": "Bytes On Folders",
+            "type": "integer"
+          },
+          "bytes_uploaded": {
+            "description": "Originals stored by the product.",
+            "minimum": 0,
+            "title": "Bytes Uploaded",
+            "type": "integer"
+          },
+          "bytes_videos": {
+            "minimum": 0,
+            "title": "Bytes Videos",
+            "type": "integer"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "days": {
+            "description": "Photos added per day, up to 365 days.",
+            "items": {
+              "$ref": "#/components/schemas/StatisticsDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "n_live_photos": {
+            "minimum": 0,
+            "title": "N Live Photos",
+            "type": "integer"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_raw_pairs": {
+            "minimum": 0,
+            "title": "N Raw Pairs",
+            "type": "integer"
+          },
+          "n_videos": {
+            "minimum": 0,
+            "title": "N Videos",
+            "type": "integer"
+          },
+          "photos_by_year": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos per capture year.",
+            "title": "Photos By Year",
+            "type": "object"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "computed_at",
+          "n_photos",
+          "n_videos",
+          "n_live_photos",
+          "n_raw_pairs",
+          "bytes_uploaded",
+          "bytes_on_folders",
+          "bytes_videos",
+          "photos_by_year",
+          "days",
+          "sentence"
+        ],
+        "title": "LibraryStatistics",
         "type": "object"
       },
       "LibrarySummary": {
@@ -13323,6 +14841,112 @@
         "title": "OperationRow",
         "type": "object"
       },
+      "Outbound": {
+        "additionalProperties": false,
+        "description": "``GET {L}/outbound``.",
+        "examples": [
+          {
+            "entries": [
+              {
+                "entry_id": "map_tiles",
+                "label": "Map tiles",
+                "scope": "deployment",
+                "sends": "The area of the map you look at, to the tile server.",
+                "setting": "OP_MAP_TILE_URL",
+                "state": "off",
+                "where_to_change": "Set in the server settings file."
+              }
+            ],
+            "sentence": "Nothing else leaves this host."
+          }
+        ],
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OutboundEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries",
+          "sentence"
+        ],
+        "title": "Outbound",
+        "type": "object"
+      },
+      "OutboundEntry": {
+        "additionalProperties": false,
+        "description": "One place the product can send data off this host.",
+        "examples": [
+          {
+            "entry_id": "map_tiles",
+            "label": "Map tiles",
+            "scope": "deployment",
+            "sends": "The area of the map you look at, to the tile server.",
+            "setting": "OP_MAP_TILE_URL",
+            "state": "off",
+            "where_to_change": "Set in the server settings file."
+          }
+        ],
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "library",
+              "deployment"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "sends": {
+            "description": "Served: what is sent.",
+            "title": "Sends",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The setting that turns it on.",
+            "title": "Setting",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off",
+              "not_configured"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "where_to_change": {
+            "title": "Where To Change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "label",
+          "sends",
+          "state",
+          "scope",
+          "setting",
+          "where_to_change"
+        ],
+        "title": "OutboundEntry",
+        "type": "object"
+      },
       "OverrideRow": {
         "additionalProperties": false,
         "description": "One value a person set over what the file says.",
@@ -16306,6 +17930,368 @@
           "transfer_function"
         ],
         "title": "ProbeVideo",
+        "type": "object"
+      },
+      "Quarantine": {
+        "additionalProperties": false,
+        "description": "``GET {L}/quarantine``, newest first.",
+        "examples": [
+          {
+            "days": 30,
+            "enabled": true,
+            "items": [
+              {
+                "item_id": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+                "path": "Trips/2019/IMG_0042.JPG",
+                "quarantined_at": "2026-11-20T09:00:00Z",
+                "ready_to_delete": false,
+                "size_bytes": 4200000,
+                "source_name": "NAS photos",
+                "state_label": "Held for 30 days"
+              }
+            ],
+            "next_cursor": null,
+            "refusals": [],
+            "sentence": "Files are moved into a hidden folder of their source and never deleted.",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "days": {
+            "description": "The library setting `quarantine_days`.",
+            "minimum": 0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "The library setting `quarantine`.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "refusals": {
+            "description": "Served: files a move refused, and why.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refusals",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "enabled",
+          "days",
+          "items",
+          "refusals",
+          "sentence"
+        ],
+        "title": "Quarantine",
+        "type": "object"
+      },
+      "QuarantineItem": {
+        "additionalProperties": false,
+        "description": "One original moved aside instead of left in place when the trash was emptied.",
+        "examples": [
+          {
+            "item_id": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+            "path": "Trips/2019/IMG_0042.JPG",
+            "quarantined_at": "2026-11-20T09:00:00Z",
+            "ready_to_delete": false,
+            "size_bytes": 4200000,
+            "source_name": "NAS photos",
+            "state_label": "Held for 30 days"
+          }
+        ],
+        "properties": {
+          "item_id": {
+            "description": "The hex SHA-256 of the content: the tombstone it belongs to.",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the file was, relative to its source folder.",
+            "title": "Path",
+            "type": "string"
+          },
+          "quarantined_at": {
+            "title": "Quarantined At",
+            "type": "string"
+          },
+          "ready_to_delete": {
+            "description": "Past `quarantine_days`: the person may delete it; the product never does.",
+            "title": "Ready To Delete",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "source_name",
+          "path",
+          "size_bytes",
+          "quarantined_at",
+          "ready_to_delete",
+          "state_label"
+        ],
+        "title": "QuarantineItem",
+        "type": "object"
+      },
+      "QuarantineRestoreRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/quarantine/restore``: answers a ``LibraryOpResponse``.",
+        "examples": [
+          {
+            "item_ids": [
+              "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+            ]
+          }
+        ],
+        "properties": {
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Item Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item_ids"
+        ],
+        "title": "QuarantineRestoreRequest",
+        "type": "object"
+      },
+      "QueueStage": {
+        "additionalProperties": false,
+        "description": "A library stage that can run again, and the job kind it starts.",
+        "examples": [
+          {
+            "job_kind": "library_places",
+            "label": "Places",
+            "n_all": 48000,
+            "n_missing": 120,
+            "scopes": [
+              "missing",
+              "all"
+            ],
+            "stage": "places"
+          }
+        ],
+        "properties": {
+          "job_kind": {
+            "title": "Job Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "n_all": {
+            "description": "The count `scope=all` would run on; confirm it.",
+            "minimum": 0,
+            "title": "N All",
+            "type": "integer"
+          },
+          "n_missing": {
+            "description": "The count `scope=missing` would run on.",
+            "minimum": 0,
+            "title": "N Missing",
+            "type": "integer"
+          },
+          "scopes": {
+            "description": "`all` is offered only where the kind takes it.",
+            "items": {
+              "enum": [
+                "missing",
+                "all"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "job_kind",
+          "scopes",
+          "n_missing",
+          "n_all"
+        ],
+        "title": "QueueStage",
+        "type": "object"
+      },
+      "QueueState": {
+        "additionalProperties": false,
+        "description": "One work queue: held or running, and this library's jobs in it by state.",
+        "examples": [
+          {
+            "counts": {
+              "failed": 0,
+              "queued": 3,
+              "running": 1
+            },
+            "label": "Library work",
+            "paused": false,
+            "queue": "library"
+          }
+        ],
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Jobs of this library in the queue, by job status.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "paused": {
+            "description": "Held for every library on this server.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "queue": {
+            "description": "The queue name the pause and resume routes take.",
+            "title": "Queue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "label",
+          "paused",
+          "counts"
+        ],
+        "title": "QueueState",
+        "type": "object"
+      },
+      "Queues": {
+        "additionalProperties": false,
+        "description": "``GET {L}/queues`` (also the answer of pause, resume and clear failed).",
+        "examples": [
+          {
+            "queues": [
+              {
+                "counts": {
+                  "failed": 0,
+                  "queued": 3,
+                  "running": 1
+                },
+                "label": "Library work",
+                "paused": false,
+                "queue": "library"
+              }
+            ],
+            "sentence": "Pausing a queue holds it for every library on this server.",
+            "stages": [
+              {
+                "job_kind": "library_places",
+                "label": "Places",
+                "n_all": 48000,
+                "n_missing": 120,
+                "scopes": [
+                  "missing",
+                  "all"
+                ],
+                "stage": "places"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueState"
+            },
+            "title": "Queues",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/QueueStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "queues",
+          "stages",
+          "sentence"
+        ],
+        "title": "Queues",
         "type": "object"
       },
       "RankingPatch": {
@@ -19688,6 +21674,149 @@
           }
         },
         "title": "StacksQuery",
+        "type": "object"
+      },
+      "StageRunRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served.",
+        "examples": [
+          {
+            "confirm_count": 48000,
+            "scope": "all"
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confirm Count"
+          },
+          "scope": {
+            "enum": [
+              "missing",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "StageRunRequest",
+        "type": "object"
+      },
+      "StatisticsDay": {
+        "additionalProperties": false,
+        "description": "Photos added on one day.",
+        "examples": [
+          {
+            "day": "2026-11-27",
+            "photos": 42
+          }
+        ],
+        "properties": {
+          "day": {
+            "description": "A date, no time.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Day",
+            "type": "string"
+          },
+          "photos": {
+            "minimum": 0,
+            "title": "Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "photos"
+        ],
+        "title": "StatisticsDay",
+        "type": "object"
+      },
+      "StorageTree": {
+        "additionalProperties": false,
+        "description": "``GET {L}/storage_tree``: the readable tree of hard links to uploaded originals.",
+        "examples": [
+          {
+            "enabled": true,
+            "last_built_at": "2026-11-27T02:00:00Z",
+            "n_links": 18200,
+            "n_pending": 40,
+            "refusal": null,
+            "sentence": "Share the tree read-only: its files are the originals.",
+            "template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "description": "The library setting `storage_tree`.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Built At"
+          },
+          "n_links": {
+            "minimum": 0,
+            "title": "N Links",
+            "type": "integer"
+          },
+          "n_pending": {
+            "description": "Photos with no link yet, or a stale one.",
+            "minimum": 0,
+            "title": "N Pending",
+            "type": "integer"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why the tree cannot be kept (a bucket store).",
+            "title": "Refusal"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "template": {
+            "description": "The library setting `storage_tree_template`.",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "template",
+          "n_links",
+          "n_pending",
+          "last_built_at",
+          "refusal",
+          "sentence"
+        ],
+        "title": "StorageTree",
         "type": "object"
       },
       "SuggestItem": {
@@ -23845,6 +25974,166 @@
           "videos"
         ],
         "title": "Videos",
+        "type": "object"
+      },
+      "ZipExport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exports/{export_id}``.",
+        "examples": [
+          {
+            "created_at": "2026-11-27T10:00:00Z",
+            "expires_at": "2026-11-30T10:00:00Z",
+            "export_id": "5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24",
+            "file_url": "/curation/projects/holiday/library/exports/5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24/file",
+            "location": "coarse",
+            "n_photos": 120,
+            "progress_photos": 120,
+            "sentence": "The file is kept for 72 hours.",
+            "sidecars": true,
+            "size_bytes": 504000000,
+            "state": "completed",
+            "state_label": "Ready"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is ready and while it lasts.",
+            "title": "File Url"
+          },
+          "location": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "progress_photos": {
+            "description": "Photos written so far.",
+            "minimum": 0,
+            "title": "Progress Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "sidecars": {
+            "title": "Sidecars",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is written.",
+            "title": "Size Bytes"
+          },
+          "state": {
+            "description": "A job status (`src/domain/job_states.py`).",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "state",
+          "state_label",
+          "n_photos",
+          "progress_photos",
+          "location",
+          "sidecars",
+          "size_bytes",
+          "created_at",
+          "expires_at",
+          "file_url",
+          "sentence"
+        ],
+        "title": "ZipExport",
+        "type": "object"
+      },
+      "ZipExportRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exports/zip``: a selection as one zip of its originals; answers a job reference.\n``location`` is never more than the library's location policy allows.",
+        "examples": [
+          {
+            "location": "coarse",
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "sidecars": true
+          }
+        ],
+        "properties": {
+          "location": {
+            "default": "keep",
+            "description": "`keep` the position, `coarse` it, or `drop` it, in the copy.",
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          },
+          "sidecars": {
+            "default": false,
+            "description": "Put a sidecar beside each original.",
+            "title": "Sidecars",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "ZipExportRequest",
         "type": "object"
       }
     }
