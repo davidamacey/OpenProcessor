@@ -42,6 +42,13 @@ def test_vchord_image_starts_from_the_products_pinned_pgvector_image() -> None:
     assert '@sha256:' in product
 
 
+def test_pgvector_arm_runs_the_products_image_so_the_arms_differ_only_by_extension() -> None:
+    product = _services_of(REPO_ROOT / 'docker-compose.yml')['postgres']['image']
+    arm = _services()['pgvector']
+    assert arm['image'] == product
+    assert arm['volumes'] == ['pg_data:/var/lib/postgresql']  # Postgres 18 keeps PGDATA below it
+
+
 def test_vchord_package_is_the_fork_release_for_pg18_checked_by_sha256() -> None:
     text = DOCKERFILE.read_text()
     version = _services()['vchord']['image'].rsplit(':', 1)[1]

@@ -59,7 +59,6 @@ LISTS_RULES = {'docs': lists_for, 'immich': immich_lists_for}
 class VchordAdapter(PgvectorAdapter):
     engine = 'vchord'
     container = 'vchord'
-    data_path = '/var/lib/postgresql'
     extension_sql = 'CREATE EXTENSION IF NOT EXISTS vchord CASCADE'
 
     def __init__(self, arm: dict[str, Any], endpoint: str) -> None:
