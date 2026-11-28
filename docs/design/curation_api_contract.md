@@ -2955,6 +2955,8 @@ A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (d
 
 `POST {L}/people/{person_id}/forget` (`dry_run`, `confirm_count`) answers `{dry_run, n_faces, n_photos, n_rules, n_memories, kept_for_models, job_id}`: the faces the person owns together with those of the people merged into it, the distinct photos holding them, the smart albums whose rule names any of them, `0` memories until chapter 5, and the empty `kept_for_models` (a person never reaches copies in other projects). Without `dry_run` the `confirm_count` must be the face count (`409 confirm_mismatch`) and the answer carries the `job_id` of the `library_erasure` job (subject `person`) that deletes the faces with their vectors and files and rewrites the rules to `forgotten`; the photos stay. A person under a running forget is `409 in_use`; a forgotten one is `404 not_found`. A person's `person_id` is a hyphenated uuid, as an album's or a keyword's.
 
+`GET {L}/people/review_counts` answers `ReviewCounts`: `unnamed_people`, `review_faces` and `unassigned_faces`, each with `*_capped` (at least this many; the lists' own cap) and `*_unknown` (the count ran over its time budget). The first is the total of `GET {L}/people?named=false`, the second the sum of `suggested_count` over the listed people, the third `faces_unassigned` of the grouping status; `review_person_id` is the first person of the people list (most photos first) that holds a face in the review band, `null` when none. The route is declared before `{person_id}`.
+
 ### Library search (lane L-A6)
 
 `GET {L}/search` (query `SearchQuery`: `q` or `example_image_id`, never both, the library filter, `cursor`, `limit`) answers

@@ -314,6 +314,7 @@ class ReviewCounts(LibraryResponse):
         review_faces=140,
         review_faces_capped=False,
         review_faces_unknown=False,
+        review_person_id=PERSON_ID,
         unassigned_faces=2300,
         unassigned_faces_capped=False,
         unassigned_faces_unknown=False,
@@ -327,6 +328,11 @@ class ReviewCounts(LibraryResponse):
     )
     review_faces_capped: bool
     review_faces_unknown: bool
+    review_person_id: str | None = Field(
+        default=None,
+        description='The first listed person (most photos first) with faces in the review band: '
+        'where the banner link opens. Null when none, or when the read ran over its time budget.',
+    )
     unassigned_faces: int = Field(ge=0, description='Faces that belong to no person yet.')
     unassigned_faces_capped: bool
     unassigned_faces_unknown: bool

@@ -41,12 +41,21 @@ from src.schemas.curation.library_people import (
     Person,
     PersonPatch,
     PersonPhotosQuery,
+    ReviewCounts,
     SplitRequest,
     SplitResponse,
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import edits, faces, forget, grouping, listing, photos
+from src.services.library.people import (
+    edits,
+    faces,
+    forget,
+    grouping,
+    listing,
+    photos,
+    review_counts,
+)
 from src.services.library.scope import require_library
 from src.services.rejections import rejection
 
@@ -102,6 +111,16 @@ async def get_grouping_status(session: DbSessionDep) -> GroupingStatus:
     (`assign`: a face joins a person by itself from here; `suggest`: a "same person?" question from
     here up to it) and the face model."""
     return await grouping.status(session, current_project_id())
+
+
+@router.get(
+    '/library/people/review_counts', response_model=ReviewCounts, tags=[TAG], dependencies=LIBRARY
+)
+async def get_review_counts(session: DbSessionDep) -> ReviewCounts:
+    """What waits for the person: the unnamed people, the faces in the review band and the faces no
+    person holds. Each count equals the total of the list it opens (capped as that list is; `*_unknown`
+    says a count ran over its time budget)."""
+    return await review_counts.review_counts(session, current_project_id())
 
 
 @router.get('/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY)

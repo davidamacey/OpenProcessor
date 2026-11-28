@@ -273,6 +273,16 @@ def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView 
     return ' AND '.join(parts)
 
 
+def people_total_statement(
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+) -> Any:
+    """The capped count of the listed persons ``view`` leaves in (``ix_entity_state_list``)."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    return text(
+        f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
+    )
+
+
 async def people_total(
     session: AsyncSession,
     project: uuid.UUID,
@@ -282,10 +292,7 @@ async def people_total(
     view: PeopleView = NO_VIEW,
 ) -> Total:
     """The listed persons ``view`` leaves in, counted to the cap inside the budget."""
-    where = _people_where(include_hidden=include_hidden, named=named, view=view)
-    statement = text(
-        f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
-    )
+    statement = people_total_statement(include_hidden=include_hidden, named=named, view=view)
     counted = await scalar_in_budget(
         session,
         statement,
@@ -482,23 +489,85 @@ async def face_for_crop(
     return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
 
 
-async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total, Total]:
-    """``(faces, faces no person holds)`` of the project, each counted to :data:`TOTAL_CAP` (``capped``
-    says more). A face is held when ``assigned`` or ``confirmed``. The unassigned count is read inside
-    :data:`COUNT_BUDGET_MS` and is ``unknown`` when it ran over (a library whose faces almost all have
-    a person has few to find among many)."""
-    cap = TOTAL_CAP + 1
-    total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': cap})).scalar_one()
+async def unassigned_faces(session: AsyncSession, project: uuid.UUID) -> Total:
+    """The faces no person holds (a face is held when ``assigned`` or ``confirmed``), counted to
+    :data:`TOTAL_CAP` inside :data:`COUNT_BUDGET_MS`; ``unknown`` when it ran over (a library whose
+    faces almost all have a person has few to find among many)."""
     unassigned = await scalar_in_budget(
         session,
         _FACES_UNASSIGNED,
-        {'p': project, 'states': list(OWNING), 'cap': cap},
+        {'p': project, 'states': list(OWNING), 'cap': TOTAL_CAP + 1},
         COUNT_BUDGET_MS,
     )
-    return (
-        Total.of_count(int(total), TOTAL_CAP),
-        Total.not_counted() if unassigned is None else Total.of_count(int(unassigned), TOTAL_CAP),
+    return Total.not_counted() if unassigned is None else Total.of_count(int(unassigned), TOTAL_CAP)
+
+
+async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total, Total]:
+    """``(faces, faces no person holds)`` of the project, each counted to :data:`TOTAL_CAP` (``capped``
+    says more); see :func:`unassigned_faces` for the second."""
+    total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': TOTAL_CAP + 1})).scalar_one()
+    return Total.of_count(int(total), TOTAL_CAP), await unassigned_faces(session, project)
+
+
+def review_faces_statement(view: PeopleView = NO_VIEW) -> Any:
+    """The faces in the review band (``suggested``) of the people the list shows: a face counts when
+    its person passes the people list's own where-clause (listed, not hidden, not left out by a
+    rule) and its photo passes ``view``'s photo conjuncts. ``ix_face_state_project_id``, then the
+    person by ``pk_entity_state`` and the photo by its primary key."""
+    listed = _people_where(include_hidden=False, named=None, view=view)
+    return text(
+        'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
+        'AND fs.person_state = ANY(:review_states) AND EXISTS (SELECT 1 FROM entity_state e '
+        f'WHERE e.entity_key = fs.person_entity_key AND {listed}){on_kept_photo(view.where)} '
+        'LIMIT :cap) c'
+    ).bindparams(bindparam('review_states', type_=ARRAY(Text())))
+
+
+def review_person_statement(view: PeopleView = NO_VIEW) -> Any:
+    """The wire id of the first listed person that holds a face in the review band, in the order of
+    the people list (``ix_entity_state_list`` walked in order, one ``ix_face_state_person_entity_key``
+    probe per person until one matches); ``NULL`` when none does."""
+    listed = _people_where(include_hidden=False, named=None, view=view)
+    return text(
+        'SELECT (SELECT en.entity_id FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key '  # nosec B608  constant fragments; values are bound
+        f'WHERE {listed} AND EXISTS (SELECT 1 FROM face_state fs '
+        'WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:review_states)'
+        f'{on_kept_photo(view.where)}) ORDER BY e.member_count DESC, e.entity_key LIMIT 1)'
+    ).bindparams(bindparam('review_states', type_=ARRAY(Text())))
+
+
+async def review_person(
+    session: AsyncSession, project: uuid.UUID, view: PeopleView = NO_VIEW
+) -> uuid.UUID | None:
+    """The first person of the people list with faces to review (see :func:`review_person_statement`),
+    inside :data:`COUNT_BUDGET_MS`; ``None`` when there is none or the read ran over."""
+    found: uuid.UUID | None = await scalar_in_budget(
+        session,
+        review_person_statement(view),
+        {**view.binds(), 'p': project, 'states': list(OWNING), 'review_states': list(SUGGESTED)},
+        COUNT_BUDGET_MS,
     )
+    return found
+
+
+async def review_faces(
+    session: AsyncSession, project: uuid.UUID, view: PeopleView = NO_VIEW
+) -> Total:
+    """The faces waiting for a yes or a no, counted to :data:`TOTAL_CAP` inside
+    :data:`COUNT_BUDGET_MS` (the sum of the ``suggested_count`` of the listed people)."""
+    counted = await scalar_in_budget(
+        session,
+        review_faces_statement(view),
+        {
+            **view.binds(),
+            'p': project,
+            'states': list(OWNING),
+            'review_states': list(SUGGESTED),
+            'cap': TOTAL_CAP + 1,
+        },
+        COUNT_BUDGET_MS,
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
 
 
 async def last_grouping_finish(

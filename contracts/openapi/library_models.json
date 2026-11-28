@@ -20517,6 +20517,7 @@
             "review_faces": 140,
             "review_faces_capped": false,
             "review_faces_unknown": false,
+            "review_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
             "unassigned_faces": 2300,
             "unassigned_faces_capped": false,
             "unassigned_faces_unknown": false,
@@ -20539,6 +20540,19 @@
           "review_faces_unknown": {
             "title": "Review Faces Unknown",
             "type": "boolean"
+          },
+          "review_person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The first listed person (most photos first) with faces in the review band: where the banner link opens. Null when none, or when the read ran over its time budget.",
+            "title": "Review Person Id"
           },
           "unassigned_faces": {
             "description": "Faces that belong to no person yet.",
@@ -20578,6 +20592,7 @@
           "review_faces",
           "review_faces_capped",
           "review_faces_unknown",
+          "review_person_id",
           "unassigned_faces",
           "unassigned_faces_capped",
           "unassigned_faces_unknown"

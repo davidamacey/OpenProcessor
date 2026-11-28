@@ -236,7 +236,6 @@ _.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 r
 _.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
 _.Folders  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-FT (chapter 9); entry removed by that lane
 _.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-CT (chapter 9); entry removed by that lane
-_.ReviewCounts  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-PP (chapter 9); entry removed by that lane
 _.PhotoFaceDrawRequest  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
 _.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
 _.RulePresets  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane

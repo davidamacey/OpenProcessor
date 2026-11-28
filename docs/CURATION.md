@@ -1317,6 +1317,14 @@ answers `409 revision_conflict`. `home_place` is set by the person only, as a `p
 project's settings row, so its revision is the settings' revision; this route is separate from
 `GET,PUT /curation/projects/{project}/settings` (the strategy defaults).
 
+## People: what waits for you
+
+`GET .../library/people/review_counts` gives the three numbers the people screen shows as "25 faces to
+review": `unnamed_people` (the people list with `named=false`), `review_faces` (faces in the review band of
+the listed people, the sum of their `suggested_count`) and `unassigned_faces` (the number the grouping status
+serves), and `review_person_id`, the first person of the people list with faces in the review band (where the banner link opens; `null` when none). Each count equals the total of the list it opens and stops at the same cap (`*_capped`); a count that ran
+over its time budget says `*_unknown` and is never zero.
+
 ## Events and trips
 
 The library groups its photos into events (a birthday afternoon, a hike) and trips (several days away from
