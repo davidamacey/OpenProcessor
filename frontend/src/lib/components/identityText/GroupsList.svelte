@@ -87,7 +87,7 @@
     {#each pager.items as group (group.representative.same_text_as)}
       <li>
         <a
-          class="surface flex h-full items-start gap-3 p-3 hover:bg-surface-2 max-md:min-h-11"
+          class="surface flex h-full items-start gap-3 p-3 hover:bg-surface-2 touch:min-h-11"
           href={resolve(hrefOf(group) as '/')}
           data-testid="group-card"
         >

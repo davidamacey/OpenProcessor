@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone the Workspace's Details button is 44 px wide, and the Groups cards on Text on objects are 44 px high on any touch screen.
 - The model cards keep the status, kind and active chips together on the right of the card's title instead of wrapping under it on a phone; the links in a card are 44 px tall on a touch screen.
 - The dashboard's Class balance legend shows a colour swatch beside each number range ("500 or more", "20 to 499", "under 20") instead of colour words, and is left out when the card has no bars; the Clusters card no longer stretches to the height of the Data quality card beside it.
 - Keyboard settings names the arrow keys ("Left arrow", "Shift+Up arrow") in the key chips and in the names of their buttons instead of printing a glyph, and its search box has a visible label.

@@ -84,7 +84,7 @@
   <VlmMenu {ws} />
   <button
     type="button"
-    class="btn btn-ghost"
+    class="btn btn-ghost touch:min-w-11 touch:justify-center"
     aria-label="Details"
     aria-expanded={ws.detailsOpen}
     title="Details ({keymapStore.glyph('workspace.toggle_details')})"
