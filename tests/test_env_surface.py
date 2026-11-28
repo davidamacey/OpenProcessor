@@ -164,7 +164,8 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_DB_BACKUP_INTERVAL_H',
     # Read by compose interpolation only: the jobs replica count and the per-service stop grace
     # periods in docker-compose.yml, the PgBouncer overlay's image and pool sizes in
-    # docker-compose.pgbouncer.yml, and the Docker socket group of the GPU-arbiter overlay.
+    # docker-compose.pgbouncer.yml, the Docker socket group of the GPU-arbiter overlay and the
+    # source folder the quarantine overlay opens for the front.
     'OP_JOBS_REPLICAS',
     'OP_STOP_GRACE_TRAIN',
     'OP_STOP_GRACE_EVAL',
@@ -176,6 +177,8 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_PGBOUNCER_MAX_CLIENT_CONN',
     'OP_PGBOUNCER_MAX_PREPARED',
     'OP_DOCKER_GID',
+    'OP_QUARANTINE_SOURCE_HOST',
+    'OP_QUARANTINE_SOURCE_TARGET',
 }
 
 

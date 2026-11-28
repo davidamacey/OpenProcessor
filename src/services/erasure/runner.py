@@ -57,6 +57,7 @@ from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResul
 from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import vector_delete_statement
 from src.services.jobs.service import start_job
+from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
 
 
@@ -172,7 +173,9 @@ async def _erase_rows(
 ) -> tuple[repo.ChunkRows, list[str]]:
     """Steps (c) to (h) of a chunk whose photos are locked: the rows go, the file entries are
     returned for the pending list. A photo whose original sits in a source folder leaves a tombstone
-    (owner ruling M13) so a rescan does not bring it back; an import undo leaves none."""
+    (owner ruling M13) so a rescan does not bring it back; an import undo leaves none. With the
+    library's ``quarantine`` setting on, such a photo's original is also moved aside, never deleted."""
+    quarantine = tombstone and (await read_values(session, project.id)).quarantine
     if tombstone:
         await erased_originals.record(
             session,
@@ -206,6 +209,7 @@ async def _erase_rows(
         project_key=project.lock_key,
         project_slug=project.slug,
         photo_sha256s=rows.photo_sha256s,
+        quarantine=quarantine,
     )
     return rows, [*links, *entries]
 

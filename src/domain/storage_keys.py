@@ -29,6 +29,14 @@ _ORIGINAL_KEY = re.compile(
 )
 
 
+QUARANTINE_DIR = '.op-quarantine'
+"""The hidden folder at the top of a source root that holds the originals quarantine moved aside
+(``source/<root name>/.op-quarantine/<project slug>/<path>``); the walkers and the scans skip it, and
+the front's ``quarantine_files`` call (``native/op_api/src/photo_path/quarantine.rs``) names it too."""
+PROJECT_STATE_ROOT_NAME = 'project_state'
+"""The root name of the project's own folder (dataset-import copies and uploads): never quarantined."""
+
+
 class ParsedKey(NamedTuple):
     root: str
     parts: tuple[str, ...]
@@ -131,3 +139,29 @@ def original_sha(key: str, project_key: int) -> str | None:
     if match is None or int(match['project']) != project_key:
         return None
     return match['sha']
+
+
+def is_quarantinable(key: str) -> bool:
+    """Whether ``key`` names a file read in place from a source folder that quarantine may move:
+    ``source/<root name>/<path>`` with a path, under a root other than the project's own folder and
+    not already inside the quarantine folder."""
+    try:
+        parsed = parse_key(key)
+    except ValueError:
+        return False
+    return (
+        parsed.root == 'source'
+        and len(parsed.parts) >= 2
+        and parsed.parts[0] != PROJECT_STATE_ROOT_NAME
+        and parsed.parts[1] != QUARANTINE_DIR
+    )
+
+
+def quarantine_key(source_key: str, project_slug: str) -> str:
+    """Where quarantine puts ``source_key``: ``source/<root>/.op-quarantine/<project slug>/<path>``, in
+    the same source root (so the move is one rename). Raises ``ValueError`` for a key quarantine does
+    not move (:func:`is_quarantinable`) or an unsafe slug."""
+    if not is_quarantinable(source_key):
+        raise ValueError(f'not a key quarantine moves: {source_key!r}')
+    root, *rest = parse_key(source_key).parts
+    return make_key('source', root, QUARANTINE_DIR, project_slug, *rest)

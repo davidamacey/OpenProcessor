@@ -2937,6 +2937,7 @@ export interface TrashEmptyResponse {
   n_videos: number;
   n_tracks: number;
   n_track_points: number;
+  n_quarantine: number;
   kept_for_models: KeptForModels;
   job_id: string | null;
 }

@@ -11,8 +11,11 @@ section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the phot
 ``link:<path under the tree>`` names the hard link of an uploaded original in the readable tree
 (``readable/<project slug>/<path>``; it is removed before the original, so no name outlives its photo).
 ``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
-(``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder). A file read
-in place from a source folder has no entry: it is never touched.
+(``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder).
+``quarantine:<sha256>:<key>`` names a folder original (``source/<root>/<path>``) that the library's
+``quarantine`` setting moves aside instead of leaving it: the file step moves it into its source's
+``.op-quarantine`` folder (``services.library.quarantine``), never deleting it. A file read in place
+from a source folder has no other entry: with quarantine off it is never touched.
 """
 
 from __future__ import annotations
@@ -31,7 +34,8 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.derived_keys import SHA256, box_id, raw_preview_path
 from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
-from src.domain.storage_keys import original_sha
+from src.domain.storage_keys import is_quarantinable, original_sha
+from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
@@ -48,6 +52,7 @@ UPLOAD = 'upload'
 FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
 LINK = 'link'
+QUARANTINE = 'quarantine'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -86,6 +91,11 @@ def _raw_preview(key: str, sha256: str | None) -> list[str]:
     return [f'{RAW_PREVIEW}:{sha256}'] if sha256 and is_raw_candidate(key) else []
 
 
+def _quarantine(key: str, sha256: str | None) -> list[str]:
+    """The move of a folder original into quarantine (the content's hash is the proof it moves whole)."""
+    return [f'{QUARANTINE}:{sha256}:{key}'] if sha256 and is_quarantinable(key) else []
+
+
 def chunk_entries(
     image_ids: Iterable[uuid.UUID],
     photo_keys: Iterable[str],
@@ -94,16 +104,21 @@ def chunk_entries(
     project_key: int,
     project_slug: str,
     photo_sha256s: Sequence[str | None] = (),
+    quarantine: bool = False,
 ) -> list[str]:
     """The pending entries of a chunk: each photo's derived files, its original or upload copy, its
     sidecar and, for a camera RAW, the picture kept under its content (``photo_sha256s`` holds the
     content hash of each of ``photo_keys``, in the same order), and each member file's original or
-    upload copy; each entry once, in a stable order."""
+    upload copy; each entry once, in a stable order. With ``quarantine`` a photo whose original sits in a
+    source folder also gets its ``quarantine:`` entry."""
     entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
-        entries += _raw_preview(key, next(shas, None))
+        sha = next(shas, None)
+        entries += _raw_preview(key, sha)
+        if quarantine:
+            entries += _quarantine(key, sha)
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)
     return list(dict.fromkeys(entries))
@@ -136,6 +151,14 @@ class Pending:
     """entry -> path under the derived folder"""
     links: dict[str, str] = field(default_factory=dict)
     """entry -> path under the project's readable tree"""
+    quarantines: dict[str, tuple[str, str]] = field(default_factory=dict)
+    """entry -> (source key, SHA-256 hex)"""
+
+
+def _quarantine_entry(value: str) -> tuple[str, str] | None:
+    """``(key, sha256)`` of a ``quarantine:<sha256>:<key>`` value, or ``None`` when it is not one."""
+    sha, _, key = value.partition(':')
+    return (key, sha) if SHA256.fullmatch(sha) and is_quarantinable(key) else None
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -151,6 +174,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.raw_previews[entry] = raw_preview_path(value)
         elif kind == LINK and value:
             pending.links[entry] = value
+        elif kind == QUARANTINE and (found := _quarantine_entry(value)) is not None:
+            pending.quarantines[entry] = found
         elif kind == UPLOAD:
             pending.uploads[entry] = value
         elif kind == FACE and '/' in value:
@@ -246,6 +271,9 @@ async def remove_pending(
         paths = sorted(set(pending.raw_previews.values()))
         await client.forget_derived(project.lock_key, paths=paths)
         row = await _clear(project, row, pending.raw_previews, len(pending.raw_previews))
+    if pending.quarantines:
+        await quarantine.move_pending(project, pending.quarantines)
+        row = await _clear(project, row, pending.quarantines, 0)
     if pending.uploads:
         rooted = store if store is not None else build_rooted_store(storage_root_paths())
         for key in sorted(pending.uploads.values()):

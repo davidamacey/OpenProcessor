@@ -169,6 +169,27 @@ class RawPreview:
 
 
 @dataclass(frozen=True)
+class QuarantineMove:
+    """One move of ``quarantine_files``: ``source`` to ``destination`` (both ``source/<root>/...`` keys,
+    one inside the root's ``.op-quarantine`` folder). ``sha256`` is the content the file must have; it
+    is what makes a move that an earlier call finished answer ``moved=False`` instead of an error."""
+
+    source: str
+    destination: str
+    sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class MovedFile:
+    """A file ``quarantine_files`` moved (``moved``) or found already moved, with the SHA-256 of its bytes."""
+
+    key: str
+    size: int
+    sha256: str
+    moved: bool
+
+
+@dataclass(frozen=True)
 class SidecarItem:
     """One sidecar to write: the photo's key (``source/<root name>/<relative path>``), the sidecar's
     key in the Rust store (:func:`src.domain.sidecar_tags.sidecar_key`) and the tag values."""
@@ -858,6 +879,43 @@ class PhotoPathClient:
             )
             for e, o in zip(entries, objects, strict=True)
         ]
+
+    async def quarantine_files(
+        self, moves: Sequence[QuarantineMove]
+    ) -> list[MovedFile | PhotoPathError]:
+        """Move each file into (or back out of) its source root's ``.op-quarantine`` folder, in input order.
+
+        One ``rename`` inside the root, with the SHA-256 read before and after; never a copy and a
+        delete, and nothing is removed. A refused move is a :class:`PhotoPathError` value whose
+        ``kind`` is ``read_only`` (a read-only mount or a refused permission), ``cross_device`` (the
+        rename would cross a mount), ``conflict`` (the target exists), ``failed`` with a ``changed:``
+        detail (the content is not the expected one), ``not_found`` or ``not_allowed``.
+        """
+        entries = await self._results(
+            'quarantine_files',
+            {},
+            'moves',
+            [
+                {'from': m.source, 'to': m.destination}
+                | ({'sha256': m.sha256} if m.sha256 is not None else {})
+                for m in moves
+            ],
+        )
+        return [
+            _error_of(e, m.source)
+            or MovedFile(key=m.destination, size=e['size'], sha256=e['sha256'], moved=e['moved'])
+            for e, m in zip(entries, moves, strict=True)
+        ]
+
+    async def quarantine_writable(self, roots: Sequence[str]) -> dict[str, str | None]:
+        """For each source root name (the second segment of a ``source/<root>/...`` key) why the front
+        cannot write to it, or ``None`` when it can (it then holds the root's ``.op-quarantine`` folder)."""
+        answer: dict[str, str | None] = {}
+        for batch in _batches(list(dict.fromkeys(roots))):
+            body = await self._post('quarantine_writable', {'roots': list(batch)})
+            for entry in body['results']:
+                answer[entry['root']] = None if entry['writable'] else str(entry['detail'])
+        return answer
 
 
 @lru_cache(maxsize=4)

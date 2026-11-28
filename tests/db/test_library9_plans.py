@@ -842,3 +842,106 @@ def test_t1_the_next_uploaded_photos_walk_the_project_photo_index_and_probe_by_k
     assert 'ix_photos_project_photo' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+
+
+TOMBSTONES = 20_000
+
+
+@seeded('erased_originals')
+def _tombstones(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Statements Q1, R1 and T1 (lane L-QR). 20,000 tombstones: one in ten sits in quarantine (the times
+    spread over days), one in a hundred was refused (the file stayed where it was), the rest were erased
+    and left alone, the neighbour as many."""
+    conn.execute(
+        'INSERT INTO erased_originals (project_id, content_sha256, size_bytes, erased_at, source_key, '
+        'quarantine_key, quarantined_at) '
+        "SELECT %(p)s, decode(md5(%(base)s::text || '-' || g::text) || md5(g::text || %(base)s::text), 'hex'), "
+        "1000, now() - g * interval '3 minutes', "
+        "CASE WHEN g %% 10 = 0 OR g %% 100 = 1 THEN 'source/root/' || g END, "
+        "CASE WHEN g %% 10 = 0 THEN 'source/root/.op-quarantine/s/' || g END, "
+        "CASE WHEN g %% 10 = 0 THEN now() - g * interval '3 minutes' END "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': TOMBSTONES},
+    )
+
+
+def test_q1_the_quarantine_list_walks_the_quarantine_index_newest_first(planner) -> None:
+    from src.db.repos import erased_originals as repo
+
+    conn, params = planner
+    first = {**params, 'n': 201}
+    assert_plan(
+        conn,
+        first,
+        _named(repo._QUARANTINE_FIRST),
+        'erased_originals',
+        'ix_erased_originals_quarantine',
+    )
+    after = {**params, 'n': 201, 'at': dt.datetime.now(dt.UTC), 'sha': b'\xff' * 32}
+    assert_plan(
+        conn,
+        after,
+        _named(repo._QUARANTINE_AFTER),
+        'erased_originals',
+        'ix_erased_originals_quarantine',
+    )
+
+
+def test_q1_the_capped_count_reads_the_quarantine_index_only(planner) -> None:
+    from src.db.repos import erased_originals as repo
+
+    conn, params = planner
+    assert_plan(
+        conn,
+        {**params, 'cap': 10_001},
+        _named(repo._QUARANTINE_COUNT),
+        'erased_originals',
+        'ix_erased_originals_quarantine',
+    )
+
+
+def test_r1_the_refused_moves_use_the_refused_index(planner) -> None:
+    from src.db.repos import erased_originals as repo
+
+    conn, params = planner
+    assert_plan(
+        conn,
+        {**params, 'n': 20},
+        _named(repo._REFUSED),
+        'erased_originals',
+        'ix_erased_originals_refused',
+    )
+
+
+def test_q1_the_restore_read_and_the_two_marks_go_by_the_primary_key(planner) -> None:
+    from src.db.repos import erased_originals as repo
+
+    conn, params = planner
+    shas = [bytes([i]) * 32 for i in range(1, 4)]
+    found = explain(
+        conn, _named(repo._QUARANTINE_BY_SHA), {**params, 'shas': shas}, project=params['p']
+    )
+    assert 'Seq Scan on erased_originals' not in found, found
+    marked = {
+        **params,
+        'shas': shas,
+        'source_keys': ['a', 'b', 'c'],
+        'quarantine_keys': ['x', 'y', 'z'],
+    }
+    for statement in (repo._MARK_QUARANTINED, repo._MARK_REFUSED):
+        found = explain(conn, _named(statement), marked, project=params['p'])
+        assert 'Seq Scan on erased_originals' not in found, found
+
+
+def test_t1_the_files_emptying_the_trash_would_move_walk_the_trashed_index(planner) -> None:
+    from src.db.repos import erased_originals as repo
+
+    conn, params = planner
+    named = {
+        **params,
+        'watermark': dt.datetime.now(dt.UTC),
+        'project_state': 'source/project_state/',
+    }
+    found = explain(conn, _named(repo._QUARANTINABLE_TRASHED), named, project=params['p'])
+    assert 'ix_photo_state_trashed' in found, found
+    assert 'Seq Scan on photos' not in found, found

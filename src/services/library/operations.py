@@ -21,6 +21,7 @@ from src.domain.library_operations import (
     LIBRARY_OPERATION_KINDS,
     MEDIA_OPERATION_KINDS,
     OPERATION_SENTENCES,
+    QUARANTINE_RESTORE,
     SMART_ALBUM_TAKE_OUT,
     photo_count,
 )
@@ -131,6 +132,8 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
     if row.status == 'writing':
         raise OperationBusyError(op_id)
+    if row.kind == QUARANTINE_RESTORE:
+        return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
     if row.kind in MEDIA_OPERATION_KINDS:
         async with async_session_factory()() as session:
             n = await media_trash.undo_media_operation(session, project, key, row.kind, row.params)

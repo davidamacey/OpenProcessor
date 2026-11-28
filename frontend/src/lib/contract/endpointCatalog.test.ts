@@ -640,8 +640,6 @@ const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = 
   { route: 'GET /library/cleanup', lane: 'L-CU', chapter: 9 },
   { route: 'GET /library/cleanup/duplicate_files', lane: 'L-CU', chapter: 9 },
   { route: 'POST /library/cleanup/merge', lane: 'L-CU', chapter: 9 },
-  { route: 'GET /library/quarantine', lane: 'L-QR', chapter: 9 },
-  { route: 'POST /library/quarantine/restore', lane: 'L-QR', chapter: 9 },
   { route: 'GET /library/imports', lane: 'L-IM', chapter: 9 },
   { route: 'GET /library/automations', lane: 'L-RU', chapter: 9 },
   { route: 'PUT /library/automations/*', lane: 'L-RU', chapter: 9 },

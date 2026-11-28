@@ -198,6 +198,7 @@ class TrashEmptyResponse(LibraryResponse):
         n_videos=1,
         n_tracks=2,
         n_track_points=2400,
+        n_quarantine=3,
         kept_for_models=sample(KeptForModels, 1),
         job_id=None,
     )
@@ -209,6 +210,11 @@ class TrashEmptyResponse(LibraryResponse):
     n_videos: int = 0
     n_tracks: int = 0
     n_track_points: int = 0
+    n_quarantine: int = Field(
+        default=0,
+        description='Folder originals emptying the trash moves into quarantine instead of leaving '
+        'them where they are (they are never deleted); 0 with the library setting `quarantine` off.',
+    )
     kept_for_models: KeptForModels
     job_id: str | None = Field(description='Null on a dry run.')
 

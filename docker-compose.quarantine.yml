@@ -1,0 +1,48 @@
+# Opt-in overlay: makes the photo folder you name WRITABLE by the front (`api`), the one service
+# that moves files, so that emptying the trash can move the folder originals you threw away into
+# a hidden `.op-quarantine/` folder of that same source instead of leaving them where they were.
+# Nothing is ever deleted by the product, and a quarantined file can be put back from the
+# Clean-up page (the same bytes, the same path). The library setting `quarantine` is off by
+# default and is refused until the front can write to every folder source of the library.
+#
+# What changes: the one mount named below loses its `:ro` in `api` and nothing else. Every other
+# service (`api-py`, the frame engine, every worker) keeps every source folder read-only, and so
+# does `api` for every folder not named here. `api` keeps its read-only root file system, its
+# dropped capabilities and `no-new-privileges`.
+#
+# Security trade-off (read before enabling): a bug in the front (the Rust process that reads
+# your photos) could then change or remove files in the folder named here, not only read them.
+# That is why this is a separate, explicitly opt-in file. Name only the folders you accept it
+# for, and keep a backup of them. The move is one `rename` inside the folder (never a copy and a
+# delete, never across mounts), checked by the file's SHA-256 before and after.
+#
+# The front runs as uid 1000: the folder must be writable by that user on the host.
+#
+# Usage (one source):
+#   docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
+#
+# Then set in .env:
+#   OP_QUARANTINE_SOURCE_HOST=/srv/nas/photos
+#   # the container path the front reads that folder at; the default is the sources folder
+#   # (`OP_SOURCE_ROOT_HOST`, read at /data/keys/source_root), in which case the host folder
+#   # must be that same folder:
+#   OP_QUARANTINE_SOURCE_TARGET=/data/keys/source_root
+#
+# A source folder added through OP_SOURCE_PATH_ALIASES (INSTALLATION.md) is a source of its own:
+# its container path in the front is /data/keys/<alias>, so for the alias `archive`:
+#   OP_QUARANTINE_SOURCE_HOST=/srv/nas/archive
+#   OP_QUARANTINE_SOURCE_TARGET=/data/keys/archive
+# A second source is a second entry of the same form under `api.volumes` below (copy the entry,
+# name the second folder and its container path).
+#
+# Compose merges a `volumes` entry by its container path (the `target`): an entry here replaces
+# the base file's read-only entry with the same path, and a path the base does not mount is
+# added (https://docs.docker.com/reference/compose-file/merge/).
+
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${OP_QUARANTINE_SOURCE_HOST:?set OP_QUARANTINE_SOURCE_HOST to the host folder to open for quarantine}
+        target: ${OP_QUARANTINE_SOURCE_TARGET:-/data/keys/source_root}
+        read_only: false
