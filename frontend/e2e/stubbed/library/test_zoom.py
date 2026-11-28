@@ -1,6 +1,7 @@
-"""The timeline's zoom (lane F9a): year, month and day levels chosen by the control, the keys
+"""The timeline (lane F9a): zoom levels (year, month and day) chosen by the control, the keys
 plus and minus or a trackpad pinch, kept in the address, and the photo that was on screen kept in
-view. Everything is answered by the stub (`browse_stub.py`)."""
+view; a photo with a clip plays it muted on hover; the map opens the timeline of the area it
+shows. Everything is answered by the stub (`browse_stub.py`)."""
 
 from __future__ import annotations
 
@@ -105,4 +106,70 @@ def test_at_430_the_zoom_control_fits_and_nothing_scrolls_sideways(stub, page, a
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
     for radio in zoom.get_by_role('radio').all():
         assert radio.bounding_box()['height'] >= 44
+    stub.assert_fail_closed()
+
+
+# ------------------------------------------------------------------ hover play
+
+
+def _tile(page, index):
+    return page.get_by_test_id('photo-tile').nth(index)
+
+
+def test_a_photo_with_a_clip_plays_it_muted_after_a_short_hover(stub, page, app_url):
+    _open(stub, page, app_url)
+    box = _tile(page, 0).locator('xpath=..')
+    _tile(page, 0).hover()
+    page.wait_for_timeout(150)
+    expect(box.get_by_test_id('tile-clip')).to_have_count(0)
+    clip = box.get_by_test_id('tile-clip')
+    expect(clip).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert clip.evaluate('el => el.muted && el.loop && el.playsInline')
+    page.mouse.move(0, 0)
+    expect(clip).to_have_count(0)
+    stub.assert_fail_closed()
+
+
+def test_a_photo_without_a_clip_never_plays_one(stub, page, app_url):
+    _open(stub, page, app_url)
+    _tile(page, 1).hover()
+    page.wait_for_timeout(600)
+    expect(page.get_by_test_id('tile-clip')).to_have_count(0)
+
+
+def test_a_touch_never_starts_a_clip(stub, page, app_url):
+    _open(stub, page, app_url)
+    _tile(page, 0).dispatch_event('pointerenter', {'pointerType': 'touch'})
+    page.wait_for_timeout(600)
+    expect(page.get_by_test_id('tile-clip')).to_have_count(0)
+
+
+def test_reduced_motion_keeps_the_clips_still(stub, page, app_url):
+    page.emulate_media(reduced_motion='reduce')
+    _open(stub, page, app_url)
+    _tile(page, 0).hover()
+    page.wait_for_timeout(600)
+    expect(page.get_by_test_id('tile-clip')).to_have_count(0)
+
+
+# ------------------------------------------------------------------ the map
+
+
+def test_the_map_opens_the_timeline_of_the_area_it_shows(stub, page, app_url):
+    live = serve_browse(stub, compiled=('colour',))
+    from stub_places_search import serve_map
+
+    serve_map(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/places?view=map&from=2019-06-01&to=2019-06-30')
+    link = page.get_by_test_id('map-show-photos')
+    expect(link).to_have_attribute('href', re.compile(r'bbox='), timeout=ACTION_TIMEOUT_MS)
+    link.click()
+    expect(page).to_have_url(re.compile(r'/library\?.*bbox=.+'))
+    expect(page).to_have_url(re.compile(r'from=2019-06-01'))
+    expect(page).to_have_url(re.compile(r'to=2019-06-30'))
+    expect(page.get_by_test_id('filter-chip').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    asked = [q for q in live.timeline_reads if q.get('geo_bbox')]
+    assert asked and asked[-1]['taken_from'] == ['2019-06-01']
     stub.assert_fail_closed()

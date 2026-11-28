@@ -5,7 +5,9 @@
    * per served `badges` value that has an icon in the registry (a value without one shows
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
    * it shows on hover, on focus in the tile and on every tile while something is selected, never
-   * on a touch screen at rest: a long press on the photo starts a selection there.
+   * on a touch screen at rest: a long press on the photo starts a selection there. A photo with
+   * a served clip (`motion_url`) plays it muted after a 300 ms hover (a mouse or pen only, and
+   * not when less motion is asked for).
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
   import Icon from '$components/ui/Icon.svelte';
@@ -14,6 +16,7 @@
   import { resolveApiUrl } from '$lib/api';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { longPress } from '$lib/actions/longPress';
+  import { HoverPlay } from '$lib/library/hoverPlay.svelte';
   import { CHECK_SHOWN_ON_HOVER, checkClass } from '$lib/library/selectCheck';
   import { SLOTS } from '$lib/library/slots';
   import type { Box } from '$lib/library/timelineLayout';
@@ -33,6 +36,8 @@
   let { photo, box, month, selected, selecting, onpress, oncheck }: Props = $props();
 
   let loaded = $state(false);
+  const hover = new HoverPlay();
+  $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
@@ -48,7 +53,7 @@
 >
   <button
     type="button"
-    class="size-full overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
+    class="relative size-full overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
     style:background-image={placeholder ? `url(${placeholder})` : undefined}
     aria-label={photo.alt}
     title={photo.alt}
@@ -57,6 +62,8 @@
     data-month={month}
     data-selected={selected || undefined}
     onclick={onpress}
+    onpointerenter={photo.motion_url ? (e) => hover.enter(e.pointerType) : undefined}
+    onpointerleave={photo.motion_url ? () => hover.leave() : undefined}
     use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
     <img
@@ -70,6 +77,20 @@
         : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"
       onload={() => (loaded = true)}
     />
+    {#if hover.playing && photo.motion_url}
+      <video
+        class="absolute inset-0 size-full object-cover"
+        src={resolveApiUrl(photo.motion_url)}
+        muted
+        loop
+        autoplay
+        playsinline
+        preload="auto"
+        aria-hidden="true"
+        tabindex="-1"
+        data-testid="tile-clip"
+      ></video>
+    {/if}
   </button>
   {#if selected}
     <span
