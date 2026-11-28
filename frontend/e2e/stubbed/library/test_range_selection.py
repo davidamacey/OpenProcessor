@@ -105,6 +105,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
             'Archive',
             'Hide',
             'Send to project',
+            'Download as zip',
         ]
     )
     page.get_by_role('menuitem', name='Mark as reject').click()

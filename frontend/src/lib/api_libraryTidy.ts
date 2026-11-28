@@ -14,10 +14,12 @@ import type {
   Quarantine,
   QuarantineRestoreRequest,
   StorageTree,
+  ZipExport,
+  ZipExportRequest,
 } from '$contracts/ts/libraryWire';
 
+const id = encodeURIComponent;
 const PAGE = 100;
-
 /** `GET {L}/cleanup`: the categories, in the order the page shows them. */
 export function getCleanup(signal?: AbortSignal): Promise<Cleanup> {
   return apiFetch<Cleanup>(`${scoped()}/library/cleanup`, {}, signal);
@@ -65,6 +67,19 @@ export function postQuarantineRestore(
   });
 }
 
+/** `POST {L}/exports/zip`: starts one zip of a selection; answers the job that writes it. */
+export function postZipExport(body: ZipExportRequest): Promise<JobRefWire> {
+  return apiFetch<JobRefWire>(`${scoped()}/library/exports/zip`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET {L}/exports/{export_id}`: the state, size and expiry of one zip. */
+export function getZipExport(exportId: string, signal?: AbortSignal): Promise<ZipExport> {
+  return apiFetch<ZipExport>(`${scoped()}/library/exports/${id(exportId)}`, {}, signal);
+}
+
 /** `GET {L}/storage_tree`: the readable tree of links to uploaded originals. */
 export function getStorageTree(signal?: AbortSignal): Promise<StorageTree> {
   return apiFetch<StorageTree>(`${scoped()}/library/storage_tree`, {}, signal);
@@ -75,4 +90,15 @@ export function postStorageTreeBuild(): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/storage_tree/build`, {
     method: 'POST',
   });
+}
+
+/** The project's location policy, which caps what a zip may keep of where photos were taken
+ *  (`GET {prefix}/location_policy`). */
+export interface LocationPolicyView {
+  location_policy: 'drop' | 'store_coarse' | 'store';
+  revision: number;
+}
+
+export function getLocationPolicy(signal?: AbortSignal): Promise<LocationPolicyView> {
+  return apiFetch<LocationPolicyView>(`${scoped()}/location_policy`, {}, signal);
 }
