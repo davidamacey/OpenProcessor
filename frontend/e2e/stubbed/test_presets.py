@@ -678,3 +678,19 @@ def test_a_cluster_profile_on_the_axis_of_another_target_is_a_served_422(stub, p
     # nothing was activated: the dialog stays, the chip is absent
     expect(page.get_by_test_id('preset-active-chip')).to_have_count(0)
     shot(page, 'activate-axis-mismatch', widths=SHOT_WIDTHS)
+
+
+def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url):
+    """The top bar's breadcrumb is cut short before the project switcher is squeezed below
+    the 24 px target size (WCAG 2.5.8)."""
+    slug, coll, kind, scope = KINDS[3]
+    serve_kind(stub, slug, coll, kind, scope, {'active': {}})
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    open_editor(page, app_url, slug)
+    expect(page.get_by_test_id('breadcrumb')).to_contain_text('Near-duplicate profiles')
+
+    trigger = page.get_by_test_id('project-switcher-trigger').bounding_box()
+    assert trigger is not None
+    assert trigger['width'] >= 24, trigger
+    assert trigger['height'] >= 24, trigger
+    shot(page, 'top-bar-long-breadcrumb', widths=(1440,))

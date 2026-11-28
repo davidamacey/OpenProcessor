@@ -174,7 +174,7 @@
 
 <svelte:window onpointerdown={onWindowPointer} />
 
-<div class="relative min-w-0 shrink" bind:this={root} data-testid="project-switcher">
+<div class="relative min-w-24 shrink" bind:this={root} data-testid="project-switcher">
   <button
     type="button"
     class="flex w-full max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong max-md:min-h-11"
