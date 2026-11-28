@@ -132,7 +132,7 @@
       maxHeightClass="max-h-72"
     >
       {#snippet cell(row, col)}
-        {#if col.id === 'run_at'}{when(row.run_at)}
+        {#if col.id === 'run_at'}<span class="whitespace-nowrap">{when(row.run_at)}</span>
         {:else if col.id === 'excluded'}{row.n_photos_excluded.toLocaleString()}
         {:else if col.id === 'candidates'}{row.n_candidates.toLocaleString()}
         {:else if col.id === 'reviewed'}{row.n_reviewed.toLocaleString()}

@@ -28,8 +28,18 @@
   let busy = $state(false);
 
   const COLUMNS: Column<MusicTrack>[] = [
-    { id: 'title', label: 'Track', value: (t) => t.title.toLowerCase() },
-    { id: 'artist', label: 'Artist', value: (t) => t.artist.toLowerCase() },
+    {
+      id: 'title',
+      label: 'Track',
+      value: (t) => t.title.toLowerCase(),
+      full: (t) => t.title,
+    },
+    {
+      id: 'artist',
+      label: 'Artist',
+      value: (t) => t.artist.toLowerCase(),
+      full: (t) => t.artist,
+    },
     { id: 'mood', label: 'Mood', value: (t) => t.mood ?? '' },
     { id: 'length', label: 'Length', value: (t) => t.duration_s, numeric: true },
     { id: 'licence', label: 'Licence', value: (t) => t.licence.toLowerCase() },
