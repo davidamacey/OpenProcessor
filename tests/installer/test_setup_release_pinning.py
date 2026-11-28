@@ -78,7 +78,7 @@ def _lock_with(key: str, ref: str) -> str:
     [
         ('mlflow', 'evil/mlflow:3.6.0', 'ghcr.io/mlflow/mlflow'),
         ('api', 'davidamacey/openprocessor-triton', 'davidamacey/openprocessor'),
-        ('grafana', 'grafana/loki:3.6.12', 'grafana/grafana'),
+        ('grafana', 'grafana/loki:3.7.11', 'grafana/grafana'),
     ],
 )
 def test_lock_line_with_the_wrong_repo_for_its_key_is_refused(

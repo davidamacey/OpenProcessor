@@ -162,7 +162,7 @@ services:
       - verify_net
 
   valkey:
-    image: valkey/valkey:9.1.3-alpine3.24@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
     # The files are owned by uid 1000 (the init service), so run as that user; see docker-compose.yml.
     user: "1000:1000"
     command: ["valkey-server", "/run/secrets/op_valkey/valkey.conf", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]

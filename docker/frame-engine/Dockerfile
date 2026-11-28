@@ -36,7 +36,7 @@
 # A version bump of a C library built below changes that file in the same commit.
 
 # -- Stage 1: the CUDA libraries ---------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS wheels
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS wheels
 
 COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
@@ -97,7 +97,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && install -D native/target/release/op-frame-engine /out/op-frame-engine
 
 # -- Stage 3: runtime ---------------------------------------------------------------------------
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.

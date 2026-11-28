@@ -116,7 +116,7 @@ def test_valkey_is_durable_bounded_and_unpublished() -> None:
     assert '--maxmemory ${OP_VALKEY_MAXMEMORY:-1gb}' in cmd
     assert 'ports' not in vk
     assert 'openprocessor-queue:/data' in vk['volumes']
-    assert vk['image'].startswith('valkey/valkey:9.1.3-alpine3.24@sha256:')
+    assert vk['image'].startswith('valkey/valkey:9.2.1-alpine3.24@sha256:')
     probe = ' '.join(vk['healthcheck']['test'])
     assert 'REDISCLI_AUTH' in probe, 'the password must not be in argv'
 

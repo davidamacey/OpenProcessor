@@ -13,7 +13,7 @@ x-limits: &limits
 
 services:
   opensearch:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.1
     <<: *limits
     profiles: [opensearch]
     environment:
@@ -28,7 +28,7 @@ services:
     volumes: ["os_data:/usr/share/opensearch/data"]
 
   milvus:
-    image: milvusdb/milvus:v2.6.25
+    image: milvusdb/milvus:v2.6.27
     <<: *limits
     profiles: [milvus]
     command: ["milvus", "run", "standalone"]
@@ -45,7 +45,7 @@ services:
       - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
 
   qdrant:
-    image: qdrant/qdrant:v1.19.2
+    image: qdrant/qdrant:v1.20.2
     <<: *limits
     profiles: [qdrant]
     ports: ["127.0.0.1:4703:6333", "127.0.0.1:4706:6334"]
