@@ -286,7 +286,11 @@ async def _check_segmenter(
     configured = bool(env_str('OP_SEGMENTER_URL'))
     if profile.segmenter_text_prompt and not configured:
         issues.append(
-            _issue('segmenter_not_configured', 'warning', 'OP_SEGMENTER_URL is not configured')
+            _issue(
+                'segmenter_not_configured',
+                'warning',
+                'No segmenter is set up, so tests and passes cannot run. Ask whoever runs this installation to set one up.',
+            )
         )
     elif profile.segmenter_text_prompt and configured and segmenter_health is not None:
         try:

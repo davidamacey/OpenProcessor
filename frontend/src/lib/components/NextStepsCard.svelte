@@ -38,7 +38,7 @@
     {#each steps as step (step.id)}
       {@const current = next?.id === step.id}
       <li
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body {current
+        class="flex items-start gap-x-3 text-body {current
           ? 'rounded-control border border-line-strong bg-surface-2 px-3 py-2'
           : ''}"
         data-testid="next-step"
@@ -48,37 +48,41 @@
         <Icon
           name={step.done ? 'circle-check' : 'circle'}
           size={14}
-          class={step.done ? 'text-success-text' : 'text-fg-3'}
           label={step.done ? 'Done' : 'To do'}
+          class="mt-1.5 shrink-0 {step.done ? 'text-success-text' : 'text-fg-3'}"
         />
-        {#if current && !step.action}
-          <a
-            href={resolve(projectHref(path(step), slug))}
-            class="btn btn-primary btn-sm"
-            aria-current="step"
-            data-testid="next-step-current">{step.label}</a
-          >
-        {:else}
-          <a
-            href={resolve(projectHref(path(step), slug))}
-            class="inline-flex min-h-6 items-center font-medium {step.done
-              ? 'text-fg-3'
-              : 'text-fg-1'}"
-            aria-current={current ? 'step' : undefined}
-            data-testid={current ? 'next-step-current' : undefined}>{step.label}</a
-          >
-        {/if}
-        {#if !step.done}
-          <span class="text-fg-2">{step.detail}</span>
-        {/if}
-        {#if step.action && !step.done && onaction}
-          <Button
-            size="sm"
-            variant={current ? 'primary' : 'secondary'}
-            onclick={() => onaction(step)}
-            data-testid="next-step-action">{actionLabel(step)}</Button
-          >
-        {/if}
+        <div
+          class="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3"
+        >
+          {#if current && !step.action}
+            <a
+              href={resolve(projectHref(path(step), slug))}
+              class="btn btn-primary btn-sm"
+              aria-current="step"
+              data-testid="next-step-current">{step.label}</a
+            >
+          {:else}
+            <a
+              href={resolve(projectHref(path(step), slug))}
+              class="inline-flex min-h-6 items-center font-medium {step.done
+                ? 'text-fg-3'
+                : 'text-fg-1'}"
+              aria-current={current ? 'step' : undefined}
+              data-testid={current ? 'next-step-current' : undefined}>{step.label}</a
+            >
+          {/if}
+          {#if !step.done}
+            <span class="text-fg-2">{step.detail}</span>
+          {/if}
+          {#if step.action && !step.done && onaction}
+            <Button
+              size="sm"
+              variant={current ? 'primary' : 'secondary'}
+              onclick={() => onaction(step)}
+              data-testid="next-step-action">{actionLabel(step)}</Button
+            >
+          {/if}
+        </div>
       </li>
     {/each}
   </ol>

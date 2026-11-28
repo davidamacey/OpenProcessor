@@ -34,11 +34,15 @@
         type="number"
         min="1"
         step="50"
-        placeholder="server default"
+        placeholder="Standard amount"
+        aria-describedby="audit-sample-size-help"
         value={audit.sampleSize ?? ''}
         oninput={(e) => (audit.sampleSize = num(e))}
         data-testid="audit-sample-size"
       />
+      <span id="audit-sample-size-help" class="text-caption text-fg-3"
+        >How many crops to draw in all.</span
+      >
     </label>
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Crops per class
@@ -47,11 +51,15 @@
         type="number"
         min="1"
         step="5"
-        placeholder="server default"
+        placeholder="Standard amount"
+        aria-describedby="audit-min-per-class-help"
         value={audit.minPerClass ?? ''}
         oninput={(e) => (audit.minPerClass = num(e))}
         data-testid="audit-min-per-class"
       />
+      <span id="audit-min-per-class-help" class="text-caption text-fg-3"
+        >The fewest crops to draw for any one class.</span
+      >
     </label>
     <button
       type="button"

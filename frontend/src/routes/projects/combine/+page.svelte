@@ -73,7 +73,7 @@
     <PageHeader title="Combine projects" />
     <p class="text-meta text-fg-2">
       Merge several projects into a new one. The sources are left untouched; the target is
-      created and filled by a background job.
+      created and filled in the background.
     </p>
 
     <CombineSourcesStep
@@ -91,7 +91,7 @@
     {#if preview}
       <section class="space-y-3" data-testid="combine-step-mapping">
         <div class="flex items-center gap-3">
-          <h2 class="text-body font-semibold text-fg-1">2. Class mapping</h2>
+          <h2 class="text-body font-semibold text-fg-1">Class mapping</h2>
           <span class="grow"></span>
           <button
             type="button"
@@ -157,7 +157,7 @@
         data-testid="combine-start"
         disabled={!wizard.canStart}
         disabledReason="Choose the projects to combine and check the preview first."
-        onclick={() => (confirmOpen = true)}>Start combine…</Button
+        onclick={() => (confirmOpen = true)}>Combine projects…</Button
       >
     </section>
   </main>
@@ -165,8 +165,8 @@
 
 {#if confirmOpen && preview}
   <ConfirmDialog
-    title="Start combine?"
-    confirmLabel="Start combine"
+    title="Combine these projects?"
+    confirmLabel="Combine projects"
     busy={wizard.starting}
     onconfirm={() => void confirmStart()}
     oncancel={() => (confirmOpen = false)}

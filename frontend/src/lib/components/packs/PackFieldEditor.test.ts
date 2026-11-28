@@ -70,7 +70,10 @@ describe('PackFieldEditor', () => {
       'box',
       'region_set_complete optional',
     ]);
-    expect(target.textContent).toContain('used by: detection_worker_combined_verify');
+    expect(target.textContent).not.toContain('used by:');
+    expect(
+      target.querySelector('button[title="Show: Steps that use this field"]'),
+    ).not.toBeNull();
   });
 
   it('marks an allowed-but-not-required placeholder as optional', () => {

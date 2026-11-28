@@ -157,7 +157,7 @@
                   disabled={busy || probing != null}
                   data-testid="vlm-probe-btn"
                   onclick={() => onprobe(e)}
-                  >{probing === e.name ? 'Probing…' : 'Probe'}</button
+                  >{probing === e.name ? 'Testing…' : 'Test connection'}</button
                 >
                 <button
                   type="button"
@@ -186,7 +186,7 @@
                   class="rounded border border-line p-2"
                   summaryClass="text-meta text-fg-2"
                 >
-                  {#snippet summary()}Probe result for <code>{e.name}</code>{/snippet}
+                  {#snippet summary()}Connection test for <code>{e.name}</code>{/snippet}
                   {#if probeErrors[e.name]}
                     <p
                       class="mt-1 text-meta text-danger-text"

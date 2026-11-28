@@ -226,12 +226,12 @@
                       disabled={ed.probing}
                       data-testid="vlm-probe-saved"
                       onclick={() => void ed.probeSaved()}
-                      >{ed.probing ? 'Probing…' : 'Probe saved'}</button
+                      >{ed.probing ? 'Testing…' : 'Test saved endpoint'}</button
                     >
                   </div>
                   <p class="text-meta text-fg-3">
-                    Test connection probes the draft; Probe saved probes the saved
-                    endpoint.
+                    Test connection tries the settings in the form; Test saved endpoint
+                    tries the endpoint as it is saved.
                   </p>
                   {#if ed.checks.testError}
                     <p class="text-meta text-danger-text" data-testid="vlm-test-error">

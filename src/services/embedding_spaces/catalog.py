@@ -176,16 +176,17 @@ def availability(
     The image part of the version's ``input_spec`` must equal that contract exactly.
     """
     if version.status != 'available':
-        return Availability(False, f'the model version is {version.status}')
+        return Availability(False, f'This model version is {version.status}')
     for name in (version.triton_image_model, version.triton_text_model):
         if name is not None and name not in ready_engines:
-            return Availability(False, f'Triton model {name!r} has no ready engine (not installed)')
+            return Availability(False, f'The model {name!r} has no ready engine; install it first')
     if version.triton_image_model is not None:
         want = EncoderInputSpec.model_validate(version.input_spec).image
         have = EngineInputContract.model_validate(ready_engines[version.triton_image_model])
         if want != have:
             return Availability(
                 False,
-                f'input_spec image differs from the input_contract of {version.triton_image_model!r}',
+                f'The installed engine for {version.triton_image_model!r} was built for a different '
+                'image input than this model expects. Rebuild the engine to use it.',
             )
     return Availability(True)

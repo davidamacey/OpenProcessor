@@ -51,24 +51,30 @@
       </p>
     {/if}
     {#if p.by_class.length > 0}
-      <table class="w-full text-left text-meta">
-        <thead class="text-fg-3">
-          <tr>
-            <th class="pr-3">class</th>
-            <th class="pr-3">would embed</th>
-            <th>would not</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each p.by_class as c (c.name)}
-            <tr class="border-t border-line">
-              <td class="pr-3 text-fg-1">{c.name}</td>
-              <td class="pr-3 text-fg-2">{c.would_embed}</td>
-              <td class="text-fg-2">{c.would_not_embed}</td>
+      <div class="max-h-80 overflow-y-auto" data-testid="policy-preview-classes">
+        <table class="w-full text-left text-meta">
+          <thead class="sticky top-0 bg-surface-1 text-fg-3">
+            <tr>
+              <th class="pr-3">Class</th>
+              <th class="pr-3 text-right">Would embed</th>
+              <th class="text-right">Would not</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each p.by_class as c (c.name)}
+              <tr class="border-t border-line">
+                <td class="pr-3 text-fg-1">{c.name}</td>
+                <td class="pr-3 text-right tabular-nums text-fg-2"
+                  >{c.would_embed.toLocaleString()}</td
+                >
+                <td class="text-right tabular-nums text-fg-2"
+                  >{c.would_not_embed.toLocaleString()}</td
+                >
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
   {:else if editor.previewing}
     <p class="text-meta text-fg-3">Estimating...</p>

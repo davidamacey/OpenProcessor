@@ -21,12 +21,11 @@
     class="mb-3 rounded border border-line"
     summaryClass="px-3 py-2 text-meta font-semibold text-fg-2"
   >
-    {#snippet summary()}{groupLabel(g)}
-      <span class="ml-1 font-normal text-fg-3">applies on every page</span>{/snippet}
+    {#snippet summary()}{groupLabel(g)}{/snippet}
     <table class="w-full text-meta">
       <tbody>
         <tr class="border-t border-line">
-          <td class="px-3 py-1.5 text-fg-2">{groupLabel(g)} (every page)</td>
+          <td class="px-3 py-1.5 text-fg-2">{groupLabel(g)} on every page</td>
           <td class="px-3 py-1.5">
             <KeyChips
               {ctl}

@@ -163,7 +163,7 @@
 <PageShell>
   <PageHeader
     title="Models"
-    description="Inference services that drive the labeling pipeline. Locally-hosted models run on the GPU box; each registered VLM endpoint is listed as its own row, and which one a project uses is chosen on Settings → Models. Models other projects shared with this one are listed too, with how their classes map onto this project's classes. Auto-refreshes every 15 seconds."
+    description="The models that drive labelling. Each labelling-model (VLM) endpoint has its own row; a project's choice is made on Models and VLM in Settings. Models shared by other projects are listed with how their classes map onto this project's. This page refreshes every 15 seconds."
   >
     {#snippet actions()}
       <div
@@ -311,7 +311,7 @@
               <a
                 class="text-accent-text hover:underline"
                 href={resolve(projectHref('/settings/models'))}
-                data-testid="model-vlm-manage">Manage on Settings → Models</a
+                data-testid="model-vlm-manage">Manage in Models and VLM settings</a
               >
             </p>
           {/if}

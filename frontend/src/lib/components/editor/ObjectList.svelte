@@ -4,7 +4,7 @@
    * whether the object was deleted. Clicking a row selects it. No keyboard handler of its own: Tab,
    * delete and the class picker are keymap actions.
    */
-  import { boxToneClass } from '$lib/boxes/boxTone';
+  import { boxToneClass, boxToneLabel } from '$lib/boxes/boxTone';
   import { detectorColorById } from '$lib/boxes/detectorColors';
   import type { DetectorView } from '$lib/types_images';
   import type { ObjectRow } from '$lib/editor/editorController.svelte';
@@ -22,10 +22,21 @@
 
   let { rows, detectors, selectedCropId, onselect, onclass, ondelete }: Props = $props();
 
+  const legend = $derived([
+    ...new Set(rows.map((r) => boxToneLabel(r.tone).toLowerCase())),
+  ]);
+
   const small =
     'min-h-6 rounded-sm border border-line-strong px-1.5 py-0.5 text-meta text-fg-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none';
 </script>
 
+<h2 class="text-body font-semibold text-fg-1" data-testid="object-list-title">
+  Objects in this photo ({rows.length})
+</h2>
+<p class="mb-2 text-meta text-fg-2" data-testid="object-list-help">
+  The coloured square shows the state of each object: {legend.join(', ')}. Click an object
+  to select it.
+</p>
 <ul
   class="flex flex-col gap-1"
   aria-label="Objects in this image"
@@ -44,6 +55,7 @@
       <button
         type="button"
         class="flex min-h-6 w-full items-center gap-2 text-left text-body text-fg-1 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none"
+        title={boxToneLabel(row.tone)}
         aria-current={selected ? 'true' : undefined}
         onclick={() => onselect(row.cropId)}
       >

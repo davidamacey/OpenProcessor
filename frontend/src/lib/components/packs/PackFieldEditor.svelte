@@ -18,6 +18,7 @@
     listValue,
     normalizeList,
   } from '$lib/packs/packFieldValue';
+  import CopyId from '$components/ui/CopyId.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
 
   interface Props {
@@ -100,7 +101,10 @@
     <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}"
       >{field.label}</label
     >
-    <code class="text-caption text-fg-3">{field.field}</code>
+    <CopyId what="Field name" value={field.field} />
+    {#if field.used_by.length > 0}
+      <CopyId what="Steps that use this field" value={field.used_by.join(', ')} />
+    {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
 
@@ -123,7 +127,7 @@
         >
       {/each}
       {#if field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
-        <span class="ml-1 text-fg-3">reply keys:</span>
+        <span class="ml-1 text-fg-3">The reply must contain:</span>
       {/if}
       {#each field.expected_reply_keys as k (k)}
         <code
@@ -143,32 +147,38 @@
 
   {#if isList}
     <div class="space-y-1" data-testid="pack-list">
-      {#each rows as p, idx (idx)}
-        <div class="flex items-center gap-1">
-          <input
-            class="input input-sm min-w-0 flex-1 font-mono"
-            aria-label="{field.label}: pattern {idx + 1}"
-            value={p}
-            {readonly}
-            maxlength={LIST_MAX_ENTRY_CHARS}
-            spellcheck="false"
-            oninput={(e) => setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
-          />
-          {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
-              aria-label="Remove {p || 'pattern'}"
-              onclick={() => removePattern(idx)}>Remove</button
-            >
-          {/if}
-          {#if dups.has(idx)}
-            <span class="text-caption text-warn-text">Duplicate, ignored</span>
-          {/if}
-        </div>
-      {:else}
-        <p class="text-meta text-fg-3">No patterns.</p>
-      {/each}
+      <p class="text-meta text-fg-3" data-testid="pack-list-count">
+        {rows.length.toLocaleString()} pattern{rows.length === 1 ? '' : 's'}
+      </p>
+      <div class="max-h-80 space-y-1 overflow-y-auto pr-1" data-testid="pack-list-rows">
+        {#each rows as p, idx (idx)}
+          <div class="flex items-center gap-1">
+            <input
+              class="input input-sm min-w-0 flex-1 font-mono"
+              aria-label="{field.label}: pattern {idx + 1}"
+              value={p}
+              {readonly}
+              maxlength={LIST_MAX_ENTRY_CHARS}
+              spellcheck="false"
+              oninput={(e) =>
+                setPattern(idx, (e.currentTarget as HTMLInputElement).value)}
+            />
+            {#if !readonly}
+              <button
+                type="button"
+                class="btn btn-sm"
+                aria-label="Remove {p || 'pattern'}"
+                onclick={() => removePattern(idx)}>Remove</button
+              >
+            {/if}
+            {#if dups.has(idx)}
+              <span class="text-caption text-warn-text">Duplicate, ignored</span>
+            {/if}
+          </div>
+        {:else}
+          <p class="text-meta text-fg-3">No patterns.</p>
+        {/each}
+      </div>
       {#if !readonly}
         <button
           type="button"
@@ -237,15 +247,13 @@
   {:else}
     <div data-testid="pack-unknown" class="space-y-1">
       <p class="text-meta text-warn-text">
-        Unsupported field kind “{field.kind}”: shown read-only and saved unchanged.
+        This field is a kind this version cannot edit (“{field.kind}”). It is shown as it
+        is and saved unchanged.
       </p>
       <pre
         class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2">{unknownText}</pre>
     </div>
   {/if}
 
-  {#if field.used_by.length > 0}
-    <p class="text-caption text-fg-3">used by: {field.used_by.join(', ')}</p>
-  {/if}
   <ConfigIssueList {issues} showField={isMap || isList} />
 </div>

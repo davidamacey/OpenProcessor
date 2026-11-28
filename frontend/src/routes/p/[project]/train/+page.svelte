@@ -117,7 +117,7 @@
 <PageShell class="space-y-4">
   <PageHeader
     title="Train model"
-    description="YOLO26 detector training over the frozen export. Submits a job to the curation-trainer container and tails progress until it finishes."
+    description="Train a detector on the training set you exported. Progress shows here until the run finishes."
   >
     {#snippet actions()}
       <ResourceLinksRow />
@@ -181,8 +181,8 @@
   {#if !dataset.datasetExport}
     <EmptyState
       icon="download"
-      title="No frozen export to train on yet"
-      description="Training starts from a frozen export of your validated labels. Export first, then come back here."
+      title="No exported training set yet"
+      description="Training needs an exported training set. Export one on the Export page first, then come back here."
     >
       {#snippet action()}
         <a class="btn btn-primary" href={resolve(projectHref('/export'))}>Go to Export</a>

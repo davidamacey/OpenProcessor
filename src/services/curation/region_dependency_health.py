@@ -105,7 +105,7 @@ async def _default_check_segmenter_health() -> tuple[bool, str]:
 
     url = env_str('OP_SEGMENTER_URL')
     if not url:
-        return False, 'OP_SEGMENTER_URL is not configured'
+        return False, 'No segmenter is set up. Ask whoever runs this installation to set one up.'
     # OP_SEGMENTER_URLS may load-balance across several hosts; one healthy
     # host is enough to characterize the dependency as reachable, same as
     # the /models/status roster probe.

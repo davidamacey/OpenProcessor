@@ -54,7 +54,7 @@
   {#if ed.editable}
     <div class="flex flex-wrap gap-2">
       <Button
-        variant="primary"
+        variant={ed.canSave ? 'primary' : 'secondary'}
         size="sm"
         disabled={!ed.canSave}
         disabledReason={ed.saving
@@ -126,7 +126,7 @@
     <div class="border-t border-line pt-2">
       <button
         type="button"
-        class="btn btn-sm"
+        class="btn btn-sm {ed.canSave ? '' : 'btn-primary'}"
         onclick={onactivate}
         data-testid="config-activate"
         >Activate{ed.doc.revision != null ? ` revision ${ed.doc.revision}` : ''}</button

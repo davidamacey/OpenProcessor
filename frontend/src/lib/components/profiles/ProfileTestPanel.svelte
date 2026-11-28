@@ -8,6 +8,7 @@
    * Nothing is written. Shown whenever the editor loads (the schema
    * serves no `testable` flag).
    */
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import TestPreviewItem from '$components/config/TestPreviewItem.svelte';
@@ -66,13 +67,16 @@
   </p>
   <div class="grid gap-2 sm:grid-cols-2">
     <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
-      Crop id (from review or browse)
+      Crop to test on
+      <span class="text-caption text-fg-3"
+        >Pick a recent crop, or paste the id of one you opened in Review.</span
+      >
       <input
         class="input input-sm font-mono {t.missingCropIds.length > 0
           ? 'border-danger'
           : ''}"
         bind:value={t.cropId}
-        placeholder="c_123"
+        placeholder="Crop id"
         aria-invalid={t.missingCropIds.length > 0}
         data-testid="profile-test-crop-id"
       />
@@ -86,6 +90,9 @@
         </span>
       {/if}
     </label>
+    <div class="sm:col-span-2">
+      <UseRecentCrop onpick={(ids) => (t.cropId = ids[0])} />
+    </div>
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Profile version
       <select class="select select-sm" bind:value={t.source} data-testid="test-source">

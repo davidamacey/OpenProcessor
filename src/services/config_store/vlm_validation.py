@@ -137,8 +137,8 @@ def check_api_key_ref(
             issue(
                 'vlm_api_key_ref_invalid',
                 'error',
-                'api_key_ref must be secret:<slug> (write it with '
-                '`openprocessor vlm key set <slug>`). Environment references are not accepted.',
+                'The API key must be a saved secret, written on the machine that runs '
+                'OpenProcessor (see the installation guide). Environment references are not accepted.',
                 field='api_key_ref',
             )
         ]

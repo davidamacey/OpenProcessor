@@ -117,4 +117,21 @@ describe('ObjectList', () => {
     expect(mark('x')).toContain('outline-detector-2');
     expect(mark('y')).not.toContain('outline-detector');
   });
+
+  it('names the list and says what the square colour means', () => {
+    render([
+      row({ cropId: 'a', tone: 'validated' }),
+      row({ cropId: 'b', tone: 'machine' }),
+    ]);
+    expect(
+      target.querySelector('[data-testid="object-list-title"]')?.textContent,
+    ).toContain('Objects in this photo (2)');
+    const help =
+      target.querySelector('[data-testid="object-list-help"]')?.textContent ?? '';
+    expect(help).toContain('checked by a person');
+    expect(help).toContain('labelled by the machine');
+    expect(
+      target.querySelector('li[data-crop-id="b"] button')?.getAttribute('title'),
+    ).toBe('Labelled by the machine, not checked yet');
+  });
 });

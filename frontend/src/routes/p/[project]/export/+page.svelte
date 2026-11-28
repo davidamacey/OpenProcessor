@@ -6,6 +6,7 @@
    */
   import { exportStatus, getTestHoldoutStats, listDatasets } from '$lib/api_export';
   import { getStats } from '$lib/api_stats';
+  import { humanizeId } from '$lib/humanizeId';
   import type { TestHoldoutStats } from '$lib/types_export';
   import type { StatsSummary } from '$lib/types_health';
   import {
@@ -121,7 +122,7 @@
       <ul class="flex flex-wrap gap-2 text-meta">
         {#each hddSources as src (src.key)}
           <li class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1">
-            <code class="text-fg-2">{src.key}</code>
+            <span class="text-fg-2" title={src.key}>{humanizeId(src.key)}</span>
             <span class="ml-1 text-fg-3">{src.doc_count.toLocaleString()}</span>
           </li>
         {/each}

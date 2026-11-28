@@ -10,6 +10,7 @@
    */
   import Button from '$components/ui/Button.svelte';
   import { onDestroy } from 'svelte';
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import { dropReasonText, hitShapes, optionLabel } from '$lib/openVocab/hitShapes';
@@ -109,14 +110,20 @@
       </label>
       {#if t.source === 'crop'}
         <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
-          Crop id (from review or browse)
+          Crop to test on
+          <span class="text-caption text-fg-3"
+            >Pick a recent crop, or paste the id of one you opened in Review.</span
+          >
           <input
             class="input input-sm font-mono"
             bind:value={t.cropId}
-            placeholder="c_123"
+            placeholder="Crop id"
             data-testid="ov-test-crop-id"
           />
         </label>
+        <div class="sm:col-span-2">
+          <UseRecentCrop onpick={(ids) => (t.cropId = ids[0])} />
+        </div>
       {:else}
         <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
           JPEG or PNG
@@ -135,7 +142,6 @@
     </div>
     <div>
       <Button
-        variant="primary"
         size="sm"
         disabled={!t.canRun}
         disabledReason={t.running

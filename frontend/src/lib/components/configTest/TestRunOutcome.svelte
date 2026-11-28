@@ -25,7 +25,6 @@
 
 <div>
   <Button
-    variant="primary"
     size="sm"
     disabled={!t.canRun}
     disabledReason={t.running

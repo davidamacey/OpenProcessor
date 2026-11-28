@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { humanizeId } from '$lib/humanizeId';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/prompt-packs` — the project's VLM prompt packs.
@@ -122,8 +123,9 @@
           <ul class="space-y-1 text-body" data-testid="templates">
             {#each l.templates as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <code>{t.name}</code>
-                <code class="text-meta text-fg-3">{t.path}</code>
+                <span class="font-medium text-fg-1" title={t.name}
+                  >{humanizeId(t.name)}</span
+                >
                 <button
                   type="button"
                   class="btn btn-sm"

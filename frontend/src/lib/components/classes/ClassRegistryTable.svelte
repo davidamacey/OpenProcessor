@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyId from '$components/ui/CopyId.svelte';
   import Menu from '$components/ui/Menu.svelte';
   import { adequacyChipClass, adequacyTooltip } from '$lib/adequacy';
   import { focusOnMount } from '$lib/actions/focusOnMount';
@@ -39,6 +40,9 @@
     deprecateClassAction: (cls: RegistryClass) => Promise<void>;
     mergeInto: (classId: number) => void;
   } = $props();
+
+  /** The registry's default group value is the word "unknown": a class nobody sorted yet. */
+  const groupLabel = (g: string): string => (g === 'unknown' ? 'Not grouped yet' : g);
 </script>
 
 <section class="surface overflow-x-auto scroll-cue-x">
@@ -60,10 +64,14 @@
         class="sticky top-0 z-10 border-b border-line bg-surface-0 text-left text-meta text-fg-2 font-medium"
       >
         <tr>
-          <!-- L5: ID and Added hide below lg (1024px) so the table fits 800px. -->
-          <th class="hidden px-2 py-2 lg:px-3 font-medium lg:table-cell">ID</th>
+          <!-- L5: Added hides below lg (1024px) so the table fits 800px. -->
           <th class="px-2 py-2 lg:px-3 font-medium">Name</th>
-          <th class="px-2 py-2 lg:px-3 font-medium">Group</th>
+          <th
+            class="px-2 py-2 lg:px-3 font-medium"
+            title="A label for sorting the class list."
+          >
+            Group
+          </th>
           <th class="px-2 py-2 lg:px-3 text-center font-medium">Hotkey</th>
           <th
             class="px-2 py-2 lg:px-3 text-right font-medium"
@@ -73,7 +81,7 @@
           </th>
           <th
             class="px-2 py-2 lg:px-3 text-right font-medium"
-            title="Items carrying this class (GET /classes sample_count). Not the same as /export's Total column."
+            title="Items carrying this class. Not the same as the Total column on Export."
           >
             Items
           </th>
@@ -88,9 +96,6 @@
             class="border-b border-line hover:bg-surface-1/40"
             data-testid="class-row-{cls.id}"
           >
-            <td class="hidden px-2 py-1.5 lg:px-3 text-meta text-fg-2 lg:table-cell"
-              ><code>{cls.id}</code></td
-            >
             <td class="px-2 py-1.5 lg:px-3">
               {#if editingId === cls.id}
                 <input
@@ -109,14 +114,17 @@
                   use:focusOnMount={{ select: true }}
                 />
               {:else}
-                <button
-                  type="button"
-                  class="inline-flex min-h-6 min-w-6 items-center rounded px-1 py-0.5 text-left hover:bg-surface-2"
-                  onclick={() => startEdit(cls)}
-                  title="Click to rename"
-                >
-                  {cls.name}
-                </button>
+                <span class="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="inline-flex min-h-6 min-w-6 items-center rounded px-1 py-0.5 text-left hover:bg-surface-2"
+                    onclick={() => startEdit(cls)}
+                    title="Click to rename"
+                  >
+                    {cls.name}
+                  </button>
+                  <CopyId what="Class number" value={String(cls.id)} />
+                </span>
               {/if}
             </td>
             <td class="px-2 py-1.5 lg:px-3">
@@ -129,10 +137,10 @@
                 disabled={busy}
               >
                 {#each groups as g (g)}
-                  <option value={g}>{g}</option>
+                  <option value={g}>{groupLabel(g)}</option>
                 {/each}
                 {#if cls.group && !groups.includes(cls.group)}
-                  <option value={cls.group}>{cls.group}</option>
+                  <option value={cls.group}>{groupLabel(cls.group)}</option>
                 {/if}
               </select>
             </td>

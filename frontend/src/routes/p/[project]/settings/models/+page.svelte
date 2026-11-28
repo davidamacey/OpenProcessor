@@ -78,7 +78,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <PageHeader title="Models">
+  <PageHeader title="Models and VLM">
     {#snippet actions()}
       <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}

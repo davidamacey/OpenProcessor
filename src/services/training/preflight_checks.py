@@ -161,24 +161,24 @@ def class_balance_check(
         elif n < WARN_MIN_CROPS_PER_CLASS:
             below_recommended.append(row)
     if below_hard:
-        names = ', '.join(f'{r["name"]} ({r["validated"]})' for r in below_hard)
         return PreflightCheck(
             name='class_balance',
             severity='block',
             message=(
-                f'{len(below_hard)} class(es) below hard floor of '
-                f'{HARD_MIN_CROPS_PER_CLASS} validated crops: {names}'
+                f'{_classes_phrase(len(below_hard))} fewer than {HARD_MIN_CROPS_PER_CLASS} '
+                f'checked crops, the least training can run on: '
+                f'{_weakest(below_hard, "validated")}'
             ),
             detail={'classes': below_hard},
         )
     if below_recommended:
-        names = ', '.join(f'{r["name"]} ({r["validated"]})' for r in below_recommended)
         return PreflightCheck(
             name='class_balance',
             severity='warn',
             message=(
-                f'{len(below_recommended)} class(es) below recommended '
-                f'{WARN_MIN_CROPS_PER_CLASS}: {names}'
+                f'{_classes_phrase(len(below_recommended))} fewer than '
+                f'{WARN_MIN_CROPS_PER_CLASS} checked crops, the recommended amount: '
+                f'{_weakest(below_recommended, "validated")}'
             ),
             detail={'classes': below_recommended},
         )
@@ -186,9 +186,24 @@ def class_balance_check(
         name='class_balance',
         severity='ok',
         message=(
-            f'All {len(target_classes)} classes have ≥{WARN_MIN_CROPS_PER_CLASS} validated crops'
+            f'All {len(target_classes)} classes have at least {WARN_MIN_CROPS_PER_CLASS} checked crops'
         ),
     )
+
+
+_LISTED_CLASSES = 5
+
+
+def _classes_phrase(n: int) -> str:
+    return f'{n:,} class has' if n == 1 else f'{n:,} classes have'
+
+
+def _weakest(rows: list[dict[str, Any]], count_key: str) -> str:
+    """The few classes with the least crops, as ``name (n)``, then how many more there are."""
+    shown = sorted(rows, key=lambda r: (r[count_key], r['name']))[:_LISTED_CLASSES]
+    text = ', '.join(f'{r["name"]} ({r[count_key]})' for r in shown)
+    more = len(rows) - len(shown)
+    return f'{text} and {more:,} more' if more else text
 
 
 def test_holdout_check(
@@ -201,20 +216,20 @@ def test_holdout_check(
         if n < MIN_TEST_CROPS_PER_CLASS:
             thin.append({'class_id': cid, 'name': _class_name(registry, cid), 'test_crops': n})
     if thin:
-        names = ', '.join(f'{r["name"]} ({r["test_crops"]})' for r in thin)
         return PreflightCheck(
             name='test_holdout',
             severity='block' if any(r['test_crops'] == 0 for r in thin) else 'warn',
             message=(
-                f'{len(thin)} class(es) below {MIN_TEST_CROPS_PER_CLASS} '
-                f'test crops: {names}. Refreeze the test holdout.'
+                f'{_classes_phrase(len(thin))} fewer than {MIN_TEST_CROPS_PER_CLASS} '
+                f'crops kept back for testing: {_weakest(thin, "test_crops")}. '
+                'Freeze the test set again.'
             ),
             detail={'classes': thin},
         )
     return PreflightCheck(
         name='test_holdout',
         severity='ok',
-        message=f'All classes have ≥{MIN_TEST_CROPS_PER_CLASS} test crops',
+        message=f'All classes have at least {MIN_TEST_CROPS_PER_CLASS} crops kept back for testing',
     )
 
 

@@ -1,9 +1,10 @@
 <script lang="ts">
-  /** /export's "Export to staging" section: options, registry downloads,
+  /** /export's "Export a training set" section: options, registry downloads,
    *  and the served status of the latest export. */
   import Disclosure from '$components/ui/Disclosure.svelte';
   import Button from '$components/ui/Button.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
+  import { exportStatusWords } from '$lib/export/exportStatusWords';
   import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
@@ -38,7 +39,7 @@
 
 <!-- Export controls + downloads + training command -->
 <section class="surface p-4">
-  <h2 class="mb-3 text-body font-semibold text-fg-2">Export to staging</h2>
+  <h2 class="mb-3 text-body font-semibold text-fg-2">Export a training set</h2>
   <NearDupStalePanel refresh={run.nearDup} />
   <div class="flex flex-wrap items-end gap-3">
     <label class="text-meta">
@@ -93,6 +94,7 @@
     <span class="grow"></span>
 
     <div class="flex flex-wrap items-center gap-2">
+      <span class="text-meta text-fg-2">Download files:</span>
       <button
         type="button"
         class="btn"
@@ -132,7 +134,7 @@
     </div>
   </div>
 
-  {#if run.previewError}
+  {#if run.previewError && !run.blockingReasons.some( (r) => run.previewError?.includes(r) )}
     <p class="mt-2 text-meta text-warn-text" data-testid="export-preview-error">
       No count: {run.previewError}
     </p>
@@ -146,7 +148,7 @@
         ? `, leaving out ${formatCount(run.preview.images_dropped_not_fully_labeled)} not fully labelled`
         : ''}.
     </p>
-    {#if run.preview.warning}
+    {#if run.preview.warning && !run.blockingReasons.includes(run.preview.warning)}
       <p class="mt-1 text-meta text-warn-text" data-testid="export-preview-warning">
         {run.preview.warning}
       </p>
@@ -168,7 +170,9 @@
 
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
-      Last status: <span class="text-fg-1">{run.exportState.status}</span>
+      Last export: <span class="text-fg-1"
+        >{exportStatusWords(run.exportState.status)}</span
+      >
       {#if run.exportState.last_run}
         · {formatInstant(run.exportState.last_run)}
       {/if}

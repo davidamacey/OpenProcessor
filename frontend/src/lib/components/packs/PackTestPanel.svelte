@@ -10,6 +10,7 @@
   import { createPackTest } from '$lib/packs/packTestController.svelte';
   import type { PackTestCall } from '$lib/types_configTest';
   import type { PackSchemaCall, PromptPackBody } from '$lib/types_packs';
+  import UseRecentCrop from '$components/configTest/UseRecentCrop.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import TestPreviewItem from '$components/config/TestPreviewItem.svelte';
   import TestRefs from '$components/configTest/TestRefs.svelte';
@@ -74,13 +75,17 @@
         </select>
       </label>
       <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
-        Crop ids (from review or browse, separated by commas or spaces)
+        Crops to test on
+        <span class="text-caption text-fg-3"
+          >Pick some recent crops, or paste ids of crops you opened in Review, separated
+          by commas or spaces.</span
+        >
         <input
           class="input input-sm font-mono {t.missingCropIds.length > 0
             ? 'border-danger'
             : ''}"
           bind:value={t.cropIdsText}
-          placeholder="c_123, c_456"
+          placeholder="Crop ids"
           aria-invalid={t.missingCropIds.length > 0}
           data-testid="test-crop-ids"
         />
@@ -94,6 +99,9 @@
           </span>
         {/if}
       </label>
+      <div class="sm:col-span-2">
+        <UseRecentCrop count={3} onpick={(ids) => (t.cropIdsText = ids.join(', '))} />
+      </div>
       <label class="flex flex-col gap-1 text-meta text-fg-2">
         Boxes on the crop
         <select class="select select-sm" bind:value={t.useRegionBox}>

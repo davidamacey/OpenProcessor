@@ -111,7 +111,7 @@ describe('Settings layout', () => {
       'Serving profiles',
     );
     expect(el.querySelector('[data-testid="settings-content"]')!.textContent).toContain(
-      'Deployment',
+      'All projects',
     );
   });
 

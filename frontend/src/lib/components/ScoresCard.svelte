@@ -211,7 +211,7 @@
       onclick={() => void loadCoverage()}
       disabled={loading}
     >
-      {loading ? 'Loading…' : 'Reload'}
+      {loading ? 'Loading…' : 'Refresh'}
     </button>
   </div>
 

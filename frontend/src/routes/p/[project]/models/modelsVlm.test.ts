@@ -158,7 +158,7 @@ describe('/models VLM rows', () => {
     expect(target.textContent).not.toContain('Unload');
   });
 
-  it('links to Settings → Models when the registry is served', async () => {
+  it('links to Models and VLM settings when the registry is served', async () => {
     await render();
     expect(
       card('local_vlm')
@@ -176,6 +176,6 @@ describe('/models VLM rows', () => {
   it('no longer calls the VLM an external service', async () => {
     await render();
     expect(target.textContent).not.toContain('the VLM is an external service');
-    expect(target.textContent).toContain('Settings → Models');
+    expect(target.textContent).toContain('Models and VLM settings');
   });
 });

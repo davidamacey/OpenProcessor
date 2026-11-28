@@ -14,6 +14,14 @@ from src.services.curation.dataset_readiness import build_readiness, gather_fact
 from src.services.near_duplicates.status import status as near_dup_status
 
 
+_LEVEL_WORDS = {'image': 'the groups of whole photos', 'item': 'the groups of objects'}
+_REASON_WORDS = {
+    'pending': 'have items not grouped yet',
+    'rebuild_required': 'need a full rebuild',
+    'no_run': 'have never been built',
+}
+
+
 @router.get('/quality/readiness', response_model=DatasetReadiness)
 async def quality_readiness(registry: RegistryDep, session: DbSessionDep) -> DatasetReadiness:
     """Is the dataset ready to train on? A `verdict` (`ready`, `warn`, `blocked`), one entry in
@@ -24,6 +32,10 @@ async def quality_readiness(registry: RegistryDep, session: DbSessionDep) -> Dat
     machine-set, detector-only and test items. The class and test-set rows are Train preflight's
     own checks (`POST /train/preflight`), so the two never disagree."""
     near = await near_dup_status(session, current_project_id())
-    stale = [f'{lvl.level}: {reason}' for lvl in near.levels for reason in lvl.stale_reasons]
+    stale = [
+        f'{_LEVEL_WORDS[lvl.level]} {_REASON_WORDS[reason]}'
+        for lvl in near.levels
+        for reason in lvl.stale_reasons
+    ]
     doc = await registry.snapshot()
     return build_readiness(await gather_facts(list(doc.classes), stale))
