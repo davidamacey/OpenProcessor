@@ -158,7 +158,7 @@
               class="btn btn-sm whitespace-nowrap"
               disabled={busy}
               data-testid="vlm-activate"
-              aria-label="Activate {e.display_name} here"
+              aria-label="Activate here: {e.display_name}"
               onclick={() => onactivate(e)}>Activate here</button
             >
             <button
@@ -166,7 +166,9 @@
               class="btn btn-sm whitespace-nowrap"
               disabled={busy || probing != null}
               data-testid="vlm-probe-btn"
-              aria-label="Test the connection to {e.display_name}"
+              aria-label="{probing === e.name
+                ? 'Testing…'
+                : 'Test connection'}: {e.display_name}"
               onclick={() => onprobe(e)}
               >{probing === e.name ? 'Testing…' : 'Test connection'}</button
             >
