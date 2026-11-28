@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { setScopedPrefix } from '$lib/api';
+import { mountUi } from '$lib/test/mountUi';
+import ImportRuns from './ImportRuns.svelte';
+
+const getImports = vi.fn();
+vi.mock('$lib/api_libraryTidy', () => ({
+  getImports: (...a: unknown[]) => getImports(...a),
+}));
+
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+const page = (rows: unknown[]) => ({
+  next_cursor: null,
+  total: rows.length,
+  total_capped: false,
+  total_unknown: false,
+  imports: rows,
+  sentence: 'Run the import script again to bring in changes.',
+});
+
+beforeEach(() => {
+  getImports.mockReset();
+  setScopedPrefix('/curation/projects/holiday');
+});
+
+describe('ImportRuns', () => {
+  it('shows the served sentence and each item with its source and kind', async () => {
+    getImports.mockResolvedValue(
+      page([
+        {
+          source_kind: 'takeout',
+          subject_kind: 'album',
+          source_ref: 'Google Photos/Trip',
+          image_id: null,
+          album_id: 'a1',
+          imported_at: '2026-11-20T09:00:00Z',
+          op_id: null,
+        },
+      ]),
+    );
+    const el = mountUi(ImportRuns, {});
+    await settle();
+    expect(el.querySelector('[data-testid="imports-sentence"]')!.textContent).toBe(
+      'Run the import script again to bring in changes.',
+    );
+    const row = el.querySelector('[data-testid="import-row"]')!.textContent!;
+    expect(row).toContain('Google Photos/Trip');
+    expect(row).toContain('Google Takeout');
+    expect(row).toContain('Album');
+  });
+
+  it('says why it is empty with the served sentence', async () => {
+    getImports.mockResolvedValue(page([]));
+    const el = mountUi(ImportRuns, {});
+    await settle();
+    expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(
+      'Run the import script again to bring in changes.',
+    );
+  });
+});

@@ -6,9 +6,14 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  Automation,
+  AutomationPreview,
+  AutomationRuns,
+  Automations,
   Cleanup,
   CleanupMergeRequest,
   DuplicateFiles,
+  Imports,
   JobRefWire,
   LibraryOpResponse,
   Quarantine,
@@ -90,6 +95,71 @@ export function postStorageTreeBuild(): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/storage_tree/build`, {
     method: 'POST',
   });
+}
+
+/** `GET {L}/imports`: the items earlier imports brought in, newest first. */
+export function getImports(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<Imports> {
+  return apiFetch<Imports>(
+    `${scoped()}/library/imports${qs({ cursor, limit: PAGE })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/automations`: the rules. */
+export function listAutomations(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<Automations> {
+  return apiFetch<Automations>(
+    `${scoped()}/library/automations${qs({ cursor, limit: PAGE })}`,
+    {},
+    signal,
+  );
+}
+
+/** `PUT {L}/automations/{rule_id}`: saves a rule as a new revision (the caller names a new rule). */
+export function putAutomation(ruleId: string, body: Automation): Promise<Automation> {
+  return apiFetch<Automation>(`${scoped()}/library/automations/${id(ruleId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+/** `DELETE {L}/automations/{rule_id}`: removes the rule; what it did stays done. */
+export function deleteAutomation(ruleId: string): Promise<void> {
+  return apiFetch<void>(`${scoped()}/library/automations/${id(ruleId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** `POST {L}/automations/{rule_id}/preview`: how many photos the (unsaved) rule would act on now. */
+export function previewAutomation(
+  ruleId: string,
+  body: Automation,
+  signal?: AbortSignal,
+): Promise<AutomationPreview> {
+  return apiFetch<AutomationPreview>(
+    `${scoped()}/library/automations/${id(ruleId)}/preview`,
+    { method: 'POST', body: JSON.stringify(body) },
+    signal,
+  );
+}
+
+/** `GET {L}/automations/{rule_id}/runs`: what the rule did, newest first. */
+export function listAutomationRuns(
+  ruleId: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<AutomationRuns> {
+  return apiFetch<AutomationRuns>(
+    `${scoped()}/library/automations/${id(ruleId)}/runs${qs({ cursor, limit: PAGE })}`,
+    {},
+    signal,
+  );
 }
 
 /** The project's location policy, which caps what a zip may keep of where photos were taken
