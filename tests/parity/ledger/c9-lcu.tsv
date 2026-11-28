@@ -1,0 +1,1 @@
+tests/library/test_rule_presets.py::test_utility_is_the_utility_meaning_probe_the_created_output_rule_negates	gone: renamed to test_utility_is_the_meaning_probe_or_the_metadata_flag in the same file: the rule field also holds photos flagged by metadata (lane L-CU)
