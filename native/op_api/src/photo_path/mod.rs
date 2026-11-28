@@ -9,6 +9,7 @@ pub mod forget_originals;
 pub mod items;
 pub mod keep;
 pub mod land;
+pub mod link_originals;
 pub mod originals_present;
 pub mod raw_preview;
 pub mod sidecar;
@@ -28,6 +29,7 @@ pub fn router(state: &AppState) -> Router {
         .merge(forget_originals::route())
         .merge(keep::route())
         .merge(land::route())
+        .merge(link_originals::route())
         .merge(originals_present::route())
         .merge(raw_preview::routes())
         .merge(sidecar::routes())
