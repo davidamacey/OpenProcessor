@@ -158,7 +158,7 @@
   >
     <SettingSwitch
       label="Move files aside instead of leaving them"
-      help="The original is moved into a hidden folder of its source. Nothing is deleted."
+      help="Emptying the trash moves the original into a hidden folder of its source."
       checked={settings.quarantine}
       disabled={busy}
       testid="setting-quarantine"
@@ -202,7 +202,7 @@
   >
     <SettingSwitch
       label="Keep a readable folder tree"
-      help="Share the tree read-only. Its files are the originals."
+      help="Each uploaded original is also linked into a folder named by the layout below."
       checked={settings.storage_tree}
       disabled={busy || tree.refusal !== null}
       testid="setting-storage-tree"
