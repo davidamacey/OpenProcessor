@@ -73,7 +73,7 @@ dependencies = [
     "hdbscan==0.8.44",
     "joblib==1.6.0",
     "einops==0.8.2",
-    "cachetools==8.0.3",
+    "cachetools==7.3.4",
     "regex==2026.11.25",
     "docker==7.2.0",
     "SQLAlchemy[asyncio]==2.1.9",
