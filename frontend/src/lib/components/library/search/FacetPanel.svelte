@@ -52,7 +52,7 @@
             <li>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-body max-md:min-h-11 {on
+                class="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-body touch:min-h-11 {on
                   ? 'bg-accent-soft text-accent-text'
                   : 'text-fg-1 hover:bg-surface-2'}"
                 aria-pressed={on}

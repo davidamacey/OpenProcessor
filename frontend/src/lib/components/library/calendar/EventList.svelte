@@ -123,7 +123,7 @@
         />
         <Button
           icon="refresh-cw"
-          class="max-md:min-h-11 max-sm:w-full"
+          class="touch:min-h-11 max-sm:w-full"
           loading={rebuilding === 'full'}
           disabled={rebuilding !== null}
           title="Look at every photo again, not only the new ones. This takes longer."
@@ -133,7 +133,7 @@
         <Button
           variant={empty && !kind ? 'secondary' : 'primary'}
           icon="refresh-cw"
-          class="max-md:min-h-11 max-sm:w-full"
+          class="touch:min-h-11 max-sm:w-full"
           loading={rebuilding === 'incremental'}
           disabled={rebuilding !== null}
           title="Look for events in the photos added since the last time"

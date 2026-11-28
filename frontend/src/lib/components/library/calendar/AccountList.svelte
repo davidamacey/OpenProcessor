@@ -69,7 +69,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon="refresh-cw"
               loading={syncing === a.account_id}
               disabled={!active}
@@ -81,7 +81,7 @@
             >
             <Button
               size="sm"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon={open.includes(a.account_id) ? 'chevron-up' : 'chevron-down'}
               aria-expanded={open.includes(a.account_id)}
               data-testid="account-sources-toggle"
@@ -90,7 +90,7 @@
             {#if a.status === 'needs_reauth'}
               <Button
                 size="sm"
-                class="max-md:min-h-11"
+                class="touch:min-h-11"
                 icon="link"
                 data-testid="account-reconnect"
                 onclick={() => onreconnect(a)}>Reconnect</Button
@@ -99,7 +99,7 @@
             <Button
               size="sm"
               variant="ghost"
-              class="max-md:min-h-11"
+              class="touch:min-h-11"
               icon="unlink"
               data-testid="account-disconnect"
               onclick={() => ondisconnect(a)}>Disconnect</Button

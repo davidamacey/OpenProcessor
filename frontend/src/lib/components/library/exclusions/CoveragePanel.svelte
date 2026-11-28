@@ -108,7 +108,7 @@
     {/if}
   </p>
   {#if Object.keys(coverage.thresholds).length > 0}
-    <Disclosure class="mt-2 text-body text-fg-2" summaryClass="min-h-6 max-md:min-h-11">
+    <Disclosure class="mt-2 text-body text-fg-2" summaryClass="min-h-6 touch:min-h-11">
       {#snippet summary()}How strict the match is{/snippet}
       <dl
         class="mt-1 grid max-w-sm grid-cols-[1fr_auto] gap-x-6"

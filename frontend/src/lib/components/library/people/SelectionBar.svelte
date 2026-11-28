@@ -46,7 +46,7 @@
     variant="ghost"
     icon="x"
     aria-label="Clear the selection"
-    class="max-md:min-h-11"
+    class="touch:min-h-11"
     data-testid="{testid}-clear"
     onclick={onclear}
   />
@@ -64,7 +64,7 @@
       disabled={busy !== null || !!act.disabledReason}
       aria-label={act.label}
       title={act.disabledReason ?? act.title ?? act.label}
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       data-testid="{testid}-{act.id}"
       onclick={() => onact(act.id)}><span class="max-md:hidden">{act.label}</span></Button
     >

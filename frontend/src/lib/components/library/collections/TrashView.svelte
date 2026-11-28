@@ -266,12 +266,12 @@
         >
       {:else if status === 'loading'}
         <span
-          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>
         <span
-          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 touch:h-11"
           aria-hidden="true"
           data-testid="action-skeleton"
         ></span>

@@ -18,7 +18,7 @@
 <div class="flex flex-col gap-3" data-testid="encoder-mismatch">
   <ErrorState {title} {message} />
   <a
-    class="btn self-start max-md:min-h-11"
+    class="btn self-start touch:min-h-11"
     href={resolve(libraryHref('/library/settings') as '/')}
     data-testid="encoder-mismatch-link">Open the search model setting</a
   >

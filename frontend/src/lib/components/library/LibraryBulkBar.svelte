@@ -52,7 +52,7 @@
       icon="x"
       aria-label="Clear the selection"
       title="Clear the selection ({keymapStore.glyph('library.escape')})"
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       onclick={() => selection.clear()}
     />
     <span
@@ -67,7 +67,7 @@
       loading={busy === 'favourite'}
       disabled={busy !== null}
       title="{ACT_LABELS.favourite} ({keymapStore.glyph('library.favourite')})"
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       data-testid="bulk-favourite"
       onclick={() => onact('favourite', ACTS.favourite)}
       ><span class="hidden md:inline">{ACT_LABELS.favourite}</span></Button
@@ -78,7 +78,7 @@
       loading={busy === 'trash'}
       disabled={busy !== null}
       title="{ACT_LABELS.trash} ({keymapStore.glyph('library.trash')})"
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       data-testid="bulk-trash"
       onclick={() => onact('trash', ACTS.trash)}
       ><span class="hidden md:inline">{ACT_LABELS.trash}</span></Button
@@ -87,7 +87,7 @@
       label="More"
       items={more}
       align="end"
-      triggerClass="btn max-md:min-h-11"
+      triggerClass="btn touch:min-h-11"
       triggerTestid="bulk-more"
     />
   </div>

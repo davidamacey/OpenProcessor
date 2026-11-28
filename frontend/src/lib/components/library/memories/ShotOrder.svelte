@@ -44,7 +44,7 @@
         aria-label="Move photo {i + 1} earlier"
         title={i === 0 ? 'Already the first photo' : 'Move earlier'}
         disabled={i === 0}
-        class="max-md:min-h-11 max-md:min-w-11"
+        class="touch:min-h-11 touch:min-w-11"
         onclick={() => onmove(i, i - 1)}
         data-testid="shot-earlier"
       />
@@ -54,7 +54,7 @@
         aria-label="Move photo {i + 1} later"
         title={i === last ? 'Already the last photo' : 'Move later'}
         disabled={i === last}
-        class="max-md:min-h-11 max-md:min-w-11"
+        class="touch:min-h-11 touch:min-w-11"
         onclick={() => onmove(i, i + 1)}
         data-testid="shot-later"
       />

@@ -60,7 +60,7 @@
     <span class="mb-1 block text-meta text-fg-2">Text</span>
     <input
       type="text"
-      class="input w-full max-md:min-h-11"
+      class="input w-full touch:min-h-11"
       bind:value={draft.text}
       maxlength="200"
       autocomplete="off"
@@ -76,7 +76,7 @@
       <span class="mb-1 block text-meta text-fg-2">First day</span>
       <input
         type="date"
-        class="input w-full max-md:min-h-11"
+        class="input w-full touch:min-h-11"
         bind:value={draft.from}
         data-testid="subject-from"
       />
@@ -85,7 +85,7 @@
       <span class="mb-1 block text-meta text-fg-2">Last day</span>
       <input
         type="date"
-        class="input w-full max-md:min-h-11"
+        class="input w-full touch:min-h-11"
         bind:value={draft.to}
         data-testid="subject-to"
       />
@@ -127,7 +127,7 @@
       <label class="block text-body">
         <span class="mb-1 block text-meta text-fg-2">Month</span>
         <select
-          class="select w-full max-md:min-h-11"
+          class="select w-full touch:min-h-11"
           bind:value={draft.month}
           data-testid="subject-month"
         >
@@ -147,7 +147,7 @@
           type="number"
           min="1"
           max="31"
-          class="input w-full max-md:min-h-11"
+          class="input w-full touch:min-h-11"
           value={draft.day}
           oninput={(e) => (draft.day = e.currentTarget.value)}
           data-testid="subject-day"
@@ -159,7 +159,7 @@
           type="number"
           min="0"
           max="30"
-          class="input w-full max-md:min-h-11"
+          class="input w-full touch:min-h-11"
           value={draft.span}
           oninput={(e) => (draft.span = e.currentTarget.value)}
           data-testid="subject-span"

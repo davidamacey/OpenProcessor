@@ -23,7 +23,7 @@
   >
   <!-- eslint-disable svelte/no-navigation-without-resolve -- a served file URL that downloads, not a SvelteKit route -->
   <a
-    class="inline-flex min-h-6 items-center gap-1 text-accent-text hover:underline max-md:min-h-11"
+    class="inline-flex min-h-6 items-center gap-1 text-accent-text hover:underline touch:min-h-11"
     {href}
     download={name}
     aria-label={`Download ${name}`}

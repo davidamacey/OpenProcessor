@@ -90,7 +90,7 @@
       {#each sources as s (s.source_id)}
         <li data-testid="source-row">
           <label
-            class="flex min-h-8 items-center gap-2 text-body text-fg-1 max-md:min-h-11"
+            class="flex min-h-8 items-center gap-2 text-body text-fg-1 touch:min-h-11"
           >
             <input
               type="checkbox"

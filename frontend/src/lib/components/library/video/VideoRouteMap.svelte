@@ -201,7 +201,7 @@
     // A 32 px target (44 px on a phone; WCAG 2.2, 2.5.8) around the visible dot.
     const el = document.createElement('div');
     el.className =
-      'group flex size-8 cursor-grab touch-none items-center justify-center rounded-full max-md:size-11';
+      'group flex size-8 cursor-grab touch-none items-center justify-center rounded-full touch:size-11';
     const dot = document.createElement('span');
     dot.className =
       'pointer-events-none size-5 rounded-full border-2 border-white bg-accent shadow-e2 group-data-[fix=none]:bg-fg-3';
@@ -490,7 +490,7 @@
     <Button
       size="sm"
       icon="follow"
-      class="max-md:min-h-11 {follow
+      class="touch:min-h-11 {follow
         ? 'border-accent-line bg-accent-soft text-accent-text'
         : ''}"
       aria-pressed={follow}

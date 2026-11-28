@@ -96,12 +96,12 @@
       <div class="flex flex-wrap justify-end gap-2">
         <!-- eslint-disable svelte/no-navigation-without-resolve -- the served file of the render, not a page of the app -->
         <a
-          class="btn max-md:min-h-11"
+          class="btn touch:min-h-11"
           href={resolveApiUrl(render.file_url)}
           download
           data-testid="render-download">Download video</a
         >
-        <Button class="max-md:min-h-11" variant="primary" onclick={onclose}>Close</Button>
+        <Button class="touch:min-h-11" variant="primary" onclick={onclose}>Close</Button>
       </div>
     </div>
   {:else}
@@ -109,7 +109,7 @@
       <legend class="mb-1 text-meta text-fg-2">Shape</legend>
       {#each Object.entries(PRESETS) as [id, p] (id)}
         <label
-          class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+          class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 touch:min-h-11"
           title={following
             ? 'The shape cannot change while the video is made'
             : undefined}
@@ -151,9 +151,9 @@
     {/if}
 
     <div class="flex justify-end gap-2">
-      <Button class="max-md:min-h-11" onclick={onclose}>Cancel</Button>
+      <Button class="touch:min-h-11" onclick={onclose}>Cancel</Button>
       <Button
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         variant="primary"
         loading={following}
         onclick={() => void make()}

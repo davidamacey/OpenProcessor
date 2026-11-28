@@ -79,7 +79,7 @@
   {/if}
   <div>
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       type="submit"
       loading={busy}
       disabled={!changed || title.trim() === ''}

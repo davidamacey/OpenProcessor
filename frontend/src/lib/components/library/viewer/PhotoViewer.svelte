@@ -193,7 +193,7 @@
     e.preventDefault();
   }
 
-  const BAR = 'max-md:min-h-11';
+  const BAR = 'touch:min-h-11';
   const favouriteLabel = $derived(
     annotations?.favourite ? ACT_LABELS.unfavourite : ACT_LABELS.favourite,
   );
@@ -408,7 +408,7 @@
         title="Previous photo ({glyph('library.move_left')} or {glyph(
           'library.viewer_previous',
         )})"
-        class="absolute top-1/2 left-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        class="absolute top-1/2 left-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
         disabled={!viewer.previousId}
         disabledReason="This is the first photo."
         data-testid="viewer-previous"
@@ -421,7 +421,7 @@
         title="Next photo ({glyph('library.move_right')} or {glyph(
           'library.viewer_next',
         )})"
-        class="absolute top-1/2 right-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        class="absolute top-1/2 right-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
         disabled={!viewer.nextId}
         disabledReason="This is the last photo."
         data-testid="viewer-next"

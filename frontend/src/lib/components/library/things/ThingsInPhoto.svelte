@@ -84,7 +84,7 @@
       {#each shown as thing (thing.meaning_id)}
         <li class="flex items-center justify-between gap-2" data-testid="thing-match">
           <a
-            class="min-w-0 truncate py-0.5 text-body text-accent-text hover:underline max-md:py-2.5"
+            class="min-w-0 truncate py-0.5 text-body text-accent-text hover:underline touch:py-2.5"
             href={resolve(hrefOf(thing) as '/')}
             title={thing.label}>{thing.label}</a
           >

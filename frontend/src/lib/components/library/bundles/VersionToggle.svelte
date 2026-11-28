@@ -19,7 +19,7 @@
 {#if editedFile(photo)}
   <button
     type="button"
-    class="absolute top-2 right-2 flex min-h-8 items-center gap-1.5 rounded-full bg-black/60 px-2.5 text-meta text-white hover:bg-black/75 max-md:min-h-11"
+    class="absolute top-2 right-2 flex min-h-8 items-center gap-1.5 rounded-full bg-black/60 px-2.5 text-meta text-white hover:bg-black/75 touch:min-h-11"
     aria-pressed={showOriginal}
     title={showOriginal
       ? 'Back to the edited version of this photo'

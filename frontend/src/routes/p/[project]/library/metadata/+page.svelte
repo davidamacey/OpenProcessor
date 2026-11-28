@@ -76,7 +76,7 @@
     {#snippet actions()}
       <Button
         variant="primary"
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         icon="download"
         loading={exporting}
         disabled={view.phase !== 'ready' || empty}
@@ -118,7 +118,7 @@
       description="Camera details, dates and locations appear here once photos have been added to your library."
     >
       {#snippet action()}
-        <a class="btn max-md:min-h-11" href={resolve(libraryHref('/library') as '/')}
+        <a class="btn touch:min-h-11" href={resolve(libraryHref('/library') as '/')}
           >Go to Photos</a
         >
       {/snippet}

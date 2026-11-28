@@ -90,7 +90,7 @@
     {#snippet actions()}
       {#if status === 'ready' && tracks.length > 0}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
@@ -112,7 +112,7 @@
     >
       {#snippet action()}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
@@ -147,7 +147,7 @@
             variant="ghost"
             icon="trash"
             aria-label="Delete {t.title}"
-            class="max-md:min-h-11 max-md:min-w-11"
+            class="touch:min-h-11 touch:min-w-11"
             onclick={() => (deleting = t)}
             data-testid="delete-track"
           />

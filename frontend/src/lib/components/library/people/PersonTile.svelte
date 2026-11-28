@@ -70,7 +70,7 @@
   </a>
   <button
     type="button"
-    class="absolute top-2 left-2 flex size-8 items-center justify-center rounded-full text-white drop-shadow transition-opacity max-md:size-11 {selected ||
+    class="absolute top-2 left-2 flex size-8 items-center justify-center rounded-full text-white drop-shadow transition-opacity touch:size-11 {selected ||
     selecting
       ? 'opacity-100'
       : CHECK_SHOWN_ON_HOVER}"

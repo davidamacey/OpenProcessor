@@ -19,7 +19,7 @@
   <span class="max-w-64 truncate" title={text}>{text}</span>
   <button
     type="button"
-    class="relative inline-flex size-6 items-center justify-center rounded-chip hover:bg-accent-line/30 max-md:after:absolute max-md:after:-inset-3 max-md:after:content-['']"
+    class="relative inline-flex size-6 items-center justify-center rounded-chip hover:bg-accent-line/30 touch:after:absolute touch:after:-inset-3 touch:after:content-['']"
     aria-label="Remove filter {text}"
     title="Remove filter {text}"
     data-testid="filter-chip-remove"

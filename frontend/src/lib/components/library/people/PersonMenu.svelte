@@ -47,6 +47,6 @@
   label="More"
   {items}
   align="end"
-  triggerClass="btn max-md:min-h-11"
+  triggerClass="btn touch:min-h-11"
   triggerTestid="person-menu"
 />

@@ -132,7 +132,7 @@
   {/if}
   <div class="flex flex-wrap gap-2">
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="primary"
       loading={busy}
       disabled={!dirty}
@@ -141,7 +141,7 @@
       data-testid="slideshow-save">Save slideshow</Button
     >
     <Button
-      class="max-md:min-h-11"
+      class="touch:min-h-11"
       variant="ghost"
       disabled={!dirty || busy}
       onclick={() => ondraft(served.timeline)}
