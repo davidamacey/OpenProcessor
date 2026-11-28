@@ -80,6 +80,7 @@ DOWN_FACE_STATEMENTS: tuple[str, ...] = (
 
 # a column drops its checks and its indexes with it; an index on other columns is dropped by name
 DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
+    'DROP INDEX ix_face_state_review',
     'DROP INDEX ix_photos_storage_key_c',
     'DROP INDEX ix_library_videos_size',
     'DROP INDEX ix_claims_face_confirmed',

@@ -502,7 +502,6 @@ def people_planner(pg):
             {
                 'p': people.project,
                 'states': list(reads.OWNING),
-                'review_states': list(reads.SUGGESTED),
                 'cap': 10_001,
             },
         )
@@ -525,11 +524,13 @@ def test_the_unnamed_people_count_uses_the_people_list_index(people_planner) -> 
 def test_the_review_faces_count_probes_each_person_by_its_key_and_stops_at_the_cap(
     people_planner,
 ) -> None:
-    """No index leads with ``person_state``: the count reads the project's faces and stops at its cap
-    (and at its time budget), as the unassigned count does."""
+    """The count walks the partial review index (the faces in review only) and stops at its cap."""
     conn, params = people_planner
     statement = _psycopg(reads.review_faces_statement())
-    _assert_bounded(explain(conn, statement, params, project=params['p']), probes='pk_entity_state')
+    plan = explain(conn, statement, params, project=params['p'])
+    _assert_bounded(plan, probes='ix_face_state_review')
+    assert 'pk_entity_state' in plan, plan
+    assert 'Seq Scan on face_state' not in plan, plan
 
 
 def test_the_unassigned_faces_count_stops_at_its_cap(people_planner) -> None:
@@ -545,8 +546,9 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
     conn, params = people_planner
     plan = explain(conn, _psycopg(reads.review_person_statement()), params, project=params['p'])
     assert 'ix_entity_state_list' in plan, plan
-    assert 'ix_face_state_person_entity_key' in plan, plan
+    assert 'ix_face_state_review' in plan, plan
     assert 'Seq Scan on entity_state' not in plan, plan
+    assert 'Seq Scan on face_state' not in plan, plan
 
 
 def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_planner) -> None:

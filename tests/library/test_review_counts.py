@@ -71,6 +71,16 @@ def _stub(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> dict[str, Any]:
     return asked
 
 
+def test_the_review_statements_name_the_state_the_review_index_holds() -> None:
+    """A partial index serves a statement only when the planner can prove its predicate: the state is a
+    literal in the statement, not an array bound at run time."""
+    for statement in (reads.review_faces_statement(), reads.review_person_statement()):
+        sql = str(statement)
+        assert "fs.person_state = 'suggested'" in sql
+        assert 'review_states' not in sql
+        assert 'fs.project_id = :p' in sql
+
+
 @pytest.mark.asyncio
 async def test_each_count_asks_for_the_list_it_opens_and_keeps_its_cap_and_unknown(
     monkeypatch: pytest.MonkeyPatch,
