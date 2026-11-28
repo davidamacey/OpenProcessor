@@ -1,4 +1,9 @@
-import type { LibrarySettings, Person, PhotoTile } from '$contracts/ts/libraryWire';
+import type {
+  LibrarySettings,
+  Person,
+  PhotoTile,
+  ReviewCounts,
+} from '$contracts/ts/libraryWire';
 
 /** A served photo tile with every field present at its default; override what a test cares
  *  about. The one place the tile's defaulted fields are listed, so a new field is added here. */
@@ -65,6 +70,23 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     health_check_minutes: 60,
     health_check_share: 0.05,
     revision: 1,
+    ...over,
+  };
+}
+
+/** The served review counts with every field present at its default; override what a test cares about. */
+export function reviewCounts(over: Partial<ReviewCounts> = {}): ReviewCounts {
+  return {
+    unnamed_people: 18,
+    unnamed_people_capped: false,
+    unnamed_people_unknown: false,
+    review_faces: 25,
+    review_faces_capped: false,
+    review_faces_unknown: false,
+    review_person_id: null,
+    unassigned_faces: 140,
+    unassigned_faces_capped: false,
+    unassigned_faces_unknown: false,
     ...over,
   };
 }
