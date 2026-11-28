@@ -125,8 +125,9 @@ def _label_step(f: WorkflowFacts) -> WorkflowStep:
         floor = 'There are no classes to label.'
     queue = review_tabs.QUEUE_LABELS['check_machine'][0]
     unchecked = f.machine_labels_unchecked
+    verb = 'is' if unchecked == 1 else 'are'
     noun = 'machine label' if unchecked == 1 else 'machine labels'
-    waiting = f'{unchecked:,} {noun} to check in {queue}. ' if unchecked else ''
+    waiting = f'{unchecked:,} {noun} {verb} waiting in the {queue} queue. ' if unchecked else ''
     return WorkflowStep(
         id='label',
         label='Label enough examples of every class',
