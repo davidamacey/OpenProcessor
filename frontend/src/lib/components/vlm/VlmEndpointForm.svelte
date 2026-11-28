@@ -105,7 +105,7 @@
         {#each visible as f (f.field)}
           {@const row = schema.fields.find((r) => r.field === f.field)!}
           {#if readonly}
-            <div class="flex flex-col gap-0.5" data-testid="vlm-readonly-field">
+            <dl class="flex flex-col gap-0.5" data-testid="vlm-readonly-field">
               <dt class="text-meta text-fg-2">{row.label}</dt>
               <dd class="text-body text-fg-1">
                 {shownValue(
@@ -113,7 +113,7 @@
                   body[f.field as keyof VlmEndpointBody] as ProfileFieldValue | undefined,
                 )}
               </dd>
-            </div>
+            </dl>
           {:else}
             <ProfileFieldEditor
               field={vlmFieldAsProfileField(row)}
