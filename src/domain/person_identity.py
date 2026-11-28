@@ -39,9 +39,25 @@ ids), compared in integers so 0.5 is exact."""
 Band = Literal['accept', 'review', 'none']
 
 
-def passes_gate(det_score: float, side_px: int | None) -> bool:
-    """A face good enough to form or bridge a person (a face without a measured side is not)."""
-    return det_score >= GATE_MIN_DET_SCORE and side_px is not None and side_px >= GATE_MIN_SIDE_PX
+OWN_BOX_CONFIDENCE = 1.0
+"""The confidence served for a face with no detection score: a person's own box (one they drew or a
+file named) is confirmed, so it reads as certain, never as a detector's guess."""
+
+
+def passes_gate(det_score: float | None, side_px: int | None) -> bool:
+    """A face good enough to form or bridge a person (a face without a measured side is not). A face
+    with no detection score is a person's own box: it passes the score test as confirmed, never by a
+    score."""
+    return (
+        (det_score is None or det_score >= GATE_MIN_DET_SCORE)
+        and side_px is not None
+        and side_px >= GATE_MIN_SIDE_PX
+    )
+
+
+def shown_confidence(det_score: float | None) -> float:
+    """The detector confidence a wire model serves for a face (``OWN_BOX_CONFIDENCE`` with no score)."""
+    return OWN_BOX_CONFIDENCE if det_score is None else det_score
 
 
 def band(score: float) -> Band:
