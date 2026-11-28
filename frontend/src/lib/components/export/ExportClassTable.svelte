@@ -22,11 +22,14 @@
 
   let { rows, loading, error, blockBelow }: Props = $props();
 
-  const emptyRows = $derived(rows.filter((r) => !(r.validated > 0 || r.test_count > 0)));
+  const isActive = (r: ExportRow) => r.validated > 0 || r.test_count > 0;
+  const emptyRows = $derived(rows.filter((r) => !isActive(r)));
   let showEmptyClasses = $state(false);
-  const shown = $derived(
-    showEmptyClasses ? rows : rows.filter((r) => r.validated > 0 || r.test_count > 0),
-  );
+  // Classes with data first, in the served order; the rest only when asked for.
+  const shown = $derived([
+    ...rows.filter(isActive),
+    ...(showEmptyClasses ? emptyRows : []),
+  ]);
 
   // Plain words and a tooltip for every column; the figures are the served ones.
   const columns: Column<ExportRow>[] = [

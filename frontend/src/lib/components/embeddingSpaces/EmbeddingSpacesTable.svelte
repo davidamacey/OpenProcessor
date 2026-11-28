@@ -49,7 +49,7 @@
       value: (s) => s.docs_with_vector ?? -1,
     },
     { id: 'build', label: 'Build' },
-    { id: 'actions', label: 'Actions' },
+    { id: 'actions', label: 'Actions', acts: true },
   ];
   const WIDTH: Record<string, string> = {
     space: 'min-w-56',

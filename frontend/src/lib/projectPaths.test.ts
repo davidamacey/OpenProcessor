@@ -267,6 +267,23 @@ describe('breadcrumbOf', () => {
     ]);
   });
 
+  it('names the VLM pages in words and leaves out a path segment that has no page', () => {
+    expect(trail('/p/alpha/settings/models/new-endpoint')).toEqual([
+      ['Settings', '/p/alpha/settings'],
+      ['Models and VLM', '/p/alpha/settings/models'],
+      ['New endpoint', null],
+    ]);
+    expect(trail('/p/alpha/settings/models/vlm/env', 'Built-in VLM')).toEqual([
+      ['Settings', '/p/alpha/settings'],
+      ['Models and VLM', '/p/alpha/settings/models'],
+      ['Built-in VLM', null],
+    ]);
+    expect(trail('/p/alpha/settings/presets/cluster-profiles')).toEqual([
+      ['Settings', '/p/alpha/settings'],
+      ['Cluster profiles', null],
+    ]);
+  });
+
   it('uses the served name of an object, falling back to the segment', () => {
     expect(trail('/p/alpha/images/img_1', 'street.jpg')).toEqual([
       ['Data', null],

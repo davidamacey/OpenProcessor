@@ -2,12 +2,16 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   /** The title row of a config editor page: the name, what is served about the document,
    *  and the way back to the list. */
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
   import { projectHref } from '$lib/projectPaths';
+  import { setCrumbName } from '$stores/crumbName.svelte';
 
   interface Props {
     name: string;
+    /** The served display name; the title falls back to `name` only before the document loads. */
+    title?: string;
     doc: ConfigEditorView['doc'];
     /** Project-relative list path, before `resolve`. */
     listPath: Parameters<typeof projectHref>[0];
@@ -16,10 +20,15 @@
     lineage?: boolean;
   }
 
-  let { name, doc: d, listPath, listLabel, lineage = false }: Props = $props();
+  let { name, title, doc: d, listPath, listLabel, lineage = false }: Props = $props();
+
+  // The last breadcrumb is the document's name in words, not its id.
+  $effect(() => {
+    if (title) setCrumbName(page.url.pathname, title);
+  });
 </script>
 
-<PageHeader title={name}>
+<PageHeader title={title ?? name}>
   {#snippet meta()}
     {#if d}
       <span class="text-body text-fg-2" data-testid="config-meta">

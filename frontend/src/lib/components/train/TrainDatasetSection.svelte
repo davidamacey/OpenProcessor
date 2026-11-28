@@ -165,12 +165,12 @@
         </span>
       </p>
     {/if}
-  {:else}
+  {:else if dataset.datasetKind === dataset.datasetExportSpec?.datasetKind}
     <p class="mt-1 text-body text-fg-2">
-      {dataset.datasetKind === dataset.datasetExportSpec?.datasetKind
-        ? `No ${dataset.datasetExportSpec?.label} yet — build one below.`
-        : (dataset.datasetMessage ?? 'Loading…')}
+      {`No ${dataset.datasetExportSpec?.label} yet. Build one below.`}
     </p>
+  {:else if dataset.datasetMessage}
+    <p class="mt-1 text-body text-fg-2">{dataset.datasetMessage}</p>
   {/if}
 </section>
 

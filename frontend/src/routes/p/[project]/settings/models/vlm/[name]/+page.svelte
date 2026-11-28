@@ -27,6 +27,7 @@
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import { createVlmEndpointEditor } from '$lib/vlm/vlmEndpointEditorController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { setCrumbName } from '$stores/crumbName.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import type { VlmEndpointDoc } from '$lib/types_vlm';
 
@@ -47,6 +48,10 @@
   });
 
   /** What the form shows: a revision being viewed, else the draft. */
+  $effect(() => {
+    if (ed.doc) setCrumbName(page.url.pathname, ed.doc.display_name);
+  });
+
   const shownDoc = $derived<VlmEndpointDoc | null>(ed.viewing ?? ed.doc);
   const shown = $derived(ed.viewing ? ed.viewing.body : ed.draftBody);
   const shownReport = $derived(ed.viewing ? ed.viewing.validation : ed.report);

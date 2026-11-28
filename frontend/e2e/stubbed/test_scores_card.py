@@ -16,20 +16,39 @@ from playwright.sync_api import expect
 
 COVERAGE_BEFORE = {
     'coverage': {
-        'uniqueness': {'field': 'uniqueness_score', 'n_scored': 0, 'total': 7961, 'pct': 0.0},
-        'near_dup': {'field': 'dup_group_id', 'n_scored': 0, 'total': 7961, 'pct': 0.0},
+        'uniqueness': {
+            'label': 'Uniqueness',
+            'field': 'uniqueness_score',
+            'n_scored': 0,
+            'total': 7961,
+            'pct': 0.0,
+        },
+        'near_dup': {
+            'label': 'Near duplicates',
+            'field': 'dup_group_id',
+            'n_scored': 0,
+            'total': 7961,
+            'pct': 0.0,
+        },
     }
 }
 
 COVERAGE_AFTER = {
     'coverage': {
         'uniqueness': {
+            'label': 'Uniqueness',
             'field': 'uniqueness_score',
             'n_scored': 7961,
             'total': 7961,
             'pct': 100.0,
         },
-        'near_dup': {'field': 'dup_group_id', 'n_scored': 0, 'total': 7961, 'pct': 0.0},
+        'near_dup': {
+            'label': 'Near duplicates',
+            'field': 'dup_group_id',
+            'n_scored': 0,
+            'total': 7961,
+            'pct': 0.0,
+        },
     }
 }
 
@@ -149,8 +168,8 @@ def test_scores_card_compute_all_flow(stub, page, app_url):
     page.wait_for_load_state('networkidle', timeout=ACTION_TIMEOUT_MS)
 
     assert not [c for c in stub.console_errors if c.startswith('pageerror')]
-    assert page.get_by_text('uniqueness').count() > 0
-    assert page.get_by_text('near_dup').count() > 0
+    assert page.get_by_text('Uniqueness').count() > 0
+    assert page.get_by_text('Near duplicates').count() > 0
 
     page.get_by_role('button', name='Compute all').click()
 
@@ -186,14 +205,14 @@ def test_scores_card_compute_selected_and_cancel(stub, page, app_url):
     page.get_by_role('heading', name='Curation scores').wait_for(timeout=ACTION_TIMEOUT_MS)
     page.wait_for_load_state('networkidle', timeout=ACTION_TIMEOUT_MS)
 
-    page.get_by_label('Select near_dup').check()
+    page.get_by_label('Select Near duplicates').check()
     compute_selected_btn = page.get_by_role('button', name=re.compile(r'^Compute selected'))
     expect(compute_selected_btn).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
     compute_selected_btn.click()
 
     dialog = page.get_by_role('dialog', name='Confirm compute curation scores')
     expect(dialog).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert dialog.get_by_text('near_dup').count() > 0
+    assert dialog.get_by_text('Near duplicates').count() > 0
     with page.expect_response(
         lambda r: r.request.method == 'POST' and r.url.endswith('/scores/compute'),
         timeout=ACTION_TIMEOUT_MS,

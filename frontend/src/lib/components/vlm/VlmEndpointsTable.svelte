@@ -70,7 +70,7 @@
       full: (e) => e.last_probe_at ?? '',
     },
     { id: 'used', label: 'Used by' },
-    { id: 'actions', label: 'Actions' },
+    { id: 'actions', label: 'Actions', acts: true },
   ];
 
   const probed = $derived(

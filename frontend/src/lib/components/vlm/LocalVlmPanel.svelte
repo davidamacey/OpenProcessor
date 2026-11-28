@@ -61,7 +61,7 @@
     { id: 'fits', label: 'Fits this GPU' },
     { id: 'multi', label: 'Several boxes' },
     { id: 'text', label: 'Reads text' },
-    { id: 'actions', label: 'Actions' },
+    { id: 'actions', label: 'Actions', acts: true },
   ];
 
   function openSwitch(e: VlmCatalogEntry): void {

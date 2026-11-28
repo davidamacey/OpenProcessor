@@ -148,6 +148,7 @@ export function schemaFixture(): PromptPackSchema {
 export function docFixture(over: Partial<PromptPackDoc> = {}): PromptPackDoc {
   return {
     name: 'widget_tag',
+    display_name: 'Widget tag',
     source: 'stored',
     read_only: false,
     revision: 2,

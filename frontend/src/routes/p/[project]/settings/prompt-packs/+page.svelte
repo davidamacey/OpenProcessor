@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { humanizeId } from '$lib/humanizeId';
+  import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/prompt-packs` — the project's VLM prompt packs.
@@ -8,11 +8,11 @@
    */
   import { resolve } from '$app/paths';
   import PackActivePanel from '$components/packs/PackActivePanel.svelte';
-  import ConfigRowTail from '$components/config/ConfigRowTail.svelte';
   import ConfigListDialogs from '$components/config/ConfigListDialogs.svelte';
   import ConfigGate from '$components/config/ConfigGate.svelte';
   import { packsAvailability } from '$lib/packs/packsAvailability.svelte';
   import { createCloneDeleteFlow } from '$lib/config/cloneDeleteFlow.svelte';
+  import { formatInstant } from '$lib/format/date';
   import { createPackList } from '$lib/packs/packListController.svelte';
   import { projectHref } from '$lib/projectPaths';
   import type { PromptPackSummary } from '$lib/types_packs';
@@ -29,6 +29,15 @@
     list.start();
     return () => list.stop();
   });
+
+  const columns: Column<PromptPackSummary>[] = [
+    { id: 'name', label: 'Name', value: (p) => p.display_name },
+    { id: 'source', label: 'Source', value: (p) => p.source },
+    { id: 'revision', label: 'Revision', numeric: true, value: (p) => p.revision ?? 0 },
+    { id: 'description', label: 'Description' },
+    { id: 'updated', label: 'Updated', value: (p) => p.updated_at ?? '' },
+    { id: 'actions', label: 'Actions', acts: true },
+  ];
 
   const flow = createCloneDeleteFlow<PromptPackSummary>(list, (name) =>
     projectHref(`/settings/prompt-packs/${encodeURIComponent(name)}`),
@@ -62,56 +71,67 @@
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const l = list.list}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <section
-        class="surface relative min-w-0 overflow-x-auto scroll-cue-x p-4"
-        tabindex="0"
-        aria-label="Packs"
-      >
-        <table class="w-full text-left text-body" data-testid="packs-table">
-          <thead class="text-meta text-fg-3">
-            <tr>
-              <th class="py-1 pr-3 font-normal">Name</th>
-              <th class="py-1 pr-3 font-normal">Source</th>
-              <th class="py-1 pr-3 font-normal">Revision</th>
-              <th class="py-1 pr-3 font-normal">Description</th>
-              <th class="py-1 pr-3 font-normal">Updated</th>
-              <th class="py-1 font-normal"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each l.packs as p (p.name)}
-              <tr class="border-t border-line" data-testid="pack-row" data-name={p.name}>
-                <td class="py-1.5 pr-3">
-                  <a
-                    class="text-accent-text hover:underline"
-                    href={resolve(
-                      projectHref(`/settings/prompt-packs/${encodeURIComponent(p.name)}`),
-                    )}><code>{p.name}</code></a
+      <section class="surface min-w-0 p-4" aria-label="Packs" data-testid="packs-table">
+        <h2 class="mb-2 text-title font-semibold">Packs</h2>
+        <DataTable
+          {columns}
+          rows={l.packs}
+          rowKey={(p) => p.name}
+          rowTestId={() => 'pack-row'}
+          label="Prompt packs"
+          maxHeightClass="max-h-none"
+        >
+          {#snippet cell(p, col)}
+            {#if col.id === 'name'}
+              <a
+                class="inline-flex min-h-6 items-center text-accent-text hover:underline"
+                href={resolve(
+                  projectHref(`/settings/prompt-packs/${encodeURIComponent(p.name)}`),
+                )}>{p.display_name}</a
+              >
+              {#if p.active}
+                <span
+                  class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
+                  data-testid="pack-active-chip"
+                  >active{p.active_revision != null ? ` r${p.active_revision}` : ''}</span
+                >
+              {/if}
+              {#if p.asks_region_text}
+                <span class="ml-1 text-caption text-fg-3">Asks for region text</span>
+              {/if}
+            {:else if col.id === 'source'}
+              <span class="text-meta text-fg-2"
+                >{p.source}{p.read_only ? ' · read-only' : ''}</span
+              >
+            {:else if col.id === 'revision'}
+              <span class="text-meta">{p.revision ?? '—'}</span>
+            {:else if col.id === 'description'}
+              <span class="text-meta text-fg-2">{p.description ?? ''}</span>
+            {:else if col.id === 'updated'}
+              <span class="text-meta text-fg-3"
+                >{p.updated_at ? formatInstant(p.updated_at) : '—'}</span
+              >
+            {:else if col.id === 'actions'}
+              <div class="flex flex-nowrap justify-end gap-1">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  aria-label="Clone {p.display_name}"
+                  onclick={() => flow.openClone({ name: p.name, source: null })}
+                  >Clone</button
+                >
+                {#if !p.read_only}
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    aria-label="Delete {p.display_name}"
+                    onclick={() => flow.askDelete(p)}>Delete</button
                   >
-                  {#if p.active}
-                    <span
-                      class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
-                      data-testid="pack-active-chip"
-                      >active{p.active_revision != null
-                        ? ` r${p.active_revision}`
-                        : ''}</span
-                    >
-                  {/if}
-                  {#if p.asks_region_text}
-                    <span class="ml-1 text-caption text-fg-3">asks for region text</span>
-                  {/if}
-                </td>
-                <td class="py-1.5 pr-3 text-meta text-fg-2">
-                  {p.source}{p.read_only ? ' · read-only' : ''}
-                </td>
-                <td class="py-1.5 pr-3 text-meta tabular-nums">{p.revision ?? '—'}</td>
-                <td class="py-1.5 pr-3 text-meta text-fg-2">{p.description ?? ''}</td>
-                <ConfigRowTail row={p} {flow} />
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </DataTable>
       </section>
 
       {#if l.templates.length > 0}
@@ -121,14 +141,13 @@
             Starting points. Clone one to get a pack you can edit.
           </p>
           <ul class="space-y-1 text-body" data-testid="templates">
-            {#each l.templates as t (t.name + t.path)}
+            {#each l.templates as t, i (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <span class="font-medium text-fg-1" title={t.name}
-                  >{humanizeId(t.name)}</span
-                >
+                <span class="font-medium text-fg-1">{t.display_name ?? t.name}</span>
                 <button
                   type="button"
-                  class="btn btn-sm"
+                  class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
+                  aria-label="Clone the template {t.display_name ?? t.name}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
                   >Clone</button
                 >

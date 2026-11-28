@@ -22,7 +22,12 @@ import {
 import { openVocabAvailability } from '$lib/openVocab/openVocabAvailability.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({ page: { params: { name: 'widgets' } } }));
+vi.mock('$app/state', () => ({
+  page: {
+    params: { name: 'widgets' },
+    url: new URL('http://x/p/default/settings/open-vocab/widgets'),
+  },
+}));
 
 import ListPage from './+page.svelte';
 import EditorPage from './[name]/+page.svelte';

@@ -24,6 +24,7 @@ const CASES: [string, string[]][] = [
       name: true,
       revision: true,
       description: true,
+      display_name: true,
       body: true,
       created_at: true,
       updated_at: true,

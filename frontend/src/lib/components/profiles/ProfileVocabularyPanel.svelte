@@ -74,7 +74,7 @@
 
   <section class="flex flex-col gap-1">
     <h3 class="text-body font-semibold text-fg-1">Segmenters</h3>
-    <SegmenterStatus segmenters={vocab.segmenters} />
+    <SegmenterStatus status={vocab.segmenter_status} segmenters={vocab.segmenters} />
   </section>
 
   <section class="flex flex-col gap-1">

@@ -8,6 +8,7 @@
    */
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
+  import CopyId from '$components/ui/CopyId.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -68,10 +69,14 @@
   <PageHeader title="Ingest" description="Bring images into the project.">
     {#snippet meta()}
       {#if shell.servedConfig?.detector}
-        <Chip tone="info" title="The detector that proposes boxes at ingest"
-          >Detector {shell.servedConfig.detector.model} v{shell.servedConfig.detector
-            .version}</Chip
+        <Chip
+          tone="info"
+          title="The detector that proposes boxes at ingest ({shell.servedConfig.detector
+            .model})"
+          >Detector {shell.servedConfig.detector.display_name} v{shell.servedConfig
+            .detector.version}</Chip
         >
+        <CopyId what="Detector id" value={shell.servedConfig.detector.model} />
       {/if}
     {/snippet}
   </PageHeader>

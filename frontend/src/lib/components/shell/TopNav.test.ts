@@ -66,14 +66,14 @@ describe('TopNav', () => {
     const menus = [...nav.querySelectorAll('button[aria-haspopup]')].map((b) =>
       b.textContent!.trim(),
     );
-    expect(menus).toEqual(['Data', 'Model']);
+    expect(menus).toEqual(['Data', 'Training']);
     const order = [...nav.children].map((n) => n.textContent!.trim());
     expect(order).toEqual([
       'Dashboard',
       'Data',
       'Workspace',
       'Data quality',
-      'Model',
+      'Training',
       'Settings',
     ]);
   });

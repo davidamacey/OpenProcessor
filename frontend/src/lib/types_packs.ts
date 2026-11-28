@@ -48,6 +48,7 @@ export interface PromptPackTemplate {
   source: ConfigSource;
   read_only: boolean;
   path: string;
+  display_name?: string | null;
 }
 
 export interface PromptPackList {
@@ -59,7 +60,10 @@ export interface PromptPackList {
 }
 
 /** `GET /prompt_packs/{name}` and `.../revisions/{rev}`. */
-export type PromptPackDoc = ConfigDocBase<PromptPackBody>;
+export type PromptPackDoc = ConfigDocBase<PromptPackBody> & {
+  /** The name to show; `name` is the id. */
+  display_name: string;
+};
 
 /** One `GET /prompt_packs/schema` `fields[]` row (§3.4). */
 export interface PackSchemaField {

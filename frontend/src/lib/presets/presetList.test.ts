@@ -10,6 +10,7 @@ const kind = presetKindBySlug('near-dup-profiles')!;
 const doc = (name: string, revision = 1, over: Partial<PresetDoc> = {}): PresetDoc => ({
   kind: 'near_dup_profile',
   name,
+  display_name: name,
   revision,
   description: `${name} d`,
   body: { version: 1, item: { dedup_cosine: 0.97 } },

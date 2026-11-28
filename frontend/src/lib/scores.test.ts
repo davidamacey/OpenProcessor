@@ -4,6 +4,7 @@ import type { ScoreCoverageEntry } from '$lib/api_scores';
 
 function entry(overrides: Partial<ScoreCoverageEntry> = {}): ScoreCoverageEntry {
   return {
+    label: 'Uniqueness',
     field: 'uniqueness_score',
     n_scored: 100,
     total: 7961,

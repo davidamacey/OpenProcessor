@@ -48,7 +48,7 @@
     </p>
     <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
   {:else}
-    <PageHeader title={name}>
+    <PageHeader title={ed.doc?.display_name ?? name}>
       {#snippet meta()}
         {#if ed.doc}
           <span class="text-body text-fg-2" data-testid="config-meta">
