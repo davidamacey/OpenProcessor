@@ -49,6 +49,7 @@ def test_a_library_that_keeps_everything_offers_all_three_location_choices(stub,
     dialog = _open_dialog(page)
     group = dialog.get_by_role('radiogroup', name='Location in the copies')
     expect(group.get_by_role('radio')).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(dialog.get_by_test_id('zip-estimate')).to_contain_text('about 504 MB')
     expect(group.get_by_role('radio', name='Keep the place')).to_be_checked()
 
 
@@ -60,9 +61,10 @@ def test_the_choice_never_offers_more_than_the_policy_allows(stub, page, app_url
     _open(stub, page, app_url, policy=policy)
     dialog = _open_dialog(page)
     radios = dialog.get_by_role('radiogroup', name='Location in the copies').get_by_role('radio')
-    expect(radios).to_have_count(len(offered), timeout=ACTION_TIMEOUT_MS)
-    expect(radios).to_have_text(offered)
-    expect(radios.first).to_be_checked()
+    expect(radios).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    enabled = radios.and_(page.locator(':not([disabled])'))
+    expect(enabled).to_have_text(offered)
+    expect(enabled.first).to_be_checked()
 
 
 def test_start_sends_the_selection_choice_and_sidecars_then_follows_to_a_download(
@@ -78,11 +80,10 @@ def test_start_sends_the_selection_choice_and_sidecars_then_follows_to_a_downloa
     link = dialog.get_by_test_id('zip-download')
     expect(link).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(link).to_have_attribute('href', re.compile(r'/library/exports/[^/]+/file$'))
-    expect(status).to_contain_text('The file is kept for 72 hours.')
-    expect(status).to_contain_text('504.0 MB')
+    expect(status).to_contain_text('The zip is ready (504 MB). It is kept for 72 hours.')
     body = data.zips[0]
     assert body['location'] == 'coarse' and body['sidecars'] is True
-    assert body['selection']['buckets'] == [data.lib.months[0].key]
+    assert body['parts'][0]['buckets'] == [data.lib.months[0].key]
     stub.assert_fail_closed()
 
 

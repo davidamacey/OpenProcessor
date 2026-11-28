@@ -392,7 +392,44 @@ def serve_tidy(
     stub.on('POST', r'/library/quarantine/restore$', restore)
 
     # Zip exports: the second read finds the file written
-    stub.on('GET', r'/location_policy$', lambda r, m: {'location_policy': d.policy, 'revision': 1})
+    allowed = {
+        'store': ['keep', 'coarse', 'drop'],
+        'store_coarse': ['coarse', 'drop'],
+        'drop': ['drop'],
+    }
+    words = {
+        'keep': ('Keep the place', 'Each copy says where its photo was taken.'),
+        'coarse': (
+            'Blur the place',
+            'Positions in the copies are rounded to about 1 km, and place names below the city are removed.',
+        ),
+        'drop': ('Remove the place', 'No position or place name is left in the copies.'),
+    }
+
+    def estimate(_request: Any, _m: Any) -> Any:
+        return model(
+            'ZipEstimate',
+            choices=[
+                model(
+                    'ZipChoice',
+                    value=v,
+                    label=words[v][0],
+                    help=words[v][1],
+                    allowed=v in allowed[d.policy],
+                    reason=None
+                    if v in allowed[d.policy]
+                    else "The library's location policy does not allow this choice.",
+                )
+                for v in ('keep', 'coarse', 'drop')
+            ],
+            n_photos=120,
+            n_photos_capped=False,
+            size_bytes=504 * MB,
+            refusal=None,
+            sentence='The zip will hold 120 photos, about 504 MB. It is kept for 72 hours.',
+        )
+
+    stub.on('POST', r'/library/exports/zip/estimate$', estimate)
 
     def start_zip(request: Any, _m: Any) -> Any:
         body = request.post_data_json
@@ -421,7 +458,9 @@ def serve_tidy(
             size_bytes=504 * MB if done else None,
             file_url=f'{LIBRARY_PREFIX}/library/exports/{export_id}/file' if done else None,
             expires_at='2026-11-30T10:00:00Z' if done else None,
-            sentence='The file is kept for 72 hours.' if done else 'Writing 40 of 120 photos.',
+            sentence='The zip is ready (504 MB). It is kept for 72 hours.'
+            if done
+            else 'Writing 40 of 120 photos.',
         )
 
     stub.on('GET', r'/library/exports/([^/]+)$', read_export)

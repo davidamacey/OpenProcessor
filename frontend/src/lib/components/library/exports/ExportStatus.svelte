@@ -10,7 +10,6 @@
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
   import { getZipExport } from '$lib/api_libraryTidy';
-  import { formatBytes } from '$lib/format/bytes';
   import { formatInstant } from '$lib/format/date';
   import { pollWhile } from '$lib/jobs/followJob';
   import { JOB_ACTIVE_STATUSES } from '$lib/types_jobs';
@@ -59,11 +58,9 @@
         aria-label="Photos written to the zip"
       ></progress>
     {/if}
-    {#if zip.size_bytes !== null}
+    {#if zip.expires_at}
       <p class="mt-1 text-meta tabular-nums text-fg-2">
-        {formatBytes(zip.size_bytes)}{zip.expires_at
-          ? `, kept until ${formatInstant(zip.expires_at)}`
-          : ''}
+        Kept until {formatInstant(zip.expires_at)}
       </p>
     {/if}
     {#if zip.file_url}

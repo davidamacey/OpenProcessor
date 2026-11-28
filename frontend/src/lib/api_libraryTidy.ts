@@ -6,6 +6,7 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  LibrarySelection,
   Automation,
   AutomationPreview,
   AutomationRuns,
@@ -19,6 +20,7 @@ import type {
   Quarantine,
   QuarantineRestoreRequest,
   StorageTree,
+  ZipEstimate,
   ZipExport,
   ZipExportRequest,
 } from '$contracts/ts/libraryWire';
@@ -72,7 +74,19 @@ export function postQuarantineRestore(
   });
 }
 
-/** `POST {L}/exports/zip`: starts one zip of a selection; answers the job that writes it. */
+/** `POST {L}/exports/zip/estimate`: the location choices under the library's policy and the size of the zip. */
+export function getZipEstimate(
+  parts: LibrarySelection[],
+  signal?: AbortSignal,
+): Promise<ZipEstimate> {
+  return apiFetch<ZipEstimate>(
+    `${scoped()}/library/exports/zip/estimate`,
+    { method: 'POST', body: JSON.stringify({ parts }) },
+    signal,
+  );
+}
+
+/** `POST {L}/exports/zip`: starts one zip of a selection; the job's id is the export id. */
 export function postZipExport(body: ZipExportRequest): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/exports/zip`, {
     method: 'POST',
@@ -160,15 +174,4 @@ export function listAutomationRuns(
     {},
     signal,
   );
-}
-
-/** The project's location policy, which caps what a zip may keep of where photos were taken
- *  (`GET {prefix}/location_policy`). */
-export interface LocationPolicyView {
-  location_policy: 'drop' | 'store_coarse' | 'store';
-  revision: number;
-}
-
-export function getLocationPolicy(signal?: AbortSignal): Promise<LocationPolicyView> {
-  return apiFetch<LocationPolicyView>(`${scoped()}/location_policy`, {}, signal);
 }
