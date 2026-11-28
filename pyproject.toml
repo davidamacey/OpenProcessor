@@ -105,7 +105,7 @@ dependencies = [
 # The engine-build toolchain: image-only (requirements-export.txt), installed on top of the
 # runtime set into the export image.
 export = [
-    "tensorrt-cu13==11.4.0.106",
+    "tensorrt-cu13==11.5.0.63",
     "nvidia-modelopt[onnx]==0.48.0",
     "polygraphy==0.53.6",
     "onnx-graphsurgeon==0.6.1",
