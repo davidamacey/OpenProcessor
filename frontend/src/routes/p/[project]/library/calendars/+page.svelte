@@ -37,7 +37,8 @@
 
   const empty = $derived(status === 'ready' && accounts.length === 0);
   const needsReconnect = $derived(accounts.filter((a) => a.status === 'needs_reauth'));
-  // One primary act: the banner's or the empty state's, else the header's Connect.
+  // One primary act: the banner's or the empty state's, else the header's. It is the act that
+  // works: Connect Google, or Add an ICS calendar while Google sign-in is not set up.
   const headerPrimary = $derived(needsReconnect.length === 0);
 
   async function load(signal?: AbortSignal, quiet = false): Promise<void> {
@@ -89,7 +90,7 @@
 
 {#snippet connectActs(primary: boolean)}
   <Button
-    variant={primary ? 'primary' : 'secondary'}
+    variant={primary && googleConfigured ? 'primary' : 'secondary'}
     class="max-md:min-h-11"
     icon="calendar"
     disabled={!googleConfigured}
@@ -98,8 +99,9 @@
     onclick={() => (dialog = { kind: 'google' })}>Connect Google Calendar</Button
   >
   <Button
+    variant={primary && !googleConfigured ? 'primary' : 'secondary'}
     class="max-md:min-h-11"
-    icon="upload"
+    icon="plus"
     data-testid="add-ics"
     onclick={() => (dialog = { kind: 'ics' })}>Add an ICS calendar</Button
   >
