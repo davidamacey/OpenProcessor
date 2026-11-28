@@ -1,5 +1,6 @@
 # Core Web Framework
 fastapi==0.165.0  # same pin as requirements-test.txt: the OpenAPI contract and the route warm-up are tested against it
+starlette==1.10.0  # same pin as requirements-test.txt: fastapi only floors it and contracts/json/cors_cases.json (the Rust front's CORS cases) records this release
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 orjson==3.13.0  # 2-3x faster JSON encoding/decoding vs stdlib json
