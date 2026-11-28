@@ -47,6 +47,15 @@ export function getImageFileUrl(imageId: string, maxDim: number = 1280): string 
 }
 
 /**
+ * Asks again for a picture URL that an `<img>` failed to load, uncached, so the caller can read
+ * the status, `Retry-After` and typed error body the `error` event does not carry. Rejects only
+ * when the server cannot be reached.
+ */
+export function probePicture(url: string): Promise<Response> {
+  return fetch(url, { cache: 'no-store' });
+}
+
+/**
  * `POST {API_PREFIX}/images/{id}/items` — a drawn box becomes an item with the named class.
  * Retrying with the same `request_id` returns the first item instead of a second.
  */

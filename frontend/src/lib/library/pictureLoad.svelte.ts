@@ -6,6 +6,7 @@
  * A busy image engine (`image_engine_busy`, 503) is retried after its `Retry-After` seconds
  * (MDN, Retry-After header), at most `AUTO_RETRIES` times; every other failure waits for Retry.
  */
+import { probePicture } from '$lib/api_images';
 import { apiErrorText, ApiError, structuredErrorCode } from '$lib/api_errors';
 
 /** Automatic retries of a busy engine before the person is left with the Retry button. */
@@ -34,7 +35,7 @@ export class PictureLoad {
     this.#clear();
     let res: Response;
     try {
-      res = await fetch(url, { cache: 'no-store' });
+      res = await probePicture(url);
     } catch {
       this.failure = { code: null, message: UNREACHABLE };
       return;
