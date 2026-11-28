@@ -254,7 +254,8 @@ def test_every_tab_fits_a_430px_phone(stub, page, app_url):
     page.set_viewport_size({'width': 430, 'height': 900})
     for path in ('', '/search', '/privacy', '/group?same_text_as=crop-a%3Ab2'):
         page.goto(f'{app_url}{URL}{path}')
-        expect(page.get_by_role('heading', name='Text on objects')).to_be_visible(
+        # The privacy tab's section carries the same name as the page, so name the page title.
+        expect(page.get_by_role('heading', name='Text on objects', level=1)).to_be_visible(
             timeout=ACTION_TIMEOUT_MS
         )
         page.wait_for_timeout(200)

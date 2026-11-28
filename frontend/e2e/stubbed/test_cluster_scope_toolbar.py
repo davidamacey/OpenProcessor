@@ -91,9 +91,10 @@ def _serve(stub, writes: list[dict]) -> None:
 def _open(page, app_url, uid=UIDS[0]) -> None:
     page.goto(f'{app_url}/p/default/workspace?view=clusters&scope=cluster:{uid}')
     expect(page.get_by_test_id('label-cluster')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    # The class registry has loaded: a picker opened earlier would offer to create the class.
+    # The class registry has loaded (the rail lists the served display name): a picker opened
+    # earlier would offer to create the class.
     expect(page.get_by_test_id('workspace-rail')).to_contain_text(
-        'widget', timeout=ACTION_TIMEOUT_MS
+        'Widget', timeout=ACTION_TIMEOUT_MS
     )
 
 

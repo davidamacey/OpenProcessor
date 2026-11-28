@@ -168,6 +168,7 @@ def doc(kind: str, name: str, revision: int = 1, **over: Any) -> dict[str, Any]:
     base = {
         'kind': kind,
         'name': name,
+        'display_name': ' '.join(re.split(r'[-_]+', name)).capitalize(),
         'revision': revision,
         'description': f'{name} words',
         'body': copy.deepcopy(BODIES[kind]),
@@ -711,7 +712,7 @@ def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url
 
     crumbs = page.get_by_test_id('breadcrumb')
     expect(crumbs).to_contain_text('Near-duplicate profiles')
-    expect(crumbs.locator('[aria-current="page"]')).to_have_text('strict')
+    expect(crumbs.locator('[aria-current="page"]')).to_have_text('Strict')
     current = crumbs.locator('[aria-current="page"]').bounding_box()
     assert current is not None and current['width'] >= 24
     shown = crumbs.locator('[aria-current="page"]').evaluate('e => e.scrollWidth <= e.clientWidth')
@@ -721,7 +722,7 @@ def test_a_long_breadcrumb_gives_way_to_the_project_switcher(stub, page, app_url
     overflow.click()
     items = page.get_by_test_id('breadcrumb-overflow-item')
     expect(items.first).to_be_visible()
-    expect(items).to_have_text(['Settings', 'Presets'])
+    expect(items).to_have_text(['Settings'])
     expect(items.first).to_have_attribute('href', re.compile(r'/settings$'))
     page.keyboard.press('Escape')
     shot(page, 'top-bar-long-breadcrumb', widths=(1440,))

@@ -22,6 +22,7 @@ MODELS = {
             'kind': 'triton',
             'model_type': 'TensorRT detection',
             'status': 'ready',
+            'status_label': 'Ready',
             'version': '1',
             'inference_count': 9344,
             'exec_count': 2040,
@@ -42,6 +43,7 @@ MODELS = {
             'kind': 'external',
             'model_type': 'Promptable segmentation',
             'status': 'not_configured',
+            'status_label': 'Not set up',
             'version': None,
             'inference_count': None,
             'exec_count': None,
@@ -58,6 +60,7 @@ MODELS = {
             'kind': 'triton',
             'model_type': 'ONNX Runtime encoder',
             'status': 'ready',
+            'status_label': 'Ready',
             'version': '1',
             'inference_count': 14825,
             'exec_count': 3383,
@@ -83,7 +86,7 @@ def test_not_configured_status_and_null_counts_render_as_dashes(stub, page, app_
     page.get_by_text('Segmenter', exact=False).wait_for(timeout=ACTION_TIMEOUT_MS)
 
     card = page.locator('li', has_text='Segmenter')
-    assert 'not configured' in card.inner_text().lower(), card.inner_text()
+    assert 'not set up' in card.inner_text().lower(), card.inner_text()
     # Null inference_count/avg_latency_ms render as "—", never "0" / blank.
     assert card.inner_text().count('—') >= 2, card.inner_text()
 

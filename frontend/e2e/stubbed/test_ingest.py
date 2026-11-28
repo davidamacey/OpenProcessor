@@ -532,6 +532,7 @@ def test_detector_card_and_per_file_embedding_counts(stub, page, app_url):
         'region_drain': {'poll_interval_s': 10, 'stable_polls': 3},
         'detector': {
             'model': 'widget_detector_v1',
+            'display_name': 'Widget detector',
             'version': '2',
             'input_size': 640,
             'assigns_class': False,
@@ -591,7 +592,8 @@ def test_detector_card_and_per_file_embedding_counts(stub, page, app_url):
     page.get_by_test_id('ingest-detector-details').get_by_text('Detector details').click()
     card = page.get_by_test_id('ingest-detector-card')
     card.wait_for(timeout=ACTION_TIMEOUT_MS)
-    expect(card).to_contain_text('widget_detector_v1')
+    expect(card).to_contain_text('Widget detector')
+    expect(card).not_to_contain_text('widget_detector_v1')
     expect(page.get_by_test_id('detector-policy-summary')).to_contain_text('Embedding: lazy')
 
     page.locator('input[type=file]').nth(1).set_input_files(str(FIXTURES))

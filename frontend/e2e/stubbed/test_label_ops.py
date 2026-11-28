@@ -147,7 +147,7 @@ def _open_history(page, app_url):
     )
     expect(page.get_by_test_id('label-ops-end')).to_be_visible()
     expect(
-        page.get_by_text('newest 200 bulk operations and the newest 1000 single labels')
+        page.get_by_text('newest 200 bulk operations and the newest 1,000 single labels')
     ).to_be_visible()
 
 
