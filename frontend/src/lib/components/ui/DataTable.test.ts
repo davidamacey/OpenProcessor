@@ -101,6 +101,9 @@ describe('DataTable', () => {
     const el = mountUi(DataTableHarness, { withActs: true });
     expect(el.querySelector('table')!.className).toContain('max-md:block');
     expect(el.querySelector('thead')!.className).toContain('max-md:sr-only');
+    expect(el.querySelector('[data-testid="data-table"]')!.className).toContain(
+      'max-md:max-h-none',
+    );
     expect(el.querySelector('tbody tr')!.className).toContain('max-md:block');
     const cells = [...el.querySelectorAll('tbody tr:first-child td')];
     expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([

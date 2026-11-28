@@ -28,7 +28,8 @@
    * wide matrix never widens the page; below `md` the first column stays pinned while the rest
    * scrolls, and a fade at the right edge says there is more. A `numeric` column is right-aligned
    * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
-   * below `md` instead (one block per row, cells labelled by their column).
+   * below `md` instead (one block per row, cells labelled by their column, no height cap, so a
+   * phone scrolls the page and not a box inside it).
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
@@ -126,7 +127,9 @@
 <div class="relative min-w-0">
   <div
     bind:this={frame}
-    class="min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
+    class="min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass} {stacked
+      ? 'max-md:max-h-none'
+      : ''}"
     data-testid="data-table"
     onscroll={measure}
   >
