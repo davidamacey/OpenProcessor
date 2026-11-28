@@ -145,13 +145,26 @@ export function structuredDetail<T extends { error: string; message: string }>(
   return d as unknown as T;
 }
 
+export const NETWORK_ERROR_TEXT =
+  'The server could not be reached. Check the connection and try again.';
+
+/** `fetch` rejects with a bare `TypeError` when no response arrived (MDN, "Using the Fetch
+ *  API"); the message differs per browser. */
+const NETWORK_FAILURE =
+  /failed to fetch|networkerror|load failed|network request failed/i;
+
+function isNetworkFailure(e: unknown): boolean {
+  return e instanceof TypeError && NETWORK_FAILURE.test(e.message);
+}
+
 /** The text to show for a failed call: the served structured `message`, else
  *  the generic `ApiError.detail` (a plain string or a joined validation
- *  list), else the error's own message. Never the machine code of a
+ *  list, else a sentence for a network failure, else the error's own message. Never the machine code of a
  *  structured detail that carries a message. */
 export function apiErrorText(e: unknown): string {
   const d = structuredDetail<{ error: string; message: string }>(e);
   if (d) return d.message;
   if (e instanceof ApiError && e.detail) return e.detail;
+  if (isNetworkFailure(e)) return NETWORK_ERROR_TEXT;
   return (e as Error)?.message ?? String(e);
 }

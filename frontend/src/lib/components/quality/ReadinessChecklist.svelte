@@ -67,8 +67,11 @@
         {/if}
       </div>
       {#if href}
-        <a class="btn btn-sm shrink-0" href={resolve(href as '/')}
-          >{OPEN[check.link?.section ?? ''] ?? 'Open'}</a
+        {@const openWords = OPEN[check.link?.section ?? ''] ?? 'Open'}
+        <a
+          class="btn btn-sm shrink-0"
+          href={resolve(href as '/')}
+          aria-label="{openWords}: {check.label}">{openWords}</a
         >
       {/if}
     </li>

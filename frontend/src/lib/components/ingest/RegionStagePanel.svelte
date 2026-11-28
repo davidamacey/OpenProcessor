@@ -11,7 +11,7 @@
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import ReprocessControl from '$components/datasets/ReprocessControl.svelte';
   import { createRegionStage } from '$lib/openVocab/regionStageController.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   const stage = createRegionStage();
 
@@ -39,7 +39,7 @@
       >
       {#if s.paused && s.paused_since}
         <span class="text-fg-3" title={s.paused_since} data-testid="region-stage-since"
-          >since {formatTimestamp(s.paused_since)}</span
+          >since {formatInstant(s.paused_since)}</span
         >
       {/if}
       <span class="grow"></span>

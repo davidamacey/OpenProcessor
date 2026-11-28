@@ -7,7 +7,7 @@
   import { onMount } from 'svelte';
   import { ClusterRunController } from '$lib/clusters/clusterRunController.svelte';
   import { formatCount } from '$lib/format/count';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { ClusterTarget } from '$lib/types_clusterList';
 
   interface Props {
@@ -54,7 +54,7 @@
           {:else if ctl.serving}
             Serving {formatCount(ctl.serving.n_clusters)} clusters over
             {formatCount(ctl.serving.n_items)} items ({ctl.serving.method}, fitted
-            {formatTimestamp(ctl.serving.created_at)}).
+            {formatInstant(ctl.serving.created_at)}).
           {:else}
             No partition is serving yet. Cluster the items to group them.
           {/if}

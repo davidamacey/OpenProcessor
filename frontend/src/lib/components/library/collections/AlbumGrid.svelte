@@ -22,8 +22,11 @@
   let error = $state<unknown>(null);
   let albums = $state.raw<Album[]>([]);
   let creating = $state(false);
-  // The empty state offers the one primary act; the header offers it otherwise.
-  const empty = $derived(status === 'ready' && albums.length === 0);
+  // Favourites always exists, so "no albums of your own" is when it is the only card. The
+  // empty state then offers the one primary act; the header offers it otherwise.
+  const empty = $derived(
+    status === 'ready' && albums.every((a) => a.kind === 'favourites'),
+  );
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -84,31 +87,36 @@
     <CollectionGrid loading />
   {:else if status === 'failed'}
     <ErrorState title="Your albums did not load" {error} onretry={() => void load()} />
-  {:else if albums.length === 0}
-    <EmptyState
-      icon="album"
-      title="No albums yet"
-      description="Make an album to gather photos from different days in one place."
-    >
-      {#snippet action()}
-        <Button variant="primary" icon="plus" onclick={() => (creating = true)}
-          >New album</Button
-        >
-      {/snippet}
-    </EmptyState>
   {:else}
-    <CollectionGrid>
-      {#each albums as a (a.album_id)}
-        <CollectionCard
-          href={pageOf(a)}
-          title={a.title}
-          detail={plural(a.member_count, 'photo')}
-          coverUrl={a.cover_url}
-          icon={a.kind === 'favourites' ? 'favourite' : 'album'}
-          testid={a.kind === 'favourites' ? 'favourites-card' : 'album-card'}
-        />
-      {/each}
-    </CollectionGrid>
+    {#if albums.length > 0}
+      <CollectionGrid>
+        {#each albums as a (a.album_id)}
+          <CollectionCard
+            href={pageOf(a)}
+            title={a.title}
+            detail={plural(a.member_count, 'photo')}
+            coverUrl={a.cover_url}
+            icon={a.kind === 'favourites' ? 'favourite' : 'album'}
+            testid={a.kind === 'favourites' ? 'favourites-card' : 'album-card'}
+          />
+        {/each}
+      </CollectionGrid>
+    {/if}
+    {#if empty}
+      <div class={albums.length > 0 ? 'mt-6' : ''}>
+        <EmptyState
+          icon="album"
+          title="No albums yet"
+          description="Make an album to gather photos from different days in one place."
+        >
+          {#snippet action()}
+            <Button variant="primary" icon="plus" onclick={() => (creating = true)}
+              >New album</Button
+            >
+          {/snippet}
+        </EmptyState>
+      </div>
+    {/if}
   {/if}
 </PageShell>
 

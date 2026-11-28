@@ -63,4 +63,61 @@ describe('Button', () => {
     btn({ onclick }).click();
     expect(onclick).toHaveBeenCalledOnce();
   });
+
+  describe('disabledReason', () => {
+    const mountReason = (props: Record<string, unknown>) => {
+      const host = mountUi(Button, { children: snip('<span>Save</span>'), ...props });
+      return { host, b: host.querySelector('button')! };
+    };
+
+    it('a disabled button with a reason says why: tooltip, description, aria-disabled', () => {
+      const { host, b } = mountReason({
+        disabled: true,
+        disabledReason: 'Nothing changed',
+      });
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(b.title).toBe('Nothing changed');
+      const id = b.getAttribute('aria-describedby');
+      expect(id).toBeTruthy();
+      expect(host.querySelector(`#${id}`)?.textContent).toBe('Nothing changed');
+    });
+
+    it('keeps the button focusable and hoverable, but a press does nothing', () => {
+      const onclick = vi.fn();
+      const { b } = mountReason({ disabled: true, disabledReason: 'Why', onclick });
+      expect(b.disabled).toBe(false);
+      b.click();
+      expect(onclick).not.toHaveBeenCalled();
+    });
+
+    it('an enabled button ignores the reason', () => {
+      const onclick = vi.fn();
+      const { b } = mountReason({ disabledReason: 'Why', onclick });
+      expect(b.hasAttribute('aria-disabled')).toBe(false);
+      expect(b.hasAttribute('title')).toBe(false);
+      expect(b.hasAttribute('aria-describedby')).toBe(false);
+      b.click();
+      expect(onclick).toHaveBeenCalledOnce();
+    });
+
+    it('adds no stray space after the button (it would show inside a parent row)', () => {
+      const { host } = mountReason({ disabled: true, disabledReason: 'Why' });
+      expect(host.firstElementChild!.tagName).toBe('BUTTON');
+      expect(host.firstElementChild!.nextSibling).toBe(
+        host.querySelector('span.sr-only'),
+      );
+      expect(mountReason({}).host.textContent).toMatch(/Save$/);
+    });
+
+    it('a disabled button without a reason stays natively disabled', () => {
+      const { b } = mountReason({ disabled: true });
+      expect(b.disabled).toBe(true);
+    });
+
+    it('a busy button is natively disabled even with a reason', () => {
+      const { b } = mountReason({ loading: true, disabledReason: 'Why' });
+      expect(b.disabled).toBe(true);
+      expect(b.hasAttribute('title')).toBe(false);
+    });
+  });
 });

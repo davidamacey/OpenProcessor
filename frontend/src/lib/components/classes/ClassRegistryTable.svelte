@@ -2,7 +2,7 @@
   import Menu from '$components/ui/Menu.svelte';
   import { adequacyChipClass, adequacyTooltip } from '$lib/adequacy';
   import { focusOnMount } from '$lib/actions/focusOnMount';
-  import { formatDateOnly } from '$lib/format/date';
+  import { formatDay } from '$lib/format/date';
   import type { RegistryClass } from '$lib/types_classes';
   import { classesStore } from '$stores/classes.svelte';
 
@@ -41,7 +41,7 @@
   } = $props();
 </script>
 
-<section class="surface overflow-x-auto">
+<section class="surface overflow-x-auto scroll-cue-x">
   {#if classesStore.loading && allClasses.length === 0}
     <div class="p-6 text-body text-fg-3">Loading classes…</div>
   {:else if classesStore.error}
@@ -171,7 +171,7 @@
               data-testid="item-count">{cls.count}</td
             >
             <td class="hidden px-2 py-1.5 lg:px-3 text-meta text-fg-3 lg:table-cell">
-              {formatDateOnly(cls.added_at)}
+              {formatDay(cls.added_at)}
             </td>
             <td class="px-2 py-1.5 lg:px-3 text-right">
               {#if editingId === cls.id}

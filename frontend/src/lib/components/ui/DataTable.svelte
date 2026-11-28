@@ -4,7 +4,10 @@
     label: string;
     /** The sort key; a column without it is not sortable. */
     value?: (row: R) => number | string;
-    align?: 'left' | 'right';
+    /** A number column: right-aligned with tabular figures, so digits line up; sorts largest first. */
+    numeric?: boolean;
+    /** The full text of a long cell: the cell is then cut with an ellipsis and shows this as its tooltip. */
+    full?: (row: R) => string;
     title?: string;
   }
 </script>
@@ -17,8 +20,8 @@
    * caller's. Every sortable header shows a sort cue (the arrow of the current sort, a
    * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
    * wide matrix never widens the page; below `md` the first column stays pinned while the rest
-   * scrolls, and a fade at the right edge says there is more. Right-aligned (numeric) columns
-   * use tabular figures so digits line up.
+   * scrolls, and a fade at the right edge says there is more. A `numeric` column is right-aligned
+   * with tabular figures so digits line up.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
@@ -91,7 +94,7 @@
     sort =
       sort?.column === col.id
         ? { column: col.id, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
-        : { column: col.id, dir: col.align === 'right' ? 'desc' : 'asc' };
+        : { column: col.id, dir: col.numeric ? 'desc' : 'asc' };
   }
   const ariaSort = (col: Column<T>) =>
     sort?.column === col.id
@@ -116,8 +119,7 @@
           {#each columns as col, i (col.id)}
             <th
               scope="col"
-              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.align ===
-              'right'
+              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.numeric
                 ? 'text-right tabular-nums'
                 : 'text-left'} {i === 0 ? PINNED_HEAD : ''}"
               aria-sort={ariaSort(col)}
@@ -151,9 +153,10 @@
           <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
             {#each columns as col, i (col.id)}
               <td
-                class="px-3 py-1 {col.align === 'right'
-                  ? 'text-right tabular-nums'
+                class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {col.full
+                  ? 'max-w-64 truncate'
                   : ''} {i === 0 ? PINNED_CELL : ''}"
+                title={col.full?.(row)}
               >
                 {@render cell(row, col)}
               </td>

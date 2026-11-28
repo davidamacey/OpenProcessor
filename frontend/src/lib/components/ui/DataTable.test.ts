@@ -67,9 +67,13 @@ describe('DataTable', () => {
       h.textContent?.includes('Items'),
     )!;
     expect(th.className).toContain('tabular-nums');
+    expect(th.className).toContain('text-right');
     const cells = el.querySelectorAll('tbody tr td:nth-child(2)');
     expect(cells.length).toBe(3);
-    for (const c of cells) expect(c.className).toContain('tabular-nums');
+    for (const c of cells) {
+      expect(c.className).toContain('tabular-nums');
+      expect(c.className).toContain('text-right');
+    }
     expect(el.querySelector('tbody tr td:nth-child(1)')!.className).not.toContain(
       'tabular-nums',
     );
@@ -82,5 +86,14 @@ describe('DataTable', () => {
       expect(c.className).toContain('max-md:left-0');
     }
     expect(el.querySelector('tbody td:nth-child(2)')!.className).not.toContain('sticky');
+  });
+
+  it('a column with full text is cut with an ellipsis and shows the full text as a tooltip', () => {
+    const el = mountUi(DataTableHarness);
+    const cells = [...el.querySelectorAll<HTMLElement>('tbody td:nth-child(4)')];
+    expect(cells.length).toBe(3);
+    for (const c of cells) expect(c.className).toContain('truncate');
+    expect(cells[0]!.title).toBe('The full name of cog');
+    expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
   });
 });

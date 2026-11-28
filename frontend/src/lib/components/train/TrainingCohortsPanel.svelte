@@ -44,7 +44,7 @@
         id: c.id,
         label: `${c.label} (${formatTotal(c.total, c.total_capped, c.total_unknown)})`,
         title: c.description,
-        align: 'right' as const,
+        numeric: true,
         value: (r: CohortRow) =>
           r.counts_unknown.includes(c.id)
             ? Number.MAX_SAFE_INTEGER

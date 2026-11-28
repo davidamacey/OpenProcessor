@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   /**
@@ -13,7 +14,7 @@
    */
   import { onMount, onDestroy } from 'svelte';
   import { createBakeoffController } from '$lib/bakeoff/bakeoffController.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { metricLabel } from '$lib/bakeoff/view';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
   import DatasetPicker from '$components/bakeoff/DatasetPicker.svelte';
@@ -62,7 +63,7 @@
 
 <svelte:head><title>Bake-off · Cropwright</title></svelte:head>
 
-<PageShell width="wide">
+<PageShell>
   <PageHeader
     title="Bake-off: model comparison"
     description="Score trained models and baselines on frozen test splits, per class, in the on-demand evaluator. Classes a model does not cover are shown, not hidden."
@@ -152,10 +153,12 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         disabled={!canRun || s.submitting}
+        disabledReason={s.submitting
+          ? 'A comparison is being started.'
+          : 'Select at least one dataset and one model.'}
         onclick={() => {
           s.runError = null;
           confirming = true;
@@ -163,7 +166,7 @@
         data-testid="run-open"
       >
         Run comparison
-      </button>
+      </Button>
       {#if !canRun}
         <span class="text-meta text-fg-3">Select at least one dataset and one model.</span
         >
@@ -217,7 +220,7 @@
                   ? ` · ${r.profile}`
                   : ''}
               </div>
-              <div class="text-caption text-fg-3">{formatTimestamp(r.started_at)}</div>
+              <div class="text-caption text-fg-3">{formatInstant(r.started_at)}</div>
             </button>
           </li>
         {:else}

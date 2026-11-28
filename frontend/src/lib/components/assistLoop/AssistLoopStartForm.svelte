@@ -4,6 +4,7 @@
    * eligible items, the estimated cost of the root level, whether it fits the
    * budget) or the refusal, verbatim. Start is a separate, explicit step.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { untrack } from 'svelte';
   import VlmRunPicker from '$components/vlm/VlmRunPicker.svelte';
   import type { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
@@ -183,10 +184,8 @@
         {/if}
       </p>
       {#if plan.required_sample_table.length > 0}
-        <details class="mt-2">
-          <summary class="cursor-pointer text-fg-2"
-            >Answers needed per cluster size</summary
-          >
+        <Disclosure class="mt-2" summaryClass="text-fg-2">
+          {#snippet summary()}Answers needed per cluster size{/snippet}
           <table class="mt-1 w-full text-left" data-testid="loop-sample-table">
             <caption class="sr-only"
               >VLM answers a cluster of each size needs to pass, by sampled answers
@@ -207,7 +206,7 @@
               {/each}
             </tbody>
           </table>
-        </details>
+        </Disclosure>
       {/if}
     {:else}
       <p class="text-fg-3">{ctl.planning ? 'Planning…' : 'No plan yet.'}</p>

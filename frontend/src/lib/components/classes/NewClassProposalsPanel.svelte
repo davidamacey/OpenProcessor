@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { proposalRows, termRulesText } from '$lib/classes/proposalRows';
   import type { NewClassProposalsController } from '$lib/classes/newClassProposalsController.svelte';
@@ -30,14 +31,17 @@
     </button>
   </div>
 {:else if p.proposalsSummary && (p.proposalsSummary.top_terms.length > 0 || p.proposalsSummary.flagged_terms.length > 0)}
-  <details class="surface mt-4 p-4" data-testid="proposals-section">
-    <summary class="cursor-pointer text-body font-semibold text-fg-1">
-      New class proposals
+  {@const totals = p.proposalsSummary}
+  <Disclosure
+    data-testid="proposals-section"
+    class="surface mt-4 p-4"
+    summaryClass="text-body font-semibold text-fg-1"
+  >
+    {#snippet summary()}New class proposals
       <span class="ml-1 font-normal text-fg-3"
-        >({p.proposalsSummary.total_pending} pending{#if p.proposalsSummary.without_term > 0},
-          {p.proposalsSummary.without_term} with no proposed term{/if})</span
-      >
-    </summary>
+        >({totals.total_pending} pending{#if totals.without_term > 0},
+          {totals.without_term} with no proposed term{/if})</span
+      >{/snippet}
     <p class="mb-3 mt-2 text-meta text-fg-3">
       Crops the VLM flagged as needing a class the registry doesn't have yet. Each row is
       a proposed term with a few sample thumbnails — create a class or map onto an
@@ -169,5 +173,5 @@
         </li>
       {/each}
     </ul>
-  </details>
+  </Disclosure>
 {/if}

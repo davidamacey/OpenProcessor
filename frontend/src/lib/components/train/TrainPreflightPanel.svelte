@@ -1,5 +1,6 @@
 <script lang="ts">
   /** The training form's inline preflight report. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
   import { checkSeverityClass } from '$lib/train/trainDisplay';
@@ -64,16 +65,18 @@
       </ul>
     {/if}
     {#if passed.length > 0}
-      <details class="mt-2" data-testid="preflight-ok-rows">
-        <summary class="cursor-pointer text-caption text-fg-3">
-          {passed.length} check{passed.length === 1 ? '' : 's'} passed
-        </summary>
+      <Disclosure
+        data-testid="preflight-ok-rows"
+        class="mt-2"
+        summaryClass="text-caption text-fg-3"
+      >
+        {#snippet summary()}{passed.length} check{passed.length === 1 ? '' : 's'} passed{/snippet}
         <ul class="mt-1.5 space-y-1.5">
           {#each passed as c (c.name)}
             {@render row(c)}
           {/each}
         </ul>
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </section>
@@ -92,15 +95,15 @@
       <span class="font-medium text-fg-1" data-testid="preflight-label">{c.label}</span>:
       {c.message}
       {#if c.detail && Object.keys(c.detail).length > 0}
-        <details class="mt-1">
-          <summary class="cursor-pointer text-caption text-fg-3">detail</summary>
+        <Disclosure class="mt-1" summaryClass="text-caption text-fg-3">
+          {#snippet summary()}detail{/snippet}
           <pre
             class="mt-1 text-caption break-all whitespace-pre-wrap text-fg-2">{JSON.stringify(
               c.detail,
               null,
               2,
             )}</pre>
-        </details>
+        </Disclosure>
       {/if}
     </span>
   </li>

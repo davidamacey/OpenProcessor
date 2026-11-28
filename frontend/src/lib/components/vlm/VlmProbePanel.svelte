@@ -9,7 +9,7 @@
    */
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import { formatLatencyMs } from '$lib/format/latency';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { VlmProbeResult } from '$lib/types_vlm';
 
   interface Props {
@@ -32,7 +32,7 @@
       data-testid="vlm-probe-ok">{probe.ok ? 'probe ok' : 'probe failed'}</span
     >
     <span class="text-fg-3" title={probe.probed_at}
-      >probed {formatTimestamp(probe.probed_at)}</span
+      >probed {formatInstant(probe.probed_at)}</span
     >
   </div>
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5">

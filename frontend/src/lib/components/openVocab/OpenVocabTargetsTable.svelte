@@ -9,6 +9,7 @@
    * (`targets[2].prompt`). Nothing here blocks enabling more targets than
    * the served limit: the validator answers that.
    */
+  import Button from '$components/ui/Button.svelte';
   import ProfileFieldEditor from '$components/profiles/ProfileFieldEditor.svelte';
   import {
     issuePath,
@@ -103,21 +104,21 @@
           >
           <span class="grow"></span>
           {#if !readonly}
-            <button
-              type="button"
-              class="btn btn-sm"
+            <Button
+              size="sm"
               aria-label="Move target {i} up"
               disabled={i === 0}
+              disabledReason="This is the first target."
               data-testid="target-up"
-              onclick={() => onmove(i, -1)}>Up</button
+              onclick={() => onmove(i, -1)}>Up</Button
             >
-            <button
-              type="button"
-              class="btn btn-sm"
+            <Button
+              size="sm"
               aria-label="Move target {i} down"
               disabled={i === targets.length - 1}
+              disabledReason="This is the last target."
               data-testid="target-down"
-              onclick={() => onmove(i, 1)}>Down</button
+              onclick={() => onmove(i, 1)}>Down</Button
             >
             <button
               type="button"

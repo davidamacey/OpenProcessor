@@ -10,7 +10,6 @@ import {
   STATUS_LABELS,
   THINGS_STATE_LABELS,
   VLM_TITLES_LABELS,
-  formatMoment,
   formatSpan,
   languageName,
   regionName,
@@ -63,13 +62,6 @@ describe('dates and names', () => {
     expect(formatSpan('2026-06-13', '2026-06-14', 'en-GB')).toBe(
       '13 Jun 2026 to 14 Jun 2026',
     );
-  });
-
-  it('a moment is read in the viewer locale and a missing one is a dash', () => {
-    expect(formatMoment('2026-11-24T06:00:00Z', 'en-GB', 'UTC')).toBe(
-      '24 Nov 2026, 06:00',
-    );
-    expect(formatMoment(null)).toBe('');
   });
 
   it('language and country codes read as names in the viewer locale', () => {

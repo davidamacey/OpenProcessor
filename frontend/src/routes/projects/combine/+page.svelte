@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/projects/combine` — the combine-projects wizard (OpenProcessor P4;
@@ -151,12 +152,12 @@
           {/if}
         </div>
       {/if}
-      <button
-        type="button"
-        class="btn btn-primary"
+      <Button
+        variant="primary"
         data-testid="combine-start"
         disabled={!wizard.canStart}
-        onclick={() => (confirmOpen = true)}>Start combine…</button
+        disabledReason="Choose the projects to combine and check the preview first."
+        onclick={() => (confirmOpen = true)}>Start combine…</Button
       >
     </section>
   </main>

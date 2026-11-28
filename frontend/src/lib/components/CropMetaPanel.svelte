@@ -24,7 +24,7 @@
   import { classSourcesStore } from '$stores/classSources.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import { humanizeId } from '$lib/humanizeId';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   interface Props {
     crop: Crop;
@@ -107,7 +107,7 @@
     {/if}
     {#if crop.excluded_at}
       <span class="ml-1 text-warn-text tabular-nums" title={crop.excluded_at}
-        >{formatTimestamp(crop.excluded_at)}</span
+        >{formatInstant(crop.excluded_at)}</span
       >
     {/if}
   </div>
@@ -262,7 +262,7 @@
          whitespace to wrap on, so it overflowed the fixed-width panel and
          got visually clipped ("…+00:0") instead of wrapping. -->
     <dd class="text-fg-2 tabular-nums" title={crop.class_labeled_at}>
-      {formatTimestamp(crop.class_labeled_at)}
+      {formatInstant(crop.class_labeled_at)}
     </dd>
   {/if}
 

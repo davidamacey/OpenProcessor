@@ -5,7 +5,7 @@
 <script lang="ts">
   import Modal from '$lib/components/Modal.svelte';
   import { formatCount } from '$lib/format/count';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { humanizeId } from '$lib/humanizeId';
   import { isFlagAct, labelOpHeading } from '$lib/labelOps/labelOpText';
   import type { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
@@ -29,8 +29,8 @@
 
   const facts = $derived<[string, string][]>([
     ['Kind', humanizeId(op.kind)],
-    ['Recorded', formatTimestamp(op.at)],
-    ['Finished', formatTimestamp(op.finished_at)],
+    ['Recorded', formatInstant(op.at)],
+    ['Finished', formatInstant(op.finished_at)],
     ['Status', humanizeId(op.status)],
     ['Class', op.class_name ?? '—'],
     ['Reason', op.reason ? humanizeId(op.reason) : '—'],
@@ -68,7 +68,7 @@
 
   {#if op.last_undo}
     <section class="mt-4 text-body" data-testid="label-op-last-undo">
-      <h3 class="font-medium">Last undo, {formatTimestamp(op.last_undo.at)}</h3>
+      <h3 class="font-medium">Last undo, {formatInstant(op.last_undo.at)}</h3>
       <ul class="mt-1 text-meta text-fg-2">
         <li>Restored: <span class="tabular-nums">{op.last_undo.restored}</span></li>
         <li>

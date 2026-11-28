@@ -82,8 +82,8 @@ describe('VlmScopePanel', () => {
 
   it('saves the edited policy with the revision it read, then confirms', async () => {
     const { putPolicy } = await render();
-    expect((q('[data-testid="vlm-scope-save"]') as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(q('[data-testid="vlm-scope-save"]')!.getAttribute('aria-disabled')).toBe(
+      'true',
     );
 
     (q('[data-testid="vlm-scope-uncertain"]') as HTMLInputElement).click();

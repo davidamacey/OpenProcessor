@@ -5,6 +5,7 @@
    * (`GET /datasets/formats` `issues`) with its own served `message`,
    * `count` and samples. Blocking is the served flag, never inferred.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { DatasetIssue, DatasetIssueCatalogEntry } from '$lib/types_import';
 
   interface Props {
@@ -68,10 +69,11 @@
               </div>
               <p class="mt-0.5">{issue.message}</p>
               {#if issue.samples.length > 0}
-                <details class="mt-1">
-                  <summary class="cursor-pointer opacity-80">
-                    {issue.samples.length} sample{issue.samples.length === 1 ? '' : 's'}
-                  </summary>
+                <Disclosure class="mt-1" summaryClass="opacity-80">
+                  {#snippet summary()}{issue.samples.length} sample{issue.samples
+                      .length === 1
+                      ? ''
+                      : 's'}{/snippet}
                   <ul class="mt-1 space-y-0.5 text-caption">
                     <code
                       >{#each issue.samples as s, i (i)}
@@ -79,7 +81,7 @@
                       {/each}</code
                     >
                   </ul>
-                </details>
+                </Disclosure>
               {/if}
             </li>
           {/each}

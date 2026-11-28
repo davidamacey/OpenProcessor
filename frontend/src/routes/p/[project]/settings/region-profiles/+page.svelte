@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   /**
    * `/settings/region-profiles` — the project's region profiles
@@ -92,7 +93,7 @@
       {@const l = list.list}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <section
-        class="surface relative min-w-0 overflow-x-auto p-4"
+        class="surface relative min-w-0 overflow-x-auto scroll-cue-x p-4"
         tabindex="0"
         aria-label="Profiles"
       >
@@ -212,16 +213,15 @@
         </section>
       {/if}
 
-      <details
-        class="surface p-4"
+      <Disclosure
         data-testid="vocabulary-details"
         ontoggle={(e) => {
           if ((e.currentTarget as HTMLDetailsElement).open) void list.loadVocabulary();
         }}
+        class="surface p-4"
+        summaryClass="text-title font-semibold"
       >
-        <summary class="cursor-pointer text-title font-semibold"
-          >Models and sources</summary
-        >
+        {#snippet summary()}Models and sources{/snippet}
         <p class="mt-1 text-meta text-fg-2">
           What this deployment serves for a profile to use. Read only; a profile picks
           from these.
@@ -235,7 +235,7 @@
             <p class="text-body text-fg-3">Loading…</p>
           {/if}
         </div>
-      </details>
+      </Disclosure>
     {/if}
   </ConfigGate>
 </div>

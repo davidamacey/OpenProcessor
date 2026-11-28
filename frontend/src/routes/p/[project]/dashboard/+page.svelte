@@ -6,6 +6,7 @@
    * collapsed disclosures. Refresh is the header action; the YOLO export lives on Model >
    * Export and VLM activation in Next steps and Settings.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { apiBase } from '$lib/api';
   import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -79,7 +80,7 @@
   });
 </script>
 
-<PageShell width="wide" class="space-y-6">
+<PageShell class="space-y-6">
   <PageHeader
     title="Dashboard"
     description="Where the dataset stands and what to do next."
@@ -133,20 +134,24 @@
     {/if}
   </section>
 
-  <details class="surface p-4" data-testid="pipeline-details">
-    <summary class="cursor-pointer text-title font-semibold text-fg-1"
-      >Pipeline details</summary
-    >
+  <Disclosure
+    data-testid="pipeline-details"
+    class="surface p-4"
+    summaryClass="text-title font-semibold text-fg-1"
+  >
+    {#snippet summary()}Pipeline details{/snippet}
     <div class="mt-4 space-y-6">
       <DatasetStats {feed} showLabeled={false} />
       <DetectionsSummaryPanel />
     </div>
-  </details>
+  </Disclosure>
 
-  <details class="surface p-4" data-testid="recent-labels">
-    <summary class="cursor-pointer text-title font-semibold text-fg-1"
-      >Recent labels</summary
-    >
+  <Disclosure
+    data-testid="recent-labels"
+    class="surface p-4"
+    summaryClass="text-title font-semibold text-fg-1"
+  >
+    {#snippet summary()}Recent labels{/snippet}
     {#if recent.length === 0}
       <p class="mt-3 text-body text-fg-3">No recent labels.</p>
     {:else}
@@ -169,7 +174,7 @@
         {/each}
       </ul>
     {/if}
-  </details>
+  </Disclosure>
 </PageShell>
 
 {#if adoptOpen}

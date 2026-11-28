@@ -117,7 +117,7 @@
       <p class="text-body text-danger-text" data-testid="local-vlm-error">{error}</p>
     {/if}
 
-    <div class="relative overflow-x-auto">
+    <div class="relative overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta" data-testid="local-vlm-table">
         <thead class="text-fg-3">
           <tr>
@@ -189,6 +189,7 @@
                     class="btn btn-sm"
                     disabled={busy}
                     data-testid="local-vlm-switch"
+                    aria-label="Switch to {e.choice.label}"
                     onclick={() => openSwitch(e)}>Switch</button
                   >
                 {/if}

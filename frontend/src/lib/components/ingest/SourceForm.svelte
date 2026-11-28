@@ -5,6 +5,7 @@
    * existing source is fixed. Validation (allow-list, cron, minimum interval) is the
    * backend's; its refusal is shown as served.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
 
   interface Props {
@@ -155,8 +156,8 @@
     {/if}
   </fieldset>
 
-  <details class="text-meta text-fg-2">
-    <summary class="cursor-pointer">Options</summary>
+  <Disclosure class="text-meta text-fg-2">
+    {#snippet summary()}Options{/snippet}
     <div class="mt-2 flex flex-wrap items-end gap-3">
       <label>
         Source tag
@@ -191,7 +192,7 @@
         />
       </label>
     </div>
-  </details>
+  </Disclosure>
 
   {#if controller.actionError}
     <p class="text-meta text-danger-text" data-testid="source-form-error">

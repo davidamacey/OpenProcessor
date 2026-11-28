@@ -15,6 +15,9 @@
   --color-surface-nav: rgb(14 14 18 / 0.85); /* top nav, with backdrop blur */
   --color-line: rgb(255 255 255 / 0.07);
   --color-line-strong: rgb(255 255 255 / 0.12);
+  /* The outline of a text field or select: 3:1 against the page, a card and the field (WCAG
+     1.4.11); line-strong is for decoration. */
+  --color-field-line: rgb(113 113 125);
 
   /* Text. fg-3 is for captions of 12px or more only. */
   --color-fg-1: rgb(244 244 245);
@@ -153,6 +156,10 @@ body {
    every border-colour utility and component class (the Tailwind utilities are layered), which
    left each border the same colour whatever its class said. */
 @layer base {
+  ::placeholder {
+    color: var(--color-fg-3);
+    opacity: 1;
+  }
   * {
     border-color: var(--color-line);
   }
@@ -244,10 +251,28 @@ button {
 @layer components {
   /* A card surface (the `Card` component renders this too). */
   .surface {
+    /* min-width 0: a card in a flex or grid parent shrinks to its column instead of growing to
+       its widest table, which pushed row acts off a 430px screen. */
+    min-width: 0;
     background-color: var(--color-surface-1);
     border: 1px solid var(--color-line);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-e1);
+  }
+  /* Used beside `overflow-x-auto`: a box that scrolls sideways and shows it: a shadow on each edge that has more beyond it,
+     gone at the end (the "scroll shadows" technique: the shadows are fixed to the box, the
+     covers scroll with the content). No script, so it works on any table wrapper. */
+  .scroll-cue-x {
+    background:
+      linear-gradient(to right, var(--scroll-cue-bg, var(--color-surface-1)), transparent)
+        left center / 2rem 100% no-repeat local,
+      linear-gradient(to left, var(--scroll-cue-bg, var(--color-surface-1)), transparent)
+        right center / 2rem 100% no-repeat local,
+      linear-gradient(to right, rgb(0 0 0 / 0.6), transparent) left center / 0.75rem 100%
+        no-repeat scroll,
+      linear-gradient(to left, rgb(0 0 0 / 0.6), transparent) right center / 0.75rem 100%
+        no-repeat scroll,
+      var(--scroll-cue-bg, var(--color-surface-1));
   }
 
   .btn,
@@ -283,15 +308,6 @@ button {
   .btn-sm:hover {
     background-color: var(--color-surface-3);
   }
-  .btn:disabled,
-  .btn-sm:disabled,
-  .btn-sm[aria-disabled='true'] {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-  .btn:disabled:hover {
-    background-color: var(--color-surface-2);
-  }
   .btn-primary {
     background-color: var(--color-accent-fill);
     border-color: var(--color-accent-fill);
@@ -318,6 +334,23 @@ button {
   .btn-ghost:hover {
     background-color: var(--color-surface-2);
     color: var(--color-fg-1);
+  }
+  /* A disabled button is one flat look for every variant: opaque, so its label keeps 4.5:1
+     (a filled button used to fade to dim blue on blue). A busy button keeps its variant. */
+  .btn:disabled:not([aria-busy='true']),
+  .btn-sm:disabled:not([aria-busy='true']),
+  .btn[aria-disabled='true'],
+  .btn-sm[aria-disabled='true'] {
+    background-color: var(--color-surface-2);
+    border-color: var(--color-line);
+    color: var(--color-fg-3);
+    filter: none;
+    cursor: not-allowed;
+  }
+  .btn[aria-busy='true']:disabled,
+  .btn-sm[aria-busy='true']:disabled {
+    opacity: 0.6;
+    cursor: progress;
   }
   /* A pressed toggle reads as selected in every toggle group, not just by its border. */
   .btn-sm[aria-pressed='true'],
@@ -363,7 +396,7 @@ button {
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    border: 1px solid var(--color-line-strong);
+    border: 1px solid var(--color-field-line);
     background-color: var(--color-surface-2);
     color: var(--color-fg-1);
     transition:
@@ -457,10 +490,11 @@ button {
   .link-cell {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     min-width: 1.5rem;
     min-height: 1.5rem;
     color: var(--color-accent-text);
+    font-variant-numeric: tabular-nums;
   }
   .link-cell:hover {
     text-decoration: underline;

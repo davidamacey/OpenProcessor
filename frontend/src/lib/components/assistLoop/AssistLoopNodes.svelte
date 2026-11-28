@@ -54,7 +54,7 @@
     </p>
   {/if}
 
-  <div class="overflow-x-auto">
+  <div class="overflow-x-auto scroll-cue-x">
     <table class="w-full min-w-[44rem] text-left">
       <caption class="sr-only">Clusters the loop worked on and what it decided</caption>
       <thead class="text-fg-3">

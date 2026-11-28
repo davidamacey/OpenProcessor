@@ -2,7 +2,7 @@
   The run history, newest first, as served by `GET /near_duplicates/runs`.
 -->
 <script lang="ts">
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { NearDupRunView } from '$lib/types_nearDup';
 
   let { runs }: { runs: NearDupRunView[] } = $props();
@@ -13,7 +13,7 @@
   {#if runs.length === 0}
     <p class="text-meta text-fg-2" data-testid="near-dup-runs-empty">No runs yet.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta">
         <thead class="text-fg-2">
           <tr>
@@ -33,7 +33,7 @@
         <tbody>
           {#each runs as run (run.id)}
             <tr class="border-t border-line" data-testid="near-dup-run-row">
-              <td class="py-1 pr-3">{formatTimestamp(run.started_at)}</td>
+              <td class="py-1 pr-3">{formatInstant(run.started_at)}</td>
               <td class="pr-3">{run.level}</td>
               <td class="pr-3">{run.mode}</td>
               <td class="pr-3">{run.status}</td>

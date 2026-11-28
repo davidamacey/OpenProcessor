@@ -9,7 +9,7 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import Popover from '$components/ui/Popover.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
   import { runModeFor } from '$lib/nearDup/staleRefusal';
   import { PRESET_KINDS, presetPath } from '$lib/presets/presetKinds';
@@ -55,7 +55,7 @@
     if (!image) return null;
     if (!image.current_run) return 'Not grouped yet.';
     const run = image.current_run;
-    const when = formatTimestamp(run.finished_at ?? run.started_at);
+    const when = formatInstant(run.finished_at ?? run.started_at);
     if (image.pending_count > 0)
       return `${image.pending_count.toLocaleString()} new photo${image.pending_count === 1 ? ' is' : 's are'} not grouped yet.`;
     return `Grouped ${when} · ${run.dedup_groups.toLocaleString()} group${run.dedup_groups === 1 ? '' : 's'} among ${run.members_scored.toLocaleString()} photos · up to date.`;

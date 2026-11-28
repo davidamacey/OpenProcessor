@@ -5,7 +5,7 @@
   import ProbeControl from '$components/ProbeControl.svelte';
   import RunResults from '$components/RunResults.svelte';
   import { canRunProbe } from '$lib/probe';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { bestMapDisplay } from '$lib/trainRunsTable';
   import { isTerminalTrainState } from '$lib/trainResults';
   import { familyLabel, statePillClass } from '$lib/train/trainDisplay';
@@ -64,7 +64,7 @@
               <td class="px-3 py-2">
                 <div class="flex items-center gap-2 text-meta text-fg-1">
                   <span class="min-w-0" title={r.job_id} data-testid="run-label"
-                    >{r.started_at ? formatTimestamp(r.started_at) : r.job_id}</span
+                    >{r.started_at ? formatInstant(r.started_at) : r.job_id}</span
                   >
                   <button
                     type="button"

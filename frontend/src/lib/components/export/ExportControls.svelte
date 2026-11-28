@@ -1,8 +1,10 @@
 <script lang="ts">
   /** /export's "Export to staging" section: options, registry downloads,
    *  and the served status of the latest export. */
+  import Disclosure from '$components/ui/Disclosure.svelte';
+  import Button from '$components/ui/Button.svelte';
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import { getClassRegistryUrl, getDataYamlUrl, getManifestUrl } from '$lib/api_export';
@@ -71,21 +73,22 @@
       />
       Collapse near-duplicates
     </label>
-    <button
-      type="button"
-      class="btn btn-primary"
+    <Button
+      variant="primary"
       onclick={() => void run.runExport()}
       disabled={run.exportRunning || run.exportBlocked}
-      title={run.exportBlocked && run.blockingReasons.length > 0
-        ? run.blockingReasons.join('. ')
-        : undefined}
+      disabledReason={run.exportRunning
+        ? 'An export is running.'
+        : run.blockingReasons.length > 0
+          ? run.blockingReasons.join('. ')
+          : 'The export is blocked until the problems above are fixed.'}
     >
       {run.exportRunning
         ? 'Exporting…'
         : run.exportState?.status === 'success'
           ? 'Re-export'
           : 'Export'}
-    </button>
+    </Button>
 
     <span class="grow"></span>
 
@@ -167,7 +170,7 @@
     <div class="mt-3 text-meta text-fg-2">
       Last status: <span class="text-fg-1">{run.exportState.status}</span>
       {#if run.exportState.last_run}
-        · {formatTimestamp(run.exportState.last_run)}
+        · {formatInstant(run.exportState.last_run)}
       {/if}
       {#if run.exportState.export_name}
         · <code class="text-fg-2">{run.exportState.export_name}</code>
@@ -322,10 +325,9 @@
     {/if}
 
     {#if run.exportState.class_split_counts && run.exportState.class_split_counts.length > 0}
-      <details class="mt-3 text-meta">
-        <summary class="cursor-pointer text-fg-2 hover:text-fg-1">
-          Per-class object counts ({run.exportClassSplit.withObjects.length} classes with objects)
-        </summary>
+      <Disclosure class="mt-3 text-meta" summaryClass="text-fg-2 hover:text-fg-1">
+        {#snippet summary()}Per-class object counts ({run.exportClassSplit.withObjects
+            .length} classes with objects){/snippet}
         <ClassSplitTable class="mt-2 max-h-64" rows={run.exportClassSplit.withObjects} />
         {#if run.exportClassSplit.empty.length > 0}
           <p class="mt-1 text-fg-3" data-testid="export-empty-classes">
@@ -335,7 +337,7 @@
               : 'es'} with no objects in this export
           </p>
         {/if}
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </section>

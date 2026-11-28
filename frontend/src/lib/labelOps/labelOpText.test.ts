@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatInstant } from '$lib/format/date';
 import {
   labelOpHeading,
   labelOpStillLabel,
@@ -82,12 +83,12 @@ describe('the acts of leaving items out and putting them back', () => {
 describe('labelOpSubtitle', () => {
   it('names the cluster, who did it and when', () => {
     expect(labelOpSubtitle(op({}))).toBe(
-      'from cluster cl-3 · by a person · 2026-11-12 23:06:00 UTC',
+      `from cluster cl-3 · by a person · ${formatInstant('2026-11-12T23:06:00+00:00')}`,
     );
   });
   it('leaves out what was not served', () => {
     expect(labelOpSubtitle(op({ target_cluster_uid: null, label_source: 'vlm' }))).toBe(
-      'by VLM · 2026-11-12 23:06:00 UTC',
+      `by VLM · ${formatInstant('2026-11-12T23:06:00+00:00')}`,
     );
   });
 });

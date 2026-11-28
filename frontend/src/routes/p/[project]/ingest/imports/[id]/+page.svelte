@@ -3,6 +3,7 @@
    * `/ingest/imports/[id]` — one import job, rendered inside the Ingest layout with the Import
    * tab current. Everything shown is the served job; `ImportJob` follows it.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -276,16 +277,15 @@
           </section>
         {/if}
 
-        <details
-          class="rounded-lg border border-line p-4"
+        <Disclosure
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open && !job.issues)
               void job.loadIssues(1);
           }}
+          class="rounded-lg border border-line p-4"
+          summaryClass="text-body font-semibold text-fg-1"
         >
-          <summary class="cursor-pointer text-body font-semibold text-fg-1"
-            >All issues</summary
-          >
+          {#snippet summary()}All issues{/snippet}
           <div class="mt-2 space-y-2 text-meta">
             <select
               class="select select-sm"
@@ -310,18 +310,17 @@
               })}
             {/if}
           </div>
-        </details>
+        </Disclosure>
 
-        <details
-          class="rounded-lg border border-line p-4"
+        <Disclosure
           ontoggle={(e) => {
             if ((e.currentTarget as HTMLDetailsElement).open && !job.entries)
               void job.loadEntries(1);
           }}
+          class="rounded-lg border border-line p-4"
+          summaryClass="text-body font-semibold text-fg-1"
         >
-          <summary class="cursor-pointer text-body font-semibold text-fg-1"
-            >Images</summary
-          >
+          {#snippet summary()}Images{/snippet}
           <div class="mt-2 space-y-2 text-meta">
             <div class="flex flex-wrap gap-2">
               {#each [['split', 'Split'], ['label_state', 'Label state'], ['status', 'Status']] as [key, label] (key)}
@@ -370,7 +369,7 @@
               })}
             {/if}
           </div>
-        </details>
+        </Disclosure>
         {#if job.tablesError}<p class="text-meta text-danger-text">
             {job.tablesError}
           </p>{/if}

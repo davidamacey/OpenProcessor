@@ -5,7 +5,7 @@
    * promote. Reads only; nothing is computed or ranked here.
    */
   import { metricRows } from '$lib/embeddingSpaces/evaluationMetrics';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import type { EmbeddingEvaluationList } from '$lib/types_embeddingSpaces';
 
   interface Props {
@@ -59,7 +59,7 @@
           {/if}
           <span class="grow"></span>
           <span class="text-fg-3"
-            >{e.protocol} · {formatTimestamp(e.created_at)} · {e.created_by}</span
+            >{e.protocol} · {formatInstant(e.created_at)} · {e.created_by}</span
           >
         </header>
         <dl class="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-3 text-meta">

@@ -10,8 +10,9 @@
    * read-only. The registry is shared by every project; activation is per
    * project.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { resolve } from '$app/paths';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { projectHref } from '$lib/projectPaths';
   import type {
     VlmEndpointList,
@@ -58,7 +59,7 @@
     <span class="text-fg-1" data-testid="vlm-external-policy">{list.external_policy}</span
     >.
   </p>
-  <div class="relative overflow-x-auto">
+  <div class="relative overflow-x-auto scroll-cue-x">
     <table class="w-full text-left text-body" data-testid="vlm-endpoints-table">
       <thead class="text-meta text-fg-3">
         <tr>
@@ -127,7 +128,7 @@
               {/if}
             </td>
             <td class="py-1.5 pr-3 text-meta text-fg-2" title={e.last_probe_at ?? ''}
-              >{formatTimestamp(e.last_probe_at)}</td
+              >{formatInstant(e.last_probe_at)}</td
             >
             <td class="py-1.5 pr-3 text-meta" data-testid="vlm-active-in">
               {#each e.active_in ?? [] as slug (slug)}
@@ -180,10 +181,12 @@
           {#if probes[e.name] || probeErrors[e.name]}
             <tr data-testid="vlm-probe-row" data-name={e.name}>
               <td colspan="8" class="pb-2">
-                <details open class="rounded border border-line p-2">
-                  <summary class="cursor-pointer text-meta text-fg-2"
-                    >Probe result for <code>{e.name}</code></summary
-                  >
+                <Disclosure
+                  open
+                  class="rounded border border-line p-2"
+                  summaryClass="text-meta text-fg-2"
+                >
+                  {#snippet summary()}Probe result for <code>{e.name}</code>{/snippet}
                   {#if probeErrors[e.name]}
                     <p
                       class="mt-1 text-meta text-danger-text"
@@ -194,7 +197,7 @@
                   {:else if probes[e.name]}
                     <div class="mt-1"><VlmProbePanel probe={probes[e.name]!} /></div>
                   {/if}
-                </details>
+                </Disclosure>
               </td>
             </tr>
           {/if}

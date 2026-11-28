@@ -36,7 +36,7 @@
     summarizeStatsError,
   } from '$lib/datasetStats';
   import LabeledBySourceCard from '$components/dashboard/LabeledBySourceCard.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   // The slot whose `stats` capability titles this panel (its stats key,
   // panel title and coverage title). No slot with a stats capability ->
@@ -70,7 +70,7 @@
   <header class="flex items-center justify-between">
     <h2 class="text-body font-semibold text-fg-2">Pipeline stats</h2>
     <div class="flex items-center gap-2 text-meta text-fg-3">
-      <span title={lastUpdated ? new Date(lastUpdated).toLocaleString() : ''}>
+      <span title={lastUpdated ? formatInstant(new Date(lastUpdated).toISOString()) : ''}>
         updated {fmtRelative(lastUpdated)}
       </span>
       <!-- m29 (2026-09-24 interactive pass): this badge tracked only the
@@ -172,7 +172,7 @@
           <div class="flex justify-between">
             <dt class="text-fg-2">When</dt>
             <dd class="text-fg-2" title={stats.clusters.last_run_at ?? '—'}>
-              {formatTimestamp(stats.clusters.last_run_at)}
+              {formatInstant(stats.clusters.last_run_at)}
             </dd>
           </div>
           <div class="flex justify-between">

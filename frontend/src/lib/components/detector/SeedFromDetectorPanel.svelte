@@ -5,6 +5,7 @@
   reports no detector.
 -->
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { humanizeId } from '$lib/humanizeId';
@@ -40,10 +41,12 @@
 </script>
 
 {#if controller.available}
-  <details class="surface mt-4 p-4" data-testid="seed-panel">
-    <summary class="cursor-pointer text-body font-semibold text-fg-1">
-      Create classes from the detector
-    </summary>
+  <Disclosure
+    data-testid="seed-panel"
+    class="surface mt-4 p-4"
+    summaryClass="text-body font-semibold text-fg-1"
+  >
+    {#snippet summary()}Create classes from the detector{/snippet}
     <div class="mt-3 space-y-3 text-meta">
       <p class="text-fg-2">
         Choose detector labels to turn into classes. With none chosen, every label is
@@ -126,7 +129,7 @@
         </div>
       {/if}
     </div>
-  </details>
+  </Disclosure>
 {/if}
 
 {#if confirming && controller.result}

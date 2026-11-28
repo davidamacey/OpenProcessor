@@ -6,6 +6,7 @@
    * my edits", the "changed on the server" notice, and Activate. Saving
    * writes a new revision and never changes what is active.
    */
+  import Button from '$components/ui/Button.svelte';
   import type { Snippet } from 'svelte';
   import type { ConfigSaveView } from '$lib/config/configEditor.svelte';
   import type { ValidationReport } from '$lib/types_config';
@@ -52,18 +53,25 @@
   {/if}
   {#if ed.editable}
     <div class="flex flex-wrap gap-2">
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
+      <Button
+        variant="primary"
+        size="sm"
         disabled={!ed.canSave}
+        disabledReason={ed.saving
+          ? 'Saving is in progress.'
+          : ed.dirty
+            ? 'The draft has a problem to fix first.'
+            : 'There are no edits to save.'}
         onclick={onsave}
-        data-testid="config-save">{ed.saving ? 'Saving…' : 'Save'}</button
+        data-testid="config-save">{ed.saving ? 'Saving…' : 'Save'}</Button
       >
-      <button
-        type="button"
-        class="btn btn-sm"
+      <Button
+        size="sm"
         disabled={!ed.dirty || ed.saving}
-        onclick={() => void ed.reloadLatest()}>Discard edits</button
+        disabledReason={ed.saving
+          ? 'Saving is in progress.'
+          : 'There are no edits to discard.'}
+        onclick={() => void ed.reloadLatest()}>Discard edits</Button
       >
     </div>
     <p class="text-meta text-fg-3">

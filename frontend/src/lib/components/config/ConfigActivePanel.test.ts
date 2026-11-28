@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
+import { formatInstant } from '$lib/format/date';
 import { ConfigActive } from '$lib/config/configActive.svelte';
 import { VLM_ACTIVE_COPY } from '$lib/vlm/vlmCopy';
 import { PROFILE_ACTIVE_COPY } from '$lib/profiles/profileCopy';
@@ -73,7 +74,7 @@ describe('ConfigActivePanel (region-profile words)', () => {
     expect(q('active-applied')?.textContent).toContain('widget_tag r2');
     // The served worker host and when it applied (both blank before f14f4ddc).
     expect(q('active-applied')?.textContent).toContain('worker-1');
-    expect(q('applied-at')?.textContent).toBe('2026-09-26 12:05:02 UTC');
+    expect(q('applied-at')?.textContent).toBe(formatInstant('2026-09-26T12:05:02+00:00'));
     expect(q('extra-action')).not.toBeNull();
   });
 

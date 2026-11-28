@@ -26,7 +26,7 @@
     No model choices served.
   </p>
 {:else}
-  <div class="overflow-x-auto">
+  <div class="overflow-x-auto scroll-cue-x">
     <table class="w-full text-left text-meta" data-testid="model-choices">
       <thead class="text-fg-3">
         <tr>

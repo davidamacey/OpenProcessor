@@ -64,7 +64,7 @@
   );
 </script>
 
-<PageShell width="wide">
+<PageShell>
   <PageHeader title="Ingest" description="Bring images into the project.">
     {#snippet meta()}
       {#if shell.servedConfig?.detector}

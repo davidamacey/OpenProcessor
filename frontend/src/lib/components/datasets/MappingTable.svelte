@@ -46,7 +46,7 @@
   }
 </script>
 
-<div class="overflow-x-auto">
+<div class="overflow-x-auto scroll-cue-x">
   <table class="w-full text-left text-meta" data-testid="mapping-table">
     <thead class="text-fg-3">
       <tr>

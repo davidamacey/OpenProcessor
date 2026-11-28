@@ -243,7 +243,7 @@
   });
 </script>
 
-<PageShell width="wide">
+<PageShell>
   <PageHeader title="Classes">
     {#snippet actions()}
       <input

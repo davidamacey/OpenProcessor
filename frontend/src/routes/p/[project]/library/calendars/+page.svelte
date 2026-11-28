@@ -105,7 +105,7 @@
   >
 {/snippet}
 
-<PageShell width="wide" data-testid="calendars-page">
+<PageShell data-testid="calendars-page">
   <PageHeader
     title="Calendars"
     description="Connect your calendars so events, trips and memories can take the names you gave them."

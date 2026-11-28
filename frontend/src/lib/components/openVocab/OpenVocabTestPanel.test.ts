@@ -84,7 +84,9 @@ async function runOnCrop(): Promise<void> {
 describe('OpenVocabTestPanel', () => {
   it('cannot run without a crop id', () => {
     render();
-    expect((q('ov-test-run') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('ov-test-run') as HTMLButtonElement).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
   });
 
   it("sends the crop's image id, the chosen target and the draft's set values", async () => {

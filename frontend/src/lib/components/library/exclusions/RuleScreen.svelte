@@ -33,6 +33,7 @@
     exclusionWords,
     levelTone,
   } from '$lib/components/library/exclusions/exclusionWords.svelte';
+  import { formatDay } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
@@ -131,7 +132,7 @@
   );
 </script>
 
-<PageShell width="wide" data-testid="rule-screen">
+<PageShell data-testid="rule-screen">
   {#if status === 'loading'}
     <PageHeader title="Loading the rule" titleLoading describing />
     <div data-testid="rule-loading"><Skeleton lines={6} /></div>
@@ -144,9 +145,9 @@
   {:else}
     <PageHeader
       title={rule.subject_label}
-      description="{exclusionWords.kind(rule.subject_kind)} rule, changed {new Date(
+      description="{exclusionWords.kind(rule.subject_kind)} rule, changed {formatDay(
         rule.updated_at,
-      ).toLocaleDateString()}"
+      )}"
     >
       {#snippet meta()}
         <Chip tone={levelTone(rule!.level)}>{exclusionWords.level(rule!.level)}</Chip>

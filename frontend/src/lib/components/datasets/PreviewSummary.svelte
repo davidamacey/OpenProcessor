@@ -26,7 +26,7 @@
     <code>{preview.root}</code>
   </p>
 
-  <div class="overflow-x-auto">
+  <div class="overflow-x-auto scroll-cue-x">
     <table class="w-full text-left text-meta" data-testid="preview-splits">
       <thead class="text-fg-3">
         <tr>

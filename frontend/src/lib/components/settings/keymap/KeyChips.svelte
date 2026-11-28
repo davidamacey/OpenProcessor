@@ -12,13 +12,15 @@
   interface Props {
     ctl: KeymapCardController;
     keys: string[];
+    /** What the keys do, in words: it names the row in every button's accessible name. */
+    label: string;
     capturing: boolean;
     onremove: (key: string) => void;
     onstart: () => void;
     extra?: Snippet;
   }
 
-  let { ctl, keys, capturing, onremove, onstart, extra }: Props = $props();
+  let { ctl, keys, label, capturing, onremove, onstart, extra }: Props = $props();
 </script>
 
 <div class="flex flex-wrap items-center gap-1">
@@ -28,9 +30,9 @@
     >
       {formatShortcutKey(k)}
       <button
-        class="inline-flex size-6 items-center justify-center text-fg-3 hover:text-danger-text"
-        aria-label={`remove ${k}`}
-        title={`Remove ${k}`}
+        class="inline-flex size-6 items-center justify-center text-fg-3 hover:text-danger-text max-md:size-11"
+        aria-label={`Remove ${formatShortcutKey(k)} from ${label}`}
+        title={`Remove ${formatShortcutKey(k)}`}
         onclick={() => onremove(k)}
       >
         <Icon name="x" size={14} />
@@ -49,7 +51,8 @@
     </button>
   {:else}
     <button
-      class="min-h-6 rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white"
+      class="min-h-6 rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white max-md:min-h-11"
+      aria-label="Change the shortcut for {label}"
       onclick={onstart}
     >
       Change

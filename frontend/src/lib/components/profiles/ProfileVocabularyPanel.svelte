@@ -24,7 +24,7 @@
   {#if list.length === 0}
     <p class="text-meta text-fg-3">None served.</p>
   {:else}
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto scroll-cue-x">
       <table class="w-full text-left text-meta" data-testid={testid}>
         <thead class="text-fg-3">
           <tr>
@@ -111,7 +111,7 @@
     {#if vocab.vlm.endpoints.length === 0}
       <p class="text-meta text-fg-3">No VLM is configured.</p>
     {:else}
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto scroll-cue-x">
         <table class="w-full text-left text-meta" data-testid="vocab-vlm">
           <thead class="text-fg-3">
             <tr>

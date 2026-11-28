@@ -5,6 +5,7 @@
    * (what it would restore, what it would keep, the conflicts) before it
    * offers Confirm. Every figure is served.
    */
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { onMount } from 'svelte';
   import LabelOpDialog from '$lib/components/labelOps/LabelOpDialog.svelte';
   import LabelOpsList from '$lib/components/labelOps/LabelOpsList.svelte';
@@ -50,9 +51,13 @@
       >
     </section>
   {:else if ctl.items.length === 0}
-    <section class="surface p-6 text-body text-fg-2" data-testid="label-ops-empty">
-      No label operations recorded yet. A bulk label or move from a cluster shows up here.
-    </section>
+    <div data-testid="label-ops-empty">
+      <EmptyState
+        icon="rotate-ccw"
+        title="No label operations yet"
+        description="A bulk label or move from a cluster shows up here, and can be undone from here."
+      />
+    </div>
   {:else}
     <LabelOpsList items={ctl.items} onopen={(id) => ctl.open(id)} />
     {#if ctl.olderError}

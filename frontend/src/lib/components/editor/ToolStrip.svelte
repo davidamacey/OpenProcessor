@@ -68,23 +68,22 @@
   icon: IconName | null,
   onclick: () => void,
   pressed?: boolean,
-  disabled?: boolean,
   title?: string,
-  inert?: boolean,
+  inertReason?: string,
 )}
-  <!-- aria-disabled for a button that turns itself off when pressed (Fit): a disabled button
-       drops the keyboard's place; the keys of the action still work. -->
+  <!-- aria-disabled, with the reason as its tooltip, for a button that is off (Fit when the
+       picture fits, Undo with nothing to undo): a disabled button drops the keyboard's place and
+       shows no tooltip; the keys of the action still work. -->
   <button
     type="button"
     class={BTN}
     aria-label={text}
     aria-pressed={pressed}
-    aria-disabled={inert ? 'true' : undefined}
-    {disabled}
-    title={inert ? ALREADY_FITS : (title ?? hint(id, text))}
+    aria-disabled={inertReason ? 'true' : undefined}
+    title={inertReason ?? title ?? hint(id, text)}
     data-action={id}
     onclick={() => {
-      if (!inert) onclick();
+      if (!inertReason) onclick();
     }}
   >
     {#if icon}
@@ -140,8 +139,7 @@
       onzoomout,
       undefined,
       undefined,
-      undefined,
-      fitted,
+      fitted ? ALREADY_FITS : undefined,
     )}
     {@render button(
       'editor.zoom_fit',
@@ -150,8 +148,7 @@
       onfit,
       undefined,
       undefined,
-      undefined,
-      fitted,
+      fitted ? ALREADY_FITS : undefined,
     )}
     {@render button(
       'editor.zoom_actual',
@@ -167,8 +164,8 @@
       'undo-2',
       onundo,
       undefined,
-      !canUndo,
       hint('editor.undo', undoLabel ? `Undo: ${undoLabel}` : 'Undo'),
+      canUndo ? undefined : 'There is nothing to undo',
     )}
     {@render button(
       'editor.redo',
@@ -176,8 +173,8 @@
       'redo-2',
       onredo,
       undefined,
-      !canRedo,
       hint('editor.redo', redoLabel ? `Redo: ${redoLabel}` : 'Redo'),
+      canRedo ? undefined : 'There is nothing to redo',
     )}
     {@render button('editor.labels', 'Box labels', 'type', onlabels, labels)}
   </div>

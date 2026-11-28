@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
    * /train — model training cockpit (Phase 2 of the training pipeline
@@ -18,6 +19,8 @@
    * sections in `$lib/components/train/` render them.
    */
   import { onDestroy, onMount } from 'svelte';
+  import { resolve } from '$app/paths';
+  import { projectHref } from '$lib/projectPaths';
   import { getTestHoldoutStats } from '$lib/api_export';
   import { getTrainPresets, getTrainProfiles, tailTrainLog } from '$lib/api_train';
   import ResourceLinksRow from '$lib/components/ResourceLinksRow.svelte';
@@ -176,11 +179,15 @@
     </p>
   {/if}
   {#if !dataset.datasetExport}
-    <p
-      class="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-meta text-warn-text"
+    <EmptyState
+      icon="download"
+      title="No frozen export to train on yet"
+      description="Training starts from a frozen export of your validated labels. Export first, then come back here."
     >
-      Form disabled until a frozen export is available.
-    </p>
+      {#snippet action()}
+        <a class="btn btn-primary" href={resolve(projectHref('/export'))}>Go to Export</a>
+      {/snippet}
+    </EmptyState>
   {:else}
     <TrainForm
       datasetExport={dataset.datasetExport}

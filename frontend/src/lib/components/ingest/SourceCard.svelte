@@ -4,6 +4,7 @@
    * and next times, queue counts, the scan in progress, the last run, the objects
    * that failed, and the actions the backend allows now.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { formatWhen, scanText, STATUS_TONE } from '$lib/ingest/sourcesFormat';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
@@ -131,10 +132,13 @@
   {/if}
 
   {#if source.errors && source.errors.length > 0}
-    <details class="text-meta" data-testid="source-errors">
-      <summary class="cursor-pointer text-danger-text"
-        >{source.errors.length} object{source.errors.length === 1 ? '' : 's'} with errors</summary
-      >
+    {@const errorCount = source.errors.length}
+    <Disclosure
+      data-testid="source-errors"
+      class="text-meta"
+      summaryClass="text-danger-text"
+    >
+      {#snippet summary()}{errorCount} object{errorCount === 1 ? '' : 's'} with errors{/snippet}
       <ul class="mt-1 max-h-40 overflow-y-auto">
         {#each source.errors as e (e.key + e.etag)}
           <li class="border-b border-line py-1 break-all">
@@ -144,7 +148,7 @@
           </li>
         {/each}
       </ul>
-    </details>
+    </Disclosure>
   {/if}
 
   <div class="flex flex-wrap items-center gap-2">

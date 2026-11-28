@@ -1,5 +1,7 @@
-"""On a touch screen there is no hover, so the select check of a photo and the open-photo icon of
-a face show without it (UX rule 7.4): the context here has touch, so `(hover: none)` matches."""
+"""On a touch screen there is no hover. The select check of a photo or a person stays hidden until
+something is selected (a long press on a photo, or the People screen's Select button, starts a
+selection), while the open-photo icon of a face, which has no other way in, shows without hover.
+The context here has touch, so `(hover: none)` matches."""
 
 from __future__ import annotations
 
@@ -20,30 +22,42 @@ def _opacity(locator):
     return float(locator.evaluate('(el) => getComputedStyle(el).opacity'))
 
 
-def test_the_photo_check_shows_on_a_touch_screen_without_hover(stub, page, app_url):
+def test_the_photo_check_is_hidden_until_a_long_press_starts_a_selection(stub, page, app_url):
     serve_library(stub)
     serve_search(stub)
     page.set_viewport_size({'width': 430, 'height': 900})
     page.goto(f'{app_url}{LIBRARY_URL}/search?q=beach')
-    check = page.get_by_test_id('photo-check').first
-    expect(check).to_be_attached(timeout=ACTION_TIMEOUT_MS)
+    checks = page.get_by_test_id('photo-check')
+    expect(checks.first).to_be_attached(timeout=ACTION_TIMEOUT_MS)
+    assert page.evaluate('matchMedia("(hover: none)").matches')
+    assert _opacity(checks.first) == 0
+    assert _opacity(checks.nth(1)) == 0
+    tile = page.get_by_test_id('photo-tile').first
+    tile.evaluate(
+        """(el) => el.dispatchEvent(new PointerEvent('pointerdown',
+            {bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10}))"""
+    )
+    page.wait_for_timeout(700)
+    tile.evaluate(
+        "(el) => el.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerType: 'touch'}))"
+    )
     page.wait_for_function(
-        "() => getComputedStyle(document.querySelector('[data-testid=photo-check]')).opacity === '1'",
+        """() => [...document.querySelectorAll('[data-testid=photo-check]')]
+            .every((c) => getComputedStyle(c).opacity === '1')""",
         timeout=ACTION_TIMEOUT_MS,
     )
-    assert page.evaluate('matchMedia("(hover: none)").matches')
+    expect(tile).to_have_attribute('data-selected', 'true')
 
 
-def test_the_face_open_icon_and_person_check_show_on_a_touch_screen(stub, page, app_url):
+def test_the_face_open_icon_shows_on_a_touch_screen_and_the_person_check_does_not(
+    stub, page, app_url
+):
     data = serve_people(stub)
     page.set_viewport_size({'width': 1024, 'height': 900})
     page.goto(f'{app_url}{LIBRARY_URL}/people')
     check = page.get_by_test_id('person-check').first
     expect(check).to_be_attached(timeout=ACTION_TIMEOUT_MS)
-    page.wait_for_function(
-        "() => getComputedStyle(document.querySelector('[data-testid=person-check]')).opacity === '1'",
-        timeout=ACTION_TIMEOUT_MS,
-    )
+    assert _opacity(check) == 0
     page.goto(f'{app_url}{LIBRARY_URL}/people/{data.person("Ana").id}?tab=faces')
     link = page.get_by_test_id('face-tile').first.get_by_role('link')
     expect(link).to_be_attached(timeout=ACTION_TIMEOUT_MS)

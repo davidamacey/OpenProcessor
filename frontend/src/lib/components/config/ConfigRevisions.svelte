@@ -5,7 +5,7 @@
    */
   import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
 
   interface Props {
     ed: ConfigEditorView;
@@ -36,7 +36,7 @@
           data-revision={r.revision}
         >
           <span class="tabular-nums">r{r.revision}</span>
-          <span class="text-fg-3" title={r.saved_at}>{formatTimestamp(r.saved_at)}</span>
+          <span class="text-fg-3" title={r.saved_at}>{formatInstant(r.saved_at)}</span>
           {#if r.revision === ed.doc?.revision}<span class="text-fg-2">latest</span>{/if}
           {#if ed.doc?.active && r.revision === ed.doc.active_revision}<span
               class="text-success-text">active</span

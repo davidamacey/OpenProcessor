@@ -6,6 +6,7 @@
    * chips, every validation issue, the revisions and the active pack are
    * served; `PackEditor` holds the draft and follows the server.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { page } from '$app/state';
   import ConfigDocHeader from '$components/config/ConfigDocHeader.svelte';
   import ConfigEditorDialogs from '$components/config/ConfigEditorDialogs.svelte';
@@ -111,8 +112,8 @@
           <ConfigDescriptionField {ed} />
 
           {#if ed.schema.placeholders.length > 0}
-            <details class="text-meta">
-              <summary class="cursor-pointer text-fg-2">Placeholders</summary>
+            <Disclosure class="text-meta" summaryClass="text-fg-2">
+              {#snippet summary()}Placeholders{/snippet}
               <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                 {#each ed.schema.placeholders as p (p.name)}
                   <dt class="text-info-text"><code>{`{${p.name}}`}</code></dt>
@@ -124,7 +125,7 @@
                   </dd>
                 {/each}
               </dl>
-            </details>
+            </Disclosure>
           {/if}
 
           <ConfigIssueList issues={unplacedIssues(shownReport, fieldIds)} showField />

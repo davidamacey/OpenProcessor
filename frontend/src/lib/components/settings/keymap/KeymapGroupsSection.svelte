@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import KeyChips from '$components/settings/keymap/KeyChips.svelte';
   import {
     contextLabel,
@@ -14,11 +15,14 @@
 {#each namedGroups().filter( (g) => ctl.matches(groupLabel(g), ...groupMembers(g).flatMap( (a) => [a.label, contextLabel(a.context)] )) ) as g (g)}
   {@const members = groupMembers(g)}
   {@const canonical = ctl.groupCanonicalKeys(g)}
-  <details class="mb-3 rounded border border-line" open data-testid={`group-${g}`}>
-    <summary class="cursor-pointer px-3 py-2 text-meta font-semibold text-fg-2">
-      {groupLabel(g)}
-      <span class="ml-1 font-normal text-fg-3">applies on every page</span>
-    </summary>
+  <Disclosure
+    open
+    data-testid={`group-${g}`}
+    class="mb-3 rounded border border-line"
+    summaryClass="px-3 py-2 text-meta font-semibold text-fg-2"
+  >
+    {#snippet summary()}{groupLabel(g)}
+      <span class="ml-1 font-normal text-fg-3">applies on every page</span>{/snippet}
     <table class="w-full text-meta">
       <tbody>
         <tr class="border-t border-line">
@@ -27,6 +31,7 @@
             <KeyChips
               {ctl}
               keys={canonical}
+              label={groupLabel(g)}
               capturing={ctl.capturingGroupId === g}
               onremove={(k) => ctl.removeGroupKey(g, k)}
               onstart={() => ctl.startCaptureGroup(g)}
@@ -35,8 +40,11 @@
         </tr>
       </tbody>
     </table>
-    <details class="border-t border-line px-3 py-1.5">
-      <summary class="cursor-pointer text-meta text-fg-3">Customize per page</summary>
+    <Disclosure
+      class="border-t border-line px-3 py-1.5"
+      summaryClass="text-meta text-fg-3"
+    >
+      {#snippet summary()}Customize per page{/snippet}
       <table class="w-full text-meta">
         <tbody>
           {#each members as action (action.id)}
@@ -62,6 +70,7 @@
                 <KeyChips
                   {ctl}
                   keys={ctl.keysOf(action.id)}
+                  label={action.label}
                   capturing={ctl.capturingActionId === action.id}
                   onremove={(k) => ctl.removeKey(action.id, k)}
                   onstart={() => ctl.startCapture(action.id)}
@@ -82,6 +91,6 @@
           {/each}
         </tbody>
       </table>
-    </details>
-  </details>
+    </Disclosure>
+  </Disclosure>
 {/each}

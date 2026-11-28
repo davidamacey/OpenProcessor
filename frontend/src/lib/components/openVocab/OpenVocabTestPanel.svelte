@@ -8,6 +8,7 @@
    * candidate hit with what selection did with it, drawn over the image as
    * served. A segmenter failure is an error banner, never "no hits".
    */
+  import Button from '$components/ui/Button.svelte';
   import { onDestroy } from 'svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
@@ -133,12 +134,15 @@
       </label>
     </div>
     <div>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
+      <Button
+        variant="primary"
+        size="sm"
         disabled={!t.canRun}
+        disabledReason={t.running
+          ? 'A test is already running.'
+          : 'Enter a crop id, or choose a file, to test on first.'}
         data-testid="ov-test-run"
-        onclick={run}>{t.running ? 'Testing…' : 'Run test'}</button
+        onclick={run}>{t.running ? 'Testing…' : 'Run test'}</Button
       >
     </div>
   {/if}
@@ -194,7 +198,7 @@
           The segmenter returned no candidates.
         </p>
       {:else}
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto scroll-cue-x">
           <table class="w-full text-left text-meta" data-testid="ov-test-hits">
             <thead class="text-fg-3">
               <tr>

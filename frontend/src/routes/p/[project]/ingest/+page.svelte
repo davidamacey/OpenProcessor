@@ -23,6 +23,7 @@
    * `batch.enabled: false` (or no `batch.source_roots`) hides the server-path panel. The upload
    * caveat banner renders only when the backend serves `upload.persists_bytes: false`.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import ImportWizardPanel from '$lib/components/datasets/ImportWizardPanel.svelte';
   import IngestDropZone from '$lib/components/ingest/IngestDropZone.svelte';
   import IngestRunPanel from '$lib/components/ingest/IngestRunPanel.svelte';
@@ -83,10 +84,13 @@
           </section>
         {/if}
         {#if shell.servedConfig}
-          <details data-testid="ingest-detector-details">
-            <summary class="cursor-pointer text-meta text-fg-2">Detector details</summary>
+          <Disclosure
+            data-testid="ingest-detector-details"
+            summaryClass="text-meta text-fg-2"
+          >
+            {#snippet summary()}Detector details{/snippet}
             <div class="mt-2"><IngestDetectorCard config={shell.servedConfig} /></div>
-          </details>
+          </Disclosure>
         {/if}
       </div>
     {:else if shownTab === 'folder'}

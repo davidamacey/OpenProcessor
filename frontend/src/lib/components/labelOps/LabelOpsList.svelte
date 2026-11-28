@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { formatCount } from '$lib/format/count';
-  import { formatTimestamp } from '$lib/format/date';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
   import {
@@ -49,7 +49,7 @@
       <button
         type="button"
         class="btn"
-        aria-label={`Details for ${labelOpTitle(op)} at ${formatTimestamp(op.at)}`}
+        aria-label={`Details for ${labelOpTitle(op)} at ${formatInstant(op.at)}`}
         onclick={() => onopen(op.op_id)}>Details</button
       >
     </li>

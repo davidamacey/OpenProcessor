@@ -5,6 +5,7 @@
    * backend (the same runner the command line drives); this panel renders the
    * served run and sends start/cancel. All state is in `bulkIngestController`.
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     BulkIngest,
@@ -134,8 +135,8 @@
           {controller.previewing ? 'Scanning… (click to cancel)' : 'Preview'}
         </button>
       </div>
-      <details class="text-meta text-fg-2">
-        <summary class="cursor-pointer">Advanced</summary>
+      <Disclosure class="text-meta text-fg-2">
+        {#snippet summary()}Advanced{/snippet}
         <div class="mt-2 flex flex-wrap items-end gap-3">
           <label>
             File extensions
@@ -171,7 +172,7 @@
             />
           </label>
         </div>
-      </details>
+      </Disclosure>
     </form>
 
     {#if controller.previewError}
@@ -328,8 +329,8 @@
         </div>
 
         {#if stageRows(run).length > 0}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer">Where the time went</summary>
+          <Disclosure class="text-meta text-fg-2">
+            {#snippet summary()}Where the time went{/snippet}
             <table class="mt-2 w-full max-w-md" data-testid="bulk-stages">
               <tbody>
                 {#each stageRows(run) as [stage, seconds] (stage)}
@@ -343,12 +344,12 @@
             <p class="mt-1 text-fg-3">
               Seconds summed over concurrent work, so a stage can exceed the elapsed time.
             </p>
-          </details>
+          </Disclosure>
         {/if}
 
         {#if decodeRouteRows(run).length > 0}
-          <details class="text-meta text-fg-2">
-            <summary class="cursor-pointer">How the photos were decoded</summary>
+          <Disclosure class="text-meta text-fg-2">
+            {#snippet summary()}How the photos were decoded{/snippet}
             <table class="mt-2 w-full max-w-md" data-testid="bulk-decode-routes">
               <tbody>
                 {#each decodeRouteRows(run) as [route, photos] (route)}
@@ -363,7 +364,7 @@
               gpu is the GPU decode; cpu_ followed by a reason is a photo that took the
               CPU path.
             </p>
-          </details>
+          </Disclosure>
         {/if}
 
         {#if controller.failures && controller.failures.total > 0}
@@ -411,8 +412,8 @@
     {/if}
 
     {#if controller.recent.length > 1}
-      <details class="text-meta text-fg-2" data-testid="bulk-recent">
-        <summary class="cursor-pointer">Recent runs</summary>
+      <Disclosure data-testid="bulk-recent" class="text-meta text-fg-2">
+        {#snippet summary()}Recent runs{/snippet}
         <ul class="mt-2 space-y-1">
           {#each controller.recent as r (r.run_id)}
             <li class="flex flex-wrap items-baseline gap-2">
@@ -427,7 +428,7 @@
             </li>
           {/each}
         </ul>
-      </details>
+      </Disclosure>
     {/if}
   {/if}
 </div>

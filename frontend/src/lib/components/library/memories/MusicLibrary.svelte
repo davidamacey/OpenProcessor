@@ -31,9 +31,9 @@
     { id: 'title', label: 'Track', value: (t) => t.title.toLowerCase() },
     { id: 'artist', label: 'Artist', value: (t) => t.artist.toLowerCase() },
     { id: 'mood', label: 'Mood', value: (t) => t.mood ?? '' },
-    { id: 'length', label: 'Length', value: (t) => t.duration_s, align: 'right' },
+    { id: 'length', label: 'Length', value: (t) => t.duration_s, numeric: true },
     { id: 'licence', label: 'Licence', value: (t) => t.licence.toLowerCase() },
-    { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, align: 'right' },
+    { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, numeric: true },
     { id: 'actions', label: 'Actions' },
   ];
 

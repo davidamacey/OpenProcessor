@@ -8,6 +8,7 @@
    * Nothing is written. Shown whenever the editor loads (the schema
    * serves no `testable` flag).
    */
+  import Disclosure from '$components/ui/Disclosure.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import TestPreviewItem from '$components/config/TestPreviewItem.svelte';
   import CropFrameShapes from '$components/configTest/CropFrameShapes.svelte';
@@ -151,15 +152,15 @@
             </div>
           {/if}
         </div>
-        <details class="mt-1">
-          <summary class="cursor-pointer text-caption text-fg-2">preview_item</summary>
+        <Disclosure class="mt-1" summaryClass="text-caption text-fg-2">
+          {#snippet summary()}preview_item{/snippet}
           <pre
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption">{JSON.stringify(
               r.preview_item,
               null,
               2,
             )}</pre>
-        </details>
+        </Disclosure>
       </div>
 
       {#if r.verify}
@@ -188,8 +189,8 @@
                 >{/if}
             {/if}
           </p>
-          <details>
-            <summary class="cursor-pointer text-meta text-fg-2">Prompt sent</summary>
+          <Disclosure summaryClass="text-meta text-fg-2">
+            {#snippet summary()}Prompt sent{/snippet}
             <p class="mt-1 text-caption text-fg-3">System</p>
             <pre
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
@@ -198,7 +199,7 @@
             <pre
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
               data-testid="test-prompt-user">{v.prompt.user_text ?? ''}</pre>
-          </details>
+          </Disclosure>
           <div>
             <p class="text-meta text-fg-3">Raw reply</p>
             <pre
