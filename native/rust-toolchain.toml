@@ -2,6 +2,6 @@
 # (https://rust-lang.github.io/rustup/overrides.html). The builder image of the native engine
 # pins the same version.
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.0"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

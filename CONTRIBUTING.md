@@ -61,7 +61,7 @@ a plain `pytest tests/` never touches Docker or the network.
 | Docker-free (the default) | none | nothing | the commands above |
 | `db` | `db` | a PostgreSQL: Docker (testcontainers) or `OP_TEST_DATABASE_URL`; no GPU | `make test-db`, or the two commands below against a server you already have |
 | `live` | `live` | the `docker/test/` harness | `-m live`, see below |
-| `native` | `native` | the release binary of the native frame engine (`cargo build --release --manifest-path native/Cargo.toml --locked`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
+| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `native/`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
 
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
@@ -320,7 +320,11 @@ landing them are in [docs/design/engineering_standards.md](docs/design/engineeri
 `native/` is a Cargo workspace (`gpu_frame`, the general GPU parts, and `frame_engine`, the product
 part) pinned to the toolchain in `native/rust-toolchain.toml`
 (plan: [docs/design/v070_rebuild/17_native_engine_plan.md](docs/design/v070_rebuild/17_native_engine_plan.md)).
-Build output goes to `native/target/` or wherever `CARGO_TARGET_DIR` points. Install `cargo-deny`
+Run cargo from `native/` (rustup resolves `rust-toolchain.toml` from the working directory, so a
+cargo started at the repository root would use another toolchain); the hooks do that through
+`scripts/dev/native_cargo.sh`, which also builds into `$NATIVE_CARGO_SCRATCH/<checkout name>` (default
+`<git common dir>/native-target/<checkout name>`, outside every worktree). Plain cargo in `native/`
+builds into `native/target/` or wherever `CARGO_TARGET_DIR` points. Install `cargo-deny`
 once at the version CI uses: `cargo install --locked cargo-deny@0.20.2`. A commit that touches
 `native/` runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
 denied, `cargo test` and `cargo deny check licenses bans sources` (hooks `cargo-fmt`, `cargo-clippy`,

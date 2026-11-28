@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && cp -a /unpacked/nvidia/cu13/lib/. /cuda-libs/
 
 # -- Stage 2: libjpeg-turbo and the engine ------------------------------------------------------
-FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS build
+FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS build
 
 ARG LIBJPEG_TURBO_VERSION=3.1.2
 # SHA-256 of libjpeg-turbo-3.1.2.tar.gz from
@@ -80,7 +80,7 @@ ENV TURBOJPEG_SOURCE=explicit \
     TURBOJPEG_LIB_DIR=/opt/libjpeg-turbo/lib \
     TURBOJPEG_INCLUDE_DIR=/opt/libjpeg-turbo/include \
     TURBOJPEG_STATIC=1 \
-    RUSTUP_TOOLCHAIN=1.99.1
+    RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
 COPY native /repo/native

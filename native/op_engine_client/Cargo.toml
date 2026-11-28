@@ -22,10 +22,10 @@ tonic-prost = { workspace = true }
 tracing = "=0.1.44"
 
 [dev-dependencies]
-base64 = "=0.22.1"
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 # the engine's own front and stub pipeline, in this process: the round-trip tests (no GPU)
 frame_engine = { path = "../frame_engine" }
-sha2 = "=0.11.1"
+sha2 = "=0.11.2"
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
 tokio-stream = { version = "=0.1.19", features = ["net"] }
