@@ -12,6 +12,8 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
+  import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
+  import TidySettings from '$components/library/settings/TidySettings.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type {
@@ -464,6 +466,9 @@
         {/if}
       </div>
     </Section>
+
+    <PeopleSettings />
+    <TidySettings />
 
     <Section
       title="Search model"

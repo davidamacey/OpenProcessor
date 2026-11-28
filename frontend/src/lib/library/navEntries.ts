@@ -14,6 +14,7 @@ export const LIBRARY_NAV_GROUPS = [
   { id: 'people', heading: 'People' },
   { id: 'curate', heading: 'Curate' },
   { id: 'utilities', heading: 'Utilities' },
+  { id: 'server', heading: 'Server' },
   { id: 'create', heading: 'Create' },
 ] as const;
 export type LibraryNavGroupId = (typeof LIBRARY_NAV_GROUPS)[number]['id'];
@@ -58,6 +59,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'library',
     count: 'places_total',
     owns: ['/library/tracks'],
+  },
+  {
+    id: 'folders',
+    label: 'Folders',
+    path: '/library/folders',
+    icon: 'folders',
+    group: 'library',
   },
   {
     id: 'search',
@@ -150,6 +158,55 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     path: '/library/metadata',
     icon: 'metadata',
     group: 'utilities',
+  },
+  {
+    id: 'cleanup',
+    label: 'Clean up',
+    path: '/library/cleanup',
+    icon: 'cleanup',
+    group: 'utilities',
+  },
+  {
+    id: 'imports',
+    label: 'Imports',
+    path: '/library/imports',
+    icon: 'imports',
+    group: 'utilities',
+  },
+  {
+    id: 'rules',
+    label: 'Rules',
+    path: '/library/rules',
+    icon: 'rules',
+    group: 'utilities',
+  },
+  {
+    id: 'health',
+    label: 'Health',
+    path: '/library/health',
+    icon: 'health',
+    group: 'server',
+  },
+  {
+    id: 'jobs',
+    label: 'Jobs',
+    path: '/library/jobs',
+    icon: 'jobs',
+    group: 'server',
+  },
+  {
+    id: 'statistics',
+    label: 'Statistics',
+    path: '/library/statistics',
+    icon: 'statistics',
+    group: 'server',
+  },
+  {
+    id: 'outbound',
+    label: 'What leaves this host',
+    path: '/library/outbound',
+    icon: 'outbound',
+    group: 'server',
   },
   {
     id: 'things',

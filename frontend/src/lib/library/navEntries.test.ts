@@ -15,6 +15,7 @@ describe('the library sidebar entries', () => {
       'photos',
       'favourites',
       'places',
+      'folders',
       'search',
       'albums',
       'smart-albums',
@@ -28,6 +29,13 @@ describe('the library sidebar entries', () => {
       'archived',
       'trash',
       'metadata',
+      'cleanup',
+      'imports',
+      'rules',
+      'health',
+      'jobs',
+      'statistics',
+      'outbound',
       'things',
       'calendars',
       'events',
@@ -41,6 +49,24 @@ describe('the library sidebar entries', () => {
       expect(e.icon in ICONS, e.id).toBe(true);
       expect(groups, e.id).toContain(e.group);
     }
+  });
+
+  it('lists the chapter 9 screens under their groups, each owning its sub-pages', () => {
+    const where = (id: string) => NAV_ENTRIES.find((e) => e.id === id);
+    expect(where('folders')).toMatchObject({
+      path: '/library/folders',
+      group: 'library',
+    });
+    for (const id of ['cleanup', 'imports', 'rules']) {
+      expect(where(id)?.group, id).toBe('utilities');
+      expect(entryOf(`/library/${id}/x`)?.id, id).toBe(id);
+    }
+    for (const id of ['health', 'jobs', 'statistics', 'outbound']) {
+      expect(where(id)?.group, id).toBe('server');
+      expect(entryOf(`/library/${id}`)?.id, id).toBe(id);
+    }
+    expect(where('outbound')?.label).toBe('What leaves this host');
+    expect(entryOf('/library/folders/2019/summer')?.id).toBe('folders');
   });
 
   it('has the curate group between people and utilities', () => {

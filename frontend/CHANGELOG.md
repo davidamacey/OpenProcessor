@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The library sidebar lists Folders (Library), Clean up, Imports and Rules (Utilities) and a new Server group with Health, Jobs, Statistics and What leaves this host; each opens its own route, which says the screen is not built yet until its lane lands. Library settings mounts two empty section components for the Quarantine, Readable folder tree, Faces and Face regions in files sections.
 - The memory editor can add photos (Add photos lists the served candidates of the memory's days, paged by the served cursor, a utility photo carries the served mark) and take a photo out of the memory (Remove from memory on each photo of the play order); both offer Undo, and both wait until the slideshow's own changes are saved.
 - A memory page has Finish now for a memory that is still collecting, Refresh with N new photos for a saved one (a job; the button is busy until it ends, then the page reads the memory again), the reason it is shown today, a note box (saved with the memory's revision) and a Facts block of served label and value pairs whose people and places link to their screens.
 - Memories can be narrowed by kind (a chip per served kind with its count, sent as `kind`), memories that are still collecting photos are their own group (`stage=draft`), and a memory card shows "Still collecting" and the served count of new photos.
