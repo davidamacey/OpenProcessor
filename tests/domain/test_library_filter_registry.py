@@ -41,7 +41,8 @@ def test_the_people_fields_are_answered_by_the_people_family() -> None:
 
 
 def test_the_stack_and_quality_fields_are_answered_by_their_families() -> None:
-    assert dict(PENDING) == {}
+    assert 'stacks' not in PENDING
+    assert 'quality' not in PENDING
     assert FAMILIES['stacks'].fields == frozenset({'collapse_stacks'})
     assert FAMILIES['quality'].fields == frozenset({'quality'})
 

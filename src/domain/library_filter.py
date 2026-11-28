@@ -43,6 +43,11 @@ class LibraryFilterSpec:
     quality: Quality | None = None
     event: tuple[str, ...] | None = None
     trip: tuple[str, ...] | None = None
+    folder: str | None = None
+    rule: str | None = None
+    size_min_bytes: int | None = None
+    size_max_bytes: int | None = None
+    colour: tuple[str, ...] | None = None
     # terms of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
     folder_prefix: str | None = None

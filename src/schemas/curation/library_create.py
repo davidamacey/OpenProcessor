@@ -80,6 +80,7 @@ MEANING_ID = '4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43'
 TRACK_ID = 'd6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98'
 RENDER_ID = 'e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9'
 JOB_ID = 'f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba'
+DEFAULT_TREE_TEMPLATE = '{yyyy}/{yyyy}-{MM}-{dd}/{filename}'
 _LIB = '/curation/projects/holiday/library'
 _RECT = Annotated[list[float], Field(min_length=4, max_length=4)]
 
@@ -233,6 +234,15 @@ class LibrarySettings(LibraryResponse):
         body_link=False,
         time_zone='Europe/Lisbon',
         time_zone_options=['Europe/Lisbon', 'UTC'],
+        faces_enabled=True,
+        quarantine=False,
+        quarantine_days=30,
+        face_regions_import=False,
+        face_regions_export=False,
+        storage_tree=False,
+        storage_tree_template=DEFAULT_TREE_TEMPLATE,
+        health_check_minutes=60,
+        health_check_share=0.05,
         revision=3,
     )
 
@@ -257,6 +267,36 @@ class LibrarySettings(LibraryResponse):
     time_zone_options: list[str] = Field(
         default_factory=list, description='The names `time_zone` accepts; read only.'
     )
+    faces_enabled: bool = Field(
+        default=True,
+        description='Face detection and recognition for this library; effective only while the '
+        'deployment switch is on.',
+    )
+    quarantine: bool = Field(
+        default=False,
+        description='Emptying the trash moves a folder original aside instead of leaving it.',
+    )
+    quarantine_days: int = Field(
+        default=30, ge=1, description='Days before a quarantined file is "ready to delete by you".'
+    )
+    face_regions_import: bool = Field(
+        default=False, description='Read named face regions from files at ingest.'
+    )
+    face_regions_export: bool = Field(
+        default=False, description='Write named face regions into exported sidecars.'
+    )
+    storage_tree: bool = Field(
+        default=False, description='Keep a readable tree of hard links to uploaded originals.'
+    )
+    storage_tree_template: str = Field(
+        default=DEFAULT_TREE_TEMPLATE, max_length=200, description="The tree's layout."
+    )
+    health_check_minutes: int = Field(
+        default=60, ge=1, description="The nightly checksum check's time limit."
+    )
+    health_check_share: float = Field(
+        default=0.05, gt=0, le=1, description='The share of photos checked per night.'
+    )
     revision: int
 
 
@@ -278,6 +318,15 @@ class LibrarySettingsPatch(LibraryWire):
     time_zone: str | None = Field(
         default=None, max_length=64, description='An IANA name; null clears it (UTC).'
     )
+    faces_enabled: bool | None = None
+    quarantine: bool | None = None
+    quarantine_days: int | None = Field(default=None, ge=1)
+    face_regions_import: bool | None = None
+    face_regions_export: bool | None = None
+    storage_tree: bool | None = None
+    storage_tree_template: str | None = Field(default=None, min_length=1, max_length=200)
+    health_check_minutes: int | None = Field(default=None, ge=1)
+    health_check_share: float | None = Field(default=None, gt=0, le=1)
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')

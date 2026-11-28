@@ -47,6 +47,11 @@ export const NO_FILTER: LibraryFilter = {
   quality: null,
   event: null,
   trip: null,
+  folder: null,
+  rule: null,
+  size_min_bytes: null,
+  size_max_bytes: null,
+  colour: null,
 };
 
 export class TimelineStore {

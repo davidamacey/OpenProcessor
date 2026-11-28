@@ -116,9 +116,16 @@ FAMILIES: dict[str, LibraryFamily] = {
 # through every family (one level: no rule field names a smart album)
 REGISTRY_FIELDS = frozenset({'smart_album'})
 
-# family -> the filter fields it will answer; the lane named beside each fills it. Every family has
-# landed, so the table is empty (a read-only table: a family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+# family -> the filter fields it will answer; the lane named beside each fills it and deletes its
+# entry in the commit that compiles the field (a read-only table: a family never changes at run time).
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        'folders': ('folder',),  # L-FT
+        'rule_groups': ('rule',),  # L-SR
+        'size': ('size_min_bytes', 'size_max_bytes'),  # L-SR
+        'colour': ('colour',),  # L-COL
+    }
+)
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)

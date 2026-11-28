@@ -4,20 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
 import { SLOTS } from '$lib/library/slots';
 import { mountUi } from '$lib/test/mountUi';
+import { person as personFixture } from '$lib/test/fixtures/libraryWire';
 
-const person: Person = {
-  person_id: 'p1',
+const person: Person = personFixture({
   name: 'Ana',
-  hidden: false,
   photo_count: 4,
-  cover_url: null,
   face_count: 5,
-  suggested_count: 0,
   state: 'named',
-  revision: 1,
-  birth_date: null,
-  age_years: null,
-};
+});
 const noop = () => {};
 
 let real: (typeof SLOTS)['person.menu'] = [];

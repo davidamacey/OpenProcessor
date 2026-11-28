@@ -39,9 +39,10 @@ export function getPeople(
   return apiFetch<People>(`${scoped()}/library/people${qs({ ...query })}`, {}, signal);
 }
 
-/** A person write: `birth_date` is left out to keep it, a date sets it and null clears it. */
-export type PersonWrite = Omit<PersonPatch, 'birth_date'> &
-  Partial<Pick<PersonPatch, 'birth_date'>>;
+/** A person write: `birth_date` and `pinned` are left out to keep them; a value sets them and
+ *  null clears `birth_date`. */
+export type PersonWrite = Omit<PersonPatch, 'birth_date' | 'pinned'> &
+  Partial<Pick<PersonPatch, 'birth_date' | 'pinned'>>;
 
 /** `GET {L}/people/{person_id}`: the person with the counts and the revision to edit against. */
 export function getPerson(id: string, signal?: AbortSignal): Promise<Person> {

@@ -215,3 +215,30 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
+_.Cleanup  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.DuplicateFiles  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.CleanupMergeRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.Quarantine  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-QR (chapter 9); entry removed by that lane
+_.QuarantineRestoreRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-QR (chapter 9); entry removed by that lane
+_.ZipExport  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ZX (chapter 9); entry removed by that lane
+_.ZipExportRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ZX (chapter 9); entry removed by that lane
+_.StorageTree  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ST (chapter 9); entry removed by that lane
+_.ImportBatchRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.ImportBatchResult  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.Imports  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.Automations  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
+_.AutomationPreview  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
+_.AutomationRuns  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-RU (chapter 9); entry removed by that lane
+_.HealthReport  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-HR (chapter 9); entry removed by that lane
+_.LibraryStatistics  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-OP (chapter 9); entry removed by that lane
+_.Outbound  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-OP (chapter 9); entry removed by that lane
+_.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
+_.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
+_.Folders  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-FT (chapter 9); entry removed by that lane
+_.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-CT (chapter 9); entry removed by that lane
+_.ReviewCounts  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-PP (chapter 9); entry removed by that lane
+_.PhotoFaceDrawRequest  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
+_.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
+_.RulePresets  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane
+_.SearchSaveRequest  # src/schemas/curation/library_rules.py: wire model of a chapter 9 route: first caller lane L-SR (chapter 9); entry removed by that lane
+_.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane

@@ -71,4 +71,31 @@ class SearchSuggest(LibraryResponse):
     items: list[SuggestItem]
 
 
+class ColourChoice(LibraryResponse):
+    """One colour of the `colour` filter. The names are served; none is fixed in the client."""
+
+    model_config = example(name='red', label='Red', swatch='#d32f2f')
+
+    name: str = Field(description='The value of the `colour` filter term.')
+    label: str
+    swatch: str = Field(description='A CSS colour for the chip.')
+
+
+class ColourChoices(LibraryResponse):
+    """The colours the library can be filtered by, with how many photos have none read yet
+    (photos ingested before colours were read keep none until they are ingested again)."""
+
+    model_config = example(
+        colours=[sample(ColourChoice)],
+        without_colours=1200,
+        without_colours_capped=False,
+        sentence='1,200 photos have no colours yet; ingest them again to give them some.',
+    )
+
+    colours: list[ColourChoice]
+    without_colours: int = Field(ge=0)
+    without_colours_capped: bool
+    sentence: str
+
+
 WIRE_MODELS = collect_wire_models(__name__, globals())
