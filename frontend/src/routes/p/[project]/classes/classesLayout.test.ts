@@ -21,7 +21,7 @@ const proposalsSrc = readFileSync(
 
 describe('/classes layout', () => {
   it('F-53: the class registry renders before the proposals list, which is collapsed', () => {
-    expect(tableSrc).toContain('data-testid="class-row-{cls.id}"');
+    expect(tableSrc).toContain('rowTestId={(c) => `class-row-${c.id}`}');
     expect(proposalsSrc).toContain('data-testid="proposals-section"');
     const table = pageSrc.indexOf('<ClassRegistryTable');
     expect(table).toBeGreaterThan(-1);
