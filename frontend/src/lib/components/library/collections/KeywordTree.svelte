@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -55,6 +56,16 @@
       ? keywordRows(matchingKeywords(keywords, query), new Set())
       : keywordRows(keywords, collapsed),
   );
+  // A long list shows its first rows and a "Show more": 448 rows is a page of 8,000 px.
+  const PAGE = 100;
+  let limit = $state(PAGE);
+  const visible = $derived(rows.slice(0, limit));
+  // A keyword has a chevron column only when some keyword has keywords inside it.
+  const anyChildren = $derived(rows.some((r) => r.hasChildren));
+  $effect(() => {
+    void query;
+    limit = PAGE;
+  });
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -239,7 +250,7 @@
         </p>
       {/if}
       <ul class="flex flex-col" data-testid="keyword-tree" aria-label="Keywords">
-        {#each rows as row (row.keyword.keyword_id)}
+        {#each visible as row (row.keyword.keyword_id)}
           {@const k = row.keyword}
           <li
             class="flex items-center gap-1 rounded-control border-b border-line py-1 hover:bg-surface-1"
@@ -259,12 +270,12 @@
                   : 'Hide'} the keywords inside"
                 onclick={() => toggle(k.keyword_id)}
               />
-            {:else}
+            {:else if anyChildren}
               <span class="inline-block w-8 shrink-0" aria-hidden="true"></span>
             {/if}
             <Icon name="keyword" size={16} class="shrink-0 text-fg-3" />
             <a
-              class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline max-md:min-h-11"
+              class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline touch:min-h-11"
               href={resolve(photosHref(k) as '/')}
               title={k.path}
               data-testid="keyword-link">{k.name}</a
@@ -283,6 +294,17 @@
           </li>
         {/each}
       </ul>
+      {#if rows.length > limit}
+        <ShowMore
+          shown={limit}
+          total={rows.length}
+          capped={false}
+          unknown={false}
+          noun="keywords"
+          testid="keywords-more"
+          onmore={() => (limit += PAGE)}
+        />
+      {/if}
     {/if}
   </PageShell>
 

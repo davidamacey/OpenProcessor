@@ -58,7 +58,7 @@
 <PageShell data-testid="event-page">
   <p class="mb-2">
     <a
-      class="btn-sm btn-ghost max-md:min-h-11"
+      class="btn-sm btn-ghost touch:min-h-11"
       href={resolve(libraryHref('/library/events') as '/')}
       data-testid="events-back"
     >
@@ -86,7 +86,7 @@
       <img
         src={resolveApiUrl(event.cover_url)}
         alt=""
-        class="mb-4 max-h-96 w-full rounded-card bg-surface-2 object-cover"
+        class="mb-4 aspect-[3/2] w-full max-w-sm rounded-card bg-surface-2 object-cover object-top"
         data-testid="event-cover"
       />
     {/if}
@@ -111,7 +111,7 @@
               >{wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}</Badge
             >
             <a
-              class="btn-sm btn-ghost max-md:min-h-11"
+              class="btn-sm btn-ghost touch:min-h-11"
               href={resolve(libraryHref('/library/calendars') as '/')}>Review matches</a
             >
           </p>
@@ -119,22 +119,27 @@
       </Section>
     {/if}
 
-    <Section title="Chapters" description="The stretches of time this event is made of.">
-      <ul class="flex flex-col gap-2" data-testid="event-chapters">
-        {#each event.chapters as c (c.start_local)}
-          <li>
-            <Card class="flex flex-wrap items-center justify-between gap-2">
+    {#if event.chapters.length > 1}
+      <Section
+        title="Chapters"
+        description="The stretches of time this event is made of."
+      >
+        <ul class="flex flex-col" data-testid="event-chapters">
+          {#each event.chapters as c (c.start_local)}
+            <li
+              class="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2"
+            >
               <span class="text-body text-fg-1"
                 >{formatSpan(c.start_local, c.end_local)}</span
               >
               <span class="text-meta text-fg-2 tabular-nums"
                 >{plural(c.photo_count, 'photo')}</span
               >
-            </Card>
-          </li>
-        {/each}
-      </ul>
-    </Section>
+            </li>
+          {/each}
+        </ul>
+      </Section>
+    {/if}
 
     {#if event.meanings.length > 0}
       <Section

@@ -103,7 +103,7 @@ def describe(snap: Snapshot) -> LibraryEncoder:
     live = [r for r in snap.runs.values() if run_is_live(r)]
     progress = _progress(snap) if state == 're_embedding' else None
     reasons = {
-        'ready': f"This library's photos are embedded with {label}, the encoder of this install.",
+        'ready': 'Search, things, memories and stacks use the same model as the rest of this setup.',
         'switch_needed': (
             f'The {install_label} vectors of this library are built; start the re-embed to finish '
             f'the switch. Until then it answers with {label}.'

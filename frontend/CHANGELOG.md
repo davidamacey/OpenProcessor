@@ -74,6 +74,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The photo viewer no longer drops an arrow key pressed while the photo at the edge of the loaded window is still reading its own neighbours: the press waits for that read and, as presses queue, each steps on from the photo the one before it opened.
 - The photo viewer's filmstrip fills its whole width: it holds as many tiles as fit (measured), with the open photo in the middle and the same number of neighbours each side, instead of seven tiles in the corner. At the first or last photo, empty slots keep the open tile centred. On a phone it holds fewer tiles, still centred.
 - Settings, System status: the Disk space chip follows the served level (green OK, amber Low, red Critical) instead of showing OK while the detail says "low". A labelling model (VLM) that is not set up shows a neutral "Not set up" with a hint that it is needed only for labelling in projects; "Not reachable" stays for a configured endpoint that does not answer.
+- The `touch:` variant is written in the block form, so Tailwind keeps both of its queries: the one-line form compiled to `(pointer: coarse)` only and the 44 px targets did not apply to a narrow window with a mouse.
+- Library screens: every `max-md:` finger target is the `touch:` variant, so a tablet gets the 44 px targets a phone does.
+- A photo's name carries its time ("Photo of June 14, 2019 at 6:22:05 PM in Lisbon"), so the tiles of one day, the "On this day" links and the select circles read as different photos (`alt` is served; a time of exactly midnight is a date with no clock and is not stated).
+- "Show more" says how much of the list is on screen ("Showing 48 of 268 people") on People, a thing's photos, Culling and Keywords (`ShowMore`). Keywords shows 100 rows at a time and has no empty column before a keyword when none has keywords inside it.
+- A smart album says what its rule matches ("Matches all of: Favourite is yes; Date taken is between Jun 1 – Aug 31, 2019"), also when no photo matches, and the empty state no longer offers Edit rule a second time. An album and a smart album have a back link to their lists.
+- The Stacks cards no longer repeat "Top photo chosen automatically" on every card (only a top you chose is said) and no longer show the count twice. The cards of a stack's photos line their "Make this the top" buttons up.
+- Culling: the choice beside the segmented control reads "Mark" and not "Apply" (it counts first), the page always has a line under its title, and the suggestions are two to a row on a phone.
+- The event page shows its photo at the size it was made (no upscaled, blurred banner) and drops the Chapters list when the event is one stretch; the times of a day never wrap "PM" onto a line of its own.
+- Exclusion rows explain their level chip ("Block") in a tooltip with the served words, and a person's rule page shows the face.
+- The Recently added line says photos are grouped by the month they were taken, with the newest additions first inside it; the year rail has room from the screen edge and shows its years on a phone.
+- Library settings: help lines are 12 px in the body-secondary colour, the picker reads "Choose a home place" until one is set and has a placeholder, and the page says which choices save at once and which have a Save button. The Search model row no longer says "the encoder of this install".
+- The Calendars notice that Google sign-in is not set up is body-sized and info-coloured. A track says "altitude" and "speed" before its numbers.
+- A photo with no text read yet says where the progress is shown (Ingest). The memory preview has a "Play preview" button over its first frame. The person page has its "All people" link above the title and the review page's back link is a button.
+- Duplicates says what opening a group does.
+- On a screen wider than 1920 px the photo grids (Photos, a person, a thing, Search and every list built on them) stay inside the same capped column as their title instead of running to the screen's edge.
 
 ### Changed
 

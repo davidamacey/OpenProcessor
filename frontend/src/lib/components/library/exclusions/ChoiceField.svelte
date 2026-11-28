@@ -46,7 +46,7 @@
 <div class="block text-body">
   <label for="choice-{testid}" class="mb-1 block text-meta text-fg-2">{label}</label>
   {#if status === 'loading'}
-    <div class="h-8 w-full max-md:h-11" data-testid="{testid}-loading">
+    <div class="h-8 w-full touch:h-11" data-testid="{testid}-loading">
       <Skeleton block />
     </div>
   {:else if status === 'failed'}
@@ -59,7 +59,7 @@
   {:else}
     <select
       id="choice-{testid}"
-      class="select w-full max-md:min-h-11"
+      class="select w-full touch:min-h-11"
       {value}
       onchange={(e) => onchange(e.currentTarget.value)}
       data-testid={testid}

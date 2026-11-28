@@ -59,7 +59,7 @@
     {#snippet actions()}
       {#if video}<MoveToTrashButton kind="video" id={videoId} />{/if}
       <a
-        class="btn max-md:min-h-11"
+        class="btn touch:min-h-11"
         href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a
       >
     {/snippet}

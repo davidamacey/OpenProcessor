@@ -49,7 +49,13 @@ describe('the words of the codes the server names', () => {
 describe('dates and names', () => {
   it('a span inside one day names the day once, with both times', () => {
     const text = formatSpan('2026-06-13T10:02:00', '2026-06-13T18:40:00', 'en-GB');
-    expect(text).toBe('13 Jun 2026, 10:02 to 18:40');
+    expect(text).toBe('13 Jun 2026, 10:02\u00a0to\u00a018:40');
+  });
+
+  it('the times of a day never break between the number and AM or PM', () => {
+    const text = formatSpan('2021-05-15T10:00:00', '2021-05-15T12:04:00', 'en-US');
+    expect(text).toContain('10:00\u00a0AM\u00a0to\u00a012:04\u00a0PM');
+    expect(text.split(', ').at(-1)).not.toMatch(/ /);
   });
 
   it('a span over several days names both days', () => {

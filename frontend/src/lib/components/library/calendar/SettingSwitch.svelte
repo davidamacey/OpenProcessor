@@ -16,7 +16,7 @@
   const helpId = $props.id();
 </script>
 
-<label class="flex items-start gap-3 py-2 max-md:min-h-11">
+<label class="flex items-start gap-3 py-2 touch:min-h-11">
   <input
     type="checkbox"
     class="mt-1"
@@ -31,6 +31,6 @@
   />
   <span class="min-w-0">
     <span class="block text-body text-fg-1">{label}</span>
-    <span id={helpId} class="block text-meta text-fg-3">{help}</span>
+    <span id={helpId} class="block text-meta text-fg-2">{help}</span>
   </span>
 </label>

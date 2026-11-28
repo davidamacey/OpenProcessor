@@ -73,7 +73,7 @@
     >
   {:else if settings}
     <label
-      class="mt-3 flex min-h-6 items-center gap-2 text-body text-fg-1 max-md:min-h-11"
+      class="mt-3 flex min-h-6 items-center gap-2 text-body text-fg-1 touch:min-h-11"
     >
       <input
         type="checkbox"

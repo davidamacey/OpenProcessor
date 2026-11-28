@@ -151,9 +151,9 @@
       </p>
     {/if}
     <div class="mt-1 flex justify-end gap-2">
-      <Button class="max-md:min-h-11" onclick={onclose}>Cancel</Button>
+      <Button class="touch:min-h-11" onclick={onclose}>Cancel</Button>
       <Button
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         type="submit"
         variant="primary"
         loading={busy}

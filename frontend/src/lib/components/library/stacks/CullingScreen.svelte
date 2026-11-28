@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
    * Culling: what the library suggests you pick and reject, with the measured value and the limit
-   * behind each suggestion. Nothing is written until you press Apply, which first counts the
+   * behind each suggestion. Nothing is written until you mark them, which first counts the
    * photos it would mark; the write is one operation that Undo takes back. A photo you flagged
    * yourself is never overwritten. The limits and weights open in a drawer.
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -43,8 +44,8 @@
   <PageHeader
     title="Culling"
     description={store.status === 'ready' && store.total > 0
-      ? `${pluralTotal(store.total, store.totalCapped, 'photo')} with a suggestion. Nothing changes until you apply.`
-      : undefined}
+      ? `${pluralTotal(store.total, store.totalCapped, 'photo')} with a suggestion. Nothing changes until you mark them.`
+      : 'Photos the library suggests you keep or reject, from how sharp, bright and well framed they are. Nothing changes until you mark them.'}
     describing={store.status === 'loading'}
   >
     {#snippet actions()}
@@ -91,10 +92,10 @@
     <div
       class="mb-4 flex flex-wrap items-end gap-3"
       role="group"
-      aria-label="Apply the suggestions"
+      aria-label="Mark the suggestions"
     >
       <Segmented
-        label="Apply"
+        label="Mark"
         showLabel
         value={store.accept}
         options={ACCEPT_OPTIONS.map((o) => ({ ...o }))}
@@ -109,7 +110,7 @@
           loading={store.previewBusy}
           disabled={nothingToApply}
           title={nothingToApply
-            ? 'There is nothing to apply'
+            ? 'There is nothing to mark'
             : 'Count the photos this would mark before anything changes'}
           data-testid="culling-apply"
           onclick={() => void store.askPreview()}>Count the photos to mark</Button
@@ -146,7 +147,7 @@
       </EmptyState>
     {:else}
       <ul
-        class="grid grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-4"
+        class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4"
         data-testid="culling-suggestions"
       >
         {#each store.suggestions as s (s.image_id)}
@@ -186,13 +187,16 @@
         {/each}
       </ul>
       {#if store.nextCursor}
-        <div class="mt-4 flex justify-center">
-          <Button
-            loading={store.moreBusy}
-            onclick={() => void store.more()}
-            data-testid="load-more">Show more suggestions</Button
-          >
-        </div>
+        <ShowMore
+          shown={store.suggestions.length}
+          total={store.total}
+          capped={store.totalCapped}
+          unknown={store.totalUnknown}
+          noun="suggestions"
+          loading={store.moreBusy}
+          testid="load-more"
+          onmore={() => void store.more()}
+        />
       {/if}
     {/if}
   {/if}

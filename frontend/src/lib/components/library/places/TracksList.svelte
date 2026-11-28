@@ -82,7 +82,7 @@
     {#each pager.items as track (track.track_id)}
       <li>
         <a
-          class="surface flex h-full items-start gap-3 p-4 hover:bg-surface-2 max-md:min-h-11"
+          class="surface flex h-full items-start gap-3 p-4 hover:bg-surface-2 touch:min-h-11"
           href={resolve(
             libraryHref(`/library/tracks/${encodeURIComponent(track.track_id)}`) as '/',
           )}

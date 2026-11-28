@@ -10,7 +10,11 @@
    coarse primary pointer, which is a tablet at any width. A finger target is 44px (WCAG 2.5.5,
    Apple HIG; Material says 48dp). https://tailwindcss.com/docs/adding-custom-styles#adding-custom-variants
    Control sizes in this file use the same query, so the kit has one definition of "touch". */
-@custom-variant touch (@media (pointer: coarse), (width < 48rem));
+@custom-variant touch {
+  @media (pointer: coarse), (width < 48rem) {
+    @slot;
+  }
+}
 
 @theme {
   /* Surfaces: dark with a slight blue tint. */

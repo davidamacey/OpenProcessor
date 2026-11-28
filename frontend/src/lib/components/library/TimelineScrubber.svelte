@@ -93,7 +93,7 @@
 </script>
 
 <div
-  class="relative w-6 shrink-0 cursor-row-resize touch-none select-none md:w-12"
+  class="relative w-10 shrink-0 cursor-row-resize touch-none select-none md:w-14"
   role="slider"
   tabindex="0"
   aria-label="Jump to a date"
@@ -115,7 +115,7 @@
 >
   {#each years as mark (mark.year)}
     <span
-      class="absolute right-1 hidden -translate-y-1/2 text-caption text-fg-2 tabular-nums md:block"
+      class="absolute right-1.5 -translate-y-1/2 text-caption text-fg-2 tabular-nums md:right-3"
       style:top="{mark.y}px">{mark.year}</span
     >
   {/each}

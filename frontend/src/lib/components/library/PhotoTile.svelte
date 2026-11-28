@@ -79,7 +79,7 @@
   {/if}
   <button
     type="button"
-    class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity max-md:size-11 max-md:items-start max-md:justify-start max-md:p-1.5 {selected ||
+    class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity touch:size-11 touch:items-start touch:justify-start touch:p-1.5 {selected ||
     selecting
       ? 'opacity-100'
       : CHECK_SHOWN_ON_HOVER}"

@@ -9,6 +9,7 @@
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -112,6 +113,11 @@
       : 'The photos of this album did not load'}
   >
     {#snippet actions()}
+      <a
+        class="btn"
+        href={resolve(libraryHref('/library/albums') as '/')}
+        data-testid="all-albums"><Icon name="arrow-left" size={16} />All albums</a
+      >
       {#if current.kind === 'manual'}
         <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album"
           >Edit album</Button

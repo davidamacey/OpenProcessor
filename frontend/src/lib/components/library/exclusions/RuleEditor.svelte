@@ -83,7 +83,7 @@
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">What to exclude</span>
       <select
-        class="select w-full max-md:min-h-11"
+        class="select w-full touch:min-h-11"
         value={draft.kind}
         onchange={(e) => chooseKind(e.currentTarget.value)}
         data-testid="rule-kind"

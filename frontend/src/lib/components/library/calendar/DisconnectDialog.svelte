@@ -62,7 +62,7 @@
   <fieldset class="mb-3 flex flex-col gap-2" disabled={busy}>
     <legend class="mb-1 text-meta text-fg-2">What happens to what was already read</legend
     >
-    <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+    <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
       <input
         type="radio"
         name="purge"
@@ -77,7 +77,7 @@
         >
       </span>
     </label>
-    <label class="flex items-start gap-2 text-body text-fg-1 max-md:min-h-11">
+    <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
       <input
         type="radio"
         name="purge"

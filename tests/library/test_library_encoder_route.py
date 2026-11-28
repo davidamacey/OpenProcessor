@@ -61,7 +61,10 @@ def test_a_library_on_the_install_encoder_is_ready() -> None:
     snap = snapshot(spaces)
     answer = encoder.describe(snap)
     assert answer.state == 'ready'
-    assert 'embedded with' in answer.reason
+    assert answer.reason == (
+        'Search, things, memories and stacks use the same model as the rest of this setup.'
+    )
+    assert 'install' not in answer.reason
     assert answer.progress is None
 
 

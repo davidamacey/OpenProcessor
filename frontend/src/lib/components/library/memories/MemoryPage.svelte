@@ -176,13 +176,13 @@
     {/snippet}
     {#snippet actions()}
       <a
-        class="btn max-md:min-h-11"
+        class="btn touch:min-h-11"
         href={resolve(libraryHref('/library/memories') as '/')}>All memories</a
       >
       {#if memory && status === 'ready'}
         {#if memory.state === 'suggested'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="check"
             loading={changing}
             onclick={() => void change('saved', `"${memory!.title}" saved`)}
@@ -192,7 +192,7 @@
         {/if}
         {#if memory.state === 'dismissed'}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             icon="rotate-ccw"
             loading={changing}
             onclick={() => void change('suggested', `"${memory!.title}" restored`)}
@@ -200,7 +200,7 @@
           >
         {:else}
           <Button
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             variant="ghost"
             icon="x"
             loading={changing}
@@ -210,14 +210,14 @@
           >
         {/if}
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           icon="pencil"
           onclick={() => (editing = !editing)}
           aria-pressed={editing}
           data-testid="memory-edit">{editing ? 'Done editing' : 'Edit slideshow'}</Button
         >
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           variant={editing ? 'secondary' : 'primary'}
           icon="video"
           disabled={dirty}

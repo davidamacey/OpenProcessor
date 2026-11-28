@@ -327,9 +327,9 @@
     </div>
 
     <div class="mt-4 flex justify-end gap-2">
-      <Button class="max-md:min-h-11" onclick={onclose}>Cancel</Button>
+      <Button class="touch:min-h-11" onclick={onclose}>Cancel</Button>
       <Button
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         variant="primary"
         icon="send"
         disabled={!canSend}
@@ -361,9 +361,9 @@
       {phase.message}
     </p>
     <div class="mt-4 flex justify-end gap-2">
-      <Button class="max-md:min-h-11" onclick={onclose}>Close</Button>
+      <Button class="touch:min-h-11" onclick={onclose}>Close</Button>
       <Button
-        class="max-md:min-h-11"
+        class="touch:min-h-11"
         variant="primary"
         onclick={() => (phase = { name: 'form' })}>Back to the choices</Button
       >

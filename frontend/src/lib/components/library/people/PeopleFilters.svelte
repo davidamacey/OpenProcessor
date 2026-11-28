@@ -52,9 +52,7 @@
     icon="eye-off"
     aria-pressed={filter.includeHidden}
     title="Include the people you hid"
-    class="max-md:min-h-11 {filter.includeHidden
-      ? 'bg-accent-soft text-accent-text'
-      : ''}"
+    class="touch:min-h-11 {filter.includeHidden ? 'bg-accent-soft text-accent-text' : ''}"
     onclick={() => onchange({ ...filter, includeHidden: !filter.includeHidden })}
     >Hidden people</Button
   >

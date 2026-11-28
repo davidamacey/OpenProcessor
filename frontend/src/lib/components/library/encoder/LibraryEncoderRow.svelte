@@ -60,7 +60,7 @@
       <p class="text-body text-fg-2" role="status">
         The search model could not be read. The other settings still work.
       </p>
-      <Button size="sm" class="max-md:min-h-11" onclick={() => void enc.load()}
+      <Button size="sm" class="touch:min-h-11" onclick={() => void enc.load()}
         >Try again</Button
       >
     </div>
@@ -101,7 +101,7 @@
       <div class="mt-2">
         <Button
           icon="refresh-cw"
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           loading={enc.starting}
           data-testid="encoder-re-embed"
           onclick={() => void enc.start()}>Re-embed</Button

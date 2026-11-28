@@ -25,12 +25,14 @@
             libraryHref(`/library/photo/${encodeURIComponent(p.image_id)}`) as '/',
           )}
           class="flex flex-col gap-1 rounded-card focus-visible:outline-offset-2"
+          aria-label="{yearsAgo(p.years_ago)}: {p.alt}"
+          title={p.alt}
           data-testid="featured-photo"
           data-image-id={p.image_id}
         >
           <img
             src={resolveApiUrl(p.thumbnail_url)}
-            alt={p.alt}
+            alt=""
             loading="lazy"
             class="h-32 rounded-card bg-surface-2 object-cover"
             style:aspect-ratio={p.aspect}

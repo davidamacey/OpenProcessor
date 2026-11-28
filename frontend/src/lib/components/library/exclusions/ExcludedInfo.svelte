@@ -36,7 +36,7 @@
       {#each photo.excluded_by as r (r.rule_id)}
         <li class="flex flex-wrap items-center gap-2">
           <a
-            class="min-h-6 py-0.5 text-body text-accent-text hover:underline max-md:min-h-11 max-md:py-2.5"
+            class="min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
             href={resolve(
               libraryHref(
                 `/library/exclusions/${encodeURIComponent(r.rule_id)}` as `/library/${string}`,

@@ -31,9 +31,16 @@ def day_words(day: dt.date, *, with_year: bool = True) -> str:
     return f'{words}, {day.year}' if with_year else words
 
 
+def time_words(moment: dt.datetime) -> str:
+    """ "6:22:05 PM": the clock time, twelve-hour, to the second."""
+    hour = moment.hour % 12 or 12
+    suffix = 'AM' if moment.hour < 12 else 'PM'
+    return f'{hour}:{moment.minute:02d}:{moment.second:02d} {suffix}'
+
+
 def month_words(year: int, month: int) -> str:
     """ "June 2019"."""
     return f'{_MONTHS[month - 1]} {year}'
 
 
-__all__ = ['annual_words', 'day_words', 'month_words']
+__all__ = ['annual_words', 'day_words', 'month_words', 'time_words']

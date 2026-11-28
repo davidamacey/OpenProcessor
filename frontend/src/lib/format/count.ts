@@ -29,3 +29,15 @@ export function pluralTotal(
 ): string {
   return `${formatTotal(total, capped, false)} ${!capped && total === 1 ? singular : pluralForm}`;
 }
+
+/** How much of a paged list is on screen: "48 of 268", "48 of 10,000+", or just "48" when the
+ *  server did not finish counting. */
+export function shownOfTotal(
+  shown: number,
+  total: number,
+  capped: boolean,
+  unknown: boolean,
+): string {
+  const have = shown.toLocaleString();
+  return unknown ? have : `${have} of ${formatTotal(total, capped, false)}`;
+}

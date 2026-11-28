@@ -8,7 +8,7 @@
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
-  import Button from '$components/ui/Button.svelte';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -68,7 +68,10 @@
   $effect(() => list.listen());
 </script>
 
-<div class="flex h-full min-h-0 flex-col" data-testid="thing-photos">
+<div
+  class="mx-auto flex h-full min-h-0 w-full max-w-page-wide flex-col"
+  data-testid="thing-photos"
+>
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       title={label ?? 'Photos of this thing'}
@@ -121,13 +124,16 @@
     {:else}
       <FlatPhotoGrid photos={photos.items} {list} />
       {#if photos.hasMore}
-        <div class="flex justify-center py-4">
-          <Button
-            loading={photos.loadingMore}
-            data-testid="thing-photos-more"
-            onclick={() => void photos.loadMore()}>Show more photos</Button
-          >
-        </div>
+        <ShowMore
+          shown={photos.items.length}
+          total={photos.total}
+          capped={photos.totalCapped}
+          unknown={photos.totalUnknown}
+          noun="photos"
+          loading={photos.loadingMore}
+          testid="thing-photos-more"
+          onmore={() => void photos.loadMore()}
+        />
       {/if}
     {/if}
   </div>

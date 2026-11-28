@@ -34,7 +34,7 @@
     <li>
       <button
         type="button"
-        class="flex w-full items-center gap-3 rounded-card border border-line bg-surface-1 px-3 py-2 text-left hover:bg-surface-2 max-md:min-h-11 {on
+        class="flex w-full items-center gap-3 rounded-card border border-line bg-surface-1 px-3 py-2 text-left hover:bg-surface-2 touch:min-h-11 {on
           ? 'border-accent'
           : ''}"
         aria-pressed={on}

@@ -182,7 +182,7 @@
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     icon="x"
                     disabled={busy === m.match_id}
                     data-testid="match-reject"
@@ -192,7 +192,7 @@
                 {#if shown !== 'accepted'}
                   <Button
                     size="sm"
-                    class="max-md:min-h-11"
+                    class="touch:min-h-11"
                     icon="check"
                     disabled={busy === m.match_id}
                     data-testid="match-accept"

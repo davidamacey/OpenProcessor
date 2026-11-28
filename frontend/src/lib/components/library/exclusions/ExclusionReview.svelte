@@ -89,7 +89,7 @@
   >
     {#snippet actions()}
       <a
-        class="btn btn-ghost max-md:min-h-11"
+        class="btn btn-ghost touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
         data-testid="review-back">Back to the rule</a
       >
@@ -143,7 +143,7 @@
           data-testid="review-photo"
         />
         <a
-          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline max-md:min-h-11"
+          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline touch:min-h-11"
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
@@ -180,7 +180,7 @@
             variant="primary"
             icon="circle-check"
             loading={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-yes"
             onclick={() => void queue.decide('forced')}
           >
@@ -193,7 +193,7 @@
           <Button
             icon="circle-x"
             disabled={queue.busy}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-no"
             onclick={() => void queue.decide('released')}
           >
@@ -208,7 +208,7 @@
             icon="arrow-right"
             disabled={!queue.canNext}
             title={queue.canNext ? undefined : 'This is the last photo'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-skip"
             onclick={() => queue.next()}
           >
@@ -220,7 +220,7 @@
             icon="arrow-left"
             disabled={!queue.canPrev}
             title={queue.canPrev ? undefined : 'This is the first photo'}
-            class="max-md:min-h-11"
+            class="touch:min-h-11"
             data-testid="review-prev"
             onclick={() => queue.prev()}>Previous photo</Button
           >

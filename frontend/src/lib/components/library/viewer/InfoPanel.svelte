@@ -19,6 +19,7 @@
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { projectHref } from '$lib/projectPaths';
   import { UNGROUPED_FACE } from '$lib/library/ungroupedFace';
   import {
     formatCoordinates,
@@ -250,7 +251,9 @@
     {@render heading('info-text', 'Text in the photo')}
     {#if !photo.text.available}
       <p class="text-body text-fg-3" data-testid="info-ocr">
-        The text in this photo has not been read yet
+        The text in this photo has not been read yet. It is read while photos are
+        processed; <a href={resolve(projectHref('/ingest'))}>see the progress on Ingest</a
+        >.
       </p>
     {:else if photo.text.ocr === ''}
       <p class="text-body text-fg-3" data-testid="info-ocr">
@@ -306,7 +309,7 @@
           <li class="flex flex-wrap items-center gap-x-2" data-testid="info-face">
             {#if f.person_id && f.name}
               <a
-                class="block min-h-6 py-0.5 text-body text-accent-text hover:underline max-md:min-h-11 max-md:py-2.5"
+                class="block min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
                 href={resolve(
                   libraryHref(
                     `/library/people/${encodeURIComponent(f.person_id)}`,
@@ -344,7 +347,7 @@
         {#each photo.albums as a (a.album_id)}
           <li>
             <a
-              class="block min-h-6 py-0.5 text-body text-accent-text hover:underline max-md:min-h-11 max-md:py-2.5"
+              class="block min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
               href={resolve(
                 libraryHref(`/library/albums/${encodeURIComponent(a.album_id)}`) as '/',
               )}>{a.title}</a

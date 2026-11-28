@@ -27,7 +27,7 @@
 <fieldset class="flex flex-col gap-1" data-testid="music-picker">
   <legend class="sr-only">Music</legend>
   <label
-    class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+    class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 touch:min-h-11"
   >
     <input
       type="radio"
@@ -40,7 +40,7 @@
   </label>
   {#each ordered as t (t.track_id)}
     <label
-      class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+      class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 touch:min-h-11"
     >
       <input
         type="radio"

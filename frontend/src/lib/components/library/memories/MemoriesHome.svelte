@@ -135,7 +135,7 @@
     {#if list.nextCursor}
       <div class="mt-4 flex justify-center">
         <Button
-          class="max-md:min-h-11"
+          class="touch:min-h-11"
           loading={list.paging}
           onclick={() => void list.more()}
           data-testid="more-memories">Show more memories</Button
