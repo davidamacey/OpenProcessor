@@ -265,6 +265,48 @@ says why the two numbers differ. A page holds at most 500 folders and is paged b
 folder source and not the uploads is a 404. Uploads have no folders of their own (they are stored under
 their content).
 
+## Quarantine
+
+When you empty a library's trash, the photos you threw away leave the library, and the files they were read
+from stay in your folders: the server never writes to a folder you mounted. Quarantine is the opt-in that
+changes this for the folders you choose. Instead of leaving the file, emptying the trash **moves** it to a
+hidden folder `.op-quarantine/<project slug>/<path>` at the top of the same source folder. Nothing is ever
+deleted by the product; after `quarantine_days` (default 30) the page says the file is "ready for you to
+delete", and deleting it is yours to do, from your own file manager.
+
+Two things must both be on. The library setting `quarantine` (default off, `PATCH {L}/settings`) says what
+emptying the trash does. And the front (`api`, the one service that moves files) must be able to write to the
+source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
+is refused (`422 read_only`, with a sentence that names the overlay) while any folder source of the library is
+read-only for the front. To open a folder, add the overlay `docker-compose.quarantine.yml` and name the folder
+in `.env`:
+
+```bash
+OP_QUARANTINE_SOURCE_HOST=/srv/nas/photos          # the host folder to open
+OP_QUARANTINE_SOURCE_TARGET=/data/keys/source_root # where the front reads it (default); /data/keys/<alias> for an alias
+docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
+```
+
+The overlay removes `:ro` from that one mount in `api` and nothing else: every other service and every other
+folder stays read-only, and `api` keeps its read-only root file system. Read the header of the file for the
+trade-off (a bug in the front could then change files in that folder) and for adding a second source. The front
+runs as user 1000, so the folder must be writable by that user.
+
+How a move works: one `rename` inside the source folder, never a copy and a delete, so it frees no space on that
+disk (the clean-up page says so) and a folder on another mount is refused. The front reads the file's SHA-256
+before and after, and a changed file, an existing target or a read-only mount refuses that file alone: it stays
+where it was and the quarantine page lists it under `refusals`. The walkers, the source scans and the health
+report skip `.op-quarantine/`. Only files read in place from a folder are quarantined; an uploaded original is
+erased as before. The preview of emptying the trash (`n_quarantine`) says how many files will be moved.
+
+`GET {L}/quarantine` lists the files newest first, each with its source, path, size, date and a state, and the
+page's `enabled`, `days` and `refusals`. `POST {L}/quarantine/restore` (up to 500 `item_ids`, each the file's
+SHA-256) moves the bytes back to the same path (the same SHA-256 is proved before and after), clears the
+tombstone as a re-add does, queues each file in its source's ingest queue and starts the source's run, so the
+photo returns without a walk of the folder. A file that cannot move back stays in quarantine and is counted in
+`changes.refused`. A restore is recorded as the operation `quarantine_restore`; to take the photos out again,
+trash them.
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
