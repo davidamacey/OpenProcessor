@@ -89,9 +89,19 @@ describe('ClassBalanceChart (D2)', () => {
       holdout: null,
       thresholds: { block_below: 20, warn_below: 500 },
     });
-    expect((el.textContent ?? '').replace(/\s+/g, ' ')).toContain(
-      'green ≥500 · orange 20–499 · red <20',
+    const keys = [...el.querySelectorAll('[data-testid="class-balance-legend"] li')].map(
+      (li) => ({
+        text: (li.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        swatch: li.querySelector('span[aria-hidden="true"]')?.className ?? '',
+      }),
     );
+    expect(keys.map((k) => k.text)).toEqual(['500 or more', '20 to 499', 'under 20']);
+    expect(keys.map((k) => /bg-(success|warn|danger)\b/.exec(k.swatch)?.[1])).toEqual([
+      'success',
+      'warn',
+      'danger',
+    ]);
+    expect(el.textContent).not.toMatch(/green|orange|red/);
   });
 
   it('counts the classes past the limit rather than dropping them silently', () => {
