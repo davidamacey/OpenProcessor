@@ -192,34 +192,23 @@ def test_the_face_name_switches_write_their_own_setting(stub, page, app_url):
 def test_a_refused_write_shows_the_served_sentence_and_the_switch_goes_back(stub, page, app_url):
     _open_settings(stub, page, app_url)
     stub.on('PATCH', r'/library/settings$', (409, {'detail': 'Face names cannot be read yet.'}))
-    page.get_by_test_id('setting-face-regions-import').check()
-    expect(page.get_by_test_id('people-settings-error')).to_have_text(
-        'Face names cannot be read yet.'
-    )
+    page.get_by_test_id('setting-face-regions-import').click()
+    expect(page.get_by_test_id('settings-error')).to_contain_text('Face names cannot be read yet.')
     expect(page.get_by_test_id('setting-face-regions-import')).not_to_be_checked()
     stub.assert_fail_closed()
 
 
-def test_a_failed_read_of_the_people_settings_has_a_retry(stub, page, app_url):
-    data = serve_calendar(stub)
-    serve_ranking(stub)
-    reads = []
-    failing = [True]
-
-    def read(_request, _match):
-        reads.append(1)
-        # the page's own read answers; the people sections' read fails until the test lets it
-        if len(reads) > 1 and failing[0]:
-            return (500, {'detail': 'The settings could not be read.'})
-        return data.settings
-
-    stub.on('GET', r'/library/settings$', read)
-    page.set_viewport_size(DESKTOP)
-    page.goto(f'{app_url}{LIBRARY_URL}/settings')
-    expect(page.get_by_test_id('people-settings-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    failing[0] = False
-    page.get_by_test_id('people-settings-retry').click()
-    expect(page.get_by_test_id('setting-faces-enabled')).to_be_visible()
+def test_the_people_switches_and_the_page_share_one_revision(stub, page, app_url):
+    data = _open_settings(stub, page, app_url)
+    first = data.settings['revision']
+    page.get_by_test_id('setting-faces-enabled').uncheck()
+    expect(page.get_by_text('Face recognition is off')).to_be_visible()
+    page.get_by_test_id('setting-memories-enabled').uncheck()
+    expect(page.get_by_text('Making memories is off')).to_be_visible()
+    page.get_by_test_id('setting-face-regions-import').check()
+    expect(page.get_by_text('Reading face names from files is on')).to_be_visible()
+    revisions = [b['expected_revision'] for b in _setting_patches(stub)]
+    assert revisions == [first, first + 1, first + 2]
     stub.assert_fail_closed()
 
 

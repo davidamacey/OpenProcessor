@@ -34,6 +34,14 @@ KINDS = (
     ('orphan_derived', 'A generated file of {n} has no photo.'),
 )
 PAGE = 50
+COUNT_LABELS = {
+    'queued': 'Waiting',
+    'running': 'Running',
+    'paused': 'Paused',
+    'failed': 'Failed',
+}
+STATE_LABELS = {'off': 'Off', 'on': 'On', 'not_configured': 'Not set up'}
+SCOPE_LABELS = {'library': 'This library', 'deployment': 'This whole server'}
 
 
 def job_ref(job_id: str, label: str) -> dict[str, Any]:
@@ -90,14 +98,14 @@ def make_queues(paused: bool = False) -> list[dict[str, Any]]:
             queue='library',
             label='Library work',
             paused=False,
-            counts={'queued': 3, 'running': 1, 'failed': 2},
+            counts={'queued': 3, 'running': 1, 'paused': 0, 'failed': 2},
         ),
         model(
             'QueueState',
             queue='places',
             label='Places and meanings',
             paused=paused,
-            counts={'queued': 0, 'running': 0, 'failed': 0},
+            counts={'queued': 0, 'running': 0, 'paused': 0, 'failed': 0},
         ),
     ]
 
@@ -188,7 +196,9 @@ def make_outbound(n: int = 5) -> list[dict[str, Any]]:
             label=f'Outbound place {i + 1}',
             sends=f'What place {i + 1} sends: the photos you name, one at a time.',
             state=states[i % 3],
+            state_label=STATE_LABELS[states[i % 3]],
             scope='library' if i % 2 else 'deployment',
+            scope_label=SCOPE_LABELS['library' if i % 2 else 'deployment'],
             where_to_change=f'Change it in Settings, section {i + 1}.',
         )
         for i in range(n)
@@ -255,6 +265,7 @@ def serve_running(
             'Queues',
             queues=data.queues,
             stages=data.stages,
+            count_labels=COUNT_LABELS,
             sentence='A pause holds the queue for every library on this server. Jobs that '
             'cannot pause finish what they started.',
         )
@@ -346,4 +357,11 @@ def hold_reads(stub: Any, reads: str, fail: bool = False) -> None:
     stub.page.route(f'**{stub.api_prefix}/**', handle)
 
 
-__all__ = ['LIBRARY_URL', 'RunningData', 'hold_reads', 'serve_running']
+__all__ = [
+    'COUNT_LABELS',
+    'LIBRARY_URL',
+    'STATE_LABELS',
+    'RunningData',
+    'hold_reads',
+    'serve_running',
+]

@@ -36,12 +36,11 @@ def test_one_row_per_served_entry_with_its_words(stub, page, app_url, viewport):
 
 
 def test_the_state_of_each_entry_is_in_words(stub, page, app_url):
-    serve_running(stub)
+    data = serve_running(stub)
     _open(page, app_url)
-    for word in ('On', 'Off', 'Not set up'):
-        expect(
-            page.get_by_test_id('outbound-entry').get_by_text(word, exact=True).first
-        ).to_be_visible()
+    for row, entry in zip(page.get_by_test_id('outbound-entry').all(), data.outbound, strict=True):
+        expect(row.get_by_text(entry['state_label'], exact=True)).to_be_visible()
+        expect(row.get_by_text(entry['scope_label'], exact=True)).to_be_visible()
     stub.assert_fail_closed()
 
 
