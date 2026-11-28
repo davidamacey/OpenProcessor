@@ -194,7 +194,7 @@ def build() -> list[Any]:
             ),
         ),
         View(
-            'library-search-filtered',
+            'library-search-chips',
             filtered + grouped,
             (
                 State('full', served(compiled=everything), '[data-testid=filter-chip]'),
