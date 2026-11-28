@@ -161,7 +161,9 @@ def test_the_line_says_whether_things_in_photos_are_on_with_the_served_reason(st
     line = page.get_by_test_id('things-status')
     expect(line).to_contain_text('On', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('things-reason')).to_have_text(data.things['reason'])
-    expect(line).to_contain_text('96 things, 4 not measured yet')
+    expect(line).to_contain_text('96 things')
+    # The served reason says what is less exact; the count line does not repeat it.
+    expect(line).not_to_contain_text('not measured yet')
 
     serve_calendar(stub, things_on=False)
     page.goto(f'{app_url}{SETTINGS}')
