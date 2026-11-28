@@ -25,7 +25,11 @@
     type BarAct,
   } from '$lib/components/library/people/SelectionBar.svelte';
   import PersonTile from '$lib/components/library/people/PersonTile.svelte';
-  import { setPeopleHidden } from '$lib/components/library/people/peopleActs';
+  import ReviewCountsBanner from '$lib/components/library/people/ReviewCountsBanner.svelte';
+  import {
+    setPeopleHidden,
+    setPeoplePinned,
+  } from '$lib/components/library/people/peopleActs';
   import {
     DEFAULT_PEOPLE_FILTER,
     isNarrowed,
@@ -61,8 +65,10 @@
   let selecting = $state(false);
   const chosen = new SvelteSet<string>();
   let merging = $state(false);
-  let busy = $state(false);
+  let busy = $state<'hide' | 'pin' | null>(null);
   let grouping = $state(false);
+  // Changes whenever the people change under the banner, which then counts again.
+  let changes = $state(0);
 
   const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
@@ -73,6 +79,7 @@
   );
   const total = $derived(formatTotal(list.total, list.totalCapped, list.totalUnknown));
   const hideLabel = $derived(chosenPeople.every((p) => p.hidden) ? 'Show' : 'Hide');
+  const pinLabel = $derived(chosenPeople.every((p) => p.pinned) ? 'Unpin' : 'Pin');
 
   const barActs = $derived<BarAct[]>([
     {
@@ -92,6 +99,16 @@
           ? 'Hide the selected people from people'
           : 'Show the selected people in people again',
     },
+    {
+      id: 'pin',
+      label: pinLabel,
+      icon: 'pin',
+      disabledReason: chosen.size === 0 ? 'Select people first' : undefined,
+      title:
+        pinLabel === 'Pin'
+          ? 'Pin the selected people to the top'
+          : 'Unpin the selected people',
+    },
   ]);
 
   function toggle(id: string): void {
@@ -99,20 +116,39 @@
     else chosen.add(id);
   }
 
-  function finish(): void {
-    chosen.clear();
-    selecting = false;
+  function reload(): void {
+    changes++;
     void list.load(true);
   }
 
+  function finish(): void {
+    chosen.clear();
+    selecting = false;
+    reload();
+  }
+
   async function hideOrShow(): Promise<void> {
-    busy = true;
+    busy = 'hide';
     const ok = await setPeopleHidden(
       chosenPeople.map((p) => p.person_id),
       hideLabel === 'Hide',
-      () => void list.load(true),
+      reload,
     );
-    busy = false;
+    busy = null;
+    if (ok) {
+      chosen.clear();
+      selecting = false;
+    }
+  }
+
+  async function pinOrUnpin(): Promise<void> {
+    busy = 'pin';
+    const ok = await setPeoplePinned(
+      chosenPeople.map((p) => p.person_id),
+      pinLabel === 'Pin',
+      reload,
+    );
+    busy = null;
     if (ok) {
       chosen.clear();
       selecting = false;
@@ -155,7 +191,11 @@
   </PageHeader>
 
   {#if !noPeopleYet}
-    <GroupingStatusLine onstarted={() => void list.load(true)} />
+    <GroupingStatusLine onstarted={reload} />
+    <ReviewCountsBanner
+      version={changes}
+      onshowunnamed={() => (filter = { ...filter, named: false })}
+    />
   {/if}
   {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
@@ -168,8 +208,13 @@
       testid="people-bulk"
       onclear={() => chosen.clear()}
       acts={barActs}
-      busy={busy ? 'hide' : null}
-      onact={(id) => (id === 'merge' ? (merging = true) : void hideOrShow())}
+      {busy}
+      onact={(id) =>
+        id === 'merge'
+          ? (merging = true)
+          : id === 'pin'
+            ? void pinOrUnpin()
+            : void hideOrShow()}
     />
   {/if}
 

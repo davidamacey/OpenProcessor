@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * The menu of a person's page: name or rename, hide or show, forget, and the items that fill
+   * The menu of a person's page: name or rename, hide or show, pin or unpin, forget, and the items that fill
    * the `person.menu` mount point (empty until a later chapter fills it).
    */
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
@@ -12,9 +12,10 @@
     person: Person;
     onrename: () => void;
     onhide: () => void;
+    onpin: () => void;
     onforget: () => void;
   }
-  let { person, onrename, onhide, onforget }: Props = $props();
+  let { person, onrename, onhide, onpin, onforget }: Props = $props();
 
   const items = $derived<MenuItem[]>([
     {
@@ -30,6 +31,13 @@
       icon: person.hidden ? 'eye' : 'eye-off',
       testid: 'person-menu-hide',
       onselect: onhide,
+    },
+    {
+      id: 'pin',
+      label: person.pinned ? 'Unpin' : 'Pin to the top',
+      icon: 'pin',
+      testid: 'person-menu-pin',
+      onselect: onpin,
     },
     ...SLOTS['person.menu'].flatMap((fill) => fill(person)),
     {

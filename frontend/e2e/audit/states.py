@@ -38,6 +38,7 @@ import tidy_views
 import today_views
 import trash_views
 import video_views
+import viewer9_views
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -1429,6 +1430,7 @@ def all_views() -> list[View]:
         + stacks_views.build()
         + browse_views.build()
         + tidy_views.build()
+        + viewer9_views.build()
     )
 
 

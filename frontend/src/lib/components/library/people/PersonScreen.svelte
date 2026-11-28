@@ -85,6 +85,16 @@
     });
   }
 
+  async function setPinned(pinned: boolean): Promise<void> {
+    if (!(await store.change({ pinned }))) return;
+    toastStore.push({
+      kind: 'success',
+      text: pinned ? 'Pinned to the top of People' : 'Unpinned',
+      ttl_ms: UNDO_TTL_MS,
+      action: { label: 'Undo', run: () => void setPinned(!pinned) },
+    });
+  }
+
   async function setCover(faceId: string): Promise<void> {
     if (await store.change({ cover_face_id: faceId }))
       toastStore.success('Cover changed');
@@ -140,6 +150,7 @@
             class="size-10 shrink-0 rounded-full"
           />
           {#if person.hidden}<Chip icon="eye-off">Hidden</Chip>{/if}
+          {#if person.pinned}<Chip icon="pin">Pinned</Chip>{/if}
         {/snippet}
         {#snippet actions()}
           {#if !person.name}
@@ -179,6 +190,7 @@
             {person}
             onrename={() => (renaming = true)}
             onhide={() => void setHidden(!person.hidden)}
+            onpin={() => void setPinned(!person.pinned)}
             onforget={() => (forgetting = true)}
           />
         {/snippet}
