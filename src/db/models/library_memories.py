@@ -36,6 +36,13 @@ class PersonDetail(Base):
             postgresql_where=text('birth_month IS NOT NULL'),
         ),
         fk_index('person_details', 'project_id'),
+        # PP1 (chapter 9, lane L-PP): the pinned people, listed first
+        Index(
+            'ix_person_details_pinned',
+            'project_id',
+            'pinned_at',
+            postgresql_where=text('pinned_at IS NOT NULL'),
+        ),
         check('birth_month', 'birth_month IS NULL OR birth_month BETWEEN 1 AND 12'),
         check('birth_day', 'birth_day IS NULL OR birth_day BETWEEN 1 AND 31'),
         check('birth_month_day', '(birth_month IS NULL) = (birth_day IS NULL)'),
@@ -52,6 +59,8 @@ class PersonDetail(Base):
     birth_month: Mapped[int | None] = mapped_column(SmallInteger)
     birth_day: Mapped[int | None] = mapped_column(SmallInteger)
     birth_year: Mapped[int | None] = mapped_column(SmallInteger)
+    pinned_at: Mapped[dt.datetime | None]
+    """The fold output of ``person_pinned_set``: the time of the newest live ``true`` claim; ``NULL`` otherwise."""
 
 
 class MemorySurfaced(Base):

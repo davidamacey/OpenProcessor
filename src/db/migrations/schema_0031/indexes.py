@@ -1,0 +1,84 @@
+"""The indexes of revision 0031, each with the statement of INTERFACE section 3 (chapter 9) that needs it.
+
+All are built in the revision's transaction: the tables are new, or the index is on a column this revision
+adds, or (``ix_photos_storage_key_c``, ``ix_library_videos_size``) on a table the upgrade of a library of the
+size the product holds builds in seconds. The last block is foreign-key indexes no statement reads (15a
+section 1): erasing a photo, an entity, a job or a project must not scan the child table.
+"""
+
+from __future__ import annotations
+
+
+INDEXES: tuple[str, ...] = (
+    # PP1 (lane L-PP): the pinned people first, WHERE project_id ORDER BY pinned_at
+    (
+        'CREATE INDEX ix_person_details_pinned ON person_details (project_id, pinned_at) '
+        'WHERE pinned_at IS NOT NULL'
+    ),
+    # Q1 (lane L-QR): the quarantine list, newest first
+    (
+        'CREATE INDEX ix_erased_originals_quarantine ON erased_originals '
+        '(project_id, quarantined_at DESC) WHERE quarantine_key IS NOT NULL'
+    ),
+    # C1 (lane L-COL): the photos of a colour, project_id = :p AND colours && :wanted (btree_gin gives uuid)
+    'CREATE INDEX ix_photo_signals_colours ON photo_signals USING gin (project_id, colours)',
+    # F1 loose index scan of one level, F2 the counts of a page of child folders, F3 the folders of a small
+    # folder (lane L-FT): ``storage_key COLLATE "C"`` as a collated column, not an expression, so a count is
+    # an index-only scan. PostgreSQL 18, 11.10 operator classes and 23.2 collation support; CREATE INDEX.
+    (
+        'CREATE INDEX ix_photos_storage_key_c ON photos '
+        '(project_id, storage_key COLLATE "C", photo_key)'
+    ),
+    # H1 (lane L-HR): the next photos to check, never-checked first
+    ('CREATE INDEX ix_photos_checked ON photos (project_id, checked_at NULLS FIRST, photo_key)'),
+    # H3 (lane L-HR): the idempotent upsert and the resolve; ON CONFLICT names these four expressions
+    (
+        'CREATE UNIQUE INDEX uq_library_health_findings_target ON library_health_findings '
+        "(project_id, kind, coalesce(photo_key, 0), coalesce(path, ''))"
+    ),
+    # H2 (lane L-HR): the open findings, newest first
+    (
+        'CREATE INDEX ix_library_health_open ON library_health_findings (project_id, finding_key DESC) '
+        'WHERE dismissed_at IS NULL AND resolved_at IS NULL'
+    ),
+    # H2b (lane L-HR): the dismissed and resolved findings, newest first ("show again")
+    (
+        'CREATE INDEX ix_library_health_closed ON library_health_findings (project_id, finding_key DESC) '
+        'WHERE dismissed_at IS NOT NULL OR resolved_at IS NOT NULL'
+    ),
+    # A3 (lane L-RU): the ``person_confirmed`` trigger's cursor walk, claim ids after a cursor in order
+    (
+        'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, claim_id) '
+        "WHERE kind = 'face_confirmed'"
+    ),
+    # CU3 (lane L-CU): large videos, biggest first
+    (
+        'CREATE INDEX ix_library_videos_size ON library_videos (project_id, size_bytes DESC) '
+        'WHERE trashed_at IS NULL'
+    ),
+    # A1 (lane L-RU): the erasure of a photo (the primary key is the lookup of "acted once")
+    'CREATE INDEX ix_automation_runs_photo ON automation_runs (photo_key)',
+    # PL1 (lane L-PL): the nearest landmark of a position, ORDER BY point(lon, lat) <-> :position
+    'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat))',
+    # I1 (lane L-IM) reads by the primary key; these two serve the erasure of a photo and of a person
+    (
+        'CREATE INDEX ix_library_import_items_photo_key ON library_import_items (photo_key) '
+        'WHERE photo_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_library_import_items_entity_key ON library_import_items (entity_key) '
+        'WHERE entity_key IS NOT NULL'
+    ),
+    # foreign keys that no key leads with (15a section 1, "Indexes"): the cascade of an erased photo, the
+    # SET NULL of a deleted job, and the project column of two tables whose primary key is the rule
+    (
+        'CREATE INDEX ix_library_health_findings_photo_key ON library_health_findings (photo_key) '
+        'WHERE photo_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_library_health_findings_job_id ON library_health_findings (job_id) '
+        'WHERE job_id IS NOT NULL'
+    ),
+    'CREATE INDEX ix_automation_runs_project_id ON automation_runs (project_id)',
+    'CREATE INDEX ix_automation_cursors_project_id ON automation_cursors (project_id)',
+)

@@ -18,11 +18,12 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
@@ -335,6 +336,8 @@ class PhotoSignal(Base):
             'sharpness',
             postgresql_where=text('sharpness IS NOT NULL'),
         ),
+        # C1 (chapter 9, lane L-COL): the photos of a colour, ``colours && :wanted`` under the project
+        Index('ix_photo_signals_colours', 'project_id', 'colours', postgresql_using='gin'),
     )
 
     photo_key: Mapped[int] = _photo_key()
@@ -342,6 +345,8 @@ class PhotoSignal(Base):
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
     sharpness: Mapped[float | None] = mapped_column(REAL)
     exposure: Mapped[float | None] = mapped_column(REAL)
+    colours: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger()))
+    """Indexes into the served colour table, at most three per photo; ``NULL``: not counted."""
 
 
 class PhotoPlace(Base):
@@ -362,3 +367,5 @@ class PhotoPlace(Base):
     admin1: Mapped[str | None]
     admin2: Mapped[str | None]
     locality: Mapped[str | None]
+    point_id: Mapped[int | None] = mapped_column(BigInteger)
+    """The nearest ``geo_points`` landmark within 100 m (no foreign key: the table is replaced whole)."""

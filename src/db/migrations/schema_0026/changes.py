@@ -11,7 +11,6 @@ from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0019.tables import SMART_ALBUM_KINDS_0019
 from src.db.migrations.schema_0020.changes import CONFIG_KINDS_0020, swap_check
 from src.db.migrations.schema_0020.tables import MEMORY_KINDS_0020
-from src.db.models.config import CONFIG_KINDS
 from src.db.models.library import SMART_ALBUM_KINDS, SMART_ALBUM_MODES, SMART_ALBUM_STATES
 from src.db.models.library_advanced import (
     CALENDAR_MATCH_DECIDERS,
@@ -22,6 +21,8 @@ from src.db.models.library_advanced import (
 from src.domain.claim_payloads import NOTE_MAX_CHARS
 
 
+# the closed list of ``config_documents.kind`` as 0026 made it; ``0031`` widens it (the model's list grows)
+CONFIG_KINDS_0026 = (*CONFIG_KINDS_0020, 'memories_ranking')
 # the claim kinds 0026 adds; the downgrade removes their catalogue rows
 NEW_CLAIM_KINDS = ('entity_note_set', 'person_birth_date_set')
 
@@ -96,7 +97,7 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ('memory_details', 'kind', 'kind', MEMORY_KINDS, MEMORY_KINDS_0020),
     ('smart_albums', 'kind', 'kind', SMART_ALBUM_KINDS, SMART_ALBUM_KINDS_0019),
-    ('config_documents', 'kind', 'kind', CONFIG_KINDS, CONFIG_KINDS_0020),
+    ('config_documents', 'kind', 'kind', CONFIG_KINDS_0026, CONFIG_KINDS_0020),
 )
 
 

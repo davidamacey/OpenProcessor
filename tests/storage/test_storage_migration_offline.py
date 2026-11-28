@@ -193,8 +193,8 @@ def test_claim_kinds_are_seeded_from_the_domain_catalogue() -> None:
     }
     assert rows == expected
     assert (
-        len(rows) == len(KINDS) == 50
-    )  # 23 of the item record, 19 of the gallery, 5 of chapter 5, 3 of chapter 8
+        len(rows) == len(KINDS) == 51
+    )  # 23 of the item record, 19 of the gallery, 5 of chapter 5, 3 of chapter 8, 1 of chapter 9
 
 
 def test_the_migration_creates_no_schema_extension_or_role_because_its_role_may_not() -> None:
@@ -337,6 +337,8 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0020A.get(table, ()),
             *plan.ADDED_COLUMNS_0024.get(table, ()),
             *plan.ADDED_COLUMNS_0027.get(table, ()),
+            *plan.ADDED_COLUMNS_0031.get(table, ()),
+            *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render
         kind, not_null = ddl[column.name]

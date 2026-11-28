@@ -101,6 +101,10 @@ class NearDupRun(Base):
     """Set while the run is ``building``: from then on writers emit duplicate-group deltas (15b 6.7)."""
 
 
+STACK_REASONS = ('near_copy', 'edited_copy')
+"""Why a library stack exists: near copies of one shot, or an edit stacked with its unedited original."""
+
+
 class NearDupGroup(Base):
     __tablename__ = 'near_dup_groups'
     __table_args__ = (
@@ -112,6 +116,7 @@ class NearDupGroup(Base):
             name='fk_near_dup_groups_run_project',
         ),
         check('purpose', in_list('purpose', vocab.PURPOSES)),
+        check('reason', in_list('reason', STACK_REASONS)),
         check('size', 'member_count >= 2'),
         Index(
             'ix_near_dup_groups_run', 'run_id', 'purpose', text('member_count DESC'), 'lineage_id'
@@ -135,6 +140,7 @@ class NearDupGroup(Base):
     )
     """The automatic top of the group, written by the stack ranking job after each run; NULL until
     ranked."""
+    reason: Mapped[str] = mapped_column(server_default='near_copy')
 
 
 class NearDupMember(Base):

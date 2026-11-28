@@ -15,7 +15,6 @@ from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0010.record import ENTITY_KINDS as ENTITY_KINDS_0010
 from src.db.migrations.schema_0010.security import PROJECT_EXPRESSION
 from src.db.migrations.schema_0019.changes import ANALYSER_KINDS_0019
-from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.boxes import READERS, TEXT_TIERS
 from src.db.models.config import PROJECT_STATE_KEYS
 from src.db.models.gallery import ENTITY_KINDS
@@ -36,6 +35,13 @@ NEW_MARKER = 'region_text_vote_marker'
 PREVIOUS_STATE_KEYS = tuple(OLD_MARKER if k == NEW_MARKER else k for k in PROJECT_STATE_KEYS)
 OLD_TRIGGER = 'consensus'
 NEW_TRIGGER = 'vote'
+# the closed list of ``analysers.kind`` as 0020 made it; ``0031`` widens it (the model's list grows)
+ANALYSER_KINDS_0020 = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
+    'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
+)  # fmt: skip
 # the claim kinds 0020 adds; the downgrade removes their catalogue rows
 NEW_CLAIM_KINDS = (
     'exclusion_forced',
@@ -107,7 +113,7 @@ def swap_check(
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ('box_texts', 'reader', 'reader', READERS, PREVIOUS_READERS),
     ('config_documents', 'kind', 'kind', CONFIG_KINDS_0020, PREVIOUS_CONFIG_KINDS),
-    ('analysers', 'kind', 'kind', ANALYSER_KINDS, ANALYSER_KINDS_0019),
+    ('analysers', 'kind', 'kind', ANALYSER_KINDS_0020, ANALYSER_KINDS_0019),
     ('entities', 'kind', 'kind', ENTITY_KINDS, ENTITY_KINDS_0010),
 )
 

@@ -417,6 +417,12 @@ class PersonBirthDateSet(Payload):
         return self
 
 
+class PersonPinnedSet(Payload):
+    """A person pins a person to the top of the people list, or lets it go (``pinned`` false)."""
+
+    pinned: bool
+
+
 class MemberChange(Payload):
     """``member_added``, ``member_removed``: the member photo, also on the row as ``photo_key``."""
 
@@ -520,6 +526,7 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.ENTITY_NOTE_SET: EntityNoteSet,
     ClaimKind.PERSON_BIRTH_DATE_SET: PersonBirthDateSet,
     ClaimKind.MEMORY_READY_SET: MemoryReadySet,
+    ClaimKind.PERSON_PINNED_SET: PersonPinnedSet,
 }
 
 

@@ -183,6 +183,14 @@ Index(
     postgresql_where=text('start_utc IS NOT NULL'),
 )
 
+# CU3 (chapter 9, lane L-CU): large videos, biggest first
+Index(
+    'ix_library_videos_size',
+    LibraryVideo.project_id,
+    LibraryVideo.size_bytes.desc(),
+    postgresql_where=text('trashed_at IS NULL'),
+)
+
 # L-V4 (0019f): the trash list, counts and expiry probe of videos
 Index(
     'ix_library_videos_trashed',
@@ -383,3 +391,17 @@ class ErasedOriginal(Base):
     content_sha256: Mapped[bytes] = mapped_column(primary_key=True)
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     erased_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    source_key: Mapped[str | None]
+    """The ``storage_key`` the photo had (set when the original was moved to the quarantine)."""
+    quarantine_key: Mapped[str | None]
+    """The path of the moved file inside the quarantine root; ``NULL``: the file was left in place."""
+    quarantined_at: Mapped[dt.datetime | None]
+
+
+# Q1 (chapter 9, lane L-QR): the quarantine list, newest first
+Index(
+    'ix_erased_originals_quarantine',
+    ErasedOriginal.project_id,
+    ErasedOriginal.quarantined_at.desc(),
+    postgresql_where=text('quarantine_key IS NOT NULL'),
+)

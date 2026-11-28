@@ -13,6 +13,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
 import pytest
@@ -83,10 +84,18 @@ def test_every_planned_table_is_created_once_with_its_columns_in_order() -> None
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        later = (*plan.later_columns(table), *chapter8.ADDED_COLUMNS.get(table, ()))
+        later = (
+            *plan.later_columns(table),
+            *chapter8.ADDED_COLUMNS.get(table, ()),
+            *chapter9.ADDED_COLUMNS.get(table, ()),  # revision 0031 appends to some of these tables
+        )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
-        names = [c.name for c in Base.metadata.tables[table].columns]
+        names = [
+            c.name
+            for c in Base.metadata.tables[table].columns
+            if c.name not in chapter9.ADDED_COLUMNS.get(table, ())
+        ]
         assert names[-len(added) :] == list(added), table
 
 
@@ -151,6 +160,9 @@ LATER_VALUES = {
         'text_vote',
         'meanings',
         'signals',
+        # 0031: the analysers of drawn faces and of face regions read from files
+        'face_drawn',
+        'face_region_import',
     ),
 }
 

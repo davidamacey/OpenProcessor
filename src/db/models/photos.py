@@ -33,6 +33,8 @@ from src.db.types import EMPTY_ARRAY, NOW, check, in_list
 
 
 SOURCE_STATES = ('present', 'moved', 'missing')
+PHOTO_PROJECTIONS = ('equirectangular',)
+"""The projections a file's metadata names for a 360 photo (the ``GPano`` ``ProjectionType`` value)."""
 PROVENANCE_KINDS = ('import', 'combine')
 LABEL_STATES = ('labeled', 'negative', 'unlabeled')
 
@@ -81,6 +83,8 @@ class Photo(Base):
     ingest_request_id: Mapped[str | None]
     client_metadata: Mapped[Any | None] = mapped_column(JSONB)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    checked_at: Mapped[dt.datetime | None]
+    """The last checksum check of the original (the nightly health job); ``NULL``: never checked."""
 
 
 Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
@@ -92,6 +96,20 @@ Index(
     postgresql_where=text('source_identifier IS NOT NULL'),
 )
 Index('ix_photos_storage_key', Photo.project_id, Photo.storage_key, Photo.photo_key)
+# F1 to F3 (chapter 9, lane L-FT): the folder tree. A folder is a prefix of ``storage_key`` and the database
+# collation is linguistic, so every folder read compares ``storage_key COLLATE "C"`` over this index. The
+# migration (``schema_0031.indexes``) builds ``storage_key COLLATE "C"`` as a collated column, not an
+# expression, so a count is an index-only scan. The model lists the plain column because Alembic's
+# reflection returns a collated column as its plain name and would report the collation as a difference;
+# ``tests/db/test_library9_schema.py`` reads ``pg_index.indcollation`` instead.
+Index('ix_photos_storage_key_c', Photo.project_id, Photo.storage_key, Photo.photo_key)
+# H1 (lane L-HR): the next photos to check, never-checked first
+Index(
+    'ix_photos_checked',
+    Photo.project_id,
+    Photo.checked_at.asc().nulls_first(),
+    Photo.photo_key,
+)
 Index(
     'ix_photos_run_tag',
     Photo.project_id,
@@ -164,6 +182,7 @@ class PhotoCapture(Base):
     __table_args__ = (
         fk_index('photo_capture', 'project_id'),
         check('position_pair', '(lat IS NULL) = (lon IS NULL)'),
+        check('projection', 'projection IS NULL OR ' + in_list('projection', PHOTO_PROJECTIONS)),
     )
 
     photo_key: Mapped[int] = mapped_column(
@@ -200,6 +219,8 @@ class PhotoCapture(Base):
     gps_speed_mps: Mapped[float | None] = mapped_column(REAL)
     gps_direction_ref: Mapped[str | None]
     gps_datum: Mapped[str | None]
+    projection: Mapped[str | None]
+    """``equirectangular`` for a 360 photo (``GPano`` ``ProjectionType``); ``NULL`` for any other."""
 
 
 Index(
