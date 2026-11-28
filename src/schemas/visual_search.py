@@ -232,7 +232,9 @@ class FaceSearchResult(BaseModel):
     person_id: str | None = None
     person_name: str | None = None
     box: list[float]
-    confidence: float
+    confidence: float | None = Field(
+        description='Original detection confidence; null for a box a person drew (no detector score)'
+    )
 
 
 class FaceSearchResponse(BaseModel):

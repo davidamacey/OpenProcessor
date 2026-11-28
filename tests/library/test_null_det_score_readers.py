@@ -1,7 +1,7 @@
 """Every reader of ``faces.det_score`` takes a NULL on purpose (chapter 9, lane L-DF).
 
 A face with no detection score is a person's own box (one they drew, or a file named): it passes the
-detection gate as confirmed, never by a score, it is served as certain, and it sorts after the scored
+detection gate as confirmed, never by a score, it is served with no confidence (null), and it sorts after the scored
 faces. One test per reader the INTERFACE note (after lane B9) names. The two ordering statements have
 their database case at the end (pending the wave run, PostgreSQL 18).
 """
@@ -61,8 +61,8 @@ def test_the_gate_lets_a_face_with_no_score_through_but_still_wants_a_measured_s
     assert not rules.passes_gate(rules.GATE_MIN_DET_SCORE - 0.01, 80)  # a score still counts
 
 
-def test_a_face_with_no_score_is_served_as_certain() -> None:
-    assert rules.shown_confidence(None) == rules.OWN_BOX_CONFIDENCE == 1.0
+def test_a_face_with_no_score_is_served_as_no_score() -> None:
+    assert rules.shown_confidence(None) is None
     assert rules.shown_confidence(0.42) == 0.42
 
 
@@ -146,10 +146,10 @@ def test_a_persons_face_row_keeps_a_missing_score() -> None:
 # --- core_people.person_detail (src/services/core_people.py:186) -------------------------------------
 
 
-def test_a_persons_detail_serves_a_face_with_no_score_as_certain() -> None:
+def test_a_persons_detail_serves_a_face_with_no_score_as_null() -> None:
     face = people_reads.PersonFaceRow(uuid.UUID(int=1), (0.1, 0.1, 0.4, 0.4), None, None, 1)
     view = core_people.face_view(face, _photo(), None, None)
-    assert view.confidence == 1.0
+    assert view.confidence is None
 
 
 # --- core_reads.FaceRow (src/db/repos/core_reads.py:47,158) -> core_search, core_face_search ---------
@@ -159,13 +159,13 @@ def _core_face(det: float | None) -> reads.FaceRow:
     return reads.FaceRow(1, uuid.UUID(int=1), 1, [0.1, 0.1, 0.4, 0.4], det, None, None)
 
 
-def test_a_face_search_result_serves_a_face_with_no_score_as_certain() -> None:
+def test_a_face_search_result_serves_a_face_with_no_score_as_null() -> None:
     hit = SimpleNamespace(score=0.8)
-    assert core_search._face_result(hit, _core_face(None), _photo()).confidence == 1.0  # type: ignore[arg-type]
+    assert core_search._face_result(hit, _core_face(None), _photo()).confidence is None  # type: ignore[arg-type]
 
 
-def test_a_face_match_serves_a_face_with_no_score_as_certain() -> None:
-    assert core_face_search._face_match(0.8, _core_face(None), _photo()).confidence == 1.0
+def test_a_face_match_serves_a_face_with_no_score_as_null() -> None:
+    assert core_face_search._face_match(0.8, _core_face(None), _photo()).confidence is None
     assert core_face_search._face_match(0.8, _core_face(0.4), _photo()).confidence == 0.4
 
 

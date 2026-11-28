@@ -62,7 +62,7 @@ class PersonFaceView:
     image_id: str
     image_path: str
     box: list[float]
-    confidence: float
+    confidence: float | None
     quality: float | None
     is_reference: bool
     thumbnail_b64: str | None
@@ -190,7 +190,7 @@ def face_view(
     cover_face_id: uuid.UUID | None,
     thumbnail: str | None,
 ) -> PersonFaceView:
-    """One face of a person's detail; a face with no detection score serves ``OWN_BOX_CONFIDENCE``."""
+    """One face of a person's detail; a person's own box has no detection score, so it serves ``None``."""
     return PersonFaceView(
         face_id=to_wire(f.face_id),
         image_id=public_image_id(photo.source_identifier, photo.image_id),

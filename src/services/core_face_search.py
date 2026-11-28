@@ -41,7 +41,7 @@ class FaceMatch:
     person_id: str | None
     person_name: str | None
     box: list[float]
-    confidence: float
+    confidence: float | None
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ def _face_match(score: float, face: reads.FaceRow, photo: reads.PhotoRow) -> Fac
         person_id=None if face.person_id is None else str(face.person_id),
         person_name=face.person_name,
         box=list(face.bbox),
-        confidence=max(0.0, min(1.0, shown_confidence(face.det_score))),
+        confidence=shown_confidence(face.det_score),
     )
 
 
