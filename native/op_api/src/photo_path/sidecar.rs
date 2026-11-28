@@ -125,7 +125,16 @@ fn destination_key(project: ProjectId, destination: &str) -> Result<StorageKey, 
         destination,
         "sidecars",
         "the project's sidecar folder",
-    )?;
+    )
+    .or_else(|first| {
+        key_under(
+            project,
+            destination,
+            "exports",
+            "the project's exports folder",
+        )
+        .map_err(|_| first)
+    })?;
     let segments: Vec<&str> = key.segments().collect();
     let file = segments[segments.len() - 1];
     if file.len() <= ".xmp".len() || !file.ends_with(".xmp") {
@@ -135,6 +144,12 @@ fn destination_key(project: ProjectId, destination: &str) -> Result<StorageKey, 
         ));
     }
     Ok(key)
+}
+
+/// Whether `key` (a destination [`destination_key`] accepted) is in the exports folder, where a zip
+/// export keeps the sidecars it packs (a photo of the store as well as one of a source folder).
+fn is_export_destination(key: &StorageKey) -> bool {
+    key.segments().nth(2) == Some("exports")
 }
 
 /// The key `destination` names when it is a file under `projects/<project key>/derived/<folder>/`;
@@ -200,13 +215,15 @@ async fn write_one(
     key: &StorageKey,
     item: &Item,
 ) -> Result<Written, ItemError> {
-    if key.root() != Root::Source {
+    let destination = destination_key(project, &item.destination)?;
+    let allowed_root = key.root() == Root::Source
+        || (key.root() == Root::Projects && is_export_destination(&destination));
+    if !allowed_root {
         return Err(ItemError::new(
             ErrorKind::BadKey,
             "a sidecar is written for a photo of a source folder (source/<root name>/<path>)",
         ));
     }
-    let destination = destination_key(project, &item.destination)?;
     let tags = tag_values(&item.tags);
     check_tags(&tags).map_err(|e| sidecar_failure(&e))?;
     file_of(state, key.clone()).await?;
@@ -443,6 +460,24 @@ mod tests {
                 "{outside}"
             );
         }
+    }
+
+    #[test]
+    fn a_zip_may_keep_its_sidecars_under_the_exports_folder_only() {
+        let key = destination_key(PROJECT, "projects/12/derived/exports/work/a.xmp").unwrap();
+        assert!(is_export_destination(&key));
+        let kept = destination_key(PROJECT, "projects/12/derived/sidecars/p/a.xmp").unwrap();
+        assert!(!is_export_destination(&kept));
+        for outside in [
+            "projects/13/derived/exports/work/a.xmp",
+            "projects/12/derived/training/work/a.xmp",
+        ] {
+            assert_eq!(refused(outside).0, ErrorKind::NotAllowed, "{outside}");
+        }
+        assert_eq!(
+            refused("projects/12/derived/exports/work/a.jpg").0,
+            ErrorKind::BadKey
+        );
     }
 
     #[test]
