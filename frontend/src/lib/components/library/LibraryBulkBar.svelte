@@ -8,6 +8,7 @@
    */
   import Button from '$components/ui/Button.svelte';
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import { openZipExport } from '$components/library/exports/openZip';
   import { ACT_LABELS, ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
   import type { Act } from '$lib/library/libraryActs';
   import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
@@ -27,8 +28,8 @@
   }
   let { selection, busy, onact, parts }: Props = $props();
 
-  const more = $derived<MenuItem[]>(
-    BULK_ACTIONS.map((a) => ({
+  const more = $derived<MenuItem[]>([
+    ...BULK_ACTIONS.map((a) => ({
       id: a.id,
       label: a.label,
       icon: a.icon,
@@ -36,7 +37,15 @@
       testid: `bulk-${a.id}`,
       onselect: () => (a.act ? onact(a.id, a.act) : a.open?.(parts())),
     })),
-  );
+    {
+      id: 'zip',
+      label: 'Download as zip',
+      icon: 'download' as const,
+      disabled: busy !== null,
+      testid: 'bulk-zip',
+      onselect: () => openZipExport(parts()),
+    },
+  ]);
 </script>
 
 {#if !selection.empty}
