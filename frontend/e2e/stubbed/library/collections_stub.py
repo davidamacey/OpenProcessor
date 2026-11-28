@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.contract import fill
+from fixtures.wire import library_model
 from stub_data import (
     LIBRARY_PREFIX,
     Library,
@@ -359,6 +360,8 @@ def serve_collections(
             'max_conditions': c.max_conditions,
         },
     )
+    # The new-album editor offers the served presets.
+    stub.on('GET', r'/library/rules/presets$', library_model('RulePresets'))
     stub.on(
         'GET',
         r'/library/facets$',

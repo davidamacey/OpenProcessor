@@ -5,6 +5,7 @@
    * toggle: pressing it narrows the search by it, pressing it again takes it out. Counts and
    * labels are the server's. A field with no values is left out.
    */
+  import type { Snippet } from 'svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -24,8 +25,10 @@
     filter: LibraryFilter;
     ontoggle: (field: FacetFieldName, value: string) => void;
     onretry: () => void;
+    /** The filters above the facets (colour, file size, grouped filter). */
+    before?: Snippet;
   }
-  let { facets, status, error, filter, ontoggle, onretry }: Props = $props();
+  let { facets, status, error, filter, ontoggle, onretry, before }: Props = $props();
 
   const groups = $derived(
     facets
@@ -36,6 +39,7 @@
   );
 </script>
 
+{@render before?.()}
 <div data-testid="facet-panel" class="px-3 py-3 md:px-4">
   {#if status === 'loading'}
     <div data-testid="facets-loading"><Skeleton lines={8} /></div>

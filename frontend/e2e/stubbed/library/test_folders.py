@@ -59,7 +59,7 @@ def test_opening_a_folder_shows_what_is_inside_with_a_trail_back(stub, page, app
 
 
 def test_show_photos_opens_the_timeline_narrowed_by_the_folder(stub, page, app_url):
-    live = _open(stub, page, app_url, '?path=source%2Fnas', pending=('folder',))
+    live = _open(stub, page, app_url, '?path=source%2Fnas', compiled=('folder',))
     expect(_rows(page)).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
     _rows(page).nth(0).get_by_test_id('folder-photos').click()
     expect(page).to_have_url(re.compile(r'/library\?folder=source%2Fnas%2FTrips$'))

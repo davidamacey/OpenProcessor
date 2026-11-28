@@ -26,6 +26,7 @@
   import { plural } from '$lib/format/plural';
   import { placeholderUrl } from '$lib/library/placeholder';
   import RuleGroupView from './RuleGroupView.svelte';
+  import RulePresets from './RulePresets.svelte';
   import { emptyRule, isComplete } from './ruleModel';
 
   type SmartAlbumKind = SmartAlbum['kind'];
@@ -33,10 +34,12 @@
   interface Props {
     /** The album being edited; left out to make a new one. */
     smartAlbum?: SmartAlbum;
+    /** A preset to start from (the palette's "New smart album: ..." commands). */
+    presetId?: string | null;
     oncancel: () => void;
     onsaved: (album: SmartAlbum) => void;
   }
-  let { smartAlbum, oncancel, onsaved }: Props = $props();
+  let { smartAlbum, presetId = null, oncancel, onsaved }: Props = $props();
 
   const PREVIEW_DELAY_MS = 400;
 
@@ -175,6 +178,15 @@
 
   <section aria-labelledby="rule-heading" class="flex flex-col gap-2">
     <h2 id="rule-heading" class="text-title font-semibold text-fg-1">Rule</h2>
+    {#if !smartAlbum}
+      <RulePresets
+        initialId={presetId}
+        onpick={(preset) => {
+          rule = preset.rule;
+          if (title.trim() === '') title = preset.title;
+        }}
+      />
+    {/if}
     <p class="text-meta text-fg-2">
       The album fills itself with every photo that matches. It stays up to date as your
       library changes.

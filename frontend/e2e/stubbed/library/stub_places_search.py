@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fixtures.contract import fill
+from fixtures.wire import library_model
 from harness.constants import TRANSPARENT_GIF
 from stub_data import LIBRARY_PREFIX, serve_library, tile
 
@@ -425,6 +426,8 @@ def serve_search(
     stub.on('GET', r'/library/search$', search)
     stub.on('GET', r'/library/search/suggest$', suggest)
     stub.on('GET', r'/library/facets$', facets)
+    # The search screen also reads the colours of its colour filter.
+    stub.on('GET', r'/library/colours$', library_model('ColourChoices'))
     return seen
 
 

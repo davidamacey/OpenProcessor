@@ -6,8 +6,8 @@ wire models' examples (`contracts/ts/libraryWire.ts`: `Folders`, `RulePresets`, 
 
 The four filter fields whose backend lanes have not merged (`folder`, `rule`, the file size and
 `colour`) are answered like the server answers them until then: 400 naming the family
-(`PENDING`, `src/db/queries/library_filter/__init__.py`). `serve_browse(stub, pending=())` lists
-the fields that are already compiled; the others answer 400.
+(`PENDING`, `src/db/queries/library_filter/__init__.py`). `serve_browse(stub, compiled=())` lists
+the fields whose family is already compiled; the others answer 400.
 """
 
 from __future__ import annotations
@@ -20,8 +20,10 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from bundles_stub import motion_clip
+from collections_stub import serve_collections, smart_album
 from fixtures.wire import library_model as model
-from stub_data import Library, photo_id, serve_library, tile
+from stub_data import LIBRARY_PREFIX, Library, photo_id, tile
 from stub_places_search import serve_search
 
 
@@ -117,11 +119,13 @@ def preset(preset_id: str, title: str, help_: str) -> dict[str, Any]:
 class Browse:
     """What `serve_browse` serves; tests read it to know what the screens asked and wrote."""
 
-    def __init__(self, lib: Library, pending: tuple[str, ...]) -> None:
-        self.lib = lib
+    def __init__(self, collections: Any, pending: tuple[str, ...]) -> None:
+        self.collections = collections
+        self.lib = collections.lib
         self.pending = pending
         self.folder_reads: list[dict[str, list[str]]] = []
         self.saved: list[dict[str, Any]] = []
+        self.refuse_save: str | None = None
         self.timeline_reads: list[dict[str, list[str]]] = []
         self.locates: list[dict[str, list[str]]] = []
 
@@ -137,16 +141,18 @@ def serve_browse(
     stub: Any,
     *,
     page_size: int = 200,
-    pending: tuple[str, ...] = (),
+    compiled: tuple[str, ...] = (),
     tree: dict[str, list[dict[str, Any]]] | None = None,
     **library: Any,
 ) -> Browse:
-    """Serve the library, search, the folder tree, the presets, the colours and "Save this search".
-    `pending` names the filter fields whose family is already compiled (their lists answer);
-    every other new field answers the 400 of a pending family."""
-    lib = serve_library(stub, **library)
+    """Serve the library with its collections (smart albums and their rule builder), search, the
+    folder tree, the presets, the colours and "Save this search". `compiled` names the filter fields
+    whose family is already compiled (their lists answer); every other new field answers the 400 of
+    a pending family."""
+    collections = serve_collections(stub, **library)
+    lib = collections.lib
     serve_search(stub)
-    live = Browse(lib, tuple(f for f in FAMILY_OF if f not in pending))
+    live = Browse(collections, tuple(f for f in FAMILY_OF if f not in compiled))
 
     def folders(request: Any, _match: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
@@ -181,19 +187,16 @@ def serve_browse(
     def save(request: Any, _match: Any) -> Any:
         body = request.post_data_json
         live.saved.append(body)
-        return (
-            201,
-            model(
-                'SmartAlbum',
-                smart_album_id='saved-1',
-                title=body['title'],
-                kind='saved_search',
-            ),
-        )
+        if live.refuse_save:
+            return (422, {'detail': live.refuse_save})
+        made = smart_album('saved-1', body['title'], 52, kind='saved_search')
+        collections.smart_albums.append(made)
+        return 201, made
 
     stub.on('POST', r'/library/search/save$', save)
 
     serve_zoom(stub, lib, live)
+    serve_clips(stub)
     for pattern in (
         r'/library/timeline/buckets$',
         r'/library/timeline/photos$',
@@ -324,3 +327,25 @@ def serve_zoom(stub: Any, lib: Library, live: Browse) -> None:
         return {'bucket': key, 'index': 0}
 
     stub.on('GET', r'/library/timeline/locate$', locate)
+
+
+# ---------------------------------------------------------------- the clip of a live photo
+
+
+def serve_clips(stub: Any) -> None:
+    """Gives the first photo of every bucket a clip (`motion_url`), as a live photo has one, and
+    serves the clip itself."""
+
+    def with_clips(request: Any, match: Any, previous: Any) -> Any:
+        page = previous(request, match) if callable(previous) else previous
+        if not isinstance(page, dict) or 'photos' not in page:
+            return page
+        photos = []
+        for p in page['photos']:
+            clip = p['image_id'].endswith('-00000')
+            url = f'{LIBRARY_PREFIX}/library/files/{p["image_id"]}/motion' if clip else None
+            photos.append({**p, 'motion_url': url, 'panorama': None})
+        return {**page, 'photos': photos}
+
+    _wrap(stub, r'/library/timeline/photos$', with_clips)
+    stub.on('GET', r'/library/files/[^/]+/motion$', (200, motion_clip(), 'video/webm'))
