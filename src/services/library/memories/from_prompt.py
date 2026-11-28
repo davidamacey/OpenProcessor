@@ -263,8 +263,13 @@ def title_words(prompt: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _subtitle(prompt: str) -> str:
+def _words(prompt: str) -> str:
     return prompt if len(prompt) <= SUBTITLE_CHARS else prompt[: SUBTITLE_CHARS - 1] + '…'
+
+
+def _subtitle(prompt: str) -> str | None:
+    """The person's words under the title, only when the title had to cut them (else it repeats them)."""
+    return _words(prompt) if title_words(prompt).endswith('…') else None
 
 
 def _made(row: views.MemoryRow, n_photos: int, *, used_rule: bool) -> dict[str, Any]:
@@ -352,7 +357,7 @@ async def make_memory(
         selection=chosen,
         chapter_titles=chapter_titles(chosen, title, templates),
         reasons=(
-            ('Your words', _subtitle(prompt)),
+            ('Your words', _words(prompt)),
             (
                 'Found by',
                 'a rule and the meaning of your words'
