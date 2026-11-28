@@ -266,6 +266,7 @@ class ExclusionRule(LibraryResponse):
         subject_kind='person',
         subject=sample(PersonSubject),
         subject_label='Ana',
+        cover_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
         level='hide',
         enabled=True,
         note=None,
@@ -281,6 +282,10 @@ class ExclusionRule(LibraryResponse):
     subject: ExclusionSubject
     subject_label: str = Field(
         description='Served: the person\'s name or "Unnamed person", the class name, the holiday name.'
+    )
+    cover_url: str | None = Field(
+        description="A person rule: the person's cover face, to tell look-alike rows apart; null for "
+        'any other subject or a person with no face picture.'
     )
     level: ExclusionLevel
     enabled: bool
@@ -318,10 +323,13 @@ class KindWord(LibraryResponse):
 
 
 class EvidenceWord(LibraryResponse):
-    model_config = example(value='face', label='A face matches')
+    model_config = example(
+        value='face', label='A face matches', help='The percentage is how alike the faces are.'
+    )
 
     value: Evidence
     label: str
+    help: str = Field(description='What the evidence and its percentage mean, in plain words.')
 
 
 class SweepStateWord(LibraryResponse):
@@ -439,19 +447,25 @@ class ExclusionCoverage(LibraryResponse):
 
 
 class CandidateEvidence(LibraryResponse):
-    model_config = example(kind='face', score=0.47, face_id=FACE_ID)
+    model_config = example(
+        kind='face',
+        score=0.47,
+        face_id=FACE_ID,
+        face_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
+    )
 
     kind: Evidence
     score: float
     face_id: str | None = Field(description='The face, for evidence of kind `face`.')
+    face_url: str | None = Field(
+        description='The face cropped from the photo, for evidence that names a face.'
+    )
 
 
 class ExclusionCandidatePhoto(PhotoTile):
     """A photo tile with why the rule might cover it."""
 
-    model_config = example(
-        **sample(PhotoTile), evidence=[{'kind': 'face', 'score': 0.47, 'face_id': FACE_ID}]
-    )
+    model_config = example(**sample(PhotoTile), evidence=[sample(CandidateEvidence)])
 
     evidence: list[CandidateEvidence]
 
@@ -624,9 +638,15 @@ class CullingSuggestionsQuery(LibraryFilter, PageQuery):
 
 
 class CullingReason(LibraryResponse):
-    model_config = example(label='Blurry', value=0.12, threshold=0.3)
+    model_config = example(
+        label='Blurry',
+        text='Blurry: it is less sharp than your culling limit allows',
+        value=0.12,
+        threshold=0.3,
+    )
 
     label: str = Field(description='Served.')
+    text: str = Field(description='The reason in plain words, without the numbers; show this.')
     value: float | None = Field(description='The measured value; null when none was measured.')
     threshold: float | None = Field(description='The limit it was compared with.')
 

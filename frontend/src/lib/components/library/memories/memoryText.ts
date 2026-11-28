@@ -8,7 +8,7 @@ export function periodText(start: string, end: string): string {
 }
 
 /** The line under a memory's title: when it was and how many photos it holds. */
-export function cardDetail(card: {
+function cardDetail(card: {
   period_start: string;
   period_end: string;
   photo_count: number;
@@ -19,4 +19,15 @@ export function cardDetail(card: {
 /** "1 year ago", "3 years ago" for a featured photo. */
 export function yearsAgo(n: number): string {
   return `${plural(n, 'year')} ago`;
+}
+
+/** The served subtitle (which years, how many days) before the dates and count, as the card and
+ *  the page both print it. */
+export function memoryLine(memory: {
+  subtitle: string | null;
+  period_start: string;
+  period_end: string;
+  photo_count: number;
+}): string {
+  return [memory.subtitle, cardDetail(memory)].filter(Boolean).join(', ');
 }

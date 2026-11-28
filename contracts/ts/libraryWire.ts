@@ -229,6 +229,7 @@ export interface CandidateEvidence {
   kind: string;
   score: number;
   face_id: string | null;
+  face_url: string | null;
 }
 
 export interface CaptureLocationWire {
@@ -312,6 +313,7 @@ export interface CullingProfilePut {
 
 export interface CullingReason {
   label: string;
+  text: string;
   value: number | null;
   threshold: number | null;
 }
@@ -419,6 +421,11 @@ export interface EventMeaning {
   share: number | null;
 }
 
+export interface EventPhotosQuery {
+  cursor: string | null;
+  limit: number;
+}
+
 export interface Events {
   next_cursor: string | null;
   total: number;
@@ -463,6 +470,7 @@ export interface EventsRebuildRequest {
 export interface EvidenceWord {
   value: string;
   label: string;
+  help: string;
 }
 
 export interface ExcludedBy {
@@ -551,6 +559,7 @@ export interface ExclusionRule {
   subject_kind: string;
   subject: PersonSubject | ClassSubject | TextSubject | DateRangeSubject | AnnualDateSubject | PlaceSubject | AlbumSubject;
   subject_label: string;
+  cover_url: string | null;
   level: string;
   enabled: boolean;
   note: string | null;
@@ -1047,6 +1056,7 @@ export interface MeaningItem {
   count: number;
   count_capped: boolean;
   threshold: string;
+  cover_url: string | null;
 }
 
 export interface MeaningPage {

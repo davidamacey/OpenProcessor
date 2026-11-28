@@ -63,11 +63,31 @@ EXCLUSION_OPTIONS: Final = ExclusionOptions(
         KindWord(value='album', label='Album', help='Photos in one album.'),
     ],
     evidence=[
-        EvidenceWord(value='face', label='A face matches'),
         EvidenceWord(
-            value='context', label='A face nearly matches, close in time to a confirmed one'
+            value='face',
+            label='A face matches',
+            help=(
+                'The face shown is the one found in this photo. The percentage is how alike it is '
+                "to the person's confirmed faces: the higher, the more alike. Look at the face "
+                'before you decide.'
+            ),
         ),
-        EvidenceWord(value='body', label='The body matches a confirmed one nearby'),
+        EvidenceWord(
+            value='context',
+            label='A face nearly matches, close in time to a confirmed one',
+            help=(
+                'The face is not clear enough to match on its own, but it was taken within minutes '
+                'of a photo you confirmed. The percentage is how alike the face is.'
+            ),
+        ),
+        EvidenceWord(
+            value='body',
+            label='The body matches a confirmed one nearby',
+            help=(
+                'No face is seen, but the person next to the camera looks like one in a nearby '
+                'photo you confirmed.'
+            ),
+        ),
     ],
     sweep_states=[
         SweepStateWord(value='done', label='Finished'),

@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths';
   import Chip from '$components/ui/Chip.svelte';
   import type { ExclusionRule } from '$contracts/ts/libraryWire';
+  import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import {
     exclusionWords,
     levelTone,
@@ -31,6 +32,9 @@
   data-testid="rule-row"
   data-rule-id={rule.rule_id}
 >
+  {#if rule.subject_kind === 'person'}
+    <FaceImage url={rule.cover_url} size={96} class="size-12 shrink-0 rounded-full" />
+  {/if}
   <div class="min-w-0 grow basis-60">
     <div class="flex flex-wrap items-center gap-2">
       <a
@@ -73,11 +77,11 @@
         type="checkbox"
         checked={rule.enabled}
         disabled={busy}
-        aria-label="Rule for {rule.subject_label} is on"
+        aria-label="Leave out photos of {rule.subject_label}"
         data-testid="rule-enabled"
         onchange={(e) => onenabled(e.currentTarget.checked)}
       />
-      On
+      Leave these photos out
     </label>
   </div>
 </li>

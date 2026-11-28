@@ -55,14 +55,17 @@
   {/each}
 
   {#if memory.reasons.length > 0}
-    <Section title="Why this memory">
+    <Section
+      title="Why this memory"
+      description="What it was made from and how many photos it holds."
+    >
       <dl
-        class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-body"
+        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body"
         data-testid="memory-reasons"
       >
         {#each memory.reasons as reason, i (i)}
           <dt class="text-fg-2">{reason.label}</dt>
-          <dd class="text-fg-1 tabular-nums">{reason.value}</dd>
+          <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
         {/each}
       </dl>
     </Section>

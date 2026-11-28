@@ -19,6 +19,11 @@ BLUR_LABEL: Final = 'Blurry'
 EXPOSURE_LABEL: Final = 'Many clipped dark or bright pixels'
 COPY_LABEL: Final = 'A near-copy of the best photo of its stack'
 BEST_LABEL: Final = 'The best photo of its stack of near-copies'
+_SENTENCES: Final = {
+    BLUR_LABEL: 'Blurry: it is less sharp than your culling limit allows',
+    EXPOSURE_LABEL: 'Parts of it are pure black or pure white',
+}
+"""The plain sentence of the reasons that carry a measured value; the others are already a sentence."""
 
 type Role = Literal['top', 'copy'] | None
 """A photo's place in a stack of two or more photos in view; ``None``: in no stack."""
@@ -30,6 +35,11 @@ class Reason:
     label: str
     value: float | None = None
     threshold: float | None = None
+
+    @property
+    def sentence(self) -> str:
+        """The reason in plain words, without the measured value or the limit."""
+        return _SENTENCES.get(self.label, self.label)
 
 
 @dataclass(frozen=True)

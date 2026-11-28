@@ -7,7 +7,7 @@
   import Badge from '$components/ui/Badge.svelte';
   import type { MemoryCard } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { cardDetail } from './memoryText';
+  import { memoryLine } from './memoryText';
 
   interface Props {
     memory: MemoryCard;
@@ -19,7 +19,7 @@
   <CollectionCard
     href={libraryHref(`/library/memories/${encodeURIComponent(memory.memory_id)}`)}
     title={memory.title}
-    detail={cardDetail(memory)}
+    detail={memoryLine(memory)}
     coverUrl={memory.cover_url}
     icon="memories"
     testid="memory-link"

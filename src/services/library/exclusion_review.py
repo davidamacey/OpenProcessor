@@ -35,6 +35,7 @@ from src.services.curation.list_cursor import cursor_carry, decode_cursor_state,
 from src.services.face_identity.grouping import read_decisions
 from src.services.library import query
 from src.services.library.exclusions import RuleNotFoundError
+from src.services.library.people.listing import face_thumbnail_url
 from src.services.library.tiles import tiles_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -91,7 +92,14 @@ async def list_candidates(
     by_photo: dict[int, list[CandidateEvidence]] = {}
     for row in evidence:
         by_photo.setdefault(row.photo_key, []).append(
-            CandidateEvidence(kind=row.evidence, score=row.score, face_id=row.face_id)
+            CandidateEvidence(
+                kind=row.evidence,
+                score=row.score,
+                face_id=row.face_id,
+                face_url=None
+                if row.face_id is None
+                else face_thumbnail_url(uuid.UUID(row.face_id)),
+            )
         )
     served = dict(zip(keys, tiles, strict=False))
     return ExclusionCandidates(

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from people_stub import PeopleData, serve_people
-from stub_data import tile
+from stub_data import LIBRARY_PREFIX, tile
 from viewer_stub import Viewer, picture, serve_viewer
 
 
@@ -86,9 +86,17 @@ OPTIONS = {
         {'value': 'album', 'label': 'Album', 'help': 'Photos in one album.'},
     ],
     'evidence': [
-        {'value': 'face', 'label': 'A face matches'},
-        {'value': 'context', 'label': 'A face nearly matches, close in time to a confirmed one'},
-        {'value': 'body', 'label': 'The body matches a confirmed one nearby'},
+        {'value': 'face', 'label': 'A face matches', 'help': 'How alike the faces are.'},
+        {
+            'value': 'context',
+            'label': 'A face nearly matches, close in time to a confirmed one',
+            'help': 'Taken within minutes of a photo you confirmed.',
+        },
+        {
+            'value': 'body',
+            'label': 'The body matches a confirmed one nearby',
+            'help': 'No face is seen.',
+        },
     ],
     'sweep_states': [
         {'value': 'done', 'label': 'Finished'},
@@ -110,6 +118,7 @@ def rule(
         'subject_kind': kind,
         'subject': subject,
         'subject_label': label,
+        'cover_url': None,
         'level': level,
         'enabled': True,
         'note': None,
@@ -129,6 +138,7 @@ def default_rules() -> list[dict[str, Any]]:
             'person',
             {'person_id': 'person-000'},
             'Ana',
+            cover_url=f'{LIBRARY_PREFIX}/library/faces/face-0-0/thumbnail',
             n_excluded=412,
             n_candidates=3,
             revision=3,
@@ -163,6 +173,9 @@ def candidate(i: int, kinds: tuple[str, ...] = ('face',)) -> dict[str, Any]:
                 'kind': kind,
                 'score': round(0.62 - 0.05 * i - 0.03 * n, 2),
                 'face_id': f'face-0-{i}' if kind == 'face' else None,
+                'face_url': f'{LIBRARY_PREFIX}/library/faces/face-0-{i}/thumbnail'
+                if kind == 'face'
+                else None,
             }
             for n, kind in enumerate(kinds)
         ],

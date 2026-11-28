@@ -83,6 +83,7 @@ from src.services.library import query
 from src.services.library.exclusion_holiday import holiday_subject
 from src.services.library.exclusion_identity import identity_note
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
+from src.services.library.people.listing import face_thumbnail_url
 from src.services.library.timeline import bucket_label
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
@@ -123,6 +124,7 @@ class _Rules:
     scope: LibraryScope
     active: dict[int, ActiveRule]
     subjects: dict[int, tuple[ExclusionSubject, str]]
+    covers: dict[int, str]
 
 
 async def _rows(session: AsyncSession, sql: str, params: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -154,12 +156,15 @@ async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, 
         ).all()
     }
     subjects = {}
+    covers = {}
     for r in rows:
         entity = None if r['entity_id'] is None else uuid.UUID(str(r['entity_id']))
         person = live.get(entity) if entity is not None else None
         subjects[int(r['rule_key'])] = _served(r, person, names)
+        if person is not None and person.cover_face_id is not None:
+            covers[int(r['rule_key'])] = face_thumbnail_url(person.cover_face_id)
     active = {int(r['rule_key']): active_rule(r, scope.person_keys) for r in rows}
-    return _Rules(rows, scope, active, subjects)
+    return _Rules(rows, scope, active, subjects, covers)
 
 
 def _entity_of(row: Mapping[str, Any], kind: str) -> bool:
@@ -261,6 +266,7 @@ async def _wire(session: AsyncSession, project: uuid.UUID, rules: _Rules) -> lis
                 subject_kind=r['subject_kind'],
                 subject=subject,
                 subject_label=label,
+                cover_url=rules.covers.get(key),
                 level=r['level'],
                 enabled=bool(r['enabled']),
                 note=r['note'],

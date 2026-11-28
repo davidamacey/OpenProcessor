@@ -14,12 +14,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from src.db.queries.library_filter.exclusions import rules_of
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_photo_reads as reads, library_places as places_repo
 from src.db.repos.library_track_reads import track_total, video_total
 from src.domain.library_filter import UNDATED, LibraryFilterSpec
 from src.domain.library_visibility import has_view
 from src.schemas.curation.library_organise import CoverageCount, LibrarySummary
-from src.services.library import query
+from src.services.library import query, timeline
 from src.services.library.exclusion_filters import view_filter_of
 
 
@@ -66,12 +67,20 @@ async def count_places(session: AsyncSession, scope: FilterScope) -> int:
 
 
 async def _shown(session: AsyncSession, scope: FilterScope) -> reads.ShownPhotoCounts:
-    """The default list's total and undated count: the summed tallies, or while an exclusion rule
-    hides photos the grouped count of the list and of its ``undated`` bucket."""
-    if not has_view(rules_of(scope)):
+    """The default list's total and undated count: the summed tallies, or the grouped count of the
+    list and of its ``undated`` bucket while an exclusion rule hides photos or the library setting
+    ``hide_low_quality`` leaves photos out of the Photos list (the tallies hold them all, so the
+    sidebar would count more photos than the grid shows)."""
+    low_quality_hidden = isinstance(scope, LibraryScope) and scope.hide_low_quality
+    if not has_view(rules_of(scope)) and not low_quality_hidden:
         return await reads.shown_photo_counts(session, _project(scope))
-    every = query.ListSpec(LibraryFilterSpec())
-    undated = query.ListSpec(LibraryFilterSpec(), buckets=query.buckets_of([UNDATED]))
+    plain = (
+        timeline.defaulted(scope, LibraryFilterSpec())
+        if isinstance(scope, LibraryScope)
+        else LibraryFilterSpec()
+    )
+    every = query.ListSpec(plain)
+    undated = query.ListSpec(plain, buckets=query.buckets_of([UNDATED]))
     return reads.ShownPhotoCounts(
         await _grouped(session, scope, every), await _grouped(session, scope, undated)
     )

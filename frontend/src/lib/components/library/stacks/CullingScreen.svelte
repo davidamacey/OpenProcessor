@@ -37,10 +37,6 @@
   });
 
   const nothingToApply = $derived(store.counts.pick + store.counts.reject === 0);
-  const number = (n: number | null): string =>
-    n === null
-      ? 'not measured'
-      : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 </script>
 
 <PageShell width="full" data-testid="culling-screen">
@@ -114,9 +110,9 @@
           disabled={nothingToApply}
           title={nothingToApply
             ? 'There is nothing to apply'
-            : 'Count the photos this would mark'}
+            : 'Count the photos this would mark before anything changes'}
           data-testid="culling-apply"
-          onclick={() => void store.askPreview()}>Apply suggestions</Button
+          onclick={() => void store.askPreview()}>Count the photos to mark</Button
         >
       {:else}
         <span class="text-body text-fg-1" role="status" data-testid="culling-preview"
@@ -183,13 +179,7 @@
             </div>
             <ul class="text-meta text-fg-2" data-testid="culling-reasons">
               {#each s.reasons as r (r.label)}
-                <li>
-                  {r.label}{#if r.value !== null || r.threshold !== null}:
-                    <span class="tabular-nums">{number(r.value)}</span
-                    >{#if r.threshold !== null}, limit <span class="tabular-nums"
-                        >{number(r.threshold)}</span
-                      >{/if}{/if}
-                </li>
+                <li>{r.text}</li>
               {/each}
             </ul>
           </li>

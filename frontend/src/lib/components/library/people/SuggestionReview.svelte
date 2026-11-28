@@ -55,11 +55,16 @@
       (res) => ({ ...res, items: res.faces }),
     ),
   );
-  const known = new CursorList<FaceCard>((cursor, signal) =>
-    getPersonFaces(personId, { state: 'confirmed', cursor, limit: COMPARE }, signal).then(
-      (res) => ({ ...res, items: res.faces }),
-    ),
-  );
+  // The faces to compare with: the confirmed ones, else the faces the grouping already holds for
+  // this person (a person nobody has confirmed yet would otherwise show nothing).
+  const known = new CursorList<FaceCard>(async (cursor, signal) => {
+    const read = (state: 'confirmed' | null) =>
+      getPersonFaces(personId, { state, cursor, limit: COMPARE }, signal);
+    const confirmed = await read('confirmed');
+    const res =
+      confirmed.faces.length > 0 || cursor !== null ? confirmed : await read(null);
+    return { ...res, items: res.faces };
+  });
   // the route keys this screen by the person
   // svelte-ignore state_referenced_locally
   const queue = new SuggestionQueue(
@@ -86,6 +91,8 @@
   const chosen = new SvelteSet<string>();
   let busy = $state<string | null>(null);
   const current = $derived(queue.current);
+  const hasReference = $derived(known.status === 'ready' && known.items.length > 0);
+  const allConfirmed = $derived(known.items.every((f) => f.state === 'confirmed'));
 
   function reread(): void {
     chosen.clear();
@@ -240,7 +247,7 @@
         >
         <div class="mt-4 flex flex-wrap items-center gap-2" data-testid="review-acts">
           <Button
-            variant="primary"
+            variant={hasReference ? 'primary' : 'secondary'}
             icon="circle-check"
             loading={queue.busy}
             class="max-md:min-h-11"
@@ -291,13 +298,18 @@
       </section>
       <section aria-labelledby="review-known">
         <h2 id="review-known" class="mb-2 text-title font-semibold text-fg-1">
-          {name ? `${name}'s confirmed faces` : 'Confirmed faces'}
+          {#if allConfirmed}
+            {name ? `${name}'s confirmed faces` : 'Confirmed faces'}
+          {:else}
+            Faces grouped as {who}
+          {/if}
         </h2>
         {#if known.status === 'loading'}
           <Skeleton block class="h-32 w-full" />
         {:else if known.items.length === 0}
-          <p class="text-body text-fg-2">
-            Nothing is confirmed for {who} yet, so there is nothing to compare with.
+          <p class="text-body text-fg-2" data-testid="review-no-reference">
+            No face is grouped as {who} yet, so there is nothing to compare this face with.
+            Open the photo to see who is in it.
           </p>
         {:else}
           <ul class="grid max-w-md grid-cols-3 gap-2" data-testid="review-known">

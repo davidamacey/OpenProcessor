@@ -33,9 +33,12 @@ def test_the_review_shows_one_photo_with_why_it_might_match(stub, page, app_url)
     expect(page.get_by_role('heading', level=1)).to_have_text('Review photos')
     expect(page.get_by_text('the rule for Ana')).to_be_visible()
     expect(page.get_by_test_id('review-position')).to_have_text('Photo 1 of 6')
-    expect(page.get_by_test_id('review-evidence').locator('li')).to_have_text(
-        ['A face matches 62%']
-    )
+    first = page.get_by_test_id('review-evidence').locator('li')
+    expect(first).to_have_count(1)
+    expect(first).to_contain_text('A face matches')
+    expect(first).to_contain_text('62%')
+    expect(first).to_contain_text('How alike the faces are.')
+    expect(first.locator('img')).to_have_count(1)
     page.keyboard.press('n')
     expect(page.get_by_test_id('review-evidence').locator('li')).to_have_count(2)
     expect(page.get_by_test_id('review-evidence')).to_contain_text(

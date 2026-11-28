@@ -272,6 +272,31 @@ async def counts_under_rules(
     return {int(r.entity_key): int(r.n) for r in found}
 
 
+async def cover_photos(
+    session: AsyncSession,
+    project: uuid.UUID,
+    meaning_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[int, int]:
+    """The best-scoring stored match of each meaning inside the list conjuncts ``where``, one
+    ``LATERAL`` probe per key down ``ix_membership_state_weight``; a meaning with none has no entry."""
+    wanted = sorted(set(meaning_keys))
+    if not wanted:
+        return {}
+    conjuncts = ''.join(f' AND {c}' for c in where)
+    statement = text(
+        'SELECT k.entity_key, c.subject_key FROM unnest(CAST(:meaning_keys AS bigint[])) AS k(entity_key) '  # nosec B608  constant fragments; values are bound
+        'CROSS JOIN LATERAL (SELECT m.subject_key FROM membership_state m '
+        'JOIN photo_state s ON s.photo_key = m.subject_key '
+        "WHERE m.entity_key = k.entity_key AND m.subject_kind = 'photo' "
+        f'AND s.project_id = :project{conjuncts} '
+        'ORDER BY m.weight DESC, m.subject_key LIMIT 1) c'
+    )
+    found = await session.execute(statement, {**params, 'project': project, 'meaning_keys': wanted})
+    return {int(r.entity_key): int(r.subject_key) for r in found}
+
+
 async def meanings_of_photos(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int], kinds: Sequence[str]
 ) -> dict[int, list[PhotoMeaningRow]]:
@@ -589,6 +614,7 @@ __all__ = [
     'StoredMeaning',
     'alone_counts',
     'counts_under_rules',
+    'cover_photos',
     'event_means',
     'event_means_sql',
     'events_of_photos',

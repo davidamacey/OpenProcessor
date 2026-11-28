@@ -48,8 +48,7 @@ from src.schemas.curation.library_organise import (
     TimelineLocate,
     TimelinePhotos,
 )
-from src.services.library import query
-from src.services.library.tiles import tiles_for
+from src.services.library import list_pages, query
 
 
 if TYPE_CHECKING:
@@ -165,18 +164,14 @@ async def timeline_photos(
     async with project_tx(session, project_id):
         asked = filter_of(q)
         scope = await scope_for(session, project_id, asked)
-        spec = query.ListSpec(defaulted(scope, asked), q.order, buckets)
-        built = query.build(scope, spec)
-        total = query.carried_total(q.cursor, built.sort.sort_id)
-        if total is None:
-            total = await query.count(session, scope, spec)
-        page = await query.page_keys(
-            session, scope, spec, cursor=q.cursor, limit=q.limit, carry=total.as_wire()
+        return await list_pages.tile_page(
+            session,
+            scope,
+            query.ListSpec(defaulted(scope, asked), q.order, buckets),
+            bucket=q.bucket,
+            cursor=q.cursor,
+            limit=q.limit,
         )
-        photos = await tiles_for(session, scope, page.photo_keys)
-    return TimelinePhotos(
-        bucket=q.bucket, photos=photos, next_cursor=page.next_cursor, **total.as_wire()
-    )
 
 
 def bucket_key(taken_local: dt.datetime | None, granularity: str) -> str:

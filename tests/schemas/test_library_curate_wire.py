@@ -214,7 +214,14 @@ def test_a_rule_edit_keeps_expected_revision_and_changes_something() -> None:
 
 def test_a_rule_answer_serves_the_subject_label_and_the_counts() -> None:
     names = set(ExclusionRule.model_fields)
-    assert {'subject_label', 'n_excluded', 'n_candidates', 'n_waiting', 'revision'} <= names
+    assert {
+        'subject_label',
+        'cover_url',
+        'n_excluded',
+        'n_candidates',
+        'n_waiting',
+        'revision',
+    } <= names
     created = wire.ExclusionCreated.model_validate(_example(wire.ExclusionCreated))
     assert created.sweep_job_id is not None
 
@@ -288,7 +295,7 @@ def test_a_suggestion_is_pick_reject_or_none_with_served_reasons_and_counts() ->
     suggestions = wire.CullingSuggestions.model_validate(_example(wire.CullingSuggestions))
     assert suggestions.photos[0].suggest in {'pick', 'reject', 'none'}
     assert set(wire.CullingCounts.model_fields) == {'pick', 'reject', 'none'}
-    assert {'label', 'value', 'threshold'} == set(wire.CullingReason.model_fields)
+    assert {'label', 'text', 'value', 'threshold'} == set(wire.CullingReason.model_fields)
     with pytest.raises(ValidationError):
         wire.CullingSuggestion.model_validate({**_example(wire.CullingSuggestion), 'suggest': 'x'})
 
@@ -318,3 +325,8 @@ def test_the_library_document_holds_every_model_of_this_phase() -> None:
 
 def test_the_curate_module_is_listed_for_the_export() -> None:
     assert 'src.schemas.curation.library_curate' in export.LIBRARY_MODEL_MODULES
+
+
+def test_the_evidence_serves_its_plain_meaning_and_the_face_picture() -> None:
+    assert 'help' in wire.EvidenceWord.model_fields
+    assert 'face_url' in wire.CandidateEvidence.model_fields

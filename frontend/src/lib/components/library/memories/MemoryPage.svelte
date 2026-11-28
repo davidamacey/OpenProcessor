@@ -33,8 +33,8 @@
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
   import RenderDialog from './RenderDialog.svelte';
-  import { cardDetail } from './memoryText';
-  import { STATE_WORDS } from './memoryWords';
+  import { memoryLine } from './memoryText';
+  import { ACT_HELP, STATE_HELP, STATE_WORDS } from './memoryWords';
 
   interface Props {
     memoryId: string;
@@ -162,14 +162,14 @@
   <PageHeader
     title={memory?.title ?? 'Memory'}
     titleLoading={status === 'loading'}
-    description={memory
-      ? [memory.subtitle, cardDetail(memory)].filter(Boolean).join(', ')
-      : undefined}
+    description={memory ? memoryLine(memory) : undefined}
     describing={status === 'loading'}
   >
     {#snippet meta()}
       {#if memory}
-        <Chip tone={memory.state === 'saved' ? 'success' : 'neutral'}
+        <Chip
+          tone={memory.state === 'saved' ? 'success' : 'neutral'}
+          title={STATE_HELP[memory.state]}
           >{STATE_WORDS[memory.state] ?? memory.state}</Chip
         >
       {/if}
@@ -186,6 +186,7 @@
             icon="check"
             loading={changing}
             onclick={() => void change('saved', `"${memory!.title}" saved`)}
+            title={ACT_HELP.save}
             data-testid="memory-save">Save memory</Button
           >
         {/if}
@@ -204,6 +205,7 @@
             icon="x"
             loading={changing}
             onclick={() => void change('dismissed', `"${memory!.title}" dismissed`)}
+            title={ACT_HELP.dismiss}
             data-testid="memory-dismiss">Dismiss</Button
           >
         {/if}

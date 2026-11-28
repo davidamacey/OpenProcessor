@@ -1107,7 +1107,8 @@ home) by time and place alone, and keeps an event's identity when new photos arr
   and `place_label`. A photo a person cannot see (hidden, archived, in the trash, or left out by a rule) is not
   counted, and an event of such photos only is not listed.
 - `GET /curation/projects/{project}/library/events/{event_id}` adds one chapter for each local day of the visible
-  photos. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
+  photos. `GET /curation/projects/{project}/library/events/{event_id}/photos` lists the event's visible photos by the
+  served cursor, for the grid on the event page. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
   scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
   a new group by at least half keeps its id).
 - Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).

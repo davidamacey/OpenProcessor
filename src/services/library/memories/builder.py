@@ -27,6 +27,8 @@ from src.domain.memory_titles import (
     choose_variant,
     load_templates,
     plural,
+    why_line,
+    years_line,
 )
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
@@ -299,6 +301,13 @@ def _labels(
     return {n: document.label_of(loaded.entry(n), n, language) for n in names}
 
 
+def _subtitle(c: Candidate, days: int, templates: Mapping[str, object]) -> str | None:
+    """How long an event or trip lasted, or which years an on-this-day memory's photos are from."""
+    if c.kind == 'on_this_day':
+        return years_line(c.facts['years'], templates)
+    return plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None
+
+
 async def finish(
     d: Draft, *, loaded: LoadedSet | None, templates: Mapping[str, object], language: str
 ) -> MemoryPlan:
@@ -312,7 +321,7 @@ async def finish(
         candidate=c,
         title=title,
         title_source=source,
-        subtitle=plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None,
+        subtitle=_subtitle(c, days, templates),
         mood=memory_mood.mood_of(
             c.kind,
             meaning_moods=d.view.moods,
@@ -330,7 +339,11 @@ async def finish(
             templates=templates,
             language=language,
         ),
-        reasons=(('Photos', str(c.n_eligible)), ('Chosen', str(len(d.chosen.picks)))),
+        reasons=(
+            ('Why', why_line(c.kind, templates)),
+            ('Photos found', str(c.n_eligible)),
+            ('Photos chosen', str(len(d.chosen.picks))),
+        ),
     )
 
 

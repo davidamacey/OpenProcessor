@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from src.schemas.curation.memories_profile import MemoriesProfileBody
     from src.services.library.memories.eligibility import Eligibility
@@ -104,3 +104,16 @@ def anniversary_years(end: dt.date, today: dt.date) -> int | None:
     except ValueError:
         mark = end.replace(year=end.year + years, day=28)
     return years if abs((today - mark).days) <= ANNIVERSARY_DAYS else None
+
+
+def on_this_day_window(
+    today: dt.date, years: Sequence[int], days: int
+) -> tuple[dt.date, dt.date, int]:
+    """The dates the newest of ``years`` held this week (``days`` either side of today's date in that
+    year) and how many whole years ago that was: where the photos of an on-this-day memory were taken."""
+    newest = max(years)
+    try:
+        centre = today.replace(year=newest)
+    except ValueError:  # 29 February in a common year
+        centre = today.replace(year=newest, day=28)
+    return centre - dt.timedelta(days=days), centre + dt.timedelta(days=days), today.year - newest

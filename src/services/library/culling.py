@@ -277,7 +277,7 @@ async def suggestions(
             **tiles[k].model_dump(),
             suggest=v.suggest,
             reasons=[
-                CullingReason(label=r.label, value=r.value, threshold=r.threshold)
+                CullingReason(label=r.label, text=r.sentence, value=r.value, threshold=r.threshold)
                 for r in v.reasons
             ],
         )

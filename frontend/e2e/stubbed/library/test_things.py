@@ -42,6 +42,7 @@ def test_the_page_lists_things_under_the_served_headings_with_counts(stub, page,
         p for m, p in stub.handled if m == 'GET' and re.search(r'/library/meanings(/status)?$', p)
     ]
     assert len(reads) == 2, reads
+    expect(page.get_by_test_id('thing-card').locator('img')).to_have_count(5)
     expect(page.get_by_test_id('thing-card')).to_have_text(
         [
             re.compile(r'^\s*City\s*640 photos$'),

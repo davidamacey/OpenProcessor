@@ -37,6 +37,7 @@ MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
     # events and settings
     'EventCard',
+    'EventPhotosQuery',
     'EventsQuery',
     'Events',
     'EventChapter',
@@ -230,6 +231,7 @@ def test_the_meaning_item_names_its_group_and_cap() -> None:
         'count',
         'count_capped',
         'threshold',
+        'cover_url',
     } == set(wire.MeaningItem.model_fields)
     assert wire.MeaningItem.model_validate(_example(wire.MeaningItem)).threshold == 'measured'
     with pytest.raises(ValidationError):

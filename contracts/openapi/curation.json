@@ -6519,6 +6519,7 @@
         "examples": [
           {
             "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "kind": "face",
             "score": 0.47
           }
@@ -6535,6 +6536,18 @@
             ],
             "description": "The face, for evidence of kind `face`.",
             "title": "Face Id"
+          },
+          "face_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The face cropped from the photo, for evidence that names a face.",
+            "title": "Face Url"
           },
           "kind": {
             "enum": [
@@ -6553,7 +6566,8 @@
         "required": [
           "kind",
           "score",
-          "face_id"
+          "face_id",
+          "face_url"
         ],
         "title": "CandidateEvidence",
         "type": "object"
@@ -11611,6 +11625,7 @@
         "examples": [
           {
             "label": "Blurry",
+            "text": "Blurry: it is less sharp than your culling limit allows",
             "threshold": 0.3,
             "value": 0.12
           }
@@ -11619,6 +11634,11 @@
           "label": {
             "description": "Served.",
             "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "The reason in plain words, without the numbers; show this.",
+            "title": "Text",
             "type": "string"
           },
           "threshold": {
@@ -11648,6 +11668,7 @@
         },
         "required": [
           "label",
+          "text",
           "value",
           "threshold"
         ],
@@ -11671,6 +11692,7 @@
             "reasons": [
               {
                 "label": "Blurry",
+                "text": "Blurry: it is less sharp than your culling limit allows",
                 "threshold": 0.3,
                 "value": 0.12
               }
@@ -11822,6 +11844,7 @@
                 "reasons": [
                   {
                     "label": "Blurry",
+                    "text": "Blurry: it is less sharp than your culling limit allows",
                     "threshold": 0.3,
                     "value": 0.12
                   }
@@ -16196,11 +16219,17 @@
         "additionalProperties": false,
         "examples": [
           {
+            "help": "The percentage is how alike the faces are.",
             "label": "A face matches",
             "value": "face"
           }
         ],
         "properties": {
+          "help": {
+            "description": "What the evidence and its percentage mean, in plain words.",
+            "title": "Help",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -16217,7 +16246,8 @@
         },
         "required": [
           "value",
-          "label"
+          "label",
+          "help"
         ],
         "title": "EvidenceWord",
         "type": "object"
@@ -16329,6 +16359,7 @@
             "evidence": [
               {
                 "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "kind": "face",
                 "score": 0.47
               }
@@ -16465,6 +16496,7 @@
                 "evidence": [
                   {
                     "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                    "face_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                     "kind": "face",
                     "score": 0.47
                   }
@@ -16679,6 +16711,7 @@
         "examples": [
           {
             "rule": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
               "enabled": true,
               "level": "hide",
               "n_candidates": 9,
@@ -16778,6 +16811,7 @@
           {
             "evidence": [
               {
+                "help": "The percentage is how alike the faces are.",
                 "label": "A face matches",
                 "value": "face"
               }
@@ -17026,6 +17060,7 @@
         "additionalProperties": false,
         "examples": [
           {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
             "enabled": true,
             "level": "hide",
             "n_candidates": 9,
@@ -17042,6 +17077,18 @@
           }
         ],
         "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A person rule: the person's cover face, to tell look-alike rows apart; null for any other subject or a person with no face picture.",
+            "title": "Cover Url"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -17157,6 +17204,7 @@
           "subject_kind",
           "subject",
           "subject_label",
+          "cover_url",
           "level",
           "enabled",
           "note",
@@ -17320,6 +17368,7 @@
             "options": {
               "evidence": [
                 {
+                  "help": "The percentage is how alike the faces are.",
                   "label": "A face matches",
                   "value": "face"
                 }
@@ -17347,6 +17396,7 @@
             },
             "rules": [
               {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
                 "enabled": true,
                 "level": "hide",
                 "n_candidates": 9,
@@ -30228,6 +30278,7 @@
           {
             "count": 420,
             "count_capped": false,
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "group": "theme",
             "kind": "theme",
             "label": "Beach",
@@ -30245,6 +30296,18 @@
             "description": "More than `count`; the count stops at 10,000.",
             "title": "Count Capped",
             "type": "boolean"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The thumbnail of the photo that matches the thing best, among the photos a person can see; null when none is visible.",
+            "title": "Cover Url"
           },
           "group": {
             "title": "Group",
@@ -30290,7 +30353,8 @@
           "group",
           "count",
           "count_capped",
-          "threshold"
+          "threshold",
+          "cover_url"
         ],
         "title": "MeaningItem",
         "type": "object"
@@ -30309,6 +30373,7 @@
               {
                 "count": 420,
                 "count_capped": false,
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "group": "theme",
                 "kind": "theme",
                 "label": "Beach",
@@ -81412,6 +81477,89 @@
           }
         },
         "summary": "Get Library Event",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/{event_id}/photos": {
+      "get": {
+        "description": "The visible photos of one event or trip, paged by the served cursor (404 for an unknown\none). `bucket` is empty: it is one list.",
+        "operationId": "list_library_event_photos_curation_projects__project__library_events__event_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Event Photos",
         "tags": [
           "Curation",
           "Library events"

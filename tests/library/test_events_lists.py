@@ -107,3 +107,29 @@ def test_the_detail_has_a_chapter_for_each_day_and_404_for_unknown(w: PeopleWorl
         with pytest.raises(RequestRejectedError) as raised:
             one(bad)
         assert raised.value.status_code == 404
+
+
+def test_the_photos_of_an_event_are_paged_by_the_served_cursor_and_404_for_unknown(
+    w: PeopleWorld,
+) -> None:
+    card = _list(w).events[0]
+
+    def photos(event_id: str, cursor: str | None = None, limit: int = 5) -> Any:
+        with w.bound():
+            return w.run(
+                lambda s: event_lists.list_event_photos(
+                    s, w.project, event_id, cursor=cursor, limit=limit
+                )
+            )
+
+    first = photos(card.event_id)
+    second = photos(card.event_id, first.next_cursor)
+    third = photos(card.event_id, second.next_cursor)
+    assert (first.bucket, first.total, first.total_capped) == ('', 12, False)
+    served = [p.image_id for p in [*first.photos, *second.photos, *third.photos]]
+    assert len(served) == len(set(served)) == card.photo_count
+    assert third.next_cursor is None
+    for bad in (str(uuid.uuid4()), 'nope'):
+        with pytest.raises(RequestRejectedError) as raised:
+            photos(bad)
+        assert raised.value.status_code == 404

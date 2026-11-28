@@ -95,6 +95,7 @@ SURFACE_CASES = {
     'albums/{album_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
+    'events/{event_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'featured': 'test_memory_featured_db: test_a_hide_rule_added_after_the_pick_removes_the_photo',
     'stacks': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
     'stacks/{group_id}': 'test_stack_top: test_a_hidden_photo_is_in_no_stack_and_no_count',
@@ -851,8 +852,8 @@ async def _thing_in_view(world: dict[str, Any]) -> dict[str, Any]:
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await meaning_reads.list_meanings_page(session, project, ['theme'], None, 10)
         (row,) = [r for r in rows if r.name == 'beach']
-        counted = (await browse._counts(session, project, [row]))[row.entity_key]
         scope = await query.library_scope(session, project, positions=False)
+        counted = (await browse._counts(session, project, scope, [row]))[row.entity_key]
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
         searched = await search.stored_match_keys(session, project, 'beach', built)
     async with async_session_factory()() as session:
