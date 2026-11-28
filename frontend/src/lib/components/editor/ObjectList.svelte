@@ -66,7 +66,7 @@
           aria-hidden="true"
         ></span>
         <span class="min-w-0 flex-1 truncate {row.deleted ? 'line-through' : ''}">
-          {row.label}
+          {row.name}
         </span>
         {#if row.locked}
           <span

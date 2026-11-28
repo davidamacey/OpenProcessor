@@ -4646,6 +4646,11 @@
             "title": "Locked",
             "type": "boolean"
           },
+          "row_name": {
+            "description": "The name of the object in a list: `label`, numbered (\"person 2\") when the photo holds more than one object with that label, so the rows are told apart.",
+            "title": "Row Name",
+            "type": "string"
+          },
           "state": {
             "anyOf": [
               {
@@ -4677,6 +4682,7 @@
           "bbox_norm",
           "label",
           "label_kind",
+          "row_name",
           "tone"
         ],
         "title": "BoxView",

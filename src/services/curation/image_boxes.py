@@ -3,6 +3,7 @@ tone (how the box looks) decided here so the browser only paints what it is give
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from src.domain.detector_ids import detector_id
@@ -63,6 +64,7 @@ def record_box_views(
                     kind='item',
                     bbox_norm=item_box,
                     label=label,
+                    row_name=label,
                     label_kind=label_kind,
                     class_name=class_name,
                     tone=tone,
@@ -79,13 +81,15 @@ def record_box_views(
             if (region_box := parse_xyxy(list(box.bbox_norm))) is None:
                 continue
             locked = is_locked_box(box)
+            name = region_box_name(box, ordinal)
             views.append(
                 BoxView(
                     crop_id=crop_id,
                     box_id=box.box_id,
                     kind='region',
                     bbox_norm=region_box,
-                    label=region_box_name(box, ordinal),
+                    label=name,
+                    row_name=name,
                     label_kind='region',
                     class_name=class_name,
                     tone=_region_tone(tone, box, locked=locked),
@@ -94,7 +98,24 @@ def record_box_views(
                     lock_label=region_box_lock_label(box, locked=locked),
                 )
             )
-    return views
+    return _numbered(views)
+
+
+def _numbered(views: list[BoxView]) -> list[BoxView]:
+    """Give the item boxes that share a label a number, in the order served, so a list of
+    objects reads "person 1", "person 2"; a label held by one object is left as it is."""
+    held = Counter(v.label for v in views if v.kind == 'item')
+    seen: Counter[str] = Counter()
+    numbered: list[BoxView] = []
+    for view in views:
+        if view.kind == 'item' and held[view.label] > 1:
+            seen[view.label] += 1
+            numbered.append(
+                view.model_copy(update={'row_name': f'{view.label} {seen[view.label]}'})
+            )
+        else:
+            numbered.append(view)
+    return numbered
 
 
 def _region_tone(item_tone_: BoxTone, box: RegionBox, *, locked: bool) -> BoxTone:

@@ -12,6 +12,8 @@ export interface ImageBox {
   kind: 'item' | 'region';
   bbox_norm: [number, number, number, number];
   label: string;
+  /** The name of the object in a list: `label`, numbered when the photo holds several with that label. */
+  row_name: string;
   label_kind: 'class' | 'proposed' | 'detector' | 'region' | 'none';
   class_name: string | null;
   tone: BoxTone;
