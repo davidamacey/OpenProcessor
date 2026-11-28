@@ -47,10 +47,11 @@
     class="btn"
     aria-expanded={open}
     aria-controls="vlm-menu-body"
+    title="Label with a model: auto-label, assist on a selection and the auto-label loop"
     data-testid="vlm-menu-toggle"
     onclick={() => (open = !open)}
   >
-    AI
+    AI labeling
     {#if active && loop.loop}
       <span class="chip font-normal text-fg-2" data-testid="vlm-menu-loop-status"
         >{loop.loop.status}</span

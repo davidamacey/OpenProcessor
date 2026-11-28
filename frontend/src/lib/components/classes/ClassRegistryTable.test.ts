@@ -68,3 +68,52 @@ describe('ClassRegistryTable row controls are named for assistive tech', () => {
     expect(headers.every((th) => (th.textContent ?? '').trim() !== '')).toBe(true);
   });
 });
+
+describe('ClassRegistryTable at a glance', () => {
+  const row = (id: number, name: string, validated: number, adequacy: string) =>
+    ({
+      id,
+      name,
+      group: 'tools',
+      count: 5,
+      validated_count: validated,
+      adequacy,
+      hotkey_letter: null,
+      added_at: '2026-10-01T00:00:00Z',
+    }) as never;
+
+  it('names each row menu for its class, so 41 rows are 41 different buttons', () => {
+    const a = row(1, 'apple', 0, 'block');
+    const b = row(2, 'banana', 0, 'block');
+    render([a, b], [a, b]);
+    const names = [...target!.querySelectorAll('[data-testid="class-row-1"] button')].map(
+      (btn) => btn.getAttribute('aria-label'),
+    );
+    expect(names).toContain('More actions for apple');
+    expect(
+      target!
+        .querySelector('[data-testid="class-row-2"] button[aria-label^="More"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('More actions for banana');
+  });
+
+  it('a zero Validated count is a neutral chip; a count with a served tier keeps its tone', () => {
+    const none = row(1, 'apple', 0, 'block');
+    const some = row(2, 'banana', 7, 'warn');
+    render([none, some], [none, some]);
+    const chip = (id: number) =>
+      target!.querySelector<HTMLElement>(
+        `[data-testid="class-row-${id}"] span[title$="validated · ${id === 1 ? 'block' : 'warn'}"]`,
+      )!;
+    expect(chip(1).className).not.toContain('danger');
+    expect(chip(1).className).toContain('text-fg-2');
+    expect(chip(2).className).toContain('warn');
+  });
+
+  it('is a DataTable with an acts column, so a phone gets stacked rows, not a clipped table', () => {
+    const a = row(1, 'apple', 3, 'ok');
+    render([a], [a]);
+    expect(target!.querySelector('[data-testid="data-table"]')).not.toBeNull();
+    expect(target!.querySelector('table')!.className).toContain('max-md:block');
+  });
+});

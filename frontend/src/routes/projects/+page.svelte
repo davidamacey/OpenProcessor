@@ -198,15 +198,16 @@
         />
         Show archived
       </label>
-      <input
-        type="search"
-        class="min-w-0 max-w-56 grow rounded border border-line-strong bg-surface-0 px-2 py-1 text-body text-fg-1 placeholder:text-fg-3"
-        placeholder="Find a project…"
-        aria-label="Find a project"
-        data-testid="projects-search"
-        value={admin.query}
-        oninput={(e) => admin.type(e.currentTarget.value)}
-      />
+      <label class="flex min-w-0 items-center gap-2 text-body text-fg-2"
+        >Find a project
+        <input
+          type="search"
+          class="min-w-0 max-w-56 grow rounded border border-line-strong bg-surface-0 px-2 py-1 text-body text-fg-1"
+          data-testid="projects-search"
+          value={admin.query}
+          oninput={(e) => admin.type(e.currentTarget.value)}
+        />
+      </label>
       <label class="flex items-center gap-2 text-body text-fg-2"
         >Status
         <select
@@ -334,6 +335,7 @@
                         data-sveltekit-preload-data="tap"
                         href={resolve(projectHref('/dashboard', p.slug))}
                         class="btn btn-sm"
+                        aria-label="Open {p.display_name}"
                         data-testid="project-open-{p.slug}">Open</a
                       >
                     {:else if p.status === 'building'}
@@ -347,7 +349,8 @@
                     {#if rowMenu(p).length > 0}
                       <span data-testid="project-more-{p.slug}">
                         <Menu
-                          label="More"
+                          label="More actions for {p.display_name}"
+                          triggerIcon="ellipsis"
                           align={(wide?.current ?? true) ? 'end' : 'start'}
                           triggerClass="btn btn-sm"
                           items={rowMenu(p)}

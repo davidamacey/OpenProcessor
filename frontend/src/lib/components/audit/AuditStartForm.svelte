@@ -30,7 +30,7 @@
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Sample size
       <input
-        class="input w-32"
+        class="input w-44"
         type="number"
         min="1"
         step="50"
@@ -47,7 +47,7 @@
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Crops per class
       <input
-        class="input w-32"
+        class="input w-44"
         type="number"
         min="1"
         step="5"

@@ -96,4 +96,44 @@ describe('DataTable', () => {
     expect(cells[0]!.title).toBe('The full name of cog');
     expect(el.querySelector('tbody td:nth-child(1)')!.hasAttribute('title')).toBe(false);
   });
+
+  it('a table with an acts column stacks below md: blocks, labelled cells, nothing pinned', () => {
+    const el = mountUi(DataTableHarness, { withActs: true });
+    expect(el.querySelector('table')!.className).toContain('max-md:block');
+    expect(el.querySelector('thead')!.className).toContain('max-md:sr-only');
+    expect(el.querySelector('[data-testid="data-table"]')!.className).toContain(
+      'max-md:max-h-none',
+    );
+    expect(el.querySelector('tbody tr')!.className).toContain('max-md:block');
+    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
+      'Class',
+      'Items',
+      'Note',
+      'Long',
+      null,
+    ]);
+    expect(cells[0]!.className).toContain('max-md:flex');
+    expect(el.querySelector('tbody td:first-child')!.className).not.toContain(
+      'max-md:sticky',
+    );
+  });
+
+  it('a table without an acts column keeps the pinned, sideways-scrolling layout', () => {
+    const el = mountUi(DataTableHarness);
+    expect(el.querySelector('table')!.className).not.toContain('max-md:block');
+    expect(el.querySelector('tbody td')!.hasAttribute('data-label')).toBe(false);
+  });
+
+  it('the frame and its wrapper may shrink to their column (min-w-0)', () => {
+    const el = mountUi(DataTableHarness);
+    const frame = el.querySelector('[data-testid="data-table"]')!;
+    expect(frame.className).toContain('min-w-0');
+    expect(frame.parentElement!.className).toContain('min-w-0');
+  });
+
+  it('rowTestId puts a test id on each body row', () => {
+    const el = mountUi(DataTableHarness);
+    expect(el.querySelector('tbody tr')!.getAttribute('data-testid')).toBe('row-cog');
+  });
 });
