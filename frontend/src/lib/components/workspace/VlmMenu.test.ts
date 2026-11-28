@@ -45,6 +45,15 @@ afterEach(() => {
 });
 
 describe('VlmMenu', () => {
+  it('the toggle says what it opens, in words and in a tooltip, not just "AI"', async () => {
+    const el = await render({ source: 'off', active: { name: null, revision: null } });
+    const toggle = el.querySelector<HTMLButtonElement>(
+      '[data-testid="vlm-menu-toggle"]',
+    )!;
+    expect(toggle.textContent).toContain('AI labeling');
+    expect(toggle.title).toContain('auto-label');
+  });
+
   it('offers assist only when a VLM is active (served)', async () => {
     const off = await render({ source: 'off', active: { name: null, revision: null } });
     expect(off.querySelector('[data-testid="vlm-menu-toggle"]')).not.toBeNull();

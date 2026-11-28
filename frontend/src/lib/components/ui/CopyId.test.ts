@@ -8,7 +8,9 @@ describe('CopyId', () => {
     const el = mountUi(CopyId, { what: 'Metadata reader version', value: 'capture@2' });
     expect(el.textContent).not.toContain('capture@2');
     const open = el.querySelector<HTMLButtonElement>('[data-testid="copy-id-open"]')!;
-    expect(open.getAttribute('aria-label')).toBe('Show: Metadata reader version');
+    expect(open.getAttribute('aria-label')).toBe(
+      'Show Metadata reader version: capture@2',
+    );
     expect(open.getAttribute('title')).toBe('Show: Metadata reader version');
     open.click();
     flushSync();

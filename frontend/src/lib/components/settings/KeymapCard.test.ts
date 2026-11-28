@@ -59,9 +59,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** A row's own text plus the headings of the sections around it (a group's name is its heading). */
+function rowText(tr: Element): string {
+  const headings: string[] = [];
+  for (
+    let d = tr.closest('details');
+    d;
+    d = d.parentElement?.closest('details') ?? null
+  ) {
+    headings.push(d.querySelector(':scope > summary')?.textContent ?? '');
+  }
+  return `${headings.join(' ')} ${tr.textContent ?? ''}`;
+}
+
 function changeButtonForRow(labelText: string): HTMLElement {
   const row = [...target.querySelectorAll('tr')].find((tr) =>
-    tr.textContent?.includes(labelText),
+    rowText(tr).includes(labelText),
   );
   if (!row) throw new Error(`no row for ${labelText}`);
   const btn = [...row.querySelectorAll('button')].find(
@@ -378,5 +391,77 @@ describe('KeymapCard', () => {
       .click();
     flushSync();
     expect(bar.textContent).toContain('No changes');
+  });
+
+  it('a group heading names the act and where it applies, and its row does not repeat the name', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const discard = target.querySelector('[data-testid="group-discard"]')!;
+    const heading = discard.querySelector(':scope > summary')!.textContent ?? '';
+    expect(heading).toContain('Discard');
+    expect(heading).toMatch(/\d+ pages/);
+    const firstRow = discard.querySelector('tr')!;
+    expect(firstRow.textContent).toContain('Every page');
+    expect(firstRow.textContent).not.toContain('Discard on every page');
+  });
+
+  it('a group on one page has no per-page disclosure: it would only repeat the row', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        actions: FALLBACK_KEYMAP.actions.map((a) =>
+          a.group === 'discard' && a.context !== 'review.queue'
+            ? { ...a, group: null }
+            : a,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const discard = target.querySelector('[data-testid="group-discard"]')!;
+    expect(discard.textContent).not.toContain('Customize per page');
+    expect(discard.querySelector(':scope > summary')!.textContent).toContain(
+      'Review queue',
+    );
+  });
+
+  it('the group shows the one description its members share, as help', () => {
+    keymapStore.setDocument(
+      servedDoc({
+        actions: FALLBACK_KEYMAP.actions.map((a) =>
+          a.group === 'discard' ? { ...a, description: 'Dismiss this item.' } : a,
+        ),
+      }),
+      'served',
+    );
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    expect(target.querySelector('[data-testid="group-discard"]')!.textContent).toContain(
+      'Dismiss this item.',
+    );
+  });
+
+  it('every shortcut table lays its label column out the same, so the chips share one left edge', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const tables = [...target.querySelectorAll('table')];
+    expect(tables.length).toBeGreaterThan(3);
+    for (const t of tables) {
+      expect(t.className).toContain('table-fixed');
+      expect(t.querySelector('tr td:first-child')!.className).toContain('w-1/2');
+    }
+  });
+
+  it('a jump list links to every section, and each link has a section with that id', () => {
+    instance = mount(KeymapCard, { target });
+    flushSync();
+    const links = [
+      ...target.querySelectorAll<HTMLAnchorElement>('[data-testid="keymap-jump"] a'),
+    ];
+    expect(links.length).toBeGreaterThan(5);
+    for (const a of links) {
+      const id = a.getAttribute('href')!.slice(1);
+      expect(target.querySelector(`details[id="${id}"]`), id).not.toBeNull();
+    }
   });
 });

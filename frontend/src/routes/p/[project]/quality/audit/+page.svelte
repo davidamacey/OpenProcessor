@@ -43,9 +43,7 @@
     >
   </header>
 
-  {#if !blank}
-    <AuditStartForm {audit} />
-  {/if}
+  <AuditStartForm {audit} />
 
   {#if audit.loading && !audit.report}
     <section class="surface p-6 text-body text-fg-3">Loading…</section>
@@ -60,12 +58,8 @@
     <div data-testid="audit-empty">
       <EmptyState
         title="No accuracy audit yet"
-        description="Draw a sample of machine-labelled crops, then label them: a human label is the ground truth the detector and the VLM are measured against."
-      >
-        {#snippet action()}
-          <AuditStartForm {audit} />
-        {/snippet}
-      </EmptyState>
+        description="Draw a sample above, then label its crops: a human label is the ground truth the detector and the VLM are measured against."
+      />
     </div>
   {:else if audit.report}
     {@const r = audit.report}

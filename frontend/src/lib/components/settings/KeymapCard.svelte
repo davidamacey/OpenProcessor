@@ -33,6 +33,7 @@
   import Button from '$components/ui/Button.svelte';
   import SaveBar from '$components/ui/SaveBar.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
+  import KeymapJumpList from '$components/settings/keymap/KeymapJumpList.svelte';
   import KeymapGroupsSection from '$components/settings/keymap/KeymapGroupsSection.svelte';
   import KeymapContextsSection from '$components/settings/keymap/KeymapContextsSection.svelte';
   import KeymapConfirmModals from '$components/settings/keymap/KeymapConfirmModals.svelte';
@@ -98,6 +99,8 @@
       bind:value={ctl.filter}
     />
   </label>
+
+  <KeymapJumpList {ctl} />
 
   <KeymapGroupsSection {ctl} />
 

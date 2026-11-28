@@ -156,6 +156,9 @@ describe('/audit', () => {
     await mountPage();
     expect(q('[data-testid="audit-empty"]')).not.toBeNull();
     expect(q('[data-testid="audit-empty"]')?.textContent).toContain('Draw a sample');
+    // The form is a card of its own, not inside the dashed empty-state box.
+    expect(q('[data-testid="audit-start"]')).not.toBeNull();
+    expect(q('[data-testid="audit-empty"] [data-testid="audit-start"]')).toBeNull();
     expect(q('[data-testid="audit-detector"]')).toBeNull();
     expect(q('[data-testid="audit-confusion"]')).toBeNull();
     expect(q('[data-testid="audit-summary"]')).toBeNull();

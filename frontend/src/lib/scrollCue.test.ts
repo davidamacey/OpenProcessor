@@ -27,4 +27,11 @@ describe('narrow screens', () => {
     expect(body.match(/no-repeat local/g)).toHaveLength(2);
     expect(body.match(/no-repeat scroll/g)).toHaveLength(2);
   });
+
+  it('.scroll-cue-y fades each vertical edge that has more beyond it, in a visible colour', () => {
+    const body = rule('.scroll-cue-y');
+    expect(body.match(/no-repeat local/g)).toHaveLength(2);
+    expect(body.match(/no-repeat scroll/g)).toHaveLength(2);
+    expect(body).toContain('--color-line-strong');
+  });
 });
