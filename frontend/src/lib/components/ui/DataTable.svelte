@@ -9,6 +9,12 @@
     /** The full text of a long cell: the cell is then cut with an ellipsis and shows this as its tooltip. */
     full?: (row: R) => string;
     title?: string;
+    /**
+     * The column holds the row's own acts (buttons, a menu). A table with such a column stacks
+     * below `md`: each row becomes a block, each cell labelled by its column, so no act sits off
+     * the edge of a phone screen.
+     */
+    acts?: boolean;
   }
 </script>
 
@@ -21,7 +27,8 @@
    * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
    * wide matrix never widens the page; below `md` the first column stays pinned while the rest
    * scrolls, and a fade at the right edge says there is more. A `numeric` column is right-aligned
-   * with tabular figures so digits line up.
+   * with tabular figures so digits line up. When a column is flagged `acts`, the table stacks
+   * below `md` instead (one block per row, cells labelled by their column).
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
@@ -35,6 +42,8 @@
     /** Height cap of the scrolling frame, a Tailwind class. */
     maxHeightClass?: string;
     initialSort?: { column: string; dir: 'asc' | 'desc' };
+    /** A `data-testid` for each body row, for a test or a stub to find one row. */
+    rowTestId?: (row: T) => string;
   }
   let {
     columns,
@@ -44,6 +53,7 @@
     cell,
     maxHeightClass = 'max-h-[60vh]',
     initialSort,
+    rowTestId,
   }: Props = $props();
 
   // The starting sort only; the user's clicks own it afterwards.
@@ -85,9 +95,16 @@
     return () => watch.disconnect();
   });
 
+  const stacked = $derived(columns.some((c) => c.acts));
   const PINNED_HEAD = 'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-2';
   const PINNED_CELL =
     'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-1 max-md:group-hover:bg-surface-2';
+  // Stacked below md: every table part is a block, the header is read out but not drawn (the
+  // sort buttons are a desktop act), and a cell prints its column label before its value.
+  const STACK_HEAD = 'max-md:sr-only';
+  const STACK_ROW = 'max-md:block max-md:py-1.5';
+  const STACK_CELL =
+    'max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:before:text-meta max-md:before:text-fg-2 max-md:before:content-[attr(data-label)]';
 
   function toggle(col: Column<T>): void {
     if (!col.value) return;
@@ -106,22 +123,29 @@
         : undefined;
 </script>
 
-<div class="relative">
+<div class="relative min-w-0">
   <div
     bind:this={frame}
-    class="overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
+    class="min-w-0 overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
     data-testid="data-table"
     onscroll={measure}
   >
-    <table class="w-full border-collapse text-body" aria-label={label}>
-      <thead class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2">
+    <table
+      class="w-full border-collapse text-body {stacked ? 'max-md:block' : ''}"
+      aria-label={label}
+    >
+      <thead
+        class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2 {stacked
+          ? STACK_HEAD
+          : ''}"
+      >
         <tr>
           {#each columns as col, i (col.id)}
             <th
               scope="col"
               class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.numeric
                 ? 'text-right tabular-nums'
-                : 'text-left'} {i === 0 ? PINNED_HEAD : ''}"
+                : 'text-left'} {i === 0 && !stacked ? PINNED_HEAD : ''}"
               aria-sort={ariaSort(col)}
               title={col.title}
             >
@@ -148,14 +172,22 @@
           {/each}
         </tr>
       </thead>
-      <tbody>
+      <tbody class={stacked ? 'max-md:block' : ''}>
         {#each sorted as row (rowKey(row))}
-          <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
+          <tr
+            class="group border-b border-line last:border-b-0 hover:bg-surface-2 {stacked
+              ? STACK_ROW
+              : ''}"
+            data-testid={rowTestId?.(row)}
+          >
             {#each columns as col, i (col.id)}
               <td
                 class="px-3 py-1 {col.numeric ? 'text-right tabular-nums' : ''} {col.full
                   ? 'max-w-64 truncate'
-                  : ''} {i === 0 ? PINNED_CELL : ''}"
+                  : ''} {i === 0 && !stacked ? PINNED_CELL : ''} {stacked
+                  ? STACK_CELL
+                  : ''}"
+                data-label={stacked && !col.acts ? col.label : undefined}
                 title={col.full?.(row)}
               >
                 {@render cell(row, col)}
