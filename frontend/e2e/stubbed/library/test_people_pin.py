@@ -192,7 +192,7 @@ def test_the_face_name_switches_write_their_own_setting(stub, page, app_url):
 def test_a_refused_write_shows_the_served_sentence_and_the_switch_goes_back(stub, page, app_url):
     _open_settings(stub, page, app_url)
     stub.on('PATCH', r'/library/settings$', (409, {'detail': 'Face names cannot be read yet.'}))
-    page.get_by_test_id('setting-face-regions-import').check()
+    page.get_by_test_id('setting-face-regions-import').click()
     expect(page.get_by_test_id('settings-error')).to_contain_text('Face names cannot be read yet.')
     expect(page.get_by_test_id('setting-face-regions-import')).not_to_be_checked()
     stub.assert_fail_closed()
