@@ -109,9 +109,9 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 ),
                 (
                     'folder prefix',
-                    'ix_photos_storage_key',
+                    'ix_photos_storage_key_c',
                     query.count_spec(
-                        session, scope, None, spec(LibraryFilterSpec(folder_prefix='p/1')), cap=201
+                        session, scope, None, spec(LibraryFilterSpec(folder='p/1')), cap=201
                     ),
                 ),
                 (
