@@ -266,7 +266,8 @@ class Face(Base):
         UniqueConstraint('project_id', 'face_id', name='uq_faces_face_id'),
         fk_index('faces', 'photo_key'),
         fk_index('faces', 'person_item_key', partial=True),
-        check('landmarks', 'cardinality(landmarks) = 10'),
+        check('landmarks', 'landmarks IS NULL OR cardinality(landmarks) = 10'),
+        check('detection_pair', '(landmarks IS NULL) = (det_score IS NULL)'),
     )
 
     face_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -280,8 +281,10 @@ class Face(Base):
         BigInteger, ForeignKey('items.item_key', ondelete='SET NULL')
     )
     bbox: Mapped[list[float]] = mapped_column(RealArray)
-    landmarks: Mapped[list[float]] = mapped_column(RealArray)
-    det_score: Mapped[float] = mapped_column(REAL)
+    landmarks: Mapped[list[float] | None] = mapped_column(RealArray)
+    """The detector's five landmarks; ``NULL`` for a face a person drew or a file named (no detection)."""
+    det_score: Mapped[float | None] = mapped_column(REAL)
+    """The detector's score; ``NULL`` exactly when ``landmarks`` is (``ck_faces_detection_pair``)."""
     quality: Mapped[float | None] = mapped_column(REAL)
     yaw_deg: Mapped[float | None] = mapped_column(REAL)
     eyes_open: Mapped[bool | None]

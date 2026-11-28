@@ -337,6 +337,8 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0020A.get(table, ()),
             *plan.ADDED_COLUMNS_0024.get(table, ()),
             *plan.ADDED_COLUMNS_0027.get(table, ()),
+            *plan.ADDED_COLUMNS_0031.get(table, ()),
+            *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render
         kind, not_null = ddl[column.name]

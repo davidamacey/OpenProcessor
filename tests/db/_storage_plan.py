@@ -7,6 +7,7 @@ with these sets; the database tests compare the migrated database.
 
 from __future__ import annotations
 
+import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
@@ -328,6 +329,10 @@ DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
 ADDED_COLUMNS_0024 = memories8.ADDED_COLUMNS
 # revision 0029 (lane FX4): the event reference of a memory; written out in _memory_event_plan.py
 ADDED_COLUMNS_0027 = memory_event.ADDED_COLUMNS
+# revision 0031 (chapter 9, lane B9): the columns it appends; written out in _library9_plan.py
+ADDED_COLUMNS_0031 = library9.ADDED_COLUMNS
+# revision 0031 also drops NOT NULL on these columns (a drawn or imported face has no detection)
+NULLABLE_SINCE_0031 = {'faces': ('landmarks', 'det_score')}
 
 _COLUMNS_BEFORE_0024 = {
     **{
@@ -351,10 +356,16 @@ _COLUMNS_BEFORE_0024 = {
 }
 COLUMNS_NOW = {
     **{
-        t: (*c, *ADDED_COLUMNS_0024.get(t, ()), *ADDED_COLUMNS_0027.get(t, ()))
+        t: (
+            *c,
+            *ADDED_COLUMNS_0024.get(t, ()),
+            *ADDED_COLUMNS_0027.get(t, ()),
+            *ADDED_COLUMNS_0031.get(t, ()),
+        )
         for t, c in _COLUMNS_BEFORE_0024.items()
     },
-    **memories8.COLUMNS,
+    **{t: (*c, *ADDED_COLUMNS_0031.get(t, ())) for t, c in memories8.COLUMNS.items()},
+    **library9.COLUMNS,
 }
 TABLES_NOW = (
     TABLES
@@ -365,6 +376,7 @@ TABLES_NOW = (
     | library.TABLES_0019F
     | advanced.TABLES
     | memories8.TABLES
+    | library9.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

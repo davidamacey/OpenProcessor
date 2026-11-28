@@ -14,6 +14,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _library9_plan as chapter9
 import _library_advanced_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
 import _memory_event_plan as event_plan
@@ -81,10 +82,15 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         later = (
             *chapter8.ADDED_COLUMNS.get(table, ()),  # revision 0026 appends to some of these tables
             *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0029 to one
+            *chapter9.ADDED_COLUMNS.get(table, ()),  # and 0031 to several
         )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
-        names = [c.name for c in Base.metadata.tables[table].columns]
+        names = [
+            c.name
+            for c in Base.metadata.tables[table].columns
+            if c.name not in chapter9.ADDED_COLUMNS.get(table, ())
+        ]
         assert names[-len(added) :] == list(added), table
     for table, dropped in plan.DROPPED_COLUMNS.items():
         assert not set(dropped) & {c.name for c in Base.metadata.tables[table].columns}, table
@@ -145,8 +151,12 @@ MODEL_LISTS = {
 }
 
 
-# values revision 0026 added to a closed list of 0020 (the revision's own render keeps the old list)
-LATER_VALUES = {('config_documents', 'ck_config_documents_kind'): ('memories_ranking',)}
+# values later revisions added to a closed list of 0020 (the revision's own render keeps the old list):
+# 0026 the ranking document, 0031 the automation document and the analysers of drawn and imported faces
+LATER_VALUES = {
+    ('config_documents', 'ck_config_documents_kind'): ('memories_ranking', 'library_automation'),
+    ('analysers', 'ck_analysers_kind'): ('face_drawn', 'face_region_import'),
+}
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))

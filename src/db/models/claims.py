@@ -86,6 +86,13 @@ class Claim(Base):
                 "subject_kind = 'entity' AND kind NOT IN ('member_added', 'member_removed')"
             ),
         ),
+        # A3 (chapter 9, lane L-RU): the ``person_confirmed`` trigger's cursor walk over confirmed faces
+        Index(
+            'ix_claims_face_confirmed',
+            'project_id',
+            'claim_id',
+            postgresql_where=text("kind = 'face_confirmed'"),
+        ),
         # the photos of the live decisions that name one exclusion rule (0020)
         Index(
             'ix_claims_exclusion_rule',

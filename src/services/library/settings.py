@@ -13,6 +13,7 @@ the events job writes beside the person's keys (it is not a setting a person pat
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
@@ -27,7 +28,12 @@ from src.db.session import project_tx
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
-from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch, VlmTitles
+from src.schemas.curation.library_create import (
+    DEFAULT_TREE_TEMPLATE,
+    LibrarySettings,
+    LibrarySettingsPatch,
+    VlmTitles,
+)
 from src.schemas.curation.library_organise import PlaceRef
 from src.services.rejections import rejection
 
@@ -40,6 +46,12 @@ if TYPE_CHECKING:
 
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
+TREE_TOKENS = ('{yyyy}', '{MM}', '{dd}', '{filename}', '{camera}', '{album}')
+"""The closed list of tokens the readable tree's layout may hold."""
+QUARANTINE_DAYS = (1, 365)
+HEALTH_CHECK_MINUTES = (5, 600)
+HEALTH_CHECK_SHARE = (0.001, 1.0)
+_BRACED = re.compile(r'\{[^{}]*\}')
 _NULLABLE = frozenset({'home_place', 'holiday_country', 'holiday_subdivision', 'time_zone'})
 
 
@@ -59,6 +71,15 @@ class LibraryValues:
     time_zone: str | None = None
     """An IANA zone name; ``None`` is UTC. :func:`src.domain.library_day.local_day` is the one reader."""
     home_place_suggestion: str | None = None
+    faces_enabled: bool = True
+    quarantine: bool = False
+    quarantine_days: int = 30
+    face_regions_import: bool = False
+    face_regions_export: bool = False
+    storage_tree: bool = False
+    storage_tree_template: str = DEFAULT_TREE_TEMPLATE
+    health_check_minutes: int = 60
+    health_check_share: float = 0.05
     revision: int = 0
 
 
@@ -83,6 +104,25 @@ def _invalid(message: str, valid: list[str] | None = None) -> Exception:
     return rejection(422, 'invalid_request', message, **extra)
 
 
+def _in_range(name: str, value: Any, bounds: tuple[float, float]) -> None:
+    low, high = bounds
+    if not low <= value <= high:
+        raise _invalid(f'{name}: {value} is outside {low:g} to {high:g}')
+
+
+def _checked_template(value: str) -> None:
+    """The tree layout: only the closed tokens, no ``..`` and no absolute path (it is joined under the
+    tree's own folder, so a layout that leaves it would write elsewhere)."""
+    if '..' in value or value.startswith(('/', '\\')) or '\x00' in value:
+        raise _invalid('storage_tree_template: no ".." and no absolute path')
+    unknown = sorted({t for t in _BRACED.findall(value) if t not in TREE_TOKENS})
+    if unknown or '{' in _BRACED.sub('', value) or '}' in _BRACED.sub('', value):
+        raise _invalid(
+            f'storage_tree_template: only the tokens {", ".join(TREE_TOKENS)} are allowed',
+            list(TREE_TOKENS),
+        )
+
+
 def _checked(name: str, value: Any) -> Any:
     if value is None:
         if name not in _NULLABLE:
@@ -94,6 +134,14 @@ def _checked(name: str, value: Any) -> Any:
         raise _invalid(f'vlm_titles: {value!r} is not a choice', list(get_args(VlmTitles)))
     if name == 'time_zone' and value not in zone_names():
         raise _invalid(f'time_zone: {value!r} is not a zone name this build knows')
+    if name == 'quarantine_days':
+        _in_range(name, value, QUARANTINE_DAYS)
+    if name == 'health_check_minutes':
+        _in_range(name, value, HEALTH_CHECK_MINUTES)
+    if name == 'health_check_share':
+        _in_range(name, value, HEALTH_CHECK_SHARE)
+    if name == 'storage_tree_template':
+        _checked_template(value)
     if name == 'home_place':
         try:
             parse_place_key(value)
@@ -184,6 +232,15 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         body_link=values.body_link,
         time_zone=values.time_zone,
         time_zone_options=time_zone_options(),
+        faces_enabled=values.faces_enabled,
+        quarantine=values.quarantine,
+        quarantine_days=values.quarantine_days,
+        face_regions_import=values.face_regions_import,
+        face_regions_export=values.face_regions_export,
+        storage_tree=values.storage_tree,
+        storage_tree_template=values.storage_tree_template,
+        health_check_minutes=values.health_check_minutes,
+        health_check_share=values.health_check_share,
         revision=values.revision,
     )
 

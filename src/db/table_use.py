@@ -460,6 +460,46 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the rediscover candidates (lane L-M3)',
         'chapter 8',
     ),
+    'automation_cursors': (
+        'the automation run (lane L-RU)',
+        'the next run of the same rule (lane L-RU)',
+        'chapter 9',
+    ),
+    'automation_runs': (
+        'the automation run (lane L-RU)',
+        'the "acted once" insert and the rule\'s run list (lane L-RU)',
+        'chapter 9',
+    ),
+    'geo_points': (
+        'the points loader (lane L-PL)',
+        "the nearest landmark of a photo's place (lane L-PL)",
+        'chapter 9',
+    ),
+    'library_health_findings': (
+        "the nightly health job and the source scan's findings step (lane L-HR)",
+        'the health report routes (lane L-HR)',
+        'chapter 9',
+    ),
+    'library_import_items': (
+        'the import batch route (lane L-IM)',
+        'the re-run comparison and the import list (lane L-IM)',
+        'chapter 9',
+    ),
+    'library_statistics': (
+        'the statistics job (lane L-OP)',
+        'the statistics route (lane L-OP)',
+        'chapter 9',
+    ),
+    'queue_controls': (
+        'the queue pause and resume routes (lane L-JB)',
+        'the worker claim, the reaper and the queues route (lane L-JB)',
+        'chapter 9',
+    ),
+    'storage_tree_links': (
+        'the readable tree build and the erasure file step (lane L-ST)',
+        'the tree route and the rebuild (lane L-ST)',
+        'chapter 9',
+    ),
     'smart_album_overrides': (
         'the calendar album add and remove routes (lane L-K1)',
         'the calendar album list statement (lane L-K1)',

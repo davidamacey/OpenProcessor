@@ -125,6 +125,20 @@ CATALOGUE: tuple[Entry, ...] = (
     *_entries('cascade', 'entities', 'entity_key', 'person_details', 'memory_surfaced'),
     # chapter 8: a photo's views and a calendar album's overrides naming it
     *_entries('cascade', 'photos', 'photo_key', 'photo_exposure', 'smart_album_overrides'),
+    # chapter 9: a photo's health findings, imported items, rule runs and tree link (the link's file is
+    # removed by lane L-ST's erasure file step first; the row follows by this cascade); a person's imported
+    # items follow their entity. Cursors and statistics hold no subject key (a cursor goes with its rule's
+    # document), the photos stay.
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'library_health_findings',
+        'library_import_items',
+        'automation_runs',
+        'storage_tree_links',
+    ),
+    Entry('library_import_items', 'entity_key', 'cascade', 'entities'),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes

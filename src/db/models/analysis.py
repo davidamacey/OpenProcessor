@@ -24,6 +24,7 @@ ANALYSER_KINDS = (
     'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
     'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
     'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
+    'face_drawn', 'face_region_import',
 )  # fmt: skip
 LEDGER_STATES = ('pending', 'done', 'failed', 'skipped')
 
