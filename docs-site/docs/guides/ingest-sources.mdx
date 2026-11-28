@@ -188,7 +188,17 @@ docker compose -p <name> --profile s3local run --rm --no-deps --entrypoint bash 
   'export MC_HOST_local="http://$(< /run/secrets/op_s3_local/root_user):$(< /run/secrets/op_s3_local/root_password)@s3-local:9000"; mcli mb --ignore-existing local/photos'
 ```
 
-Upload photos to `photos/incoming/` with any S3 client against `http://127.0.0.1:4614`, then follow sections 1 to 4 with
+Upload photos to `photos/incoming/` with any S3 client against `http://127.0.0.1:4614`. With the same client image, mount
+the folder read-only and copy it (an absolute folder path; the source is the folder with a trailing slash, the target
+`alias/bucket/prefix/`, as in the [MinIO client `cp` page](https://silo.pgsty.com/reference/minio-mc/mc-cp/)):
+
+```bash
+docker compose -p <name> --profile s3local run --rm --no-deps -v /absolute/path/to/photos:/in:ro --entrypoint bash s3-local-setup -c \
+  'export MC_HOST_local="http://$(< /run/secrets/op_s3_local/root_user):$(< /run/secrets/op_s3_local/root_password)@s3-local:9000"; mcli cp --recursive /in/ local/photos/incoming/'
+```
+
+The folder must hold the photo files themselves: a symbolic link that points outside the mounted folder does not
+resolve inside the container, and `mcli` answers `Object does not exist`. Then follow sections 1 to 4 with
 `OP_S3_ENDPOINT_URL=http://s3-local:9000`, `OP_S3_PATH_STYLE=1` and `OP_S3_ALLOWED=photos/incoming/`.
 The `openprocessor` bucket of that server holds the product's own files: never point a source at it.
 
