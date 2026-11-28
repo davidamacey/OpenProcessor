@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.config.settings import TritonModelConfig
 from src.domain.display_names import (
     class_display_name,
     encoder_display_name,
@@ -35,6 +36,18 @@ def test_a_class_keeps_its_id_and_gets_words() -> None:
 def test_shipped_models_have_their_own_names_and_others_are_spelt_out() -> None:
     assert model_display_name('yolov11_small_trt_end2end') == 'YOLO11 small'
     assert model_display_name('my_trained_model') == 'My trained model'
+
+
+def test_the_models_the_settings_name_have_their_own_names() -> None:
+    assert model_display_name(TritonModelConfig.PE_IMAGE_MODEL) == 'Perception Encoder (photos)'
+    assert (
+        model_display_name(TritonModelConfig.PE_CROP_MODEL) == 'Perception Encoder (object crops)'
+    )
+    assert model_display_name(TritonModelConfig.FACE_DETECT_MODEL) == 'SCRFD face detector'
+    assert model_display_name(TritonModelConfig.ARCFACE_MODEL) == 'ArcFace face encoder'
+    assert model_display_name(TritonModelConfig.OCR_REC_MODEL) == 'PaddleOCR text reader'
+    assert model_display_name(TritonModelConfig.CLIP_TEXT_MODEL) == 'MobileCLIP2 S2 (text)'
+    assert encoder_display_name('arcface_w600k_r50') == 'ArcFace (faces)'
 
 
 def test_encoder_name_says_which_version() -> None:

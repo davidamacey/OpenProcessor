@@ -10,26 +10,34 @@ from __future__ import annotations
 
 import re
 
+from src.config.faces import (
+    FACE_SPACE_ENCODER,
+    FRAME_ENGINE_FACE_DETECTOR,
+    FRAME_ENGINE_FACE_RECOGNISER,
+)
+from src.config.settings import TritonModelConfig
+
 
 _ACRONYMS = frozenset({'vlm', 'ocr', 'id', 'nms', 'iou', 'tv', 'gpu', 'cpu', 'api', 'url', 'gpx'})
 _SEPARATORS = re.compile(r'[_\-.\s]+')
 
-#: The shipped Triton models, by id.
+#: The shipped Triton models, by id. A model the settings name is keyed by the settings' name, so a
+#: renamed engine keeps its words.
 MODEL_NAMES: dict[str, str] = {
     'yolov11_small_trt_end2end': 'YOLO11 small',
     'yolov11_small_end2end': 'YOLO11 small (ONNX)',
     'yolo26_small_trt': 'YOLO26 small',
-    'scrfd_10g_bnkps': 'SCRFD face detector',
-    'scrfd_10g_bnkps_uint8': 'SCRFD face detector',
-    'arcface_w600k_r50': 'ArcFace face encoder',
-    'arcface_w600k_r50_uint8': 'ArcFace face encoder',
-    'paddleocr_det_trt_uint8': 'PaddleOCR text finder',
-    'paddleocr_rec_trt_uint8': 'PaddleOCR text reader',
-    'pe_image_encoder': 'Perception Encoder (photos)',
-    'pe_crop_encoder': 'Perception Encoder (object crops)',
-    'pe_text_encoder': 'Perception Encoder (text)',
-    'mobileclip2_s2_image_encoder': 'MobileCLIP2 S2 (photos)',
-    'mobileclip2_s2_text_encoder': 'MobileCLIP2 S2 (text)',
+    TritonModelConfig.FACE_DETECT_MODEL: 'SCRFD face detector',
+    FRAME_ENGINE_FACE_DETECTOR: 'SCRFD face detector',
+    TritonModelConfig.ARCFACE_MODEL: 'ArcFace face encoder',
+    FRAME_ENGINE_FACE_RECOGNISER: 'ArcFace face encoder',
+    TritonModelConfig.OCR_DET_MODEL: 'PaddleOCR text finder',
+    TritonModelConfig.OCR_REC_MODEL: 'PaddleOCR text reader',
+    TritonModelConfig.PE_IMAGE_MODEL: 'Perception Encoder (photos)',
+    TritonModelConfig.PE_CROP_MODEL: 'Perception Encoder (object crops)',
+    TritonModelConfig.PE_TEXT_MODEL: 'Perception Encoder (text)',
+    TritonModelConfig.CLIP_IMAGE_MODEL: 'MobileCLIP2 S2 (photos)',
+    TritonModelConfig.CLIP_TEXT_MODEL: 'MobileCLIP2 S2 (text)',
 }
 
 #: The encoders of the embedding catalog, by model key.
@@ -38,13 +46,13 @@ ENCODER_NAMES: dict[str, str] = {
     'pe_core_l14_crop224': 'Perception Encoder (object crops, 224 px)',
     'pe_core_l14_crop336': 'Perception Encoder (object crops, 336 px)',
     'mobileclip2_s2': 'MobileCLIP2 S2',
-    'arcface_w600k_r50': 'ArcFace (faces)',
+    FACE_SPACE_ENCODER[0]: 'ArcFace (faces)',
 }
 
 #: The licence shown for a catalog row whose licence text points at ATTRIBUTION.md.
 _LICENCE_NAMES: dict[str, str] = {
     'mobileclip2_s2': 'Apple Machine Learning Research Model License (apple-amlr)',
-    'arcface_w600k_r50': 'InsightFace model-zoo weights, non-commercial research use only',
+    FACE_SPACE_ENCODER[0]: 'InsightFace model-zoo weights, non-commercial research use only',
 }
 
 
