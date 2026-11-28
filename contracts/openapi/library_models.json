@@ -3418,6 +3418,88 @@
         "title": "CollectionHit",
         "type": "object"
       },
+      "ColourChoice": {
+        "additionalProperties": false,
+        "description": "One colour of the `colour` filter. The names are served; none is fixed in the client.",
+        "examples": [
+          {
+            "label": "Red",
+            "name": "red",
+            "swatch": "#d32f2f"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The value of the `colour` filter term.",
+            "title": "Name",
+            "type": "string"
+          },
+          "swatch": {
+            "description": "A CSS colour for the chip.",
+            "title": "Swatch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "swatch"
+        ],
+        "title": "ColourChoice",
+        "type": "object"
+      },
+      "ColourChoices": {
+        "additionalProperties": false,
+        "description": "The colours the library can be filtered by, with how many photos have none read yet\n(photos ingested before colours were read keep none until they are ingested again).",
+        "examples": [
+          {
+            "colours": [
+              {
+                "label": "Red",
+                "name": "red",
+                "swatch": "#d32f2f"
+              }
+            ],
+            "sentence": "1,200 photos have no colours yet; ingest them again to give them some.",
+            "without_colours": 1200,
+            "without_colours_capped": false
+          }
+        ],
+        "properties": {
+          "colours": {
+            "items": {
+              "$ref": "#/components/schemas/ColourChoice"
+            },
+            "title": "Colours",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "without_colours": {
+            "minimum": 0,
+            "title": "Without Colours",
+            "type": "integer"
+          },
+          "without_colours_capped": {
+            "title": "Without Colours Capped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "colours",
+          "without_colours",
+          "without_colours_capped",
+          "sentence"
+        ],
+        "title": "ColourChoices",
+        "type": "object"
+      },
       "CoverageCount": {
         "additionalProperties": false,
         "examples": [
@@ -3700,6 +3782,7 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "reasons": [
               {
@@ -3751,6 +3834,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -3829,6 +3925,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "suggest",
           "reasons"
         ],
@@ -3855,6 +3952,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "reasons": [
                   {
@@ -3997,6 +4095,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -4037,6 +4151,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -4211,6 +4339,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -5047,6 +5217,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -5087,6 +5273,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -5278,6 +5478,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -5484,6 +5726,7 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -5533,6 +5776,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -5595,6 +5851,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -5624,6 +5881,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -6969,6 +7227,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "event": {
             "anyOf": [
               {
@@ -7013,6 +7287,20 @@
             "minItems": 1,
             "title": "Fields",
             "type": "array"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -7188,6 +7476,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -7377,6 +7707,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -7414,6 +7745,7 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -7457,6 +7789,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -7523,9 +7868,182 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
+        "type": "object"
+      },
+      "FolderNode": {
+        "additionalProperties": false,
+        "description": "One child of a folder: a source folder, the uploads node, or a folder below.",
+        "examples": [
+          {
+            "count": 1240,
+            "count_capped": false,
+            "count_unknown": false,
+            "has_children": true,
+            "name": "2019",
+            "path": "source/nas/Trips/2019"
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Stored photos in the folder and below.",
+            "minimum": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "At least `count` (the count stops at the list cap).",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "count_unknown": {
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
+          "has_children": {
+            "title": "Has Children",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Served: the source name, \"Uploads\" or the folder name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "Pass as `path` to open this folder, or as `folder` to a list.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "count",
+          "count_capped",
+          "count_unknown",
+          "has_children"
+        ],
+        "title": "FolderNode",
+        "type": "object"
+      },
+      "Folders": {
+        "additionalProperties": false,
+        "description": "``GET {L}/folders``: the children of one folder, paged by name. Videos are not counted.",
+        "examples": [
+          {
+            "count_in_timeline": null,
+            "count_in_timeline_capped": false,
+            "folders": [
+              {
+                "count": 1240,
+                "count_capped": false,
+                "count_unknown": false,
+                "has_children": true,
+                "name": "2019",
+                "path": "source/nas/Trips/2019"
+              }
+            ],
+            "next_cursor": null,
+            "path": "source/nas/Trips",
+            "sentence": "Counts are photos; videos in the same folders are on the videos page.",
+            "timeline_note": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "count_in_timeline": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the timeline shows for this folder under the view rules; null at the top level.",
+            "title": "Count In Timeline"
+          },
+          "count_in_timeline_capped": {
+            "title": "Count In Timeline Capped",
+            "type": "boolean"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderNode"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "path": {
+            "description": "The folder listed; empty for the top level.",
+            "title": "Path",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "timeline_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why the timeline count and the folder count differ.",
+            "title": "Timeline Note"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "path",
+          "folders",
+          "sentence",
+          "count_in_timeline",
+          "count_in_timeline_capped",
+          "timeline_note"
+        ],
+        "title": "Folders",
         "type": "object"
       },
       "ForgetRequest": {
@@ -10267,6 +10785,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "event": {
             "anyOf": [
               {
@@ -10294,6 +10828,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -10461,6 +11009,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -10764,6 +11354,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "score": 0.41,
                 "stack_size": null,
@@ -10907,6 +11498,11 @@
           {
             "body_link": false,
             "calendar_store_descriptions": false,
+            "face_regions_export": false,
+            "face_regions_import": false,
+            "faces_enabled": true,
+            "health_check_minutes": 60,
+            "health_check_share": 0.05,
             "hide_low_quality": false,
             "holiday_country": "PT",
             "holiday_subdivision": null,
@@ -10920,7 +11516,11 @@
               "en"
             ],
             "memories_enabled": true,
+            "quarantine": false,
+            "quarantine_days": 30,
             "revision": 3,
+            "storage_tree": false,
+            "storage_tree_template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
             "time_zone": "Europe/Lisbon",
             "time_zone_options": [
               "Europe/Lisbon",
@@ -10937,6 +11537,39 @@
           "calendar_store_descriptions": {
             "title": "Calendar Store Descriptions",
             "type": "boolean"
+          },
+          "face_regions_export": {
+            "default": false,
+            "description": "Write named face regions into exported sidecars.",
+            "title": "Face Regions Export",
+            "type": "boolean"
+          },
+          "face_regions_import": {
+            "default": false,
+            "description": "Read named face regions from files at ingest.",
+            "title": "Face Regions Import",
+            "type": "boolean"
+          },
+          "faces_enabled": {
+            "default": true,
+            "description": "Face detection and recognition for this library; effective only while the deployment switch is on.",
+            "title": "Faces Enabled",
+            "type": "boolean"
+          },
+          "health_check_minutes": {
+            "default": 60,
+            "description": "The nightly checksum check's time limit.",
+            "minimum": 1,
+            "title": "Health Check Minutes",
+            "type": "integer"
+          },
+          "health_check_share": {
+            "default": 0.05,
+            "description": "The share of photos checked per night.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Health Check Share",
+            "type": "number"
           },
           "hide_low_quality": {
             "title": "Hide Low Quality",
@@ -11003,9 +11636,35 @@
             "title": "Memories Enabled",
             "type": "boolean"
           },
+          "quarantine": {
+            "default": false,
+            "description": "Emptying the trash moves a folder original aside instead of leaving it.",
+            "title": "Quarantine",
+            "type": "boolean"
+          },
+          "quarantine_days": {
+            "default": 30,
+            "description": "Days before a quarantined file is \"ready to delete by you\".",
+            "minimum": 1,
+            "title": "Quarantine Days",
+            "type": "integer"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "storage_tree": {
+            "default": false,
+            "description": "Keep a readable tree of hard links to uploaded originals.",
+            "title": "Storage Tree",
+            "type": "boolean"
+          },
+          "storage_tree_template": {
+            "default": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
+            "description": "The tree's layout.",
+            "maxLength": 200,
+            "title": "Storage Tree Template",
+            "type": "string"
           },
           "time_zone": {
             "anyOf": [
@@ -11051,6 +11710,15 @@
           "body_link",
           "time_zone",
           "time_zone_options",
+          "faces_enabled",
+          "quarantine",
+          "quarantine_days",
+          "face_regions_import",
+          "face_regions_export",
+          "storage_tree",
+          "storage_tree_template",
+          "health_check_minutes",
+          "health_check_share",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -11095,6 +11763,69 @@
             "minimum": 0,
             "title": "Expected Revision",
             "type": "integer"
+          },
+          "face_regions_export": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Regions Export"
+          },
+          "face_regions_import": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Regions Import"
+          },
+          "faces_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Faces Enabled"
+          },
+          "health_check_minutes": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Health Check Minutes"
+          },
+          "health_check_share": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Health Check Share"
           },
           "hide_low_quality": {
             "anyOf": [
@@ -11172,6 +11903,57 @@
             ],
             "default": null,
             "title": "Memories Enabled"
+          },
+          "quarantine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quarantine"
+          },
+          "quarantine_days": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quarantine Days"
+          },
+          "storage_tree": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Storage Tree"
+          },
+          "storage_tree_template": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Storage Tree Template"
           },
           "time_zone": {
             "anyOf": [
@@ -12461,6 +13243,7 @@
                     "caption": null,
                     "favourite": false,
                     "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "motion_url": null,
                     "pick": "none",
                     "reasons": [
                       {
@@ -12761,6 +13544,7 @@
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "mark": null,
+            "motion_url": null,
             "pick": "none",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -12815,6 +13599,19 @@
             ],
             "description": "The served word when it is a utility photo (a receipt, a screenshot); else null.",
             "title": "Mark"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -12877,6 +13674,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -12900,6 +13698,7 @@
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "mark": null,
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -13148,6 +13947,7 @@
                 "caption": null,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "reasons": [
                   {
@@ -13377,6 +14177,7 @@
             "caption": null,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "reasons": [
               {
@@ -13437,6 +14238,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -13515,6 +14329,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "role",
           "caption",
           "reasons"
@@ -14268,6 +15083,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "context": {
             "default": "timeline",
             "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
@@ -14314,6 +15145,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -14512,6 +15357,48 @@
             "minimum": 1,
             "title": "Reach",
             "type": "integer"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -15034,7 +15921,8 @@
                 "hidden": false,
                 "name": "Ana",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
-                "photo_count": 412
+                "photo_count": 412,
+                "pinned": false
               }
             ],
             "total": 1,
@@ -15247,6 +16135,7 @@
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
             "photo_count": 412,
+            "pinned": false,
             "revision": 4,
             "state": "named",
             "suggested_count": 7
@@ -15318,6 +16207,12 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "pinned": {
+            "default": false,
+            "description": "Pinned people are listed first.",
+            "title": "Pinned",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -15339,6 +16234,7 @@
           "hidden",
           "photo_count",
           "cover_url",
+          "pinned",
           "face_count",
           "suggested_count",
           "state",
@@ -15357,7 +16253,8 @@
             "hidden": false,
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
-            "photo_count": 412
+            "photo_count": 412,
+            "pinned": false
           }
         ],
         "properties": {
@@ -15395,6 +16292,12 @@
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
+          },
+          "pinned": {
+            "default": false,
+            "description": "Pinned people are listed first.",
+            "title": "Pinned",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15402,7 +16305,8 @@
           "name",
           "hidden",
           "photo_count",
-          "cover_url"
+          "cover_url",
+          "pinned"
         ],
         "title": "PersonCard",
         "type": "object"
@@ -15470,6 +16374,19 @@
             ],
             "default": null,
             "title": "Name"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Pin or unpin: pinned people come first.",
+            "title": "Pinned"
           }
         },
         "required": [
@@ -15547,6 +16464,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -15587,6 +16520,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -15761,6 +16708,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -16048,6 +17037,7 @@
               }
             ],
             "folder": "Trips/2019",
+            "has_text_lines": true,
             "height": 3000,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "keywords": [
@@ -16169,6 +17159,12 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "has_text_lines": {
+            "default": false,
+            "description": "Text lines with boxes can be had from `photos/{id}/text`.",
+            "title": "Has Text Lines",
+            "type": "boolean"
           },
           "height": {
             "title": "Height",
@@ -16297,9 +17293,138 @@
           "people",
           "files",
           "faces",
-          "excluded_by"
+          "excluded_by",
+          "has_text_lines"
         ],
         "title": "PhotoDetail",
+        "type": "object"
+      },
+      "PhotoFaceDrawRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/{image_id}/faces``: a face the detector missed, drawn by the person and\ngiven to an existing person or a new name.",
+        "examples": [
+          {
+            "box": [
+              0.05,
+              0.6,
+              0.15,
+              0.78
+            ],
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2 of the displayed photo.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A new person.",
+            "title": "Name"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "box"
+        ],
+        "title": "PhotoFaceDrawRequest",
+        "type": "object"
+      },
+      "PhotoFaceDrawn": {
+        "additionalProperties": false,
+        "description": "The face a person drew. It is human-confirmed: regrouping never moves it.",
+        "examples": [
+          {
+            "face": {
+              "box": [
+                0.3,
+                0.1,
+                0.5,
+                0.4
+              ],
+              "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "has_vector": false,
+            "op_id": "op-9",
+            "person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "pinned": false
+            },
+            "sentence": "Saved. This face has no match data, so it is not used to find more of Ana."
+          }
+        ],
+        "properties": {
+          "face": {
+            "$ref": "#/components/schemas/PhotoFaceWire"
+          },
+          "has_vector": {
+            "description": "False when the engine found no landmarks in the box.",
+            "title": "Has Vector",
+            "type": "boolean"
+          },
+          "op_id": {
+            "description": "The recorded operation (undo it by id).",
+            "title": "Op Id",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonCard"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: what to know when there is no vector.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "face",
+          "person",
+          "has_vector",
+          "sentence",
+          "op_id"
+        ],
+        "title": "PhotoFaceDrawn",
         "type": "object"
       },
       "PhotoFaceWire": {
@@ -16723,6 +17848,162 @@
         "title": "PhotoText",
         "type": "object"
       },
+      "PhotoTextLine": {
+        "additionalProperties": false,
+        "description": "One line of text read in a photo, in the displayed orientation.",
+        "examples": [
+          {
+            "box": [
+              0.12,
+              0.31,
+              0.48,
+              0.38
+            ],
+            "polygon": [
+              [
+                0.12,
+                0.31
+              ],
+              [
+                0.48,
+                0.31
+              ],
+              [
+                0.48,
+                0.38
+              ],
+              [
+                0.12,
+                0.38
+              ]
+            ],
+            "score": 0.97,
+            "seq": 0,
+            "text": "TAP Air Portugal"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "polygon": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line outline as normalized points; null when only the box is known.",
+            "title": "Polygon"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How sure the reader is; null when unscored.",
+            "title": "Score"
+          },
+          "seq": {
+            "description": "Reading order.",
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "text": {
+            "description": "Plain text: show it escaped, never as markup.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "text",
+          "box",
+          "polygon",
+          "score"
+        ],
+        "title": "PhotoTextLine",
+        "type": "object"
+      },
+      "PhotoTextLines": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/{image_id}/text``: the lines in reading order; bounded, so not paged.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lines": [
+              {
+                "box": [
+                  0.12,
+                  0.31,
+                  0.48,
+                  0.38
+                ],
+                "polygon": [
+                  [
+                    0.12,
+                    0.31
+                  ],
+                  [
+                    0.48,
+                    0.31
+                  ],
+                  [
+                    0.48,
+                    0.38
+                  ],
+                  [
+                    0.12,
+                    0.38
+                  ]
+                ],
+                "score": 0.97,
+                "seq": 0,
+                "text": "TAP Air Portugal"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoTextLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "lines"
+        ],
+        "title": "PhotoTextLines",
+        "type": "object"
+      },
       "PhotoTile": {
         "additionalProperties": false,
         "description": "One photo in a grid.",
@@ -16736,6 +18017,7 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -16778,6 +18060,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -16839,7 +18134,8 @@
           "pick",
           "badges",
           "alt",
-          "stack_size"
+          "stack_size",
+          "motion_url"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -17225,6 +18521,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -17265,6 +18577,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -17462,6 +18788,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -19022,6 +20390,82 @@
         "title": "RepresentativeBox",
         "type": "object"
       },
+      "ReviewCounts": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/review_counts``: what waits for the person; each count equals the list it\nopens, with the same cap.",
+        "examples": [
+          {
+            "review_faces": 140,
+            "review_faces_capped": false,
+            "review_faces_unknown": false,
+            "unassigned_faces": 2300,
+            "unassigned_faces_capped": false,
+            "unassigned_faces_unknown": false,
+            "unnamed_people": 18,
+            "unnamed_people_capped": false,
+            "unnamed_people_unknown": false
+          }
+        ],
+        "properties": {
+          "review_faces": {
+            "description": "Faces in the review band, waiting for a yes or no.",
+            "minimum": 0,
+            "title": "Review Faces",
+            "type": "integer"
+          },
+          "review_faces_capped": {
+            "title": "Review Faces Capped",
+            "type": "boolean"
+          },
+          "review_faces_unknown": {
+            "title": "Review Faces Unknown",
+            "type": "boolean"
+          },
+          "unassigned_faces": {
+            "description": "Faces that belong to no person yet.",
+            "minimum": 0,
+            "title": "Unassigned Faces",
+            "type": "integer"
+          },
+          "unassigned_faces_capped": {
+            "title": "Unassigned Faces Capped",
+            "type": "boolean"
+          },
+          "unassigned_faces_unknown": {
+            "title": "Unassigned Faces Unknown",
+            "type": "boolean"
+          },
+          "unnamed_people": {
+            "description": "People with faces and no name.",
+            "minimum": 0,
+            "title": "Unnamed People",
+            "type": "integer"
+          },
+          "unnamed_people_capped": {
+            "description": "At least `unnamed_people`.",
+            "title": "Unnamed People Capped",
+            "type": "boolean"
+          },
+          "unnamed_people_unknown": {
+            "description": "The count timed out; it means nothing.",
+            "title": "Unnamed People Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unnamed_people",
+          "unnamed_people_capped",
+          "unnamed_people_unknown",
+          "review_faces",
+          "review_faces_capped",
+          "review_faces_unknown",
+          "unassigned_faces",
+          "unassigned_faces_capped",
+          "unassigned_faces_unknown"
+        ],
+        "title": "ReviewCounts",
+        "type": "object"
+      },
       "RuleCondition": {
         "additionalProperties": false,
         "description": "One test of a rule: a field, an operator the schema lists for it, a value.",
@@ -19216,6 +20660,92 @@
         "title": "RuleInvalidDetail",
         "type": "object"
       },
+      "RulePreset": {
+        "additionalProperties": false,
+        "description": "A ready-made rule the person can save as a smart album; its list equals the same rule\nwritten by hand.",
+        "examples": [
+          {
+            "help": "Photos that have no position yet, so you can place them.",
+            "preset_id": "no_place",
+            "rule": {
+              "match": "all",
+              "rules": [
+                {
+                  "field": "has_location",
+                  "op": "is",
+                  "value": false
+                }
+              ]
+            },
+            "title": "Photos with no place"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "preset_id": {
+            "description": "Stable; a preset the grammar cannot express is not served.",
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/LibraryRule"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id",
+          "title",
+          "help",
+          "rule"
+        ],
+        "title": "RulePreset",
+        "type": "object"
+      },
+      "RulePresets": {
+        "additionalProperties": false,
+        "description": "``GET {L}/rules/presets``: a short, closed list, so not paged.",
+        "examples": [
+          {
+            "presets": [
+              {
+                "help": "Photos that have no position yet, so you can place them.",
+                "preset_id": "no_place",
+                "rule": {
+                  "match": "all",
+                  "rules": [
+                    {
+                      "field": "has_location",
+                      "op": "is",
+                      "value": false
+                    }
+                  ]
+                },
+                "title": "Photos with no place"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/RulePreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "RulePresets",
+        "type": "object"
+      },
       "RulePreview": {
         "additionalProperties": false,
         "description": "Count and first page of an unsaved rule.",
@@ -19234,6 +20764,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -19430,6 +20961,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -19483,6 +21030,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -19671,6 +21232,48 @@
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
+          },
           "smart_album": {
             "anyOf": [
               {
@@ -19756,6 +21359,69 @@
         "title": "SearchQuery",
         "type": "object"
       },
+      "SearchSaveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/search/save``: keep a search as a saved search; answers a ``SmartAlbum``. Words\nor an example photo are kept and run again on the library's encoder; a filter alone is saved as\na plain smart album.",
+        "examples": [
+          {
+            "filter": {
+              "taken_from": "2019-06-01"
+            },
+            "q": "beach",
+            "title": "Beach days"
+          }
+        ],
+        "properties": {
+          "example_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Find photos like this one.",
+            "title": "Example Image Id"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Q"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SearchSaveRequest",
+        "type": "object"
+      },
       "SearchSuggest": {
         "additionalProperties": false,
         "examples": [
@@ -19839,6 +21505,7 @@
             ],
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "score": 0.41,
             "stack_size": null,
@@ -19882,6 +21549,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -19948,6 +21628,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "score"
         ],
         "title": "SearchTile",
@@ -20366,6 +22047,7 @@
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "mark": null,
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -20824,6 +22506,7 @@
               "name": "Ana",
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
+              "pinned": false,
               "revision": 4,
               "state": "named",
               "suggested_count": 7
@@ -20841,6 +22524,7 @@
               "name": "Ana",
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
+              "pinned": false,
               "revision": 4,
               "state": "named",
               "suggested_count": 7
@@ -20882,6 +22566,7 @@
                 },
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "rank": 1,
                 "reasons": [
@@ -21003,6 +22688,7 @@
             },
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "rank": 1,
             "reasons": [
@@ -21059,6 +22745,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -21138,6 +22837,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "rank",
           "score",
           "contributions",
@@ -21161,6 +22861,7 @@
               ],
               "favourite": false,
               "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "motion_url": null,
               "pick": "none",
               "stack_size": null,
               "taken_local": "2019-06-14T18:22:05",
@@ -21245,6 +22946,7 @@
                   ],
                   "favourite": false,
                   "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "motion_url": null,
                   "pick": "none",
                   "stack_size": null,
                   "taken_local": "2019-06-14T18:22:05",
@@ -21376,6 +23078,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -21416,6 +23134,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -21590,6 +23322,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -22180,6 +23954,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "event": {
             "anyOf": [
               {
@@ -22207,6 +23997,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -22384,6 +24188,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -22719,6 +24565,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "date": {
             "anyOf": [
               {
@@ -22758,6 +24620,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -22947,6 +24823,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -23141,6 +25059,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -23277,6 +25196,22 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -23317,6 +25252,20 @@
             ],
             "default": null,
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -23501,6 +25450,48 @@
             "default": null,
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -23769,6 +25760,7 @@
                 ],
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -24819,6 +26811,7 @@
                 "days_left": 12,
                 "favourite": false,
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion_url": null,
                 "pick": "none",
                 "stack_size": null,
                 "taken_local": "2019-06-14T18:22:05",
@@ -25008,6 +27001,7 @@
             "days_left": 12,
             "favourite": false,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion_url": null,
             "pick": "none",
             "stack_size": null,
             "taken_local": "2019-06-14T18:22:05",
@@ -25055,6 +27049,19 @@
           "image_id": {
             "title": "Image Id",
             "type": "string"
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
           },
           "pick": {
             "enum": [
@@ -25121,6 +27128,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "trashed_at",
           "days_left"
         ],

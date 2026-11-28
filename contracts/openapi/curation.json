@@ -12252,6 +12252,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -12328,6 +12340,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "suggest",
           "reasons"
         ],
@@ -17105,6 +17118,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -17165,6 +17190,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -19865,6 +19891,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -19929,6 +19967,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
@@ -28053,6 +28092,21 @@
             "description": "True shows each stack of near-copies once; left out, the timeline does.",
             "title": "Collapse Stacks"
           },
+          "colour": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these colour names, as `colours` serves them.",
+            "title": "Colour"
+          },
           "event": {
             "anyOf": [
               {
@@ -28078,6 +28132,19 @@
               }
             ],
             "title": "Favourite"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A folder path, with the folders below it.",
+            "title": "Folder"
           },
           "geo_bbox": {
             "anyOf": [
@@ -28234,6 +28301,45 @@
             ],
             "description": "`low`: under the culling profile blur limit; `ok`: the others.",
             "title": "Quality"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "title": "Rule"
+          },
+          "size_max_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "File size, at most.",
+            "title": "Size Max Bytes"
+          },
+          "size_min_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "File size, at least.",
+            "title": "Size Min Bytes"
           },
           "smart_album": {
             "anyOf": [
@@ -28723,6 +28829,11 @@
           {
             "body_link": false,
             "calendar_store_descriptions": false,
+            "face_regions_export": false,
+            "face_regions_import": false,
+            "faces_enabled": true,
+            "health_check_minutes": 60,
+            "health_check_share": 0.05,
             "hide_low_quality": false,
             "holiday_country": "PT",
             "home_place_suggestion": {
@@ -28734,7 +28845,11 @@
               "en"
             ],
             "memories_enabled": true,
+            "quarantine": false,
+            "quarantine_days": 30,
             "revision": 3,
+            "storage_tree": false,
+            "storage_tree_template": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
             "time_zone": "Europe/Lisbon",
             "time_zone_options": [
               "Europe/Lisbon",
@@ -28751,6 +28866,39 @@
           "calendar_store_descriptions": {
             "title": "Calendar Store Descriptions",
             "type": "boolean"
+          },
+          "face_regions_export": {
+            "default": false,
+            "description": "Write named face regions into exported sidecars.",
+            "title": "Face Regions Export",
+            "type": "boolean"
+          },
+          "face_regions_import": {
+            "default": false,
+            "description": "Read named face regions from files at ingest.",
+            "title": "Face Regions Import",
+            "type": "boolean"
+          },
+          "faces_enabled": {
+            "default": true,
+            "description": "Face detection and recognition for this library; effective only while the deployment switch is on.",
+            "title": "Faces Enabled",
+            "type": "boolean"
+          },
+          "health_check_minutes": {
+            "default": 60,
+            "description": "The nightly checksum check's time limit.",
+            "minimum": 1.0,
+            "title": "Health Check Minutes",
+            "type": "integer"
+          },
+          "health_check_share": {
+            "default": 0.05,
+            "description": "The share of photos checked per night.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Health Check Share",
+            "type": "number"
           },
           "hide_low_quality": {
             "title": "Hide Low Quality",
@@ -28817,9 +28965,35 @@
             "title": "Memories Enabled",
             "type": "boolean"
           },
+          "quarantine": {
+            "default": false,
+            "description": "Emptying the trash moves a folder original aside instead of leaving it.",
+            "title": "Quarantine",
+            "type": "boolean"
+          },
+          "quarantine_days": {
+            "default": 30,
+            "description": "Days before a quarantined file is \"ready to delete by you\".",
+            "minimum": 1.0,
+            "title": "Quarantine Days",
+            "type": "integer"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "storage_tree": {
+            "default": false,
+            "description": "Keep a readable tree of hard links to uploaded originals.",
+            "title": "Storage Tree",
+            "type": "boolean"
+          },
+          "storage_tree_template": {
+            "default": "{yyyy}/{yyyy}-{MM}-{dd}/{filename}",
+            "description": "The tree's layout.",
+            "maxLength": 200,
+            "title": "Storage Tree Template",
+            "type": "string"
           },
           "time_zone": {
             "anyOf": [
@@ -28864,6 +29038,15 @@
           "body_link",
           "time_zone",
           "time_zone_options",
+          "faces_enabled",
+          "quarantine",
+          "quarantine_days",
+          "face_regions_import",
+          "face_regions_export",
+          "storage_tree",
+          "storage_tree_template",
+          "health_check_minutes",
+          "health_check_share",
           "revision"
         ],
         "title": "LibrarySettings",
@@ -28906,6 +29089,64 @@
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
+          },
+          "face_regions_export": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Regions Export"
+          },
+          "face_regions_import": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Regions Import"
+          },
+          "faces_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faces Enabled"
+          },
+          "health_check_minutes": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Check Minutes"
+          },
+          "health_check_share": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Check Share"
           },
           "hide_low_quality": {
             "anyOf": [
@@ -28977,6 +29218,53 @@
               }
             ],
             "title": "Memories Enabled"
+          },
+          "quarantine": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine"
+          },
+          "quarantine_days": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine Days"
+          },
+          "storage_tree": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Tree"
+          },
+          "storage_tree_template": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Tree Template"
           },
           "time_zone": {
             "anyOf": [
@@ -32252,6 +32540,18 @@
             "description": "The served word when it is a utility photo (a receipt, a screenshot); else null.",
             "title": "Mark"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -32312,6 +32612,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -32825,6 +33126,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -32901,6 +33214,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "role",
           "caption",
           "reasons"
@@ -37292,7 +37606,8 @@
                 "hidden": false,
                 "name": "Ana",
                 "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
-                "photo_count": 412
+                "photo_count": 412,
+                "pinned": false
               }
             ],
             "total": 1,
@@ -37586,6 +37901,7 @@
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
             "photo_count": 412,
+            "pinned": false,
             "revision": 4,
             "state": "named",
             "suggested_count": 7
@@ -37655,6 +37971,12 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "pinned": {
+            "default": false,
+            "description": "Pinned people are listed first.",
+            "title": "Pinned",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -37676,6 +37998,7 @@
           "hidden",
           "photo_count",
           "cover_url",
+          "pinned",
           "face_count",
           "suggested_count",
           "state",
@@ -37694,7 +38017,8 @@
             "hidden": false,
             "name": "Ana",
             "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
-            "photo_count": 412
+            "photo_count": 412,
+            "pinned": false
           }
         ],
         "properties": {
@@ -37732,6 +38056,12 @@
           "photo_count": {
             "title": "Photo Count",
             "type": "integer"
+          },
+          "pinned": {
+            "default": false,
+            "description": "Pinned people are listed first.",
+            "title": "Pinned",
+            "type": "boolean"
           }
         },
         "required": [
@@ -37739,7 +38069,8 @@
           "name",
           "hidden",
           "photo_count",
-          "cover_url"
+          "cover_url",
+          "pinned"
         ],
         "title": "PersonCard",
         "type": "object"
@@ -37803,6 +38134,18 @@
               }
             ],
             "title": "Name"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pin or unpin: pinned people come first.",
+            "title": "Pinned"
           }
         },
         "required": [
@@ -38006,6 +38349,7 @@
               }
             ],
             "folder": "Trips/2019",
+            "has_text_lines": true,
             "height": 3000,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "keywords": [
@@ -38124,6 +38468,12 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "has_text_lines": {
+            "default": false,
+            "description": "Text lines with boxes can be had from `photos/{id}/text`.",
+            "title": "Has Text Lines",
+            "type": "boolean"
           },
           "height": {
             "title": "Height",
@@ -38252,7 +38602,8 @@
           "people",
           "files",
           "faces",
-          "excluded_by"
+          "excluded_by",
+          "has_text_lines"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -38695,6 +39046,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -38754,7 +39117,8 @@
           "pick",
           "badges",
           "alt",
-          "stack_size"
+          "stack_size",
+          "motion_url"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -53317,6 +53681,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -53381,6 +53757,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "score"
         ],
         "title": "SearchTile",
@@ -55228,6 +55605,7 @@
               "name": "Ana",
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
+              "pinned": false,
               "revision": 4,
               "state": "named",
               "suggested_count": 7
@@ -55245,6 +55623,7 @@
               "name": "Ana",
               "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
               "photo_count": 412,
+              "pinned": false,
               "revision": 4,
               "state": "named",
               "suggested_count": 7
@@ -55462,6 +55841,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -55539,6 +55930,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "rank",
           "score",
           "contributions",
@@ -59342,6 +59734,18 @@
             "title": "Image Id",
             "type": "string"
           },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -59406,6 +59810,7 @@
           "badges",
           "alt",
           "stack_size",
+          "motion_url",
           "trashed_at",
           "days_left"
         ],
@@ -83286,6 +83691,103 @@
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
             }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
           }
         ],
         "responses": {
@@ -83909,6 +84411,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           },
           {
@@ -85352,6 +85951,103 @@
             }
           },
           {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
+          },
+          {
             "in": "query",
             "name": "fields",
             "required": true,
@@ -86252,6 +86948,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           },
           {
@@ -89564,6 +90357,103 @@
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
             }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
           }
         ],
         "responses": {
@@ -90652,6 +91542,103 @@
             }
           },
           {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
+          },
+          {
             "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
@@ -91333,6 +92320,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           },
           {
@@ -92066,6 +93150,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           }
         ],
@@ -93316,6 +94497,103 @@
             }
           },
           {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -93978,6 +95256,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           }
         ],
@@ -94749,6 +96124,103 @@
             }
           },
           {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -95247,6 +96719,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           },
           {
@@ -95810,6 +97379,103 @@
               ],
               "description": "Any of these `event_id`s of a trip.",
               "title": "Trip"
+            }
+          },
+          {
+            "description": "A folder path, with the folders below it.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A folder path, with the folders below it.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+            "in": "query",
+            "name": "rule",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16384,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `library_rule/1` as JSON, ANDed with the other terms.",
+              "title": "Rule"
+            }
+          },
+          {
+            "description": "File size, at least.",
+            "in": "query",
+            "name": "size_min_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at least.",
+              "title": "Size Min Bytes"
+            }
+          },
+          {
+            "description": "File size, at most.",
+            "in": "query",
+            "name": "size_max_bytes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "File size, at most.",
+              "title": "Size Max Bytes"
+            }
+          },
+          {
+            "description": "Any of these colour names, as `colours` serves them.",
+            "in": "query",
+            "name": "colour",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these colour names, as `colours` serves them.",
+              "title": "Colour"
             }
           },
           {

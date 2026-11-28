@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.library_filter import Quality
@@ -46,6 +46,7 @@ MAX_SELECTION_IDS = 5_000
 MAX_PAGE = 500
 DEFAULT_PAGE = 200
 MAX_REACH = 25
+MAX_RULE_JSON = 16_384
 
 IMAGE_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6'
 PERSON_ID = '5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11'
@@ -163,6 +164,35 @@ class LibraryFilter(LibraryWire):
     )
     event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
     trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')
+    folder: str | None = Field(
+        default=None, max_length=4096, description='A folder path, with the folders below it.'
+    )
+    rule: str | None = Field(
+        default=None,
+        max_length=MAX_RULE_JSON,
+        description='A `library_rule/1` as JSON, ANDed with the other terms.',
+    )
+    size_min_bytes: int | None = Field(default=None, ge=0, description='File size, at least.')
+    size_max_bytes: int | None = Field(default=None, ge=0, description='File size, at most.')
+    colour: list[str] | None = Field(
+        default=None, description='Any of these colour names, as `colours` serves them.'
+    )
+
+    @field_validator('rule')
+    @classmethod
+    def _rule_is_a_library_rule(cls, value: str | None) -> str | None:
+        if value is not None:
+            from src.schemas.curation.library_rules import LibraryRule
+
+            LibraryRule.model_validate_json(value)
+        return value
+
+    @model_validator(mode='after')
+    def _size_range_is_not_upside_down(self) -> Self:
+        low, high = self.size_min_bytes, self.size_max_bytes
+        if low is not None and high is not None and low > high:
+            raise ValueError('size_min_bytes is above size_max_bytes')
+        return self
 
 
 class LibrarySelection(LibraryWire):
@@ -294,6 +324,7 @@ class PhotoTile(LibraryResponse):
         badges=['location', 'raw'],
         alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
         stack_size=None,
+        motion_url=None,
     )
 
     image_id: str
@@ -307,6 +338,9 @@ class PhotoTile(LibraryResponse):
     alt: str = Field(description='Served alt text: date and place.')
     stack_size: int | None = Field(
         default=None, description='Photos in the stack the `stack` badge shows; null if none.'
+    )
+    motion_url: str | None = Field(
+        default=None, description='The clip of a Live or motion photo, for hover play; else null.'
     )
 
 
@@ -461,6 +495,7 @@ class PhotoDetail(LibraryResponse):
         files=[sample(PhotoFileWire)],
         faces=[sample(PhotoFaceWire)],
         excluded_by=[sample(ExcludedBy)],
+        has_text_lines=True,
     )
 
     image_id: str
@@ -492,6 +527,9 @@ class PhotoDetail(LibraryResponse):
     faces: list[PhotoFaceWire]
     excluded_by: list[ExcludedBy] = Field(
         default_factory=list, description='The rules that cover the photo; empty when none.'
+    )
+    has_text_lines: bool = Field(
+        default=False, description='Text lines with boxes can be had from `photos/{id}/text`.'
     )
 
 
@@ -810,6 +848,83 @@ class ByContentResponse(LibraryResponse):
 
     image_id: str
     present: bool
+
+
+class PhotoTextLine(LibraryResponse):
+    """One line of text read in a photo, in the displayed orientation."""
+
+    model_config = example(
+        seq=0,
+        text='TAP Air Portugal',
+        box=[0.12, 0.31, 0.48, 0.38],
+        polygon=[[0.12, 0.31], [0.48, 0.31], [0.48, 0.38], [0.12, 0.38]],
+        score=0.97,
+    )
+
+    seq: int = Field(ge=0, description='Reading order.')
+    text: str = Field(description='Plain text: show it escaped, never as markup.')
+    box: list[float] = Field(min_length=4, max_length=4, description='Normalized x1, y1, x2, y2.')
+    polygon: list[list[float]] | None = Field(
+        description='The line outline as normalized points; null when only the box is known.'
+    )
+    score: float | None = Field(description='How sure the reader is; null when unscored.')
+
+    @model_validator(mode='after')
+    def _box_is_inside_the_photo(self) -> Self:
+        x1, y1, x2, y2 = self.box
+        if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+            raise ValueError('box must be x1 < x2 and y1 < y2, inside 0 to 1')
+        return self
+
+
+class PhotoTextLines(LibraryResponse):
+    """``GET {L}/photos/{image_id}/text``: the lines in reading order; bounded, so not paged."""
+
+    model_config = example(image_id=IMAGE_ID, lines=[sample(PhotoTextLine)])
+
+    image_id: str
+    lines: list[PhotoTextLine]
+
+
+class FolderNode(LibraryResponse):
+    """One child of a folder: a source folder, the uploads node, or a folder below."""
+
+    model_config = example(
+        name='2019', path='source/nas/Trips/2019', count=1240, count_capped=False,
+        count_unknown=False, has_children=True,
+    )  # fmt: skip
+
+    name: str = Field(description='Served: the source name, "Uploads" or the folder name.')
+    path: str = Field(description='Pass as `path` to open this folder, or as `folder` to a list.')
+    count: int = Field(ge=0, description='Stored photos in the folder and below.')
+    count_capped: bool = Field(description='At least `count` (the count stops at the list cap).')
+    count_unknown: bool = Field(description='The count timed out; `count` means nothing.')
+    has_children: bool
+
+
+class Folders(CountedPage):
+    """``GET {L}/folders``: the children of one folder, paged by name. Videos are not counted."""
+
+    model_config = page_example(
+        path='source/nas/Trips',
+        folders=[sample(FolderNode)],
+        sentence='Counts are photos; videos in the same folders are on the videos page.',
+        count_in_timeline=None,
+        count_in_timeline_capped=False,
+        timeline_note=None,
+    )
+
+    path: str = Field(description='The folder listed; empty for the top level.')
+    folders: list[FolderNode]
+    sentence: str
+    count_in_timeline: int | None = Field(
+        description='Photos the timeline shows for this folder under the view rules; null at the '
+        'top level.'
+    )
+    count_in_timeline_capped: bool
+    timeline_note: str | None = Field(
+        description='Served: why the timeline count and the folder count differ.'
+    )
 
 
 WIRE_BASES: frozenset[type[BaseModel]] = frozenset({LibraryWire, LibraryResponse, CountedPage})

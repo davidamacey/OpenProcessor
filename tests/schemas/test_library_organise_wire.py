@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +14,17 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
+from src.db.queries.item_filter import FilterNotMovedError
+from src.db.queries.item_filter.scope import FilterScope
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation import (
     library_organise as wire,
     library_rules,
     library_search,
     library_trash,
 )
+from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     WIRE_MODELS,
@@ -38,6 +43,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyRequest, TrashEmptyResponse
+from src.services.library import query
 
 
 # the organise phase's models: its saved rules (library_rules), trash (library_trash) and search
@@ -307,3 +313,146 @@ def test_the_search_answer_carries_collections_and_defaults_to_none_found() -> N
     row = {k: v for k, v in sample(library_search.LibrarySearch).items() if k != 'collections'}
     assert library_search.LibrarySearch.model_validate(row).collections == []
     assert sample(library_search.LibrarySearch)['collections']
+
+
+# --- chapter 9: the new filter terms, the new fields and the pending families -----------------
+
+SCOPE = FilterScope(project_id=uuid.uuid4())
+PENDING_TERMS = [
+    ({'folder': 'source/nas/Trips'}, 'folders'),
+    (
+        {
+            'rule': json.dumps(
+                {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
+            )
+        },
+        'rule_groups',
+    ),
+    ({'size_min_bytes': 1_000_000}, 'size'),
+    ({'size_max_bytes': 5_000_000}, 'size'),
+    ({'colour': ['red']}, 'colour'),
+]
+
+
+def test_a_filter_that_sends_none_of_the_chapter_9_terms_sends_none() -> None:
+    blank = LibraryFilter()
+    assert (blank.folder, blank.rule, blank.size_min_bytes, blank.size_max_bytes, blank.colour) == (
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(('term', 'family'), PENDING_TERMS, ids=lambda v: str(v)[:30])
+def test_a_list_that_sets_a_term_of_a_pending_family_names_the_family(
+    term: dict[str, Any], family: str
+) -> None:
+    spec = query.spec_of(LibraryFilter(**term))
+    with pytest.raises(FilterNotMovedError) as refused:
+        query.build(SCOPE, query.ListSpec(spec))
+    assert refused.value.family == family
+    assert family in str(refused.value)
+
+
+def test_a_list_that_sets_none_builds_the_statement_it_built_before() -> None:
+    built = query.build(SCOPE, query.ListSpec(query.spec_of(LibraryFilter())))
+    before = query.build(SCOPE, query.ListSpec(LibraryFilterSpec()))
+    assert (built.where, dict(built.params), built.segments) == (
+        before.where,
+        dict(before.params),
+        before.segments,
+    )
+
+
+def test_the_chapter_9_terms_reach_the_spec_with_their_values() -> None:
+    spec = query.spec_of(LibraryFilter(colour=['red', 'blue'], size_min_bytes=1, folder='a/b'))
+    assert (spec.colour, spec.size_min_bytes, spec.folder) == (('red', 'blue'), 1, 'a/b')
+
+
+def test_the_rule_term_is_a_library_rule_as_json() -> None:
+    rule = {'match': 'any', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
+    assert LibraryFilter(rule=json.dumps(rule)).rule == json.dumps(rule)
+    for bad in ('not json', '{}', json.dumps({'match': 'all', 'rules': []}), '[]'):
+        with pytest.raises(ValidationError):
+            LibraryFilter(rule=bad)
+
+
+def test_a_size_range_is_not_negative_and_not_upside_down() -> None:
+    assert LibraryFilter(size_min_bytes=0, size_max_bytes=0)
+    for bad in ({'size_min_bytes': -1}, {'size_min_bytes': 5, 'size_max_bytes': 4}):
+        with pytest.raises(ValidationError):
+            LibraryFilter(**bad)
+
+
+def test_old_tile_and_detail_answers_validate_with_the_new_fields_at_their_defaults() -> None:
+    tile = {k: v for k, v in sample(PhotoTile).items() if k != 'motion_url'}
+    assert PhotoTile.model_validate(tile).motion_url is None
+    detail = {k: v for k, v in sample(PhotoDetail).items() if k != 'has_text_lines'}
+    assert PhotoDetail.model_validate(detail).has_text_lines is False
+    assert {'motion_url'} <= set(sample(PhotoTile))
+    assert {'has_text_lines'} <= set(sample(PhotoDetail))
+
+
+def test_old_settings_answers_and_patches_validate_with_the_chapter_9_keys_at_their_defaults() -> (
+    None
+):
+    keys = {
+        'faces_enabled': True,
+        'quarantine': False,
+        'quarantine_days': 30,
+        'face_regions_import': False,
+        'face_regions_export': False,
+        'storage_tree': False,
+        'storage_tree_template': '{yyyy}/{yyyy}-{MM}-{dd}/{filename}',
+        'health_check_minutes': 60,
+        'health_check_share': 0.05,
+    }
+    full = sample(LibrarySettings)
+    old = {k: v for k, v in full.items() if k not in keys}
+    served = LibrarySettings.model_validate(old)
+    assert {k: getattr(served, k) for k in keys} == keys
+    assert set(keys) <= set(full)
+    assert set(keys) <= set(LibrarySettingsPatch.model_fields)
+    patch = LibrarySettingsPatch.model_validate({'quarantine': True, 'expected_revision': 3})
+    assert patch.quarantine is True
+    for bad in (
+        {'quarantine_days': 0},
+        {'health_check_minutes': 0},
+        {'health_check_share': 1.5},
+        {'health_check_share': 0},
+    ):
+        with pytest.raises(ValidationError):
+            LibrarySettingsPatch.model_validate({**bad, 'expected_revision': 3})
+
+
+def test_a_folder_answer_is_a_counted_page_of_named_nodes() -> None:
+    assert issubclass(wire.Folders, CountedPage)
+    node = sample(wire.FolderNode)
+    assert {'name', 'path', 'count', 'count_capped', 'has_children'} <= set(node)
+
+
+def test_a_text_line_has_a_box_and_a_polygon_in_the_displayed_frame() -> None:
+    line = sample(wire.PhotoTextLine)
+    assert wire.PhotoTextLine.model_validate(line).box == line['box']
+    for bad in ({'box': [0.1, 0.2, 0.3]}, {'box': [0.5, 0.1, 0.4, 0.2]}, {'seq': -1}):
+        with pytest.raises(ValidationError):
+            wire.PhotoTextLine.model_validate({**line, **bad})
+
+
+def test_the_presets_are_served_rules_and_a_saved_search_carries_words_or_an_example() -> None:
+    preset = library_rules.RulePreset.model_validate(sample(library_rules.RulePreset))
+    assert library_rules.LibraryRule.model_validate(preset.rule.model_dump())
+    body = sample(library_rules.SearchSaveRequest)
+    assert library_rules.SearchSaveRequest.model_validate(body)
+    for bad in ({'title': ''}, {'q': 'x' * 501}):
+        with pytest.raises(ValidationError):
+            library_rules.SearchSaveRequest.model_validate({**body, **bad})
+
+
+def test_the_colour_choices_are_served_with_the_count_of_photos_without_colours() -> None:
+    assert {'colours', 'without_colours', 'sentence'} <= set(
+        library_search.ColourChoices.model_fields
+    )
+    assert {'name', 'label', 'swatch'} == set(library_search.ColourChoice.model_fields)

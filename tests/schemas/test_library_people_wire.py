@@ -210,3 +210,53 @@ def test_a_person_edit_can_set_or_clear_the_birth_date_alone() -> None:
         PersonPatch.model_validate({'birth_date': {**date, 'day': 30}, 'expected_revision': 1})
     with pytest.raises(ValidationError):
         PersonPatch.model_validate({'name': None, 'expected_revision': 1})
+
+
+# --- chapter 9: pinned people, the review counts, a drawn face ---------------------------------
+
+
+def test_a_person_answer_without_pinned_validates_as_not_pinned() -> None:
+    for model in (wire.PersonCard, Person):
+        row = {k: v for k, v in _example(model).items() if k != 'pinned'}
+        assert model.model_validate(row).pinned is False
+        assert 'pinned' in _example(model)
+
+
+def test_a_person_edit_can_pin_alone_and_still_needs_its_revision() -> None:
+    assert PersonPatch.model_validate({'pinned': True, 'expected_revision': 4}).pinned is True
+    assert PersonPatch.model_validate({'pinned': False, 'expected_revision': 4}).pinned is False
+    with pytest.raises(ValidationError):
+        PersonPatch.model_validate({'pinned': True})
+    with pytest.raises(ValidationError):
+        PersonPatch.model_validate({'expected_revision': 4})
+
+
+def test_the_review_counts_carry_the_capped_flags_of_the_lists_they_open() -> None:
+    names = set(wire.ReviewCounts.model_fields)
+    for count in ('unnamed_people', 'review_faces', 'unassigned_faces'):
+        assert {count, f'{count}_capped', f'{count}_unknown'} <= names
+    bad = {**_example(wire.ReviewCounts), 'review_faces': -1}
+    with pytest.raises(ValidationError):
+        wire.ReviewCounts.model_validate(bad)
+
+
+def test_a_drawn_face_is_a_box_inside_the_photo_and_one_of_a_person_or_a_name() -> None:
+    row = _example(wire.PhotoFaceDrawRequest)
+    assert wire.PhotoFaceDrawRequest.model_validate(row)
+    named = {k: v for k, v in row.items() if k != 'person_id'} | {'name': 'Ana'}
+    assert wire.PhotoFaceDrawRequest.model_validate(named).name == 'Ana'
+    bad_bodies: list[dict[str, Any]] = [
+        {'box': [0.1, 0.2, 0.3]},
+        {'box': [0.5, 0.1, 0.4, 0.2]},
+        {'box': [0.1, 0.1, 1.2, 0.5]},
+        {'box': [-0.1, 0.1, 0.5, 0.5]},
+        {'name': 'Ana'},
+        {'person_id': None},
+    ]
+    for bad in bad_bodies:
+        with pytest.raises(ValidationError):
+            wire.PhotoFaceDrawRequest.model_validate({**row, **bad})
+
+
+def test_a_drawn_face_answer_says_whether_it_has_a_vector() -> None:
+    assert {'face', 'person', 'has_vector', 'op_id'} <= set(wire.PhotoFaceDrawn.model_fields)
