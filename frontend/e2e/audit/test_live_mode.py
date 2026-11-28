@@ -410,7 +410,9 @@ def test_a_live_run_sends_the_login_resolves_ids_from_the_api_and_writes_nothing
         )
     report = json.loads((out / 'controls.json').read_text())
     assert code == 0, report
-    assert [r['view'] for r in report['results']] == ['library-photo-photoid'] * 2
+    assert [r['view'] for r in report['results']] == ['library-photo-photoid'] * len(
+        collect_controls.WIDTHS
+    )
     assert report['uncovered_routes'] == []
     assert (out / 'library-photo-photoid' / 'full-1440.png').stat().st_size > 0
     page_loads = [r for r in site.requests if r[1] == '/p/lib/library/photo/img-9']

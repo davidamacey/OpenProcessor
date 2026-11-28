@@ -34,7 +34,7 @@
 
   const asLinks = $derived(items.length > 0 && items.every((i) => i.href));
   const BASE =
-    'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-control [--focus-offset:-2px] max-md:min-h-11';
+    'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-control [--focus-offset:-2px] touch:min-h-11';
   const cls = (item: TabItem): string =>
     `${BASE} ${
       item.id === value

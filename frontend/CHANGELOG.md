@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The kit has a `touch:` variant (a phone, or a tablet at any width: `(pointer: coarse), (width < 48rem)`), and the 44 px finger targets of buttons, selects, inputs, menu items, tabs, the segmented switch, the settings sidebar, the top bar, the breadcrumb, the project list and the drawer links now apply on a tablet as well as a phone.
+- `.auto-grid` (app.css): a grid that adds columns as the room grows and never stretches a card past 24rem. `max-w-page-wide` (1920 px) is the widest a page body gets: `PageShell width="full"` stops there, and a page description stops at 65 characters, so a 2560 px screen shows margins instead of edge-to-edge lines.
+- The audit collectors take `--widths` (default 360, 430, 768, 1024, 1440, 1920 and 2560 px); the page may not scroll sideways at any of them and a button, select or input under 44 px fails on a phone or tablet.
 - A `Disclosure` component (`ui/Disclosure.svelte`): a show/hide section whose heading carries a Lucide chevron instead of the browser's triangle marker. All plain `<details>` sections now use it.
 - `Button` takes `disabledReason`: a disabled button with a reason stays focusable and hoverable and shows the reason as its tooltip and accessible description. The Save bar, config Save and Discard, Run test, Settings Save and Clear, Compute, Run comparison, combine Start, ingest Start, endpoint Create, Export and Undo, the photo viewer's zoom and arrows, and the editor's Undo and Redo use it.
 - `DataTable` takes `serverSort` for a list the server orders: the rows render as given, the caller says which headers are buttons, a header click calls `onSort`, and `aria-sort` follows the order the caller applied. The export class table uses it again, so a header click asks `GET /stats/classes?sort=` for the order and no longer sorts the loaded rows in the browser.
@@ -23,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Keyboard settings heads each group by its served name (`groups` in the keymap document: "Previous item", "Move the box") instead of its raw id, and the Next steps card links the screen a served sentence names ("Check machine labels") through the step's `detail_link`.
+- A dialog never grows past the screen: it scrolls inside itself (`.modal-panel`) instead of running off a short phone, and a picker dialog sits near the top on a phone instead of 96 px down.
+- The top bar on a phone shows the project name instead of cutting it to one letter (the kind chip is left out below 640 px; the switch in the drawer and the button's name still say it), and the top bar fits a 768 px tablet with its 44 px targets.
 - A read-only VLM endpoint lists its settings as a description list, so screen readers pair each label with its value (axe dlitem).
 - The VLM endpoint row buttons (Activate here, Test connection) name the endpoint after their visible words, so speech input and screen readers agree (axe label-content-name-mismatch).
 

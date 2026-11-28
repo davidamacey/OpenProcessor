@@ -69,7 +69,7 @@
         <a
           href={resolve(item.href as '/')}
           aria-current={item.id === current ? 'page' : undefined}
-          class="flex items-center gap-2 rounded-control border-l-2 px-3 py-1.5 text-control {item.id ===
+          class="flex items-center gap-2 rounded-control border-l-2 px-3 py-1.5 text-control touch:min-h-11 {item.id ===
           current
             ? 'border-accent bg-accent-soft text-fg-1'
             : 'border-transparent text-fg-2 hover:bg-surface-2 hover:text-fg-1'}"

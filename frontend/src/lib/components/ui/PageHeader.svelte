@@ -46,7 +46,7 @@
       {@render meta?.()}
     </div>
     {#if description}
-      <p class="mt-0.5 text-body text-fg-2">{description}</p>
+      <p class="mt-0.5 max-w-prose text-body text-fg-2">{description}</p>
     {:else if describing}
       <div
         class="mt-0.5 animate-pulse text-body"

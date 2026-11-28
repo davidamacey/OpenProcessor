@@ -2,11 +2,12 @@
 
 Collects the page title, headings, labels, button and link text, help text (what a field's
 `aria-describedby` points at), tooltips (`title`), placeholders, table headers and messages
-(status and alert regions) for every view state of `states.py` at both widths. It checks
+(status and alert regions) for every view state of `states.py` at each width of `--widths` (default: the seven of
+`collect_controls.WIDTHS`). It checks
 nothing: the vision audit reads the file for tone and consistency, so it exits non-zero only
 for a view that would not open or a route with no view.
 
-    e2e/.venv/bin/python e2e/audit/collect_words.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
+    e2e/.venv/bin/python e2e/audit/collect_words.py OUT_DIR [--route TEXT] [--widths 360,1440] [--app-url URL] [--live]
 
 `--live` reads a running deployment (see `collect_controls.py` and `live_views.py`) instead of the
 stub; it only looks, and every write the page tries is refused.

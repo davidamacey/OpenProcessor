@@ -15,6 +15,15 @@ const key = (node: Element, k: string) =>
     new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
   );
 
+describe('Modal panel', () => {
+  it('is the scrolling, screen-bound box unless a caller sets its own overflow', async () => {
+    const { default: Modal } = await import('$components/Modal.svelte');
+    mountUi(Modal, { label: 'Form', children: snip('<p>body</p>') });
+    const panel = document.querySelector('[role="dialog"] > div.relative') as HTMLElement;
+    expect(panel.classList.contains('modal-panel')).toBe(true);
+  });
+});
+
 describe('Drawer', () => {
   it('is a labelled modal dialog at the drawer layer, flush to its edge, and Escape closes it', () => {
     const onclose = vi.fn();

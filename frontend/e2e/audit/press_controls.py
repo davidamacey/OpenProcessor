@@ -12,9 +12,10 @@ the stub. With `--live` it is safe because the browser refuses every write befor
 a button that would act at once has its write refused and is recorded as `blocked_writes` (that
 counts as doing something, and the console error the app prints about the refusal is not a failure).
 
-    e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
+    e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--widths 360,1440] [--app-url URL] [--live]
 
-Writes `OUT_DIR/presses.json` and the pictures `collect_controls.py` takes, at 1440 px only.
+Writes `OUT_DIR/presses.json` and the pictures `collect_controls.py` takes, at each width of
+`--widths` (default: the seven of `collect_controls.WIDTHS`; each costs a full pass of presses).
 """
 
 from __future__ import annotations
@@ -32,7 +33,6 @@ from urllib.parse import urljoin, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 collect_controls = importlib.import_module('collect_controls')
 
-WIDTH = 1440
 CHANGE_WAIT_MS = 1000
 ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
@@ -488,7 +488,6 @@ def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
         argv,
         fail_on_log=False,
         views=views,
-        widths=(WIDTH,),
     )
 
 

@@ -6,6 +6,9 @@
    * close. Callers supply the panel content (and, through `panelClass`, its
    * size); nothing else hand-rolls a backdrop.
    *
+   * The panel never grows past the screen and scrolls when its content is taller (`.modal-panel`
+   * in app.css); a panel class that sets its own `overflow-*` keeps it.
+   *
    * Omit `onclose` for a dialog that must not be dismissed from the scrim or
    * the keyboard (a busy step); its own buttons are then the only way out.
    * Extra attributes (`data-testid`) land on the dialog element.
@@ -42,7 +45,7 @@
   const LAYER = { drawer: 'z-50', base: 'z-70', top: 'z-[75]' } as const;
   const ALIGN = {
     center: 'items-center',
-    top: 'items-start pt-24',
+    top: 'items-start pt-4 md:pt-24',
     start: 'justify-start',
     end: 'justify-end',
   } as const;
@@ -86,7 +89,7 @@
     data-modal-backdrop
     onclick={onclose}
   ></div>
-  <div class="relative {panelClass}">
+  <div class="modal-panel relative {panelClass}">
     {@render children()}
   </div>
 </div>

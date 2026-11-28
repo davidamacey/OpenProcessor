@@ -186,7 +186,7 @@
 <div class="relative min-w-24 shrink" bind:this={root} data-testid="project-switcher">
   <button
     type="button"
-    class="flex w-full max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong max-md:min-h-11"
+    class="flex w-full max-w-[min(16rem,55vw)] min-w-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-body text-fg-1 hover:border-line-strong touch:min-h-11"
     aria-haspopup="listbox"
     aria-expanded={open}
     title="Switch project"
@@ -196,7 +196,7 @@
     onkeydown={onKeydown}
   >
     {#if current}
-      <span class="shrink-0 md:hidden" data-testid="project-switcher-kind">
+      <span class="shrink-0 max-sm:hidden md:hidden" data-testid="project-switcher-kind">
         <Chip
           icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
           title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip
@@ -242,7 +242,7 @@
       <input
         bind:this={filterInput}
         type="text"
-        class="block w-full rounded-t border-b border-line-strong bg-surface-0 px-3 py-1.5 text-body text-fg-1 placeholder:text-fg-3 focus:outline-none"
+        class="block w-full rounded-t border-b border-line-strong bg-surface-0 px-3 py-1.5 touch:min-h-11 text-body text-fg-1 placeholder:text-fg-3 focus:outline-none"
         placeholder="Find a project…"
         role="combobox"
         aria-label="Find a project"
@@ -270,7 +270,7 @@
           {#each picker.recents as r (r.slug)}
             <button
               type="button"
-              class="block w-full truncate px-3 py-1 text-left text-body text-fg-2 hover:bg-surface-2"
+              class="block w-full truncate px-3 py-1 text-left text-body text-fg-2 touch:min-h-11 hover:bg-surface-2"
               data-testid="project-recent-{r.slug}"
               onclick={() => choose(r.slug)}>{r.display_name}</button
             >
@@ -295,7 +295,7 @@
                 role="option"
                 tabindex="-1"
                 aria-selected={i === picker.active}
-                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body {i ===
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body touch:min-h-11 {i ===
                 picker.active
                   ? 'bg-surface-2'
                   : ''} {p.slug === current?.slug ? 'text-white' : 'text-fg-2'}"
@@ -342,7 +342,7 @@
           <Button
             size="sm"
             variant="ghost"
-            class="w-full justify-start max-md:min-h-11"
+            class="w-full justify-start touch:min-h-11"
             title="Show photo libraries and workspaces together"
             data-testid="project-switcher-show-all"
             onclick={() => picker.showAll()}>Show all projects</Button
