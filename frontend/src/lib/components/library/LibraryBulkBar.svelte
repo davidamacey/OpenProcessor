@@ -58,8 +58,10 @@
     <span
       class="text-body text-fg-1 tabular-nums"
       aria-live="polite"
-      data-testid="bulk-count">{plural(selection.count, 'photo')} selected</span
+      data-testid="bulk-count"
     >
+      {plural(selection.count, 'photo')} selected
+    </span>
     <span class="grow"></span>
     <Button
       icon="favourite"
@@ -70,8 +72,9 @@
       class="touch:min-h-11"
       data-testid="bulk-favourite"
       onclick={() => onact('favourite', ACTS.favourite)}
-      ><span class="hidden md:inline">{ACT_LABELS.favourite}</span></Button
     >
+      <span class="hidden md:inline">{ACT_LABELS.favourite}</span>
+    </Button>
     <Button
       icon="trash"
       aria-label={ACT_LABELS.trash}
@@ -81,8 +84,9 @@
       class="touch:min-h-11"
       data-testid="bulk-trash"
       onclick={() => onact('trash', ACTS.trash)}
-      ><span class="hidden md:inline">{ACT_LABELS.trash}</span></Button
     >
+      <span class="hidden md:inline">{ACT_LABELS.trash}</span>
+    </Button>
     <Menu
       label="More"
       items={more}

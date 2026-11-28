@@ -100,9 +100,9 @@
   {#if crop.updated_at}
     <div>
       <span class="text-fg-3">updated:</span>
-      <span class="tabular-nums" title={crop.updated_at}
-        >{formatInstant(crop.updated_at)}</span
-      >
+      <span class="tabular-nums" title={crop.updated_at}>
+        {formatInstant(crop.updated_at)}
+      </span>
     </div>
   {/if}
   <div>

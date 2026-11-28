@@ -219,9 +219,9 @@
               <option value={code}>{languageName(code)}</option>
             {/each}
           </select>
-          <span class="mt-1 block text-meta text-fg-2"
-            >Only the languages this version ships titles for are listed.</span
-          >
+          <span class="mt-1 block text-meta text-fg-2">
+            Only the languages this version ships titles for are listed.
+          </span>
         </label>
         <label class="block text-body">
           <span class="mb-1 block text-meta text-fg-2">Who writes memory titles</span>
@@ -244,10 +244,10 @@
               <option value={code}>{label}</option>
             {/each}
           </select>
-          <span class="mt-1 block text-meta text-fg-2"
-            >Templates are filled on this computer. A hosted service gets facts such as
-            dates and places as text, never pictures.</span
-          >
+          <span class="mt-1 block text-meta text-fg-2">
+            Templates are filled on this computer. A hosted service gets facts such as
+            dates and places as text, never pictures.
+          </span>
         </label>
       </div>
     </Section>
@@ -284,11 +284,12 @@
                 disabled={busy}
                 data-testid="use-suggested-home"
                 onclick={() => setHome(suggestion.key, suggestion.name)}
-                >Use {suggestion.name} as home</Button
               >
-              <span class="text-meta text-fg-2"
-                >Where most of your photos are taken at night.</span
-              >
+                Use {suggestion.name} as home
+              </Button>
+              <span class="text-meta text-fg-2">
+                Where most of your photos are taken at night.
+              </span>
             </div>
           {/if}
           {#if settings.home_place}
@@ -298,8 +299,10 @@
               class="mt-2 touch:min-h-11"
               disabled={busy}
               data-testid="clear-home"
-              onclick={() => setHome(null, '')}>Clear home place</Button
+              onclick={() => setHome(null, '')}
             >
+              Clear home place
+            </Button>
           {/if}
         </div>
         <HomePlacePicker
@@ -335,9 +338,9 @@
               bind:value={subdivision}
               data-testid="setting-holiday-subdivision"
             />
-            <span class="mt-1 block text-meta text-fg-2"
-              >Optional. For holidays that only apply in one region.</span
-            >
+            <span class="mt-1 block text-meta text-fg-2">
+              Optional. For holidays that only apply in one region.
+            </span>
           </label>
           <div>
             <Button
@@ -347,8 +350,10 @@
               loading={busy}
               disabled={!dirty}
               title={dirty ? undefined : 'Change the country or region first'}
-              data-testid="save-holidays">Save holiday settings</Button
+              data-testid="save-holidays"
             >
+              Save holiday settings
+            </Button>
           </div>
         </form>
       </div>
@@ -394,9 +399,9 @@
       <div data-testid="things-status">
         {#if things}
           <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
-            <Badge tone={things.state === 'on' ? 'success' : 'neutral'}
-              >{wordsOf(THINGS_STATE_LABELS, things.state)}</Badge
-            >
+            <Badge tone={things.state === 'on' ? 'success' : 'neutral'}>
+              {wordsOf(THINGS_STATE_LABELS, things.state)}
+            </Badge>
             <span data-testid="things-reason">{things.reason}</span>
           </p>
           {#if things.state === 'on'}

@@ -109,8 +109,9 @@
         </p>
       {/if}
       <div class="flex items-center justify-end gap-2">
-        <button type="button" class="btn" onclick={onclose} disabled={busy}>Cancel</button
-        >
+        <button type="button" class="btn" onclick={onclose} disabled={busy}>
+          Cancel
+        </button>
         <button
           type="submit"
           class="btn btn-primary"

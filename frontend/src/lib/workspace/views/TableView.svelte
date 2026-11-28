@@ -189,8 +189,9 @@
           aria-pressed={ctl.rowsKind === kind}
           data-testid="table-rows-{kind}"
           onclick={() => void ctl.setRows(kind)}
-          >{kind === 'images' ? 'Images' : 'Detections'}</button
         >
+          {kind === 'images' ? 'Images' : 'Detections'}
+        </button>
       {/each}
     </div>
     <p data-testid="table-total">

@@ -72,9 +72,9 @@
     description="GPS tracks from a GPX file or a video appear here, with the photos taken along them."
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-        >Go to Photos</a
-      >
+      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+        Go to Photos
+      </a>
     {/snippet}
   </EmptyState>
 {:else}
@@ -92,8 +92,10 @@
           <span class="min-w-0">
             <span
               class="block truncate text-body font-medium text-fg-1"
-              title={track.file_name}>{track.title}</span
+              title={track.file_name}
             >
+              {track.title}
+            </span>
             <span class="block text-meta text-fg-2">{when(track)}</span>
             <span class="block text-meta text-fg-2 tabular-nums">
               {plural(track.n_points, 'point')}{track.device ? `, ${track.device}` : ''}
@@ -108,8 +110,10 @@
       <Button
         loading={pager.loadingMore}
         data-testid="tracks-more"
-        onclick={() => void pager.loadMore()}>Show more tracks</Button
+        onclick={() => void pager.loadMore()}
       >
+        Show more tracks
+      </Button>
     </div>
   {/if}
 {/if}

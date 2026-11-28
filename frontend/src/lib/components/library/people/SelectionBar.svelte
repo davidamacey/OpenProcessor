@@ -53,8 +53,10 @@
   <span
     class="text-body text-fg-1 tabular-nums"
     aria-live="polite"
-    data-testid="{testid}-count">{summary}</span
+    data-testid="{testid}-count"
   >
+    {summary}
+  </span>
   <span class="grow"></span>
   {#each acts as act (act.id)}
     <Button
@@ -66,7 +68,9 @@
       title={act.disabledReason ?? act.title ?? act.label}
       class="touch:min-h-11"
       data-testid="{testid}-{act.id}"
-      onclick={() => onact(act.id)}><span class="max-md:hidden">{act.label}</span></Button
+      onclick={() => onact(act.id)}
     >
+      <span class="max-md:hidden">{act.label}</span>
+    </Button>
   {/each}
 </div>

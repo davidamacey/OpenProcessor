@@ -114,8 +114,10 @@
             onclick={() => {
               list.createError = null;
               creating = true;
-            }}>New set</button
+            }}
           >
+            New set
+          </button>
         </div>
         <DataTable
           {columns}
@@ -129,18 +131,21 @@
             {#if col.id === 'name'}
               <a
                 class="inline-flex min-h-6 items-center text-accent-text hover:underline"
-                href={resolve(editorPath(s.name))}>{s.display_name}</a
+                href={resolve(editorPath(s.name))}
               >
+                {s.display_name}
+              </a>
               {#if s.active}
                 <span
                   class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
                   data-testid="open-vocab-active-chip"
-                  >active{s.active_revision != null ? ` r${s.active_revision}` : ''}</span
                 >
+                  active{s.active_revision != null ? ` r${s.active_revision}` : ''}
+                </span>
                 {#if s.revision != null && s.active_revision != null && s.revision !== s.active_revision}
-                  <span class="ml-1 block text-caption text-warn-text"
-                    >saved r{s.revision}, active r{s.active_revision}</span
-                  >
+                  <span class="ml-1 block text-caption text-warn-text">
+                    saved r{s.revision}, active r{s.active_revision}
+                  </span>
                 {/if}
               {/if}
             {:else if col.id === 'revision'}
@@ -152,30 +157,35 @@
             {:else if col.id === 'ingest'}
               <span class="text-meta">{s.run_on_ingest ? 'Yes' : 'No'}</span>
             {:else if col.id === 'updated'}
-              <span class="text-meta text-fg-3"
-                >{s.updated_at ? formatInstant(s.updated_at) : '—'}</span
-              >
+              <span class="text-meta text-fg-3">
+                {s.updated_at ? formatInstant(s.updated_at) : '—'}
+              </span>
             {:else if col.id === 'actions'}
               <div class="flex flex-nowrap justify-end gap-1">
                 <a
                   class="btn btn-sm"
                   aria-label="Open {s.display_name}"
-                  href={resolve(editorPath(s.name))}>Open</a
+                  href={resolve(editorPath(s.name))}
                 >
+                  Open
+                </a>
                 <button
                   type="button"
                   class="btn btn-sm"
                   aria-label="Clone {s.display_name}"
                   onclick={() => flow.openClone({ name: s.name, source: null })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
                 {#if !s.read_only}
                   <button
                     type="button"
                     class="btn btn-sm"
                     aria-label="Delete {s.display_name}"
-                    onclick={() => flow.askDelete(s)}>Delete</button
+                    onclick={() => flow.askDelete(s)}
                   >
+                    Delete
+                  </button>
                 {/if}
               </div>
             {/if}
@@ -197,17 +207,18 @@
           <ul class="space-y-1 text-body" data-testid="open-vocab-templates">
             {#each l.templates as t (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <span class="font-medium text-fg-1" title={t.name}
-                  >{t.display_name ?? humanizeId(t.name)}</span
-                >
+                <span class="font-medium text-fg-1" title={t.name}>
+                  {t.display_name ?? humanizeId(t.name)}
+                </span>
                 <span class="text-meta text-fg-3">{t.n_targets} targets</span>
                 <button
                   type="button"
                   class="btn btn-sm"
                   aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>

@@ -26,9 +26,9 @@
 
 <div class="flex flex-col gap-4">
   <header class="flex justify-end">
-    <Button icon="refresh-cw" disabled={ctl.loading} onclick={() => void ctl.load()}
-      >Refresh</Button
-    >
+    <Button icon="refresh-cw" disabled={ctl.loading} onclick={() => void ctl.load()}>
+      Refresh
+    </Button>
   </header>
   <p class="max-w-3xl text-meta text-fg-2">
     Labels and moves recorded for this project, one at a time or in bulk. Undoing one puts
@@ -48,9 +48,9 @@
       <p class="text-danger-text" role="alert" data-testid="label-ops-error">
         {ctl.loadError}
       </p>
-      <button type="button" class="btn w-fit" onclick={() => void ctl.load()}
-        >Retry</button
-      >
+      <button type="button" class="btn w-fit" onclick={() => void ctl.load()}>
+        Retry
+      </button>
     </section>
   {:else if ctl.items.length === 0}
     <div data-testid="label-ops-empty">
@@ -82,8 +82,9 @@
         disabled={ctl.loadingOlder}
         data-testid="label-ops-older"
         onclick={() => void ctl.loadOlder()}
-        >{ctl.loadingOlder ? 'Loading…' : 'Load older'}</button
       >
+        {ctl.loadingOlder ? 'Loading…' : 'Load older'}
+      </button>
     {:else}
       <p data-testid="label-ops-end" class="text-meta text-fg-3 self-center">
         No older operations.

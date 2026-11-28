@@ -300,8 +300,10 @@
                 <a
                   class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                   href={resolve(projectHref(m.next_step_path as ProjectSubPath))}
-                  data-testid="model-next-step-link">Open Models and VLM</a
+                  data-testid="model-next-step-link"
                 >
+                  Open Models and VLM
+                </a>
               {/if}
             </p>
           {/if}
@@ -317,8 +319,10 @@
               <a
                 class="inline-flex min-h-6 items-center text-accent-text hover:underline touch:min-h-11"
                 href={resolve(projectHref('/settings/models'))}
-                data-testid="model-vlm-manage">Manage in Models and VLM settings</a
+                data-testid="model-vlm-manage"
               >
+                Manage in Models and VLM settings
+              </a>
             </p>
           {/if}
 

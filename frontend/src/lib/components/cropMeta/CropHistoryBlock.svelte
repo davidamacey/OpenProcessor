@@ -38,19 +38,19 @@
           data-testid="history-entry"
         >
           <code class="text-fg-2">{entry.writer ?? 'unknown'}</code>
-          <span class={entry.class_name ? '' : 'text-fg-3'}
-            >→ {entry.class_name ?? 'no class'}</span
-          >
+          <span class={entry.class_name ? '' : 'text-fg-3'}>
+            → {entry.class_name ?? 'no class'}
+          </span>
           {#if entry.class_source}
-            <span class="text-fg-3"
-              >source: {classSourcesStore.labelFor(entry.class_source) ||
-                entry.class_source}</span
-            >
+            <span class="text-fg-3">
+              source: {classSourcesStore.labelFor(entry.class_source) ||
+                entry.class_source}
+            </span>
           {/if}
           {#if entry.at}
-            <span class="text-fg-3 tabular-nums" title={entry.at}
-              >{formatInstant(entry.at)}</span
-            >
+            <span class="text-fg-3 tabular-nums" title={entry.at}>
+              {formatInstant(entry.at)}
+            </span>
           {/if}
         </li>
       {/each}
@@ -60,8 +60,10 @@
         type="button"
         class="mt-1 text-caption text-accent-text underline underline-offset-2"
         data-testid="history-show-all"
-        onclick={() => (showAll = true)}>Show all {historyEntries.length}</button
+        onclick={() => (showAll = true)}
       >
+        Show all {historyEntries.length}
+      </button>
     {/if}
   {/if}
 </div>

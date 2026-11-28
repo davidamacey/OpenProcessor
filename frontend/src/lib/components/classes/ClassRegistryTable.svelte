@@ -151,8 +151,10 @@
     {#if heldOut > 0}
       <span
         class="ml-1 whitespace-nowrap text-caption text-fg-3"
-        data-testid="validated-test-suffix">{heldOut} in test</span
+        data-testid="validated-test-suffix"
       >
+        {heldOut} in test
+      </span>
     {/if}
   {:else if col.id === 'items'}
     <span class="text-fg-2" data-testid="item-count">{cls.count}</span>

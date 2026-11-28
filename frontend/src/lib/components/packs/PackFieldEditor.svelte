@@ -99,9 +99,9 @@
   data-field={field.field}
 >
   <div class="flex flex-wrap items-baseline gap-2">
-    <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}"
-      >{field.label}</label
-    >
+    <label class="text-body font-medium text-fg-1" for="pack-field-{field.field}">
+      {field.label}
+    </label>
     <CopyId what="Field name" value={field.field} />
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
@@ -118,16 +118,20 @@
           class="rounded border border-info/50 bg-info/10 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="true"
-          title="required placeholder">{`{${p}}`} required</code
+          title="required placeholder"
         >
+          {`{${p}}`} required
+        </code>
       {/each}
       {#each optionalPlaceholders as p (p)}
         <code
           class="rounded border border-info/30 px-1.5 py-0.5 text-info-text"
           data-testid="placeholder-chip"
           data-required="false"
-          title="allowed placeholder">{`{${p}}`}</code
+          title="allowed placeholder"
         >
+          {`{${p}}`}
+        </code>
       {/each}
       {#if field.expected_reply_keys.length > 0 || field.optional_reply_keys.length > 0}
         <span class="ml-1 text-fg-3">The reply must contain:</span>
@@ -135,15 +139,19 @@
       {#each field.expected_reply_keys as k (k)}
         <code
           class="rounded border border-line-strong px-1.5 py-0.5 text-fg-1"
-          data-testid="reply-key-chip">{k}</code
+          data-testid="reply-key-chip"
         >
+          {k}
+        </code>
       {/each}
       {#each field.optional_reply_keys as k (k)}
         <code
           class="rounded border border-dashed border-line-strong px-1.5 py-0.5 text-fg-2"
           data-testid="reply-key-chip"
-          data-optional="true">{k} optional</code
+          data-optional="true"
         >
+          {k} optional
+        </code>
       {/each}
     </div>
   {/if}
@@ -171,8 +179,10 @@
                 type="button"
                 class="btn btn-sm"
                 aria-label="Remove {p || 'pattern'}"
-                onclick={() => removePattern(idx)}>Remove</button
+                onclick={() => removePattern(idx)}
               >
+                Remove
+              </button>
             {/if}
             {#if dups.has(idx)}
               <span class="text-caption text-warn-text">Duplicate, ignored</span>
@@ -187,8 +197,10 @@
           type="button"
           class="btn btn-sm"
           disabled={rows.length >= LIST_MAX_ENTRIES || rows.some((p) => p.trim() === '')}
-          onclick={addPattern}>Add pattern</button
+          onclick={addPattern}
         >
+          Add pattern
+        </button>
       {/if}
       <p class="text-caption text-fg-3">
         Case-insensitive globs (<code>blurry_*</code>, <code>*_scene</code>). A proposed
@@ -219,8 +231,10 @@
               type="button"
               class="btn btn-sm"
               aria-label="Remove {k || 'entry'}"
-              onclick={() => removeEntry(idx)}>Remove</button
+              onclick={() => removeEntry(idx)}
             >
+              Remove
+            </button>
           {/if}
         </div>
       {:else}
@@ -231,8 +245,10 @@
           type="button"
           class="btn btn-sm"
           disabled={entries.some(([k]) => k === '')}
-          onclick={addEntry}>Add entry</button
+          onclick={addEntry}
         >
+          Add entry
+        </button>
       {/if}
     </div>
   {:else if isText}
@@ -257,8 +273,9 @@
         tag="pre"
         label="Field value as stored"
         class="max-h-48 overflow-auto rounded border border-line p-2 text-caption text-fg-2"
-        >{unknownText}</ScrollRegion
       >
+        {unknownText}
+      </ScrollRegion>
     </div>
   {/if}
 

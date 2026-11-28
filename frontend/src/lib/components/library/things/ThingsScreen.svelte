@@ -129,8 +129,10 @@
         <Button
           loading={things.loadingMore}
           data-testid="things-more"
-          onclick={() => void things.loadMore()}>Show more things</Button
+          onclick={() => void things.loadMore()}
         >
+          Show more things
+        </Button>
       </div>
     {/if}
   {/if}

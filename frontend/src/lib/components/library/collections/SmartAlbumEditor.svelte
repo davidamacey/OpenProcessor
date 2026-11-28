@@ -163,8 +163,10 @@
         icon="pin"
         aria-pressed={pinned}
         onclick={() => (pinned = !pinned)}
-        data-testid="smart-album-pinned">Pin this album</Button
+        data-testid="smart-album-pinned"
       >
+        Pin this album
+      </Button>
       <p class="text-caption text-fg-3" data-testid="smart-album-pinned-help">
         A pinned album comes first in the list.
       </p>
@@ -251,8 +253,9 @@
           ? 'Give the album a name first'
           : undefined}
       data-testid="save-smart-album"
-      >{smartAlbum ? 'Save changes' : 'Create smart album'}</Button
     >
+      {smartAlbum ? 'Save changes' : 'Create smart album'}
+    </Button>
     <Button onclick={oncancel} data-testid="cancel-edit">Cancel</Button>
   </div>
 </form>

@@ -94,8 +94,9 @@
           {#if failed.has(group.representative.same_text_as)}
             <span
               class="flex h-20 w-20 shrink-0 items-center justify-center rounded border border-line bg-surface-1 text-center text-caption text-fg-3"
-              >No preview</span
             >
+              No preview
+            </span>
           {:else}
             <img
               src={resolveApiUrl(group.representative.thumbnail_url)}
@@ -109,11 +110,13 @@
             <span
               class="block truncate text-title font-semibold text-fg-1 tabular-nums"
               title={group.text ?? undefined}
-              data-testid="group-text">{group.text ?? 'Text hidden'}</span
+              data-testid="group-text"
             >
-            <span class="block text-meta text-fg-2 tabular-nums"
-              >{plural(group.n_items, 'photo')}</span
-            >
+              {group.text ?? 'Text hidden'}
+            </span>
+            <span class="block text-meta text-fg-2 tabular-nums">
+              {plural(group.n_items, 'photo')}
+            </span>
             <span class="block text-meta text-fg-3">{whenOf(group)}</span>
           </span>
         </a>
@@ -125,8 +128,10 @@
       <Button
         loading={pager.loadingMore}
         data-testid="groups-more"
-        onclick={() => void pager.loadMore()}>Show more groups</Button
+        onclick={() => void pager.loadMore()}
       >
+        Show more groups
+      </Button>
     </div>
   {/if}
 {/if}

@@ -116,15 +116,17 @@
       <a
         class="btn"
         href={resolve(libraryHref('/library/albums') as '/')}
-        data-testid="all-albums"><Icon name="arrow-left" size={16} />All albums</a
+        data-testid="all-albums"
       >
+        <Icon name="arrow-left" size={16} />All albums
+      </a>
       {#if current.kind === 'manual'}
-        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album"
-          >Edit album</Button
-        >
-        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album"
-          >Delete album</Button
-        >
+        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
+          Edit album
+        </Button>
+        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album">
+          Delete album
+        </Button>
       {/if}
     {/snippet}
     {#snippet empty()}
@@ -138,9 +140,9 @@
           : 'Select photos in Photos and add them to this album.'}
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-            >Go to Photos</a
-          >
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+            Go to Photos
+          </a>
         {/snippet}
       </EmptyState>
     {/snippet}
@@ -150,8 +152,10 @@
           icon="minus"
           disabled={running}
           onclick={() => void run(removeFromAlbumAct(current.album_id))}
-          data-testid="remove-from-album">Remove from album</Button
+          data-testid="remove-from-album"
         >
+          Remove from album
+        </Button>
       {/if}
     {/snippet}
   </LibraryPhotoList>

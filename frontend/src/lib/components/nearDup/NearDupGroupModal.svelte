@@ -69,8 +69,10 @@
         projectHref(
           `/workspace?view=gallery&scope=${encodeURIComponent(`near_dup:${group.group_id}`)}`,
         ),
-      )}>Open in Workspace</a
+      )}
     >
+      Open in Workspace
+    </a>
     <button type="button" class="btn-sm" onclick={onclose}>Close</button>
   </header>
 
@@ -106,9 +108,9 @@
             <code class="break-all text-fg-1">{m.member_id}</code>
             {#if m.class_name}<span>{m.class_name}</span>{/if}
             {#if m.in_holdout}
-              <span class="chip w-fit border-warn-line text-warn-text"
-                >In test holdout</span
-              >
+              <span class="chip w-fit border-warn-line text-warn-text">
+                In test holdout
+              </span>
             {/if}
             {#if m.is_representative}
               <span class="chip w-fit">Representative</span>
@@ -121,16 +123,20 @@
                     class="btn-sm"
                     disabled={ctl.busy}
                     data-testid="near-dup-undo"
-                    onclick={() => void undo(pin.id)}>Undo "not a duplicate"</button
+                    onclick={() => void undo(pin.id)}
                   >
+                    Undo "not a duplicate"
+                  </button>
                 {:else if pin?.kind === 'same'}
                   <button
                     type="button"
                     class="btn-sm"
                     disabled={ctl.busy}
                     data-testid="near-dup-undo"
-                    onclick={() => void undo(pin.id)}>Undo "keep together"</button
+                    onclick={() => void undo(pin.id)}
                   >
+                    Undo "keep together"
+                  </button>
                 {:else}
                   <button
                     type="button"
@@ -138,15 +144,18 @@
                     disabled={ctl.busy}
                     data-testid="near-dup-different"
                     onclick={() => void decide(m.member_id, 'different')}
-                    >Not a duplicate</button
                   >
+                    Not a duplicate
+                  </button>
                   <button
                     type="button"
                     class="btn-sm"
                     disabled={ctl.busy}
                     data-testid="near-dup-same"
-                    onclick={() => void decide(m.member_id, 'same')}>Keep together</button
+                    onclick={() => void decide(m.member_id, 'same')}
                   >
+                    Keep together
+                  </button>
                 {/if}
               </div>
             {/if}

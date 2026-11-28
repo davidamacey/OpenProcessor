@@ -121,9 +121,9 @@
       <p class="min-w-0 flex-1 text-meta text-warn-text">
         Where each value came from could not be read.
       </p>
-      <Button size="sm" variant="ghost" icon="refresh-cw" onclick={() => attempt++}
-        >Retry</Button
-      >
+      <Button size="sm" variant="ghost" icon="refresh-cw" onclick={() => attempt++}>
+        Retry
+      </Button>
     </div>
   {/if}
 
@@ -174,8 +174,10 @@
         variant="ghost"
         icon="capture-time"
         data-testid="edit-time"
-        onclick={() => onedit('time')}>Change capture time</Button
+        onclick={() => onedit('time')}
       >
+        Change capture time
+      </Button>
     </div>
   </section>
 
@@ -202,15 +204,19 @@
         variant="ghost"
         icon="location"
         data-testid="edit-place"
-        onclick={() => onedit('place')}>Set location</Button
+        onclick={() => onedit('place')}
       >
+        Set location
+      </Button>
       <Button
         size="sm"
         variant="ghost"
         icon="track"
         data-testid="edit-gpx"
-        onclick={() => onedit('gpx')}>Geotag from a GPX track</Button
+        onclick={() => onedit('gpx')}
       >
+        Geotag from a GPX track
+      </Button>
     </div>
   </section>
 
@@ -238,9 +244,9 @@
         {#each photo.objects as o (o.class_name)}
           <li class="flex items-center gap-1">
             <ClassChip className={o.class_name} />
-            <span class="text-meta text-fg-3 tabular-nums"
-              >{o.count.toLocaleString()}</span
-            >
+            <span class="text-meta text-fg-3 tabular-nums">
+              {o.count.toLocaleString()}
+            </span>
           </li>
         {/each}
       </ul>
@@ -252,8 +258,9 @@
     {#if !photo.text.available}
       <p class="text-body text-fg-3" data-testid="info-ocr">
         The text in this photo has not been read yet. It is read while photos are
-        processed; <a href={resolve(projectHref('/ingest'))}>see the progress on Ingest</a
-        >.
+        processed; <a href={resolve(projectHref('/ingest'))}>
+          see the progress on Ingest
+        </a>.
       </p>
     {:else if photo.text.ocr === ''}
       <p class="text-body text-fg-3" data-testid="info-ocr">
@@ -292,8 +299,10 @@
         variant="ghost"
         icon="pencil"
         data-testid="edit-keywords"
-        onclick={() => onedit('keywords')}>Edit keywords</Button
+        onclick={() => onedit('keywords')}
       >
+        Edit keywords
+      </Button>
     </div>
   </section>
 
@@ -314,22 +323,26 @@
                   libraryHref(
                     `/library/people/${encodeURIComponent(f.person_id)}`,
                   ) as '/',
-                )}>{f.name}</a
+                )}
               >
+                {f.name}
+              </a>
             {:else}
               <span class="text-body text-fg-2">Unnamed person</span>
               {#if !f.person_id}
-                <span class="text-meta text-fg-3" data-testid="info-face-reason"
-                  >{UNGROUPED_FACE}</span
-                >
+                <span class="text-meta text-fg-3" data-testid="info-face-reason">
+                  {UNGROUPED_FACE}
+                </span>
               {:else}
                 <Button
                   size="sm"
                   variant="ghost"
                   icon="pencil"
                   data-testid="name-person"
-                  onclick={() => (naming = f.person_id)}>Name this person</Button
+                  onclick={() => (naming = f.person_id)}
                 >
+                  Name this person
+                </Button>
               {/if}
             {/if}
           </li>
@@ -350,8 +363,10 @@
               class="block min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
               href={resolve(
                 libraryHref(`/library/albums/${encodeURIComponent(a.album_id)}`) as '/',
-              )}>{a.title}</a
+              )}
             >
+              {a.title}
+            </a>
           </li>
         {/each}
       </ul>

@@ -34,8 +34,10 @@
       type="button"
       class="btn btn-sm"
       disabled={summaryState.loading}
-      onclick={() => void summaryState.load()}>Refresh</button
+      onclick={() => void summaryState.load()}
     >
+      Refresh
+    </button>
   </div>
 
   {#if summaryState.error}
@@ -51,18 +53,18 @@
     <p class="text-meta text-fg-3">Loading...</p>
   {:else}
     <div class="flex flex-wrap items-center gap-3 text-meta">
-      <span class="text-fg-1 tabular-nums" data-testid="detections-total"
-        >{fmt(s.total)} detections</span
-      >
-      <span class="text-fg-2"
-        >embedded {fmt(s.embedding.embedded)} · not embedded {fmt(
+      <span class="text-fg-1 tabular-nums" data-testid="detections-total">
+        {fmt(s.total)} detections
+      </span>
+      <span class="text-fg-2">
+        embedded {fmt(s.embedding.embedded)} · not embedded {fmt(
           s.embedding.not_embedded,
-        )}</span
-      >
+        )}
+      </span>
       {#each embeddingStateChips(s.embedding.by_state as Record<string, number>) as chip (chip.state)}
-        <span class="chip text-caption" title={chip.title}
-          >{chip.label} {fmt(chip.count)}</span
-        >
+        <span class="chip text-caption" title={chip.title}>
+          {`${chip.label} ${fmt(chip.count)}`}
+        </span>
       {/each}
       {#if s.suggested_reprocess}
         <ReprocessControl

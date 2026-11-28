@@ -91,14 +91,18 @@
               'keep',
               store.keepTop,
               (photos) => `${photos} moved to trash, the top photo kept`,
-            )}>Keep the top, trash {plural(members.length - 1, 'other photo')}</Button
+            )}
         >
+          Keep the top, trash {plural(members.length - 1, 'other photo')}
+        </Button>
         <Button
           icon="pencil"
           title="Decide which photos belong together"
           data-testid="change-members"
-          onclick={() => (adjusting = true)}>Change what is in this stack</Button
+          onclick={() => (adjusting = true)}
         >
+          Change what is in this stack
+        </Button>
         <Button
           icon="split"
           loading={busy === 'break'}
@@ -110,8 +114,10 @@
               'break',
               store.unstack,
               (photos) => `Stack broken apart, ${photos} are no longer stacked`,
-            )}>Break this stack</Button
+            )}
         >
+          Break this stack
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -119,8 +125,10 @@
     <a
       class="btn-sm"
       href={resolve(libraryHref('/library/stacks') as '/')}
-      data-testid="back-to-stacks">All stacks</a
+      data-testid="back-to-stacks"
     >
+      All stacks
+    </a>
   </div>
 
   {#if decided}
@@ -129,10 +137,9 @@
       role="status"
       data-testid="stack-decided"
     >
-      <span class="text-body text-fg-2"
-        >Your decision is saved. It changes this stack the next time near copies are
-        found.</span
-      >
+      <span class="text-body text-fg-2">
+        Your decision is saved. It changes this stack the next time near copies are found.
+      </span>
       <FindNearCopies onfound={() => void store.load(true)} />
     </div>
   {/if}
@@ -186,9 +193,9 @@
           </a>
           <div class="flex flex-wrap items-center gap-2">
             {#if top}<Chip tone="accent">Top</Chip>{/if}
-            <span class="text-body font-medium text-fg-1 tabular-nums"
-              >No. {m.rank} of {members.length}</span
-            >
+            <span class="text-body font-medium text-fg-1 tabular-nums">
+              No. {m.rank} of {members.length}
+            </span>
           </div>
           {#if m.reasons.length > 0}
             <ul class="list-inside list-disc text-meta text-fg-2" data-testid="reasons">
@@ -206,8 +213,10 @@
                 title="Make this the top photo of the stack. Every later run keeps your choice."
                 aria-label="Make this the top, photo {m.rank} of {members.length}"
                 data-testid="make-top"
-                onclick={() => void store.setTop(m.image_id)}>Make this the top</Button
+                onclick={() => void store.setTop(m.image_id)}
               >
+                Make this the top
+              </Button>
             </div>
           {/if}
         </li>

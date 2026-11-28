@@ -35,8 +35,10 @@
         opacity={s.dimmed ? 0.4 : 1}
         vector-effect="non-scaling-stroke"
         data-testid={boxTestid}
-        data-dimmed={s.dimmed}><title>{s.title}</title></rect
+        data-dimmed={s.dimmed}
       >
+        <title>{s.title}</title>
+      </rect>
     {:else}
       <polygon
         points={s.points.map((q) => `${q[0]},${q[1]}`).join(' ')}
@@ -47,8 +49,10 @@
         opacity={s.dimmed ? 0.4 : 1}
         vector-effect="non-scaling-stroke"
         data-testid={polygonTestid}
-        data-dimmed={s.dimmed}><title>{s.title}</title></polygon
+        data-dimmed={s.dimmed}
       >
+        <title>{s.title}</title>
+      </polygon>
     {/if}
   {/each}
 </svg>

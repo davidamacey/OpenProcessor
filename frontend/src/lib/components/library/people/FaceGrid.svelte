@@ -67,8 +67,10 @@
       <Button
         loading={list.moreBusy}
         data-testid="faces-more"
-        onclick={() => void list.more()}>Show more faces</Button
+        onclick={() => void list.more()}
       >
+        Show more faces
+      </Button>
     </div>
   {/if}
 {/if}

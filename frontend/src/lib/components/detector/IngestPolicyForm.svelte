@@ -204,9 +204,9 @@
             <option value={r}>{r}</option>
           {/each}
         </select>
-        <span class="text-fg-3"
-          >{RESOLUTION_HELP[detect.class_resolution ?? 'by_name']}</span
-        >
+        <span class="text-fg-3">
+          {RESOLUTION_HELP[detect.class_resolution ?? 'by_name']}
+        </span>
       </label>
     </div>
   </Disclosure>

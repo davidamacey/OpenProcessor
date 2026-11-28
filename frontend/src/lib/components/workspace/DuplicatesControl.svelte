@@ -144,8 +144,9 @@
           <a
             class="text-accent-text underline underline-offset-2"
             href={resolve(projectHref(presetPath(NEAR_DUP_KIND)))}
-            >Thresholds and history</a
           >
+            Thresholds and history
+          </a>
         </div>
       </div>
     </div>

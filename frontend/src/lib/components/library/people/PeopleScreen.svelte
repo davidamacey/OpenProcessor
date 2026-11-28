@@ -147,8 +147,9 @@
           title={selecting ? 'Stop selecting people' : 'Select people to merge or hide'}
           data-testid="people-select"
           onclick={() => (selecting ? finish() : (selecting = true))}
-          >{selecting ? 'Done' : 'Select'}</Button
         >
+          {selecting ? 'Done' : 'Select'}
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -197,9 +198,9 @@
       description="Show everyone to see all the people found in your photos."
     >
       {#snippet action()}
-        <Button variant="primary" onclick={() => (filter = DEFAULT_PEOPLE_FILTER)}
-          >Show everyone</Button
-        >
+        <Button variant="primary" onclick={() => (filter = DEFAULT_PEOPLE_FILTER)}>
+          Show everyone
+        </Button>
       {/snippet}
     </EmptyState>
   {:else if list.items.length === 0}
@@ -209,9 +210,9 @@
       description="Faces in your photos are grouped into people. Group them now to see who is in your library."
     >
       {#snippet action()}
-        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}
-          >Group new faces</Button
-        >
+        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}>
+          Group new faces
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}

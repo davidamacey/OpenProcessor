@@ -144,9 +144,9 @@
 <div class="space-y-3">
   {#if files.length >= LARGE_SELECTION_HINT}
     <p class="text-meta text-warn-text">
-      Large selection ({files.length} files) — the command-line uploader (<code
-        >scripts/curation/ingest_upload.py</code
-      > on the backend) is faster for very large archives.
+      Large selection ({files.length} files) — the command-line uploader (<code>
+        scripts/curation/ingest_upload.py
+      </code> on the backend) is faster for very large archives.
     </p>
   {/if}
 
@@ -154,8 +154,9 @@
     {#if isRunning}
       <button class="btn btn-sm" type="button" onclick={() => run.pause()}>Pause</button>
     {:else if isPaused}
-      <button class="btn btn-sm" type="button" onclick={() => run.resume()}>Resume</button
-      >
+      <button class="btn btn-sm" type="button" onclick={() => run.resume()}>
+        Resume
+      </button>
     {:else}
       <Button
         variant="primary"
@@ -246,19 +247,20 @@
       <span class="chip">duplicate {run.totals.duplicates}</span>
       <span class="chip">failed {run.totals.failed}</span>
       <span class="chip">crops indexed {run.totals.crops_indexed}</span>
-      <span class="chip" data-testid="ingest-embedding-totals"
-        >embedded {run.totals.n_embedded} · not embedded {run.totals
+      <span class="chip" data-testid="ingest-embedding-totals">
+        embedded {run.totals.n_embedded} · not embedded {run.totals
           .n_not_embedded}{#if run.totals.n_embed_failed > 0}
           · encoder failed {run.totals.n_embed_failed}{/if}{#if run.totals.n_filtered > 0}
-          · filtered out {run.totals.n_filtered}{/if}</span
-      >
+          · filtered out {run.totals.n_filtered}{/if}
+      </span>
       {#if run.totals.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
           title="These images ingested, but a later detector failed on them (only the other detectors' boxes were stored). See the Ingested tab."
           data-testid="ingest-secondary-failures"
-          >detector failed {run.totals.detector_failures}</span
         >
+          detector failed {run.totals.detector_failures}
+        </span>
       {/if}
     </div>
 
@@ -279,9 +281,9 @@
           </button>
         {/each}
         <span class="grow"></span>
-        <button class="btn btn-sm" type="button" onclick={downloadCsv}
-          >Download CSV</button
-        >
+        <button class="btn btn-sm" type="button" onclick={downloadCsv}>
+          Download CSV
+        </button>
       </div>
 
       {#if activeTab === 'failed' && run.results.errorKindCounts().length > 0}
@@ -324,8 +326,8 @@
           </button>
         </div>
       {/if}
-      <ScrollRegion label="Ingest results" class="max-h-64"
-        ><ul class="text-meta">
+      <ScrollRegion label="Ingest results" class="max-h-64">
+        <ul class="text-meta">
           {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
             <li class="border-b border-line py-1">
               <code>{r.identifier}</code>
@@ -339,18 +341,18 @@
                 <span class="text-fg-3">
                   — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
                     0}{#if r.n_embed_failed}
-                    ({r.n_embed_failed} encoder failed){/if}</span
-                >
+                    ({r.n_embed_failed} encoder failed){/if}
+                </span>
               {/if}
               {#each r.detector_errors ?? [] as e (e.detector)}
                 <span class="text-warn-text">
-                  — detector {e.model} failed: {e.error}</span
-                >
+                  — detector {e.model} failed: {e.error}
+                </span>
               {/each}
             </li>
           {/each}
-        </ul></ScrollRegion
-      >
+        </ul>
+      </ScrollRegion>
       {#if (activeTab === 'failed' && errorKindFilter !== null ? run.results.countOfErrorKind(errorKindFilter) : run.results.countOf(activeTab)) > PAGE_SIZE}
         <div class="flex justify-between text-meta">
           <button

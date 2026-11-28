@@ -163,8 +163,10 @@
       <a
         class="btn touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
-        data-testid="review-back"><Icon name="arrow-left" size={16} />Back to {who}</a
+        data-testid="review-back"
       >
+        <Icon name="arrow-left" size={16} />Back to {who}
+      </a>
       {#if suggestions.status === 'loading'}
         <div class="h-8 w-56 touch:h-11" data-testid="review-toggle-skeleton">
           <Skeleton block />
@@ -211,9 +213,9 @@
       description="Every face is sorted for now. New suggestions appear when new photos are grouped."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}
-          >Back to {who}</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}>
+          Back to {who}
+        </a>
       {/snippet}
     </EmptyState>
   {:else if mode === 'one' && current}
@@ -244,8 +246,10 @@
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
           data-image-id={current.image_id}
-          data-testid="review-open-photo">Open the photo</a
+          data-testid="review-open-photo"
         >
+          Open the photo
+        </a>
         <div class="mt-4 flex flex-wrap items-center gap-2" data-testid="review-acts">
           <Button
             variant={hasReference ? 'primary' : 'secondary'}
@@ -293,8 +297,10 @@
             title={queue.canPrev ? undefined : 'This is the first face'}
             class="touch:min-h-11"
             data-testid="review-prev"
-            onclick={() => queue.prev()}>Previous face</Button
+            onclick={() => queue.prev()}
           >
+            Previous face
+          </Button>
         </div>
       </section>
       <section aria-labelledby="review-known">
@@ -334,11 +340,12 @@
         icon="circle-check"
         data-testid="review-select-all"
         onclick={() => suggestions.items.forEach((f) => chosen.add(f.face_id))}
-        >Select all {plural(suggestions.items.length, 'face')}</Button
       >
-      <span class="text-body text-fg-2 tabular-nums"
-        >{plural(suggestions.total, 'face')} to review</span
-      >
+        Select all {plural(suggestions.items.length, 'face')}
+      </Button>
+      <span class="text-body text-fg-2 tabular-nums">
+        {plural(suggestions.total, 'face')} to review
+      </span>
     </div>
     {#if chosen.size > 0}
       <SelectionBar

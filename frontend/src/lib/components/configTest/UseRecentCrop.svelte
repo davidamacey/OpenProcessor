@@ -39,10 +39,13 @@
     loading={busy}
     onclick={() => void pick()}
     data-testid="use-recent-crop"
-    >{count === 1 ? 'Use a recent crop' : 'Use some recent crops'}</Button
   >
+    {count === 1 ? 'Use a recent crop' : 'Use some recent crops'}
+  </Button>
   {#if message}<span
       class="text-meta text-danger-text"
-      data-testid="use-recent-crop-error">{message}</span
-    >{/if}
+      data-testid="use-recent-crop-error"
+    >
+      {message}
+    </span>{/if}
 </span>

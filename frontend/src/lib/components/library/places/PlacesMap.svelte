@@ -96,9 +96,9 @@
       : 'Photos with a location are drawn on the map. None of the photos in this library has one.'}
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-        >Go to Photos</a
-      >
+      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+        Go to Photos
+      </a>
     {/snippet}
   </EmptyState>
 {:else}

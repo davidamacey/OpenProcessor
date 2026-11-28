@@ -121,8 +121,10 @@
         <Button
           loading={list.moreBusy}
           onclick={() => void list.more()}
-          data-testid="load-more">Show more stacks</Button
+          data-testid="load-more"
         >
+          Show more stacks
+        </Button>
       </div>
       {#if list.moreError}
         <p class="mt-2 text-center text-meta text-danger-text" role="alert">

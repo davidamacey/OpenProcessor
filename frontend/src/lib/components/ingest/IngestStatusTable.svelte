@@ -63,9 +63,9 @@
   {:else}
     <p class="mb-2 text-meta text-fg-2">
       Total images:
-      <span class="text-fg-1 tabular-nums" data-testid="ingest-status-total"
-        >{status.total}</span
-      >
+      <span class="text-fg-1 tabular-nums" data-testid="ingest-status-total">
+        {status.total}
+      </span>
     </p>
     {#if status.by_source.length === 0}
       <p class="text-meta text-fg-3">No sources yet.</p>

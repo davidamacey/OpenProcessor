@@ -87,30 +87,33 @@
                 class="inline-flex min-h-6 items-center text-accent-text hover:underline"
                 href={resolve(
                   projectHref(`/settings/prompt-packs/${encodeURIComponent(p.name)}`),
-                )}>{p.display_name}</a
+                )}
               >
+                {p.display_name}
+              </a>
               {#if p.active}
                 <span
                   class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
                   data-testid="pack-active-chip"
-                  >active{p.active_revision != null ? ` r${p.active_revision}` : ''}</span
                 >
+                  active{p.active_revision != null ? ` r${p.active_revision}` : ''}
+                </span>
               {/if}
               {#if p.asks_region_text}
                 <span class="ml-1 text-caption text-fg-3">Asks for region text</span>
               {/if}
             {:else if col.id === 'source'}
-              <span class="text-meta text-fg-2"
-                >{p.source}{p.read_only ? ' · read-only' : ''}</span
-              >
+              <span class="text-meta text-fg-2">
+                {p.source}{p.read_only ? ' · read-only' : ''}
+              </span>
             {:else if col.id === 'revision'}
               <span class="text-meta">{p.revision ?? '—'}</span>
             {:else if col.id === 'description'}
               <span class="text-meta text-fg-2">{p.description ?? ''}</span>
             {:else if col.id === 'updated'}
-              <span class="text-meta text-fg-3"
-                >{p.updated_at ? formatInstant(p.updated_at) : '—'}</span
-              >
+              <span class="text-meta text-fg-3">
+                {p.updated_at ? formatInstant(p.updated_at) : '—'}
+              </span>
             {:else if col.id === 'actions'}
               <div class="flex flex-nowrap justify-end gap-1">
                 <button
@@ -118,15 +121,18 @@
                   class="btn btn-sm"
                   aria-label="Clone {p.display_name}"
                   onclick={() => flow.openClone({ name: p.name, source: null })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
                 {#if !p.read_only}
                   <button
                     type="button"
                     class="btn btn-sm"
                     aria-label="Delete {p.display_name}"
-                    onclick={() => flow.askDelete(p)}>Delete</button
+                    onclick={() => flow.askDelete(p)}
                   >
+                    Delete
+                  </button>
                 {/if}
               </div>
             {/if}
@@ -149,8 +155,9 @@
                   class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
                   aria-label="Clone the template {t.display_name ?? t.name}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>

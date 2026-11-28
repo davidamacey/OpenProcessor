@@ -69,9 +69,9 @@
     {tabs.activeQueueLabel}
   </span>
   {#if regionProfileStore.unknown}
-    <span class="text-caption text-fg-3" data-testid="region-profile-loading"
-      >loading region profile…</span
-    >
+    <span class="text-caption text-fg-3" data-testid="region-profile-loading">
+      loading region profile…
+    </span>
   {/if}
   <span
     data-testid="queue-counter"

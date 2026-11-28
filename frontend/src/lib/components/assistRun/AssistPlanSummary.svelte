@@ -50,9 +50,9 @@
     <p class="text-fg-1" class:opacity-60={planning}>
       <strong data-testid="assist-plan-sampled">{formatCount(resolved.sampled)}</strong>
       of {formatCount(resolved.scope_count)} members go to the VLM, about
-      <strong data-testid="assist-plan-calls"
-        >{formatCount(resolved.estimated_vlm_calls)}</strong
-      >
+      <strong data-testid="assist-plan-calls">
+        {formatCount(resolved.estimated_vlm_calls)}
+      </strong>
       VLM calls. Nothing is written until you start the run.
     </p>
     {#if named(resolved.vlm) || named(resolved.prompt_pack)}

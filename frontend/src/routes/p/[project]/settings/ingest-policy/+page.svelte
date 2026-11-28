@@ -93,14 +93,18 @@
             type="button"
             class="btn btn-sm"
             data-testid="policy-reload"
-            onclick={() => void editor.reload()}>Reload</button
+            onclick={() => void editor.reload()}
           >
+            Reload
+          </button>
           <button
             type="button"
             class="btn btn-sm"
             data-testid="policy-keep"
-            onclick={() => void editor.keepMyEdits()}>Keep my edits</button
+            onclick={() => void editor.keepMyEdits()}
           >
+            Keep my edits
+          </button>
         </div>
       </div>
     {:else if editor.saveLines.length > 0}
@@ -133,8 +137,10 @@
         disabledReason={editor.saving
           ? 'Saving is in progress.'
           : 'There are no changes to save.'}
-        onclick={() => (confirming = true)}>Save policy</Button
+        onclick={() => (confirming = true)}
       >
+        Save policy
+      </Button>
     </div>
   {/if}
 </div>

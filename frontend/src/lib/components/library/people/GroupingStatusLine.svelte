@@ -75,17 +75,13 @@
       {#if status.faces_unassigned_unknown}
         Many faces may not be in a group yet.
       {:else if status.faces_unassigned > 0}
-        <span class="tabular-nums"
-          >{pluralTotal(
-            status.faces_unassigned,
-            status.faces_unassigned_capped,
-            'face',
-          )}</span
-        > not in a group yet.
+        <span class="tabular-nums">
+          {pluralTotal(status.faces_unassigned, status.faces_unassigned_capped, 'face')}
+        </span> not in a group yet.
       {/if}
     </span>
   {/if}
-  <Button size="sm" icon="refresh-cw" loading={busy} onclick={() => void group()}
-    >Group new faces</Button
-  >
+  <Button size="sm" icon="refresh-cw" loading={busy} onclick={() => void group()}>
+    Group new faces
+  </Button>
 </div>

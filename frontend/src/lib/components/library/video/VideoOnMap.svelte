@@ -199,8 +199,10 @@
               icon="refresh-cw"
               class="touch:min-h-11"
               data-testid="playback-retry"
-              onclick={() => controller.retry()}>Retry</Button
+              onclick={() => controller.retry()}
             >
+              Retry
+            </Button>
           </div>
         {/if}
       </div>
@@ -255,15 +257,16 @@
         {#if utc}<span>UTC {utc}</span>{/if}
         {#if local}<span>Local {local}</span>{/if}
         {#if moment.fix === 'on' && typeof servedHere?.speed_mps === 'number'}
-          <span>Speed {Math.round(servedHere.speed_mps * 3.6).toLocaleString()} km/h</span
-          >
+          <span>
+            Speed {Math.round(servedHere.speed_mps * 3.6).toLocaleString()} km/h
+          </span>
         {/if}
         {#if moment.fix === 'on' && typeof servedHere?.alt_m === 'number'}
           <span>Altitude {Math.round(servedHere.alt_m).toLocaleString()} m</span>
         {/if}
-        {#if track.source_caption}<span data-testid="video-source"
-            >{track.source_caption}</span
-          >{/if}
+        {#if track.source_caption}<span data-testid="video-source">
+            {track.source_caption}
+          </span>{/if}
       </p>
     {/if}
   </section>

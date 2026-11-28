@@ -205,35 +205,44 @@
       <span class="shrink-0 max-sm:hidden md:hidden" data-testid="project-switcher-kind">
         <Chip
           icon={kindOf(current) === 'library' ? 'library' : 'workspace'}
-          title={KIND_TITLE[kindOf(current)]}>{KIND_WORD[kindOf(current)]}</Chip
+          title={KIND_TITLE[kindOf(current)]}
         >
+          {KIND_WORD[kindOf(current)]}
+        </Chip>
       </span>
     {/if}
     <span
       class="truncate"
       title={current?.display_name}
-      data-testid="project-switcher-current">{current?.display_name ?? '—'}</span
+      data-testid="project-switcher-current"
     >
+      {current?.display_name ?? '—'}
+    </span>
     {#if current && current.status !== 'active'}
       <span
         class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
         data-testid="project-switcher-status"
-        >{projectsStore.statusLabel(current.status)}</span
       >
+        {projectsStore.statusLabel(current.status)}
+      </span>
     {/if}
     {#if paused}
       <span
         class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
         title={pausedTitle}
-        data-testid="project-switcher-paused">paused</span
+        data-testid="project-switcher-paused"
       >
+        paused
+      </span>
     {/if}
     {#if customKeys}
       <span
         class="shrink-0 rounded bg-surface-2 px-1 text-caption text-fg-2"
         title="This project's keyboard shortcuts differ from the defaults"
-        data-testid="project-switcher-custom-keys">custom keys</span
+        data-testid="project-switcher-custom-keys"
       >
+        custom keys
+      </span>
     {/if}
     <Icon name="chevron-down" size={14} class="text-fg-3" />
   </button>
@@ -278,8 +287,10 @@
               type="button"
               class="block w-full truncate px-3 py-1 text-left text-body text-fg-2 touch:min-h-11 hover:bg-surface-2"
               data-testid="project-recent-{r.slug}"
-              onclick={() => choose(r.slug)}>{r.display_name}</button
+              onclick={() => choose(r.slug)}
             >
+              {r.display_name}
+            </button>
           {/each}
         {/if}
         {#each groups as g (g.kind)}
@@ -327,8 +338,9 @@
                 {#if p.status !== 'active'}
                   <span
                     class="shrink-0 rounded bg-warn-soft px-1 text-caption text-warn-text"
-                    >{projectsStore.statusLabel(p.status)}</span
                   >
+                    {projectsStore.statusLabel(p.status)}
+                  </span>
                 {/if}
                 {#if p.slug === current?.slug}
                   <span class="shrink-0 text-meta text-fg-3">current</span>
@@ -351,8 +363,10 @@
             class="w-full justify-start touch:min-h-11"
             title="Show photo libraries and workspaces together"
             data-testid="project-switcher-show-all"
-            onclick={() => picker.showAll()}>Show all projects</Button
+            onclick={() => picker.showAll()}
           >
+            Show all projects
+          </Button>
         </div>
       {/if}
       {#if picker.projects.length > 0}
@@ -367,8 +381,10 @@
               class="rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:border-fg-3"
               disabled={picker.loading}
               data-testid="project-switcher-more-button"
-              onclick={() => void picker.more()}>Show more</button
+              onclick={() => void picker.more()}
             >
+              Show more
+            </button>
           {/if}
         </div>
       {/if}
@@ -377,8 +393,10 @@
         href={resolve('/projects')}
         class="block px-3 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-white"
         data-testid="project-switcher-manage"
-        onclick={() => (open = false)}>Manage projects…</a
+        onclick={() => (open = false)}
       >
+        Manage projects…
+      </a>
     </div>
   {/if}
 </div>

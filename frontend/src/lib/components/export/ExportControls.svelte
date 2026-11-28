@@ -125,9 +125,9 @@
         </button>
       </div>
     {:else}
-      <span class="text-meta text-fg-3" data-testid="export-no-downloads"
-        >Nothing to download until a training set has been exported.</span
-      >
+      <span class="text-meta text-fg-3" data-testid="export-no-downloads">
+        Nothing to download until a training set has been exported.
+      </span>
     {/if}
   </div>
 
@@ -167,9 +167,9 @@
 
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
-      Last export: <span class="text-fg-1"
-        >{exportStatusWords(run.exportState.status)}</span
-      >
+      Last export: <span class="text-fg-1">
+        {exportStatusWords(run.exportState.status)}
+      </span>
       {#if run.exportState.last_run}
         · {formatInstant(run.exportState.last_run)}
       {/if}
@@ -185,8 +185,9 @@
         Next: <a
           href={resolve(projectHref('/train'))}
           class="text-accent-text underline hover:text-accent-text"
-          >train on this export from the Train cockpit</a
-        >.
+        >
+          train on this export from the Train cockpit
+        </a>.
       </p>
     {/if}
 
@@ -200,13 +201,13 @@
       <div class="mt-3 flex flex-wrap gap-2 text-meta">
         {#if run.exportState.image_count != null || run.exportState.object_count != null}
           <span class="rounded-md border border-line-strong bg-surface-1/40 px-2 py-1">
-            <span class="ml-1 text-fg-1 tabular-nums"
-              >{formatCount(run.exportState.object_count)}</span
-            >
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.object_count)}
+            </span>
             <span class="text-fg-3">objects in</span>
-            <span class="ml-1 text-fg-1 tabular-nums"
-              >{formatCount(run.exportState.image_count)}</span
-            >
+            <span class="ml-1 text-fg-1 tabular-nums">
+              {formatCount(run.exportState.image_count)}
+            </span>
             <span class="text-fg-3">images</span>
             {#if run.exportState.group_key}
               <span class="ml-1 text-fg-3">(grouped by {run.exportState.group_key})</span>
@@ -225,26 +226,26 @@
             data-testid="export-class-count"
           >
             {#if run.exportState.classes_with_objects != null}
-              <span class="text-fg-1 tabular-nums"
-                >{run.exportState.classes_with_objects}</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportState.classes_with_objects}
+              </span>
               <span class="text-fg-3">classes with objects</span>
-              <span class="ml-1 text-fg-3"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else if run.exportState.class_split_counts}
-              <span class="text-fg-1 tabular-nums"
-                >{run.exportClassSplit.withObjects.length}</span
-              >
+              <span class="text-fg-1 tabular-nums">
+                {run.exportClassSplit.withObjects.length}
+              </span>
               <span class="text-fg-3">classes with objects</span>
-              <span class="ml-1 text-fg-3"
-                >({run.exportState.class_count} in registry)</span
-              >
+              <span class="ml-1 text-fg-3">
+                ({run.exportState.class_count} in registry)
+              </span>
             {:else}
               <span class="text-fg-3">classes in registry</span>
-              <span class="ml-1 text-fg-1 tabular-nums"
-                >{run.exportState.class_count}</span
-              >
+              <span class="ml-1 text-fg-1 tabular-nums">
+                {run.exportState.class_count}
+              </span>
             {/if}
           </span>
         {/if}

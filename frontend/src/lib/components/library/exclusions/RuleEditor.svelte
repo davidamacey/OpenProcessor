@@ -124,9 +124,9 @@
         maxlength="500"
         bind:value={draft.note}
         data-testid="rule-note"></textarea>
-      <span class="mt-1 block text-caption text-fg-3"
-        >A reminder for yourself of why this rule exists.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        A reminder for yourself of why this rule exists.
+      </span>
     </label>
 
     <RulePreview {request} />
@@ -144,8 +144,10 @@
         loading={busy}
         disabled={!request}
         title={request ? undefined : 'Fill in what to exclude first'}
-        data-testid="rule-add">Add rule</Button
+        data-testid="rule-add"
       >
+        Add rule
+      </Button>
     </div>
   </form>
 </Modal>

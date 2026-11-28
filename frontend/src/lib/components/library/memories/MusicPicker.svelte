@@ -51,14 +51,14 @@
         data-track-id={t.track_id}
       />
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-body text-fg-1" title="{t.title}, {t.artist}"
-          >{t.title}, {t.artist}</span
-        >
-        <span class="block text-meta text-fg-2 tabular-nums"
-          >{t.mood ? moodWord(t.mood) : 'No mood'}, {formatDuration(
+        <span class="block truncate text-body text-fg-1" title="{t.title}, {t.artist}">
+          {t.title}, {t.artist}
+        </span>
+        <span class="block text-meta text-fg-2 tabular-nums">
+          {t.mood ? moodWord(t.mood) : 'No mood'}, {formatDuration(
             t.duration_s,
-          )}{t.track_id === suggestedId ? ', suggested for this memory' : ''}</span
-        >
+          )}{t.track_id === suggestedId ? ', suggested for this memory' : ''}
+        </span>
       </span>
     </label>
   {/each}

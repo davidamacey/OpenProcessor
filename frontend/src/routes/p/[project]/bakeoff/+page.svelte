@@ -169,8 +169,9 @@
         Run comparison
       </Button>
       {#if !canRun}
-        <span class="text-meta text-fg-3">Select at least one dataset and one model.</span
-        >
+        <span class="text-meta text-fg-3">
+          Select at least one dataset and one model.
+        </span>
       {/if}
     </div>
   </section>
@@ -258,8 +259,9 @@
                   ? 'bg-surface-3 text-fg-1'
                   : 'bg-surface-1 text-fg-2 hover:bg-surface-2'}"
                 onclick={() => void controller.setViewDataset(id)}
-                >{datasetName(id)}</button
               >
+                {datasetName(id)}
+              </button>
             {/each}
           </div>
         {/if}

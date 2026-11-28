@@ -161,8 +161,10 @@
       <a
         class="btn"
         href={resolve(libraryHref('/library/keywords') as '/')}
-        data-testid="all-keywords">All keywords</a
+        data-testid="all-keywords"
       >
+        All keywords
+      </a>
     {/snippet}
     {#snippet empty()}
       <EmptyState
@@ -174,8 +176,9 @@
           <a
             class="btn btn-primary"
             href={resolve(libraryHref('/library/keywords') as '/')}
-            >Back to all keywords</a
           >
+            Back to all keywords
+          </a>
         {/snippet}
       </EmptyState>
     {/snippet}
@@ -192,8 +195,10 @@
             variant="primary"
             icon="plus"
             onclick={() => (dialog = { kind: 'new', parent: null })}
-            data-testid="new-keyword">New keyword</Button
+            data-testid="new-keyword"
           >
+            New keyword
+          </Button>
         {/if}
       {/snippet}
     </PageHeader>
@@ -216,8 +221,10 @@
           <Button
             variant="primary"
             icon="plus"
-            onclick={() => (dialog = { kind: 'new', parent: null })}>New keyword</Button
+            onclick={() => (dialog = { kind: 'new', parent: null })}
           >
+            New keyword
+          </Button>
         {/snippet}
       </EmptyState>
     {:else}
@@ -226,9 +233,9 @@
           class="mb-3 flex flex-wrap items-center gap-3"
           data-testid="keywords-toolbar"
         >
-          <span class="text-body text-fg-2 tabular-nums" data-testid="keywords-total"
-            >{plural(keywords.length, 'keyword')}</span
-          >
+          <span class="text-body text-fg-2 tabular-nums" data-testid="keywords-total">
+            {plural(keywords.length, 'keyword')}
+          </span>
           <input
             class="input w-64 max-w-full"
             type="search"
@@ -238,9 +245,9 @@
             data-testid="keywords-filter"
           />
           {#if filtering}
-            <span class="text-meta text-fg-2 tabular-nums" role="status"
-              >{plural(rows.length, 'keyword')} shown</span
-            >
+            <span class="text-meta text-fg-2 tabular-nums" role="status">
+              {plural(rows.length, 'keyword')} shown
+            </span>
           {/if}
         </div>
       {/if}
@@ -278,12 +285,16 @@
               class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline touch:min-h-11"
               href={resolve(photosHref(k) as '/')}
               title={k.path}
-              data-testid="keyword-link">{k.name}</a
+              data-testid="keyword-link"
             >
+              {k.name}
+            </a>
             <span
               class="px-2 text-meta text-fg-2 tabular-nums"
-              data-testid="keyword-count">{plural(k.count, 'photo')}</span
+              data-testid="keyword-count"
             >
+              {plural(k.count, 'photo')}
+            </span>
             <Menu
               label="Edit {k.name}"
               triggerIcon="ellipsis"

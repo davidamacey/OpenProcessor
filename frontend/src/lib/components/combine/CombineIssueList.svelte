@@ -33,9 +33,9 @@
       >
         <span class="font-semibold">{severity}</span>
         {#if i.project}
-          <code class="ml-1 rounded bg-surface-2 px-1 text-caption text-fg-2"
-            >{i.project}</code
-          >
+          <code class="ml-1 rounded bg-surface-2 px-1 text-caption text-fg-2">
+            {i.project}
+          </code>
         {/if}
         <span class="ml-1">{i.message}</span>
         <code class="ml-1 text-caption text-fg-3">{i.code}</code>
@@ -46,8 +46,9 @@
               tag="pre"
               label="Issue detail"
               class="mt-1 max-h-40 overflow-auto rounded bg-surface-0/60 p-1 text-caption text-fg-2"
-              >{JSON.stringify(i.detail, null, 2)}</ScrollRegion
             >
+              {JSON.stringify(i.detail, null, 2)}
+            </ScrollRegion>
           </Disclosure>
         {/if}
       </li>

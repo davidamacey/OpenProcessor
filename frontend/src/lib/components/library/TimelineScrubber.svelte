@@ -116,8 +116,10 @@
   {#each years as mark (mark.year)}
     <span
       class="absolute right-1.5 -translate-y-1/2 text-caption text-fg-2 tabular-nums md:right-3"
-      style:top="{mark.y}px">{mark.year}</span
+      style:top="{mark.y}px"
     >
+      {mark.year}
+    </span>
   {/each}
   <span
     class="absolute left-0.5 h-6 w-1 -translate-y-1/2 rounded-full bg-accent"
@@ -129,7 +131,9 @@
     <span
       class="pointer-events-none absolute right-full mr-2 -translate-y-1/2 rounded-control bg-surface-3 px-2 py-1 text-meta whitespace-nowrap text-fg-1 shadow-e3"
       style:top="{bubble.y}px"
-      data-testid="scrubber-bubble">{bubble.label}</span
+      data-testid="scrubber-bubble"
     >
+      {bubble.label}
+    </span>
   {/if}
 </div>

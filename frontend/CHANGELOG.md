@@ -105,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- prettier-plugin-svelte 4.2.0: element content goes on its own lines (Svelte 5 drops the whitespace at an element's start and end, so nothing renders differently) and an empty `{:catch}` is kept; every `.svelte` file is reformatted once. A detections chip renders its label and count as one text so the words do not depend on formatting.
 - Dates follow the person's locale: the US-only month/day/year and the ISO UTC instants are gone (memory periods read "Nov 24 – 30, 2026", instants "Sep 24, 2026, 9:13 PM"). The stubbed suite fixes locale `en-US` and zone UTC.
 - Every page has one content column width (7xl); `PageShell` has no `wide` option.
 - Disabled buttons are one opaque flat look (label 5.2:1) instead of a faded variant; text fields and selects have a 3:1 outline (`--color-field-line`) and placeholders use `fg-3`.

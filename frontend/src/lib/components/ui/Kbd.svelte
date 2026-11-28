@@ -17,6 +17,6 @@
   let { combo, class: className, children }: Props = $props();
 </script>
 
-<kbd class={className} aria-hidden="true"
-  >{#if combo}{formatShortcutKey(combo)}{:else}{@render children?.()}{/if}</kbd
->
+<kbd class={className} aria-hidden="true">
+  {#if combo}{formatShortcutKey(combo)}{:else}{@render children?.()}{/if}
+</kbd>

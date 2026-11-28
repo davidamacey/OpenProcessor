@@ -144,8 +144,10 @@
               icon="pencil"
               class="touch:min-h-11"
               data-testid="person-name"
-              onclick={() => (renaming = true)}>Name this person</Button
+              onclick={() => (renaming = true)}
             >
+              Name this person
+            </Button>
           {/if}
           {#if person.suggested_count > 0}
             <a

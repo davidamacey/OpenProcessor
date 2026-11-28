@@ -131,7 +131,9 @@
       disabled={!canApply}
       title={reason}
       data-testid="edit-apply"
-      onclick={onapply}>{applyLabel}</Button
+      onclick={onapply}
     >
+      {applyLabel}
+    </Button>
   </div>
 </Modal>

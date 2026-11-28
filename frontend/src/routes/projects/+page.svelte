@@ -167,23 +167,27 @@
         href={resolve(projectHref('/dashboard', home.slug))}
         class="inline-flex min-h-6 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
         title="Open {home.display_name}"
-        data-testid="projects-back">Open {home.display_name}</a
+        data-testid="projects-back"
       >
+        Open {home.display_name}
+      </a>
     {/if}
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 p-4">
     <PageHeader title="Projects">
       {#snippet actions()}
-        <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine"
-          >Combine projects…</a
-        >
+        <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine">
+          Combine projects…
+        </a>
         <button
           type="button"
           class="btn btn-primary"
           data-testid="projects-create"
-          onclick={() => (createOpen = true)}>New project</button
+          onclick={() => (createOpen = true)}
         >
+          New project
+        </button>
       {/snippet}
     </PageHeader>
 
@@ -198,8 +202,8 @@
         />
         Show archived
       </label>
-      <label class="flex min-w-0 items-center gap-2 text-body text-fg-2"
-        >Find a project
+      <label class="flex min-w-0 items-center gap-2 text-body text-fg-2">
+        Find a project
         <input
           type="search"
           class="min-w-0 max-w-56 grow rounded border border-line-strong bg-surface-0 px-2 py-1 text-body text-fg-1"
@@ -208,8 +212,8 @@
           oninput={(e) => admin.type(e.currentTarget.value)}
         />
       </label>
-      <label class="flex items-center gap-2 text-body text-fg-2"
-        >Status
+      <label class="flex items-center gap-2 text-body text-fg-2">
+        Status
         <select
           class="select"
           data-testid="projects-status-filter"
@@ -222,8 +226,8 @@
           {/each}
         </select>
       </label>
-      <label class="flex items-center gap-2 text-body text-fg-2"
-        >Sort by
+      <label class="flex items-center gap-2 text-body text-fg-2">
+        Sort by
         <select
           class="select"
           data-testid="projects-sort"
@@ -274,9 +278,9 @@
                   <div class="flex flex-wrap items-center gap-1 text-fg-1">
                     {p.display_name}
                     {#if p.is_default}
-                      <span class="rounded bg-surface-2 px-1 text-caption text-fg-2"
-                        >Default project</span
-                      >
+                      <span class="rounded bg-surface-2 px-1 text-caption text-fg-2">
+                        Default project
+                      </span>
                     {/if}
                     <CopyId what="Project address" value={p.slug} />
                   </div>
@@ -289,8 +293,10 @@
                       href={resolve('/projects/combine/[job_id]', {
                         job_id: encodeURIComponent(combineJobOf(p) ?? ''),
                       })}
-                      data-testid="project-combine-job-{p.slug}">Combine job</a
+                      data-testid="project-combine-job-{p.slug}"
                     >
+                      Combine job
+                    </a>
                   {/if}
                 </td>
                 <td class="px-3 py-2 max-md:w-full max-md:pt-0">
@@ -300,32 +306,41 @@
                         ? 'bg-success-soft text-success-text'
                         : 'bg-warn-soft text-warn-text'}"
                       data-testid="project-status-{p.slug}"
-                      >{admin.statusLabel(p.status)}</span
                     >
+                      {admin.statusLabel(p.status)}
+                    </span>
                     {#if p.paused}
                       <span
                         class="rounded bg-warn-soft px-1.5 py-0.5 text-meta text-warn-text"
                         title="Pipeline paused: workers skip this project until it's resumed"
-                        data-testid="project-paused-{p.slug}">paused</span
+                        data-testid="project-paused-{p.slug}"
                       >
+                        paused
+                      </span>
                     {/if}
                   </div>
                 </td>
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                  ><span class="mr-1 text-meta text-fg-3 md:hidden">Images&#32;</span
-                  >{formatCount(p.counts.images)}</td
                 >
+                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                    Images&#32;
+                  </span>{formatCount(p.counts.images)}
+                </td>
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                  ><span class="mr-1 text-meta text-fg-3 md:hidden">Items&#32;</span
-                  >{formatCount(p.counts.items)}</td
                 >
+                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                    Items&#32;
+                  </span>{formatCount(p.counts.items)}
+                </td>
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                  ><span class="mr-1 text-meta text-fg-3 md:hidden">Validated&#32;</span
-                  >{formatCount(p.counts.validated)}</td
                 >
+                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                    Validated&#32;
+                  </span>{formatCount(p.counts.validated)}
+                </td>
                 <td class="px-3 py-2 max-md:w-full">
                   <div
                     class="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start"
@@ -336,15 +351,19 @@
                         href={resolve(projectHref('/dashboard', p.slug))}
                         class="btn btn-sm"
                         aria-label="Open {p.display_name}"
-                        data-testid="project-open-{p.slug}">Open</a
+                        data-testid="project-open-{p.slug}"
                       >
+                        Open
+                      </a>
                     {:else if p.status === 'building'}
                       <button
                         type="button"
                         class="btn btn-sm"
                         disabled
-                        data-testid="project-building-{p.slug}">Building…</button
+                        data-testid="project-building-{p.slug}"
                       >
+                        Building…
+                      </button>
                     {/if}
                     {#if rowMenu(p).length > 0}
                       <span data-testid="project-more-{p.slug}">
@@ -378,9 +397,9 @@
       >
         <span>Showing {admin.list.length} of {admin.total}</span>
         {#if admin.sortCap !== null}
-          <span data-testid="projects-sort-cap"
-            >Ranked among the {admin.sortCap} most recently updated.</span
-          >
+          <span data-testid="projects-sort-cap">
+            Ranked among the {admin.sortCap} most recently updated.
+          </span>
         {/if}
         {#if admin.hasMore}
           <button
@@ -388,8 +407,10 @@
             class="btn"
             disabled={admin.loading}
             data-testid="projects-more"
-            onclick={() => void admin.more()}>Show more</button
+            onclick={() => void admin.more()}
           >
+            Show more
+          </button>
         {/if}
       </div>
     {/if}

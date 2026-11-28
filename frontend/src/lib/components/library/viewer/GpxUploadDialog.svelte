@@ -133,8 +133,10 @@
         icon="upload"
         loading={uploading}
         data-testid="gpx-upload"
-        onclick={() => picker?.click()}>Upload GPX files</Button
+        onclick={() => picker?.click()}
       >
+        Upload GPX files
+      </Button>
       <input
         bind:this={picker}
         class="hidden"
@@ -183,15 +185,15 @@
                 onchange={() => (selected = t.track_id)}
               />
               <span class="min-w-0 text-meta">
-                <span class="block truncate text-body text-fg-1" title={t.file_name}
-                  >{t.file_name}</span
-                >
-                <span class="block text-fg-2 tabular-nums"
-                  >{formatLocalTime(t.start_utc)} to {formatLocalTime(t.end_utc)}</span
-                >
-                <span class="block text-fg-2 tabular-nums"
-                  >{plural(t.n_points, 'point')}{t.device ? `, ${t.device}` : ''}</span
-                >
+                <span class="block truncate text-body text-fg-1" title={t.file_name}>
+                  {t.file_name}
+                </span>
+                <span class="block text-fg-2 tabular-nums">
+                  {formatLocalTime(t.start_utc)} to {formatLocalTime(t.end_utc)}
+                </span>
+                <span class="block text-fg-2 tabular-nums">
+                  {plural(t.n_points, 'point')}{t.device ? `, ${t.device}` : ''}
+                </span>
               </span>
             </label>
           </li>
@@ -200,8 +202,8 @@
     {/if}
   </div>
 
-  <label class="text-meta text-fg-2"
-    >Camera clock correction in minutes
+  <label class="text-meta text-fg-2">
+    Camera clock correction in minutes
     <input
       class="input mt-1 w-full tabular-nums"
       type="number"
@@ -210,9 +212,9 @@
       data-testid="gpx-clock"
       bind:value={clockMinutes}
     />
-    <span id="gpx-clock-help" class="mt-1 block text-fg-3"
-      >Minutes to add to the camera's time to get the real time. Leave it at 0 if the
-      clock was right.</span
-    >
+    <span id="gpx-clock-help" class="mt-1 block text-fg-3">
+      Minutes to add to the camera's time to get the real time. Leave it at 0 if the clock
+      was right.
+    </span>
   </label>
 </EditDialog>

@@ -28,12 +28,12 @@
       >
         <Icon name={look.icon} size={16} class="mt-0.5 shrink-0 text-fg-3" />
         <span class="min-w-0">
-          <span class="block text-meta text-fg-2" data-testid="member-role"
-            >{look.label}</span
-          >
-          <span class="block break-all" data-testid="member-name"
-            >{file.display_name}</span
-          >
+          <span class="block text-meta text-fg-2" data-testid="member-role">
+            {look.label}
+          </span>
+          <span class="block break-all" data-testid="member-name">
+            {file.display_name}
+          </span>
           <FileFacts
             format={file.format}
             sizeBytes={file.size_bytes}

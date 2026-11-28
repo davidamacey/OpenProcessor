@@ -51,8 +51,10 @@
         <span
           class="block min-w-40 whitespace-normal text-meta {m.available
             ? ''
-            : 'text-warn-text'}">{m.availability_label}</span
+            : 'text-warn-text'}"
         >
+          {m.availability_label}
+        </span>
       {/if}
     {/snippet}
   </DataTable>

@@ -52,9 +52,9 @@
       >
         Auto-label loop
         {#if ctl.loop}
-          <span class="chip font-normal text-fg-2" data-testid="loop-panel-chip"
-            >{ctl.loop.status}</span
-          >
+          <span class="chip font-normal text-fg-2" data-testid="loop-panel-chip">
+            {ctl.loop.status}
+          </span>
         {/if}
       </button>
     </h2>

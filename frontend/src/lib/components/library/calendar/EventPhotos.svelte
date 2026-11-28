@@ -89,8 +89,10 @@
         <Button
           loading={photos.loadingMore}
           data-testid="event-photos-more"
-          onclick={() => void photos.loadMore()}>Show more photos</Button
+          onclick={() => void photos.loadMore()}
         >
+          Show more photos
+        </Button>
       </div>
     {/if}
   {/if}

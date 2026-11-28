@@ -266,8 +266,9 @@
             aria-label="{on ? 'Deselect' : 'Select'} month, all of {bucket.label}"
             data-testid="select-month"
             onclick={() => selection.toggleMonth(bucket.key)}
-            >{on ? 'Deselect month' : 'Select month'}</Button
           >
+            {on ? 'Deselect month' : 'Select month'}
+          </Button>
         {/snippet}
       </PhotoGrid>
       <TimelineScrubber

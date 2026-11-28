@@ -65,17 +65,18 @@
             <span
               class="rounded border border-success/40 bg-success/10 px-1.5 text-meta text-success-text"
               data-testid="preset-active-chip"
-              >active{ed.active.axisLabel(e.axis)
-                ? ` · ${ed.active.axisLabel(e.axis)}`
-                : ''} r{e.revision}</span
             >
+              active{ed.active.axisLabel(e.axis)
+                ? ` · ${ed.active.axisLabel(e.axis)}`
+                : ''} r{e.revision}
+            </span>
           {/each}
         {/if}
       {/snippet}
       {#snippet actions()}
-        <a class="link-meta" href={resolve(projectHref(presetPath(kind)))}
-          >All {kind.title.toLowerCase()}</a
-        >
+        <a class="link-meta" href={resolve(projectHref(presetPath(kind)))}>
+          All {kind.title.toLowerCase()}
+        </a>
       {/snippet}
     </PageHeader>
 
@@ -117,8 +118,10 @@
                 : ed.canFormat
                   ? undefined
                   : 'Already formatted'}
-              onclick={() => ed.canFormat && ed.format()}>Format</button
+              onclick={() => ed.canFormat && ed.format()}
             >
+              Format
+            </button>
           </div>
         </section>
 

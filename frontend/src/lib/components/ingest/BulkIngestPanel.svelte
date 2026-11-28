@@ -245,20 +245,22 @@
           </div>
         {/if}
         <div class="flex flex-wrap gap-2 text-meta">
-          <span class="chip" data-testid="bulk-ingested"
-            >ingested {progress.ingested}</span
-          >
+          <span class="chip" data-testid="bulk-ingested">
+            ingested {progress.ingested}
+          </span>
           <span class="chip">duplicate {progress.duplicates}</span>
           <span
             class="chip {progress.failed > 0
               ? 'border-danger-line text-danger-text'
-              : ''}">failed {progress.failed}</span
+              : ''}"
           >
+            failed {progress.failed}
+          </span>
           <span class="chip">crops {progress.crops_indexed}</span>
-          <span class="chip"
-            >embedded {progress.n_embedded} · not embedded {progress.n_not_embedded}{#if progress.n_embed_failed > 0}
-              · encoder failed {progress.n_embed_failed}{/if}</span
-          >
+          <span class="chip">
+            embedded {progress.n_embedded} · not embedded {progress.n_not_embedded}{#if progress.n_embed_failed > 0}
+              · encoder failed {progress.n_embed_failed}{/if}
+          </span>
         </div>
         <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-meta sm:grid-cols-4">
           <div>
@@ -375,8 +377,8 @@
                 ? ''
                 : 's'}
             </p>
-            <ScrollRegion label="Failed files" class="max-h-48"
-              ><ul class="text-meta">
+            <ScrollRegion label="Failed files" class="max-h-48">
+              <ul class="text-meta">
                 {#each controller.failures.items as f (f.path)}
                   <li class="border-b border-line py-1 break-all">
                     <code>{f.path}</code>
@@ -384,8 +386,8 @@
                     <span class="text-danger-text"> — {f.error}</span>
                   </li>
                 {/each}
-              </ul></ScrollRegion
-            >
+              </ul>
+            </ScrollRegion>
             {#if controller.failures.total > FAILURES_PAGE_SIZE}
               <div class="flex gap-2 text-meta">
                 <button
@@ -395,8 +397,10 @@
                   onclick={() =>
                     void controller.loadFailures(
                       Math.max(0, controller.failuresOffset - FAILURES_PAGE_SIZE),
-                    )}>Previous</button
+                    )}
                 >
+                  Previous
+                </button>
                 <button
                   class="btn btn-sm"
                   type="button"
@@ -405,8 +409,10 @@
                   onclick={() =>
                     void controller.loadFailures(
                       controller.failuresOffset + FAILURES_PAGE_SIZE,
-                    )}>Next</button
+                    )}
                 >
+                  Next
+                </button>
               </div>
             {/if}
           </div>
@@ -426,8 +432,10 @@
               <button
                 class="text-accent-text hover:underline"
                 type="button"
-                onclick={() => controller.select(r)}>View</button
+                onclick={() => controller.select(r)}
               >
+                View
+              </button>
             </li>
           {/each}
         </ul>

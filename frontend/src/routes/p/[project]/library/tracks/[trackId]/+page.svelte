@@ -106,13 +106,17 @@
         <a
           class="btn btn-primary touch:min-h-11"
           href={resolve(videoHref(track.video_id) as '/')}
-          data-testid="track-play-video"><Icon name="play" size={16} />Play the video</a
+          data-testid="track-play-video"
         >
+          <Icon name="play" size={16} />Play the video
+        </a>
       {/if}
       <a
         class="btn touch:min-h-11"
-        href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a
+        href={resolve(libraryHref('/library/places?view=tracks') as '/')}
       >
+        All tracks
+      </a>
     {/snippet}
   </PageHeader>
 
@@ -137,8 +141,10 @@
         <a
           class="btn btn-primary"
           href={resolve(libraryHref('/library/places?view=tracks') as '/')}
-          data-testid="track-empty-back">Show all tracks</a
+          data-testid="track-empty-back"
         >
+          Show all tracks
+        </a>
       {/snippet}
     </EmptyState>
   {:else if track}
@@ -197,9 +203,9 @@
         <section aria-labelledby="along-heading">
           <h2 id="along-heading" class="mb-2 text-title font-semibold text-fg-1">
             Photos along the track
-            <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums"
-              >{track.photos_along.length.toLocaleString()}</span
-            >
+            <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums">
+              {track.photos_along.length.toLocaleString()}
+            </span>
           </h2>
           {#if track.photos_along.length === 0}
             <p class="text-body text-fg-2" data-testid="track-no-photos">
@@ -216,9 +222,9 @@
                     data-image-id={photo.image_id}
                   >
                     <Icon name="location" size={16} class="text-fg-3" />
-                    <span class="tabular-nums"
-                      >Photo taken {formatUtc(Date.parse(photo.taken_utc))}</span
-                    >
+                    <span class="tabular-nums">
+                      Photo taken {formatUtc(Date.parse(photo.taken_utc))}
+                    </span>
                   </a>
                 </li>
               {/each}
@@ -231,9 +237,9 @@
             <h2 id="videos-heading" class="mb-2 text-title font-semibold text-fg-1">
               Videos along this track
               {#if videos.loaded}
-                <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums"
-                  >{videos.totalText}</span
-                >
+                <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums">
+                  {videos.totalText}
+                </span>
               {/if}
             </h2>
             {#if videos.loading}
@@ -263,12 +269,12 @@
                     >
                       <Icon name="video" size={16} class="shrink-0 text-fg-3" />
                       <span class="min-w-0">
-                        <span class="block truncate" title={along.file_name}
-                          >{along.file_name}</span
-                        >
-                        <span class="block text-meta text-fg-2 tabular-nums"
-                          >Starts {formatUtc(Date.parse(along.start_utc))}</span
-                        >
+                        <span class="block truncate" title={along.file_name}>
+                          {along.file_name}
+                        </span>
+                        <span class="block text-meta text-fg-2 tabular-nums">
+                          Starts {formatUtc(Date.parse(along.start_utc))}
+                        </span>
                       </span>
                     </a>
                   </li>
@@ -280,8 +286,10 @@
                     loading={videos.loadingMore}
                     class="touch:min-h-11"
                     data-testid="videos-more"
-                    onclick={() => void videos.loadMore()}>Show more videos</Button
+                    onclick={() => void videos.loadMore()}
                   >
+                    Show more videos
+                  </Button>
                 </div>
               {/if}
             {/if}

@@ -253,8 +253,10 @@
       />
       <span
         class="w-12 text-center text-meta text-fg-2 tabular-nums"
-        data-testid="viewer-zoom">{Math.round(zoom * 100)}%</span
+        data-testid="viewer-zoom"
       >
+        {Math.round(zoom * 100)}%
+      </span>
       <Button
         variant="ghost"
         size="sm"

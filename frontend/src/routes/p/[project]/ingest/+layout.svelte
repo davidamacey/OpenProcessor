@@ -73,9 +73,10 @@
           tone="info"
           title="The detector that proposes boxes at ingest ({shell.servedConfig.detector
             .model})"
-          >Detector {shell.servedConfig.detector.display_name} v{shell.servedConfig
-            .detector.version}</Chip
         >
+          Detector {shell.servedConfig.detector.display_name} v{shell.servedConfig
+            .detector.version}
+        </Chip>
         <CopyId what="Detector id" value={shell.servedConfig.detector.model} />
       {/if}
     {/snippet}

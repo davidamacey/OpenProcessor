@@ -65,13 +65,13 @@
     {:else if col.id === 'videos'}
       {formatCount(row.videos)}
     {:else if col.id === 'first'}
-      <span title={row.first_taken ? formatLocalTime(row.first_taken) : ''}
-        >{formatDay(row.first_taken)}</span
-      >
+      <span title={row.first_taken ? formatLocalTime(row.first_taken) : ''}>
+        {formatDay(row.first_taken)}
+      </span>
     {:else if col.id === 'last'}
-      <span title={row.last_taken ? formatLocalTime(row.last_taken) : ''}
-        >{formatDay(row.last_taken)}</span
-      >
+      <span title={row.last_taken ? formatLocalTime(row.last_taken) : ''}>
+        {formatDay(row.last_taken)}
+      </span>
     {:else if col.id === 'sources'}
       {@render lines(row.time_sources, timeSourceLabels)}
     {:else}

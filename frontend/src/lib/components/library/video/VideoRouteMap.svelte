@@ -496,8 +496,10 @@
       aria-pressed={follow}
       title="Keep the dot in view while the video plays"
       data-testid="route-follow"
-      onclick={() => (follow = !follow)}>Follow the video</Button
+      onclick={() => (follow = !follow)}
     >
+      Follow the video
+    </Button>
   </div>
 </div>
 

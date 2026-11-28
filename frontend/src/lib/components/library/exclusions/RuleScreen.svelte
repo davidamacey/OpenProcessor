@@ -140,9 +140,9 @@
   {:else if status === 'failed' || !rule}
     <PageHeader title="Exclusion rule" />
     <ErrorState title="This rule did not load" {error} onretry={() => void load()} />
-    <a class="btn mt-3" href={resolve(libraryHref('/library/exclusions') as '/')}
-      >All rules</a
-    >
+    <a class="btn mt-3" href={resolve(libraryHref('/library/exclusions') as '/')}>
+      All rules
+    </a>
   {:else}
     <PageHeader
       title={rule.subject_label}
@@ -165,14 +165,18 @@
         <a
           class="btn btn-ghost touch:min-h-11"
           href={resolve(libraryHref('/library/exclusions') as '/')}
-          data-testid="rule-back">All rules</a
+          data-testid="rule-back"
         >
+          All rules
+        </a>
         {#if rule!.n_candidates > 0}
           <a
             class="btn btn-primary touch:min-h-11"
             href={resolve(libraryHref(reviewPath) as '/')}
-            data-testid="rule-review">Review {plural(rule!.n_candidates, 'photo')}</a
+            data-testid="rule-review"
           >
+            Review {plural(rule!.n_candidates, 'photo')}
+          </a>
         {/if}
       {/snippet}
     </PageHeader>
@@ -220,9 +224,9 @@
               maxlength="500"
               bind:value={note}
               data-testid="rule-note"></textarea>
-            <span class="mt-1 block text-caption text-fg-3"
-              >A reminder for yourself of why this rule exists.</span
-            >
+            <span class="mt-1 block text-caption text-fg-3">
+              A reminder for yourself of why this rule exists.
+            </span>
           </label>
           <div>
             <Button
@@ -232,8 +236,10 @@
               title={note.trim() === (rule.note ?? '')
                 ? 'The note has not changed'
                 : undefined}
-              data-testid="rule-note-save">Save note</Button
+              data-testid="rule-note-save"
             >
+              Save note
+            </Button>
           </div>
         </form>
       </div>
@@ -250,8 +256,10 @@
             loading={sweeping}
             title="Look through your photos again for more of this person"
             data-testid="rule-sweep"
-            onclick={() => void sweep()}>Search again</Button
+            onclick={() => void sweep()}
           >
+            Search again
+          </Button>
         {/if}
       {/snippet}
       {#if coverage}
@@ -264,8 +272,10 @@
           size="sm"
           icon="refresh-cw"
           class="mt-2"
-          onclick={() => void loadCoverage()}>Try again</Button
+          onclick={() => void loadCoverage()}
         >
+          Try again
+        </Button>
       {:else}
         <div data-testid="coverage-loading"><Skeleton lines={4} /></div>
       {/if}
@@ -280,8 +290,10 @@
         icon="trash"
         loading={busy}
         data-testid="rule-remove"
-        onclick={() => void remove()}>Remove rule</Button
+        onclick={() => void remove()}
       >
+        Remove rule
+      </Button>
     </Section>
   {/if}
 </PageShell>

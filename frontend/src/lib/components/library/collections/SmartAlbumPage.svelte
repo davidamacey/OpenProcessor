@@ -137,19 +137,23 @@
     failedTitle="The photos of this smart album did not load"
   >
     {#snippet actions()}
-      <a class="btn" href={resolve(listHref as '/')} data-testid="all-smart-albums"
-        ><Icon name="arrow-left" size={16} />All smart albums</a
-      >
+      <a class="btn" href={resolve(listHref as '/')} data-testid="all-smart-albums">
+        <Icon name="arrow-left" size={16} />All smart albums
+      </a>
       <a
         class="btn"
         href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
-        data-testid="edit-rule">Edit rule</a
+        data-testid="edit-rule"
       >
+        Edit rule
+      </a>
       <Button
         icon="trash"
         onclick={() => (deleting = true)}
-        data-testid="delete-smart-album">Delete smart album</Button
+        data-testid="delete-smart-album"
       >
+        Delete smart album
+      </Button>
     {/snippet}
     {#snippet empty()}
       <EmptyState

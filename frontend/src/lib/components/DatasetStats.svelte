@@ -156,9 +156,10 @@
           {#if stateChips.length > 0}
             <div class="mt-2 flex flex-wrap gap-1" data-testid="embedding-by-state">
               {#each stateChips as chip (chip.state)}
-                <span class="chip text-caption" title={chip.title}
-                  >{chip.label} {fmt(chip.count)}</span
-                >
+                <span class="chip text-caption" title={chip.title}>
+                  {chip.label}
+                  {fmt(chip.count)}
+                </span>
               {/each}
             </div>
           {/if}
@@ -289,9 +290,9 @@
             {fmt(stats.total_crops - (p?.boxed ?? 0))} either had no visible detection (the
             visibility pre-filter said no), were rejected after detection, or the detectors
             haven't reached them yet.
-            {fmt(p?.total_detected ?? 0)} crops carry detector credit (<code
-              >regions.total_detected</code
-            >) — this may not cover every rejected or box-less attempt.
+            {fmt(p?.total_detected ?? 0)} crops carry detector credit (<code>
+              regions.total_detected
+            </code>) — this may not cover every rejected or box-less attempt.
           </p>
         </div>
       </div>
@@ -308,9 +309,9 @@
                class), so the "total" could exceed total_crops. The server
                serves no combined total, so the header shows its own
                class-less count and the rows below say what each is. -->
-          <span class="text-meta text-fg-3" data-testid="unlabeled-header-count"
-            >{fmt(stats.unlabeled.no_label_source)} without a class</span
-          >
+          <span class="text-meta text-fg-3" data-testid="unlabeled-header-count">
+            {fmt(stats.unlabeled.no_label_source)} without a class
+          </span>
         </header>
         <dl class="space-y-1.5 text-body">
           <div class="flex justify-between">
@@ -415,8 +416,9 @@
                 {#if drainRate == null}
                   <span class="text-fg-3">…</span>
                 {:else if drainRate < 0}
-                  <span class="text-danger-text">+{formatRate(-drainRate)} (growing)</span
-                  >
+                  <span class="text-danger-text">
+                    +{formatRate(-drainRate)} (growing)
+                  </span>
                 {:else if drainRate === 0}
                   <span class="text-fg-3">0 (stalled)</span>
                 {:else}

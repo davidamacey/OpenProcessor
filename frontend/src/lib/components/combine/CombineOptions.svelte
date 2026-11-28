@@ -21,9 +21,9 @@
   <p class="text-meta text-fg-3">Anything you leave alone uses the standard setting.</p>
   <div class="grid gap-3 sm:grid-cols-2">
     <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2"
-        >Overlap that counts as a duplicate box</span
-      >
+      <span class="mb-1 block text-meta text-fg-2">
+        Overlap that counts as a duplicate box
+      </span>
       <input
         type="number"
         min="0"
@@ -39,10 +39,10 @@
           wizard.setOption('dedup_iou', raw === '' ? undefined : Number(raw));
         }}
       />
-      <span id="combine-opt-iou-help" class="mt-0.5 block text-caption text-fg-3"
-        >From 0 to 1. Two boxes on the same object that overlap by more than this count as
-        one.</span
-      >
+      <span id="combine-opt-iou-help" class="mt-0.5 block text-caption text-fg-3">
+        From 0 to 1. Two boxes on the same object that overlap by more than this count as
+        one.
+      </span>
     </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Test set</span>
@@ -58,9 +58,9 @@
         <option value="">Standard setting</option>
         {#each HOLDOUT as v (v)}<option value={v}>{combineLabel(v)}</option>{/each}
       </select>
-      <span class="mt-0.5 block text-caption text-fg-3"
-        >The crops kept back for testing in the new project.</span
-      >
+      <span class="mt-0.5 block text-caption text-fg-3">
+        The crops kept back for testing in the new project.
+      </span>
     </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Copy settings from</span>
@@ -78,9 +78,9 @@
           <option value={s.project}>{s.project}</option>
         {/each}
       </select>
-      <span class="mt-0.5 block text-caption text-fg-3"
-        >The new project starts with this project's settings.</span
-      >
+      <span class="mt-0.5 block text-caption text-fg-3">
+        The new project starts with this project's settings.
+      </span>
     </label>
   </div>
 </section>

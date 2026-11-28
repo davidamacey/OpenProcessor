@@ -111,9 +111,9 @@
       {#if t.source === 'crop'}
         <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
           Crop to test on
-          <span class="text-caption text-fg-3"
-            >Pick a recent crop, or paste the id of one you opened in Review.</span
-          >
+          <span class="text-caption text-fg-3">
+            Pick a recent crop, or paste the id of one you opened in Review.
+          </span>
           <input
             class="input input-sm font-mono"
             bind:value={t.cropId}
@@ -148,8 +148,10 @@
           ? 'A test is already running.'
           : 'Enter a crop id, or choose a file, to test on first.'}
         data-testid="ov-test-run"
-        onclick={run}>{t.running ? 'Testing…' : 'Run test'}</Button
+        onclick={run}
       >
+        {t.running ? 'Testing…' : 'Run test'}
+      </Button>
     </div>
   {/if}
 
@@ -172,9 +174,9 @@
         <span class="text-fg-3">Prompt</span>
         <span class="text-fg-1">{r.prompt}</span>
         <span class="ml-2 text-fg-3">Class</span>
-        <span class="text-fg-1" data-testid="ov-test-class"
-          >{r.class_name || 'discovery'}</span
-        >
+        <span class="text-fg-1" data-testid="ov-test-class">
+          {r.class_name || 'discovery'}
+        </span>
         <span class="ml-2 text-fg-3">Took</span>
         <span class="text-fg-1 tabular-nums">{Math.round(r.elapsed_ms)} ms</span>
       </p>
@@ -224,9 +226,9 @@
                   <td class="py-1 pr-3 tabular-nums">#{i}</td>
                   <td class="py-1 pr-3 tabular-nums">{h.score.toFixed(2)}</td>
                   <td class="py-1 pr-3">{h.selected ? 'yes' : 'no'}</td>
-                  <td class="py-1" title={h.drop_reason ?? ''}
-                    >{dropReasonText(h.drop_reason, vocabulary.drop_reasons)}</td
-                  >
+                  <td class="py-1" title={h.drop_reason ?? ''}>
+                    {dropReasonText(h.drop_reason, vocabulary.drop_reasons)}
+                  </td>
                 </tr>
               {/each}
             </tbody>

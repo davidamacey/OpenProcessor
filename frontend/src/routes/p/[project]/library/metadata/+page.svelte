@@ -118,9 +118,9 @@
       description="Camera details, dates and locations appear here once photos have been added to your library."
     >
       {#snippet action()}
-        <a class="btn touch:min-h-11" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn touch:min-h-11" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {:else}

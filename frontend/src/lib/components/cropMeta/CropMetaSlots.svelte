@@ -113,8 +113,9 @@
                     {regionStatusesStore.boxStateInfo(b.state)?.label ?? b.state}
                   </span>
                   {#if b.score != null}
-                    <span class="text-caption text-fg-3 tabular-nums">{pct(b.score)}</span
-                    >
+                    <span class="text-caption text-fg-3 tabular-nums">
+                      {pct(b.score)}
+                    </span>
                   {/if}
                   {#if b.locked}
                     <span

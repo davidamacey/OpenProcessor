@@ -53,11 +53,13 @@
         : status?.state === 'done'
           ? 'bg-success-soft text-success-text'
           : 'bg-surface-2 text-fg-2'}"
-      data-testid="run-state">{status?.state ?? 'enqueued'}</span
+      data-testid="run-state"
     >
-    {#if status?.profile}<span class="text-meta text-fg-3"
-        >profile <code>{status.profile}</code></span
-      >{/if}
+      {status?.state ?? 'enqueued'}
+    </span>
+    {#if status?.profile}<span class="text-meta text-fg-3">
+        profile <code>{status.profile}</code>
+      </span>{/if}
   </div>
 
   {#if progress && progress.total > 0}
@@ -85,13 +87,13 @@
       <p class="mb-1 font-medium">
         {status.failed.length} failed piece{status.failed.length === 1 ? '' : 's'}
       </p>
-      <ScrollRegion label="Failed pieces" class="max-h-40"
-        ><ul class="space-y-0.5" data-testid="run-failures">
+      <ScrollRegion label="Failed pieces" class="max-h-40">
+        <ul class="space-y-0.5" data-testid="run-failures">
           {#each status.failed as f, i (i)}
             <li>{failureWhere(f)} — {f.error}</li>
           {/each}
-        </ul></ScrollRegion
-      >
+        </ul>
+      </ScrollRegion>
     </div>
   {/if}
 

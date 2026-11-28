@@ -35,12 +35,14 @@
         class="rounded border px-1.5 py-0.5 {s.paused
           ? 'border-warn/40 bg-warn/10 text-warn-text'
           : 'border-success/40 bg-success/10 text-success-text'}"
-        data-testid="region-stage-state">{s.paused ? 'paused' : 'running'}</span
+        data-testid="region-stage-state"
       >
+        {s.paused ? 'paused' : 'running'}
+      </span>
       {#if s.paused && s.paused_since}
-        <span class="text-fg-3" title={s.paused_since} data-testid="region-stage-since"
-          >since {formatInstant(s.paused_since)}</span
-        >
+        <span class="text-fg-3" title={s.paused_since} data-testid="region-stage-since">
+          since {formatInstant(s.paused_since)}
+        </span>
       {/if}
       <span class="grow"></span>
       <button
@@ -49,8 +51,9 @@
         disabled={stage.busy}
         data-testid="region-stage-toggle"
         onclick={() => stage.ask(s.paused ? 'resume' : 'pause')}
-        >{s.paused ? 'Resume' : 'Pause'}</button
       >
+        {s.paused ? 'Resume' : 'Pause'}
+      </button>
     </div>
     {#if s.pipeline_paused}
       <p class="mt-2 text-meta text-warn-text" data-testid="region-stage-pipeline-paused">

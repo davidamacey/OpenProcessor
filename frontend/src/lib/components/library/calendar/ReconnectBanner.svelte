@@ -32,6 +32,8 @@
     variant="primary"
     class="touch:min-h-11"
     icon="link"
-    onclick={() => onreconnect(account)}>Reconnect</Button
+    onclick={() => onreconnect(account)}
   >
+    Reconnect
+  </Button>
 </section>

@@ -91,8 +91,10 @@
       <a
         class="btn btn-ghost touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
-        data-testid="review-back">Back to the rule</a
+        data-testid="review-back"
       >
+        Back to the rule
+      </a>
     {/snippet}
   </PageHeader>
 
@@ -114,9 +116,9 @@
       description="Every photo this rule might cover has been decided. New ones appear when new photos are processed."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}
-          >Back to the rule</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref(backPath) as '/')}>
+          Back to the rule
+        </a>
       {/snippet}
     </EmptyState>
   {:else}
@@ -148,8 +150,10 @@
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
           data-image-id={current.image_id}
-          data-testid="review-open-photo">Open the photo</a
+          data-testid="review-open-photo"
         >
+          Open the photo
+        </a>
       </section>
       <section aria-labelledby="review-why">
         <h2 id="review-why" class="mb-2 text-title font-semibold text-fg-1">
@@ -222,8 +226,10 @@
             title={queue.canPrev ? undefined : 'This is the first photo'}
             class="touch:min-h-11"
             data-testid="review-prev"
-            onclick={() => queue.prev()}>Previous photo</Button
+            onclick={() => queue.prev()}
           >
+            Previous photo
+          </Button>
         </div>
       </section>
     </div>

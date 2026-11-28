@@ -20,6 +20,8 @@
   <a
     class="btn self-start touch:min-h-11"
     href={resolve(libraryHref('/library/settings') as '/')}
-    data-testid="encoder-mismatch-link">Open the search model setting</a
+    data-testid="encoder-mismatch-link"
   >
+    Open the search model setting
+  </a>
 </div>

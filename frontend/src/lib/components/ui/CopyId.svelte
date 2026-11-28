@@ -43,9 +43,12 @@
   {/snippet}
   <p class="mb-1 text-meta text-fg-2">{what}</p>
   <div class="flex items-center gap-2">
-    <code class="min-w-0 flex-1 text-meta break-all text-fg-1" data-testid="copy-id-value"
-      >{value}</code
+    <code
+      class="min-w-0 flex-1 text-meta break-all text-fg-1"
+      data-testid="copy-id-value"
     >
+      {value}
+    </code>
     <Button
       size="sm"
       icon="copy"

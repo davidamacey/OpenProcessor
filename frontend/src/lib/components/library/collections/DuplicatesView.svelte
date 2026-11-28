@@ -46,8 +46,10 @@
           icon="refresh-cw"
           loading={ctl.busyLevel !== null}
           onclick={() => void findDuplicates()}
-          data-testid="find-duplicates">Find duplicates again</Button
+          data-testid="find-duplicates"
         >
+          Find duplicates again
+        </Button>
       {:else if !ctl.groupsLoaded && !ctl.groupsError}
         <span
           class="h-8 w-44 animate-pulse rounded-control bg-surface-2 touch:h-11"
@@ -89,8 +91,10 @@
           variant="primary"
           icon="refresh-cw"
           loading={ctl.busyLevel !== null}
-          onclick={() => void findDuplicates()}>Find duplicates</Button
+          onclick={() => void findDuplicates()}
         >
+          Find duplicates
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}
@@ -111,8 +115,9 @@
               loading="lazy"
               class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
             />
-            <span class="text-body text-fg-1 tabular-nums">{plural(g.size, 'photo')}</span
-            >
+            <span class="text-body text-fg-1 tabular-nums">
+              {plural(g.size, 'photo')}
+            </span>
           </button>
         </li>
       {/each}
@@ -122,8 +127,10 @@
         <Button
           loading={ctl.groupsLoading}
           onclick={() => void ctl.loadGroups(true)}
-          data-testid="load-more">Show more groups</Button
+          data-testid="load-more"
         >
+          Show more groups
+        </Button>
       </div>
     {/if}
   {/if}

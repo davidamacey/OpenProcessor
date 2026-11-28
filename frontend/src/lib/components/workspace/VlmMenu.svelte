@@ -53,9 +53,9 @@
   >
     AI labeling
     {#if active && loop.loop}
-      <span class="chip font-normal text-fg-2" data-testid="vlm-menu-loop-status"
-        >{loop.loop.status}</span
-      >
+      <span class="chip font-normal text-fg-2" data-testid="vlm-menu-loop-status">
+        {loop.loop.status}
+      </span>
     {/if}
   </button>
   <div
@@ -75,17 +75,18 @@
         Assist on {opener.title.toLowerCase()}…
       </button>
       {#if !active}
-        <span class="text-meta text-fg-2" data-testid="vlm-menu-off"
-          >Assist and the loop need an active VLM.</span
-        >
+        <span class="text-meta text-fg-2" data-testid="vlm-menu-off">
+          Assist and the loop need an active VLM.
+        </span>
       {/if}
       <span class="grow"></span>
       <a
         class="inline-flex min-h-6 items-center text-meta text-fg-2 underline"
         data-testid="vlm-menu-models"
         href={resolve(projectHref('/settings/models'))}
-        >{active ? 'Models settings' : 'Activate a VLM in Models settings'}</a
       >
+        {active ? 'Models settings' : 'Activate a VLM in Models settings'}
+      </a>
     </div>
     {#if active}<AssistLoopPanel ctl={loop} />{/if}
     {#if open}

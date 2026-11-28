@@ -51,9 +51,9 @@
             size="sm"
           />
           <span class="flex min-w-0 grow flex-col text-meta text-fg-2">
-            <span class="text-body font-medium text-fg-1"
-              >{KIND[d.decision] ?? d.decision}</span
-            >
+            <span class="text-body font-medium text-fg-1">
+              {KIND[d.decision] ?? d.decision}
+            </span>
             <code class="break-all">{d.a_id} / {d.b_id}</code>
             <span class="text-fg-3">{d.level} level, {d.decided_by}, {d.decided_at}</span>
           </span>
@@ -62,8 +62,10 @@
             class="btn-sm"
             disabled={ctl.busy}
             data-testid="near-dup-decision-undo"
-            onclick={() => void ctl.undo(d.id)}>Undo</button
+            onclick={() => void ctl.undo(d.id)}
           >
+            Undo
+          </button>
         </li>
       {/each}
     </ul>
@@ -74,8 +76,9 @@
         disabled={ctl.loading}
         data-testid="near-dup-decisions-more"
         onclick={() => void ctl.load(true)}
-        >{ctl.loading ? 'Loading…' : 'Load more'}</button
       >
+        {ctl.loading ? 'Loading…' : 'Load more'}
+      </button>
     {/if}
   {/if}
 </section>

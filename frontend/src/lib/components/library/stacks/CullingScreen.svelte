@@ -54,8 +54,10 @@
           icon="settings"
           title="Change the limits and weights culling uses"
           data-testid="culling-settings"
-          onclick={() => (editing = true)}>Culling settings</Button
+          onclick={() => (editing = true)}
         >
+          Culling settings
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -113,23 +115,27 @@
             ? 'There is nothing to mark'
             : 'Count the photos this would mark before anything changes'}
           data-testid="culling-apply"
-          onclick={() => void store.askPreview()}>Count the photos to mark</Button
+          onclick={() => void store.askPreview()}
         >
+          Count the photos to mark
+        </Button>
       {:else}
-        <span class="text-body text-fg-1" role="status" data-testid="culling-preview"
-          >This marks {plural(store.preview, 'photo')}. Undo is offered afterwards.</span
-        >
+        <span class="text-body text-fg-1" role="status" data-testid="culling-preview">
+          This marks {plural(store.preview, 'photo')}. Undo is offered afterwards.
+        </span>
         <Button
           variant="primary"
           loading={store.applying}
           disabled={store.preview === 0}
           title={store.preview === 0 ? 'No photo would change' : undefined}
           data-testid="culling-confirm"
-          onclick={() => void store.apply()}>Mark {plural(store.preview, 'photo')}</Button
+          onclick={() => void store.apply()}
         >
-        <Button disabled={store.applying} onclick={() => store.cancelPreview()}
-          >Cancel</Button
-        >
+          Mark {plural(store.preview, 'photo')}
+        </Button>
+        <Button disabled={store.applying} onclick={() => store.cancelPreview()}>
+          Cancel
+        </Button>
       {/if}
     </div>
 
@@ -140,9 +146,9 @@
         description="No photo is below the limits culling uses. Change the limits in Culling settings to see more suggestions."
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-            >Go to Photos</a
-          >
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+            Go to Photos
+          </a>
         {/snippet}
       </EmptyState>
     {:else}
@@ -174,9 +180,9 @@
               />
             </a>
             <div>
-              <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}
-                >{SUGGEST_LABEL[s.suggest] ?? s.suggest}</Chip
-              >
+              <Chip tone={s.suggest === 'pick' ? 'success' : 'danger'}>
+                {SUGGEST_LABEL[s.suggest] ?? s.suggest}
+              </Chip>
             </div>
             <ul class="text-meta text-fg-2" data-testid="culling-reasons">
               {#each s.reasons as r (r.label)}

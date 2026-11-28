@@ -19,6 +19,8 @@
 {#if text}
   <span
     class="shrink-0 rounded-sm border border-line-strong bg-surface-2 px-1 py-0.5 text-caption text-fg-1"
-    data-testid="confirmation-chip">{text}</span
+    data-testid="confirmation-chip"
   >
+    {text}
+  </span>
 {/if}

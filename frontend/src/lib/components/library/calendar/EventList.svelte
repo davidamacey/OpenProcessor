@@ -128,8 +128,10 @@
           disabled={rebuilding !== null}
           title="Look at every photo again, not only the new ones. This takes longer."
           data-testid="rebuild-events"
-          onclick={() => void rebuild('full')}>Rebuild all events</Button
+          onclick={() => void rebuild('full')}
         >
+          Rebuild all events
+        </Button>
         <Button
           variant={empty && !kind ? 'secondary' : 'primary'}
           icon="refresh-cw"
@@ -138,8 +140,10 @@
           disabled={rebuilding !== null}
           title="Look for events in the photos added since the last time"
           data-testid="update-events"
-          onclick={() => void rebuild('incremental')}>Update events</Button
+          onclick={() => void rebuild('incremental')}
         >
+          Update events
+        </Button>
       </div>
     {/snippet}
   </PageHeader>
@@ -178,8 +182,10 @@
             variant="primary"
             icon="refresh-cw"
             loading={rebuilding === 'incremental'}
-            onclick={() => void rebuild('incremental')}>Update events</Button
+            onclick={() => void rebuild('incremental')}
           >
+            Update events
+          </Button>
         {/if}
       {/snippet}
     </EmptyState>
@@ -194,9 +200,9 @@
     </ul>
     {#if cursor}
       <div class="mt-6 flex justify-center">
-        <Button loading={more} data-testid="events-more" onclick={() => void load(true)}
-          >Show more events</Button
-        >
+        <Button loading={more} data-testid="events-more" onclick={() => void load(true)}>
+          Show more events
+        </Button>
       </div>
     {/if}
   {/if}

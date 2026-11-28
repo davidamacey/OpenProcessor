@@ -187,8 +187,9 @@
     <span
       class="font-semibold text-fg-2"
       title="Runs this model over the items so Disagreements lists where it differs from your labels"
-      >New model</span
     >
+      New model
+    </span>
     {#if runningHere}
       <span class="text-fg-2">
         {job?.status === 'running' ? 'Running…' : job?.status}
@@ -220,8 +221,9 @@
     {/if}
     {#if lastResult && !runningHere}
       {#if lastResult.status === 'failed'}
-        <span class="text-danger-text">Failed: {lastResult.error ?? 'unknown error'}</span
-        >
+        <span class="text-danger-text">
+          Failed: {lastResult.error ?? 'unknown error'}
+        </span>
       {:else if lastResult.status === 'cancelled'}
         <span class="text-fg-3">Cancelled.</span>
       {:else}

@@ -213,12 +213,14 @@
               variant="primary"
               icon="plus"
               data-testid="send-create-project"
-              onclick={() => (target = 'new')}>Create a new project</Button
+              onclick={() => (target = 'new')}
             >
+              Create a new project
+            </Button>
           </div>
         {:else}
-          <label class="text-meta text-fg-2"
-            >Project
+          <label class="text-meta text-fg-2">
+            Project
             <select
               class="select mt-1 w-full"
               data-testid="send-project"
@@ -231,8 +233,8 @@
           </label>
         {/if}
       {:else}
-        <label class="text-meta text-fg-2"
-          >Project name
+        <label class="text-meta text-fg-2">
+          Project name
           <input
             class="input mt-1 w-full"
             type="text"
@@ -241,8 +243,8 @@
             bind:value={newName}
           />
         </label>
-        <label class="text-meta text-fg-2"
-          >Short name
+        <label class="text-meta text-fg-2">
+          Short name
           <input
             class="input mt-1 w-full"
             type="text"
@@ -255,9 +257,10 @@
           <span
             id="send-slug-help"
             class="mt-1 block {slugHint ? 'text-danger-text' : 'text-fg-3'}"
-            >{slugHint ??
-              'Used in addresses and folders. It follows the project name until you change it.'}</span
           >
+            {slugHint ??
+              'Used in addresses and folders. It follows the project name until you change it.'}
+          </span>
         </label>
       {/if}
 
@@ -268,13 +271,13 @@
           data-testid="send-items"
           bind:checked={includeItems}
         />
-        <span
-          >Also copy the objects found in these photos
-          <span class="block text-meta text-fg-3"
-            >The detector's boxes come with the photos, so you start with something to
-            label.</span
-          ></span
-        >
+        <span>
+          Also copy the objects found in these photos
+          <span class="block text-meta text-fg-3">
+            The detector's boxes come with the photos, so you start with something to
+            label.
+          </span>
+        </span>
       </label>
     </div>
 
@@ -336,10 +339,9 @@
         title={reason}
         data-testid="send-apply"
         onclick={() => void send()}
-        >{counts && canSend
-          ? `Send ${plural(counts.photos, 'photo')}`
-          : 'Send photos'}</Button
       >
+        {counts && canSend ? `Send ${plural(counts.photos, 'photo')}` : 'Send photos'}
+      </Button>
     </div>
   {:else if phase.name === 'sending'}
     <div class="flex items-center gap-3 py-6" role="status" data-testid="send-progress">
@@ -365,8 +367,10 @@
       <Button
         class="touch:min-h-11"
         variant="primary"
-        onclick={() => (phase = { name: 'form' })}>Back to the choices</Button
+        onclick={() => (phase = { name: 'form' })}
       >
+        Back to the choices
+      </Button>
     </div>
   {/if}
 </Modal>

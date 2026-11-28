@@ -121,13 +121,15 @@
   <div class="flex flex-wrap items-baseline gap-2">
     <label
       class="inline-flex min-h-6 items-center text-body font-medium text-fg-1"
-      for={id}>{field.label}</label
+      for={id}
     >
+      {field.label}
+    </label>
     <CopyId what="Field name" value={field.field} />
     {#if field.advanced}
-      <span class="rounded border border-line-strong px-1 text-caption text-fg-2"
-        >advanced</span
-      >
+      <span class="rounded border border-line-strong px-1 text-caption text-fg-2">
+        advanced
+      </span>
     {/if}
   </div>
   {#if field.help}<p class="text-meta text-fg-2">{field.help}</p>{/if}
@@ -205,14 +207,17 @@
         <span
           class="flex items-center gap-1 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta"
           data-testid="list-item"
-          >{choices?.find((c) => c.id === item)?.label ?? String(item)}
+        >
+          {choices?.find((c) => c.id === item)?.label ?? String(item)}
           {#if !readonly}
             <button
               type="button"
               class="text-fg-3 hover:text-fg-1"
               aria-label="Remove {String(item)}"
-              onclick={() => removeItem(idx)}><Icon name="x" size={14} /></button
+              onclick={() => removeItem(idx)}
             >
+              <Icon name="x" size={14} />
+            </button>
           {/if}
         </span>
       {/each}
@@ -248,8 +253,10 @@
           data-testid="list-add"
           disabled={adding.trim() === ''}
           disabledReason="Type the value to add first."
-          onclick={addItem}>Add</Button
+          onclick={addItem}
         >
+          Add
+        </Button>
       </div>
     {/if}
   {:else if fixedArity > 0}

@@ -106,9 +106,9 @@
       <span class="ml-1 text-warn-text">({crop.excluded_reason})</span>
     {/if}
     {#if crop.excluded_at}
-      <span class="ml-1 text-warn-text tabular-nums" title={crop.excluded_at}
-        >{formatInstant(crop.excluded_at)}</span
-      >
+      <span class="ml-1 text-warn-text tabular-nums" title={crop.excluded_at}>
+        {formatInstant(crop.excluded_at)}
+      </span>
     {/if}
   </div>
 {/if}
@@ -125,9 +125,9 @@
         <span class="italic text-fg-3">no class yet</span>
       {/if}
       {#if classSource}
-        <span class="ml-1 text-fg-3" title={classSource}
-          >({classSourcesStore.labelFor(classSource)})</span
-        >
+        <span class="ml-1 text-fg-3" title={classSource}>
+          ({classSourcesStore.labelFor(classSource)})
+        </span>
       {/if}
     </dd>
 
@@ -221,11 +221,9 @@
   <dt class="text-fg-3">Cluster</dt>
   <dd class="text-fg-1 tabular-nums">
     {#if crop.cluster}
-      <code title={crop.cluster.uid ?? crop.cluster.partition_id}
-        >{crop.cluster.uid
-          ? crop.cluster.uid.slice(0, 8)
-          : (crop.cluster.state ?? '—')}</code
-      >
+      <code title={crop.cluster.uid ?? crop.cluster.partition_id}>
+        {crop.cluster.uid ? crop.cluster.uid.slice(0, 8) : (crop.cluster.state ?? '—')}
+      </code>
       {#if crop.cluster.state && crop.cluster.uid}
         <span class="ml-1 text-fg-3">{crop.cluster.state}</span>
       {/if}

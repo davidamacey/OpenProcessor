@@ -42,7 +42,8 @@
       class="inline-flex min-h-6 items-center text-body text-accent-text hover:underline touch:min-h-11"
       href={resolve(libraryHref(target) as '/')}
       data-testid="excluded-banner-link"
-      >{rules.length === 1 ? 'See the rule' : 'See the rules'}</a
     >
+      {rules.length === 1 ? 'See the rule' : 'See the rules'}
+    </a>
   </div>
 {/if}

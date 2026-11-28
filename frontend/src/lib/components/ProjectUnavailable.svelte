@@ -54,24 +54,26 @@
     <p class="max-w-md text-body text-fg-2">
       <span class="text-fg-1">{resolution.project.display_name}</span>
       (<code>{resolution.project.slug}</code>) is
-      <span data-testid="project-unavailable-status"
-        >{projectsStore.statusLabel(resolution.project.status).toLowerCase()}</span
-      > and can't be opened right now.
+      <span data-testid="project-unavailable-status">
+        {projectsStore.statusLabel(resolution.project.status).toLowerCase()}
+      </span> and can't be opened right now.
     </p>
   {/if}
   <div class="flex gap-2">
     <a
       href={resolve('/projects')}
       class="rounded border border-line-strong px-3 py-1.5 text-body hover:border-fg-3"
-      >All projects</a
     >
+      All projects
+    </a>
     {#if fallback}
       <a
         data-sveltekit-preload-data="tap"
         href={resolve(projectHref('/dashboard', fallback.slug))}
         class="rounded border border-line-strong px-3 py-1.5 text-body hover:border-fg-3"
-        >Open {fallback.display_name}</a
       >
+        Open {fallback.display_name}
+      </a>
     {/if}
   </div>
 </div>

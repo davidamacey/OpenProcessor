@@ -18,9 +18,9 @@
   class="flex flex-wrap items-center gap-x-2 text-meta text-fg-2"
   data-testid="file-facts"
 >
-  <span class="tabular-nums"
-    >{format === '' ? 'File' : format} · {formatBytes(sizeBytes)}</span
-  >
+  <span class="tabular-nums">
+    {format === '' ? 'File' : format} · {formatBytes(sizeBytes)}
+  </span>
   <!-- eslint-disable svelte/no-navigation-without-resolve -- a served file URL that downloads, not a SvelteKit route -->
   <a
     class="inline-flex min-h-6 items-center gap-1 text-accent-text hover:underline touch:min-h-11"

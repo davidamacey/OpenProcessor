@@ -128,8 +128,10 @@
         <a
           class="btn btn-sm"
           data-testid="vlm-new-endpoint"
-          href={resolve(projectHref('/settings/models/new-endpoint'))}>New endpoint</a
+          href={resolve(projectHref('/settings/models/new-endpoint'))}
         >
+          New endpoint
+        </a>
       </div>
       {#if models.loadError && !models.list}
         <p class="text-body text-danger-text" data-testid="vlm-load-error">

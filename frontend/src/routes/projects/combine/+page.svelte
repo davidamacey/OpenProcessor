@@ -65,8 +65,9 @@
     <a
       href={resolve('/projects')}
       class="inline-flex min-h-6 items-center text-body text-fg-2 hover:text-white"
-      >Projects</a
     >
+      Projects
+    </a>
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 space-y-6 p-4">
@@ -97,8 +98,10 @@
             type="button"
             class="btn btn-sm"
             data-testid="combine-reset-suggestions"
-            onclick={() => wizard.resetToSuggestions()}>Reset to suggestions</button
+            onclick={() => wizard.resetToSuggestions()}
           >
+            Reset to suggestions
+          </button>
         </div>
         <p class="text-meta text-fg-3">
           Untouched rows follow the server's suggestions. A class is its name: a
@@ -157,8 +160,10 @@
         data-testid="combine-start"
         disabled={!wizard.canStart}
         disabledReason="Choose the projects to combine and check the preview first."
-        onclick={() => (confirmOpen = true)}>Combine projects…</Button
+        onclick={() => (confirmOpen = true)}
       >
+        Combine projects…
+      </Button>
     </section>
   </main>
 </div>

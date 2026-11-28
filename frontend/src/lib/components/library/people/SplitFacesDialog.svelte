@@ -49,8 +49,9 @@
       {plural(faceIds.length, 'face')} will leave this person and become a new person.
     </p>
     <label class="mb-4 block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Name of the new person (optional)</span
-      >
+      <span class="mb-1 block text-meta text-fg-2">
+        Name of the new person (optional)
+      </span>
       <input
         type="text"
         class="input w-full"
@@ -59,9 +60,9 @@
         autocomplete="off"
         data-testid="split-name-input"
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >Split cannot be undone with Undo; merge the two people to join them again.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        Split cannot be undone with Undo; merge the two people to join them again.
+      </span>
     </label>
     <div class="flex justify-end gap-2">
       <button type="button" class="btn" disabled={busy} onclick={onclose}>Cancel</button>

@@ -101,8 +101,10 @@
               onclick={() => {
                 list.createError = null;
                 creating = true;
-              }}>New {kind.noun}</button
+              }}
             >
+              New {kind.noun}
+            </button>
           {/if}
         </div>
         {#if items.length > 0}
@@ -127,8 +129,9 @@
                     <a
                       class="text-accent-text hover:underline"
                       href={resolve(projectHref(editorPath(d.name)))}
-                      ><code>{d.name}</code></a
                     >
+                      <code>{d.name}</code>
+                    </a>
                     {#each list.active.entries.filter((e) => e.state === 'active' && e.name === d.name) as e (e.axis ?? 'deployment')}
                       <div
                         class="mt-0.5 flex flex-col items-start gap-0.5 whitespace-nowrap"
@@ -136,12 +139,13 @@
                         <span
                           class="rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
                           data-testid="preset-active-chip"
-                          >active{axisLabel(e.axis) ? ` · ${axisLabel(e.axis)}` : ''} r{e.revision}</span
                         >
+                          active{axisLabel(e.axis) ? ` · ${axisLabel(e.axis)}` : ''} r{e.revision}
+                        </span>
                         {#if e.revision !== d.revision}
-                          <span class="text-caption text-warn-text"
-                            >saved r{d.revision}, active r{e.revision}</span
-                          >
+                          <span class="text-caption text-warn-text">
+                            saved r{d.revision}, active r{e.revision}
+                          </span>
                         {/if}
                       </div>
                     {/each}
@@ -152,8 +156,10 @@
                     {#snippet lead()}
                       <a
                         class="btn btn-sm"
-                        href={resolve(projectHref(editorPath(d.name)))}>Open</a
+                        href={resolve(projectHref(editorPath(d.name)))}
                       >
+                        Open
+                      </a>
                     {/snippet}
                   </ConfigRowTail>
                 </tr>
@@ -173,8 +179,10 @@
                   onclick={() => {
                     list.createError = null;
                     creating = true;
-                  }}>New {kind.noun}</Button
+                  }}
                 >
+                  New {kind.noun}
+                </Button>
               {/snippet}
             </EmptyState>
           </div>

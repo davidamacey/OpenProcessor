@@ -86,9 +86,9 @@
     description="Where the dataset stands and what to do next."
   >
     {#snippet actions()}
-      <Button icon="refresh-cw" onclick={() => void refresh()} disabled={loading}
-        >{loading ? 'Refreshing…' : 'Refresh'}</Button
-      >
+      <Button icon="refresh-cw" onclick={() => void refresh()} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     {/snippet}
   </PageHeader>
 
@@ -97,8 +97,9 @@
       class="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-body text-danger-text"
     >
       <strong>API unavailable.</strong> Check that the OpenProcessor API is reachable from
-      <code>{apiBase || (typeof window !== 'undefined' ? window.location.host : '')}</code
-      >.
+      <code>
+        {apiBase || (typeof window !== 'undefined' ? window.location.host : '')}
+      </code>.
     </div>
   {/if}
 

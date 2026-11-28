@@ -54,9 +54,9 @@
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <h2 class="text-title font-semibold text-fg-1">Data quality</h2>
     {#if readiness}
-      <Chip tone={VERDICT[readiness.verdict].tone}
-        ><span data-testid="dq-verdict">{VERDICT[readiness.verdict].text}</span></Chip
-      >
+      <Chip tone={VERDICT[readiness.verdict].tone}>
+        <span data-testid="dq-verdict">{VERDICT[readiness.verdict].text}</span>
+      </Chip>
     {/if}
   </div>
   {#if failure}
@@ -89,13 +89,16 @@
     <a
       class="link-meta"
       data-testid="dq-open-ready"
-      href={resolve(projectHref('/quality/ready'))}>Open Data quality</a
+      href={resolve(projectHref('/quality/ready'))}
     >
+      Open Data quality
+    </a>
     <a
       class="link-meta"
       data-testid="dq-open-duplicates"
       href={resolve(projectHref('/workspace?view=gallery&near_dup=collapsed'))}
-      >Open duplicates in the Gallery</a
     >
+      Open duplicates in the Gallery
+    </a>
   </div>
 </Card>

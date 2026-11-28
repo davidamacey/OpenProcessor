@@ -84,8 +84,10 @@
           />
           <span
             class="block truncate px-2 py-1.5 text-meta text-fg-2"
-            title={crop.class_name ?? ''}>{crop.class_name ?? 'No class yet'}</span
+            title={crop.class_name ?? ''}
           >
+            {crop.class_name ?? 'No class yet'}
+          </span>
         </a>
       </li>
     {/each}
@@ -95,8 +97,10 @@
       <Button
         loading={pager.loadingMore}
         data-testid="photos-more"
-        onclick={() => void pager.loadMore()}>Show more photos</Button
+        onclick={() => void pager.loadMore()}
       >
+        Show more photos
+      </Button>
     </div>
   {/if}
 {/if}

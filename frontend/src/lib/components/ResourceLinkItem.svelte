@@ -18,17 +18,18 @@
       data-testid="resource-link"
       title={view.hint || undefined}
       class="text-fg-1 hover:text-white"
-      >{view.label}<Icon name="external-link" size={12} class="ml-1 inline-block" /></a
     >
+      {view.label}<Icon name="external-link" size={12} class="ml-1 inline-block" />
+    </a>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
     {#if view.notRunning}
-      <span class="text-meta text-warn-text" data-testid="resource-not-running"
-        >not running</span
-      >
+      <span class="text-meta text-warn-text" data-testid="resource-not-running">
+        not running
+      </span>
     {/if}
   {:else}
-    <span class="text-fg-3" data-testid="resource-muted" title={view.hint || undefined}
-      >{view.label}: {view.note}</span
-    >
+    <span class="text-fg-3" data-testid="resource-muted" title={view.hint || undefined}>
+      {view.label}: {view.note}
+    </span>
   {/if}
 </div>

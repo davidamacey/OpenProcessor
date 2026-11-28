@@ -89,9 +89,9 @@
               >
                 {formatMetric(cellValue(m.model, ds.id), metric)}
                 {#if cellRank(m.model, ds.id) != null}
-                  <span class="ml-1 text-caption font-normal text-fg-3"
-                    >#{cellRank(m.model, ds.id)}</span
-                  >
+                  <span class="ml-1 text-caption font-normal text-fg-3">
+                    #{cellRank(m.model, ds.id)}
+                  </span>
                 {/if}
               </td>
             {/each}

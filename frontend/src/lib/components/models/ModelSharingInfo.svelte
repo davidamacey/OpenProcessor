@@ -45,18 +45,21 @@
         <span
           class="rounded border border-info-line bg-info-soft px-1.5 py-0.5 text-info-text"
           title="Promoted in project {model.project}"
-          data-testid="model-project-chip">from {projectName(model.project)}</span
+          data-testid="model-project-chip"
         >
+          from {projectName(model.project)}
+        </span>
         <span
           class="rounded border border-line-strong bg-surface-0 px-1.5 py-0.5 text-caption text-fg-2"
-          >shared</span
         >
+          shared
+        </span>
       </div>
     {:else if role === 'owner'}
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-fg-2" data-testid="model-sharing-state"
-          >{model.shared ? 'Shared with other projects' : 'Not shared'}</span
-        >
+        <span class="text-fg-2" data-testid="model-sharing-state">
+          {model.shared ? 'Shared with other projects' : 'Not shared'}
+        </span>
         {#if canToggleSharing(model)}
           <button
             type="button"
@@ -64,17 +67,18 @@
             data-testid="model-share-toggle-{model.name}"
             disabled={sharing.pending === model.name}
             onclick={() => onshare(model)}
-            >{model.shared ? 'Stop sharing' : 'Share with other projects'}</button
           >
+            {model.shared ? 'Stop sharing' : 'Share with other projects'}
+          </button>
         {/if}
       </div>
     {/if}
 
     {#if model.class_mapping}
       <div data-testid="model-class-mapping">
-        <span class="text-fg-2" data-testid="model-mapped-count"
-          >{mappingText(model.class_mapping)}</span
-        >
+        <span class="text-fg-2" data-testid="model-mapped-count">
+          {mappingText(model.class_mapping)}
+        </span>
         {#if model.class_mapping.unmapped.length}
           {@const unmappedLine = unmappedText(model.class_mapping)}
           <Disclosure
@@ -118,12 +122,12 @@
                 {#each m.entries as e (e.model_id)}
                   <tr class="border-t border-line/60">
                     <td class="py-0.5 pr-2 text-fg-1">{e.model_name}</td>
-                    <td class="py-0.5 pr-2 {e.class_name ? 'text-fg-1' : 'text-fg-3'}"
-                      >{e.class_name ?? '—'}</td
-                    >
-                    <td class="py-0.5 text-fg-2"
-                      >{m.labels?.match?.[e.match] ?? e.match}</td
-                    >
+                    <td class="py-0.5 pr-2 {e.class_name ? 'text-fg-1' : 'text-fg-3'}">
+                      {e.class_name ?? '—'}
+                    </td>
+                    <td class="py-0.5 text-fg-2">
+                      {m.labels?.match?.[e.match] ?? e.match}
+                    </td>
                   </tr>
                 {/each}
               </tbody>

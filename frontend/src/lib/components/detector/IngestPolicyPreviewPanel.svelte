@@ -69,12 +69,12 @@
             {#each p.by_class as c (c.name)}
               <tr class="border-t border-line">
                 <td class="pr-3 text-fg-1">{c.name}</td>
-                <td class="pr-3 text-right tabular-nums text-fg-2"
-                  >{c.would_embed.toLocaleString()}</td
-                >
-                <td class="text-right tabular-nums text-fg-2"
-                  >{c.would_not_embed.toLocaleString()}</td
-                >
+                <td class="pr-3 text-right tabular-nums text-fg-2">
+                  {c.would_embed.toLocaleString()}
+                </td>
+                <td class="text-right tabular-nums text-fg-2">
+                  {c.would_not_embed.toLocaleString()}
+                </td>
               </tr>
             {/each}
           </tbody>

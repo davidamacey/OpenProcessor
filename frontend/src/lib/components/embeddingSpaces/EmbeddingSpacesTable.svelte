@@ -95,16 +95,17 @@
       {:else if col.id === 'size'}
         <span class="text-meta {WIDTH.size}">{s.dim}</span>
       {:else if col.id === 'role'}
-        <span class="text-meta {WIDTH.role}" data-testid="space-role">{s.role_label}</span
-        >
+        <span class="text-meta {WIDTH.role}" data-testid="space-role">
+          {s.role_label}
+        </span>
       {:else if col.id === 'status'}
-        <span class="text-meta {WIDTH.status}" data-testid="space-status"
-          >{s.status_label}</span
-        >
+        <span class="text-meta {WIDTH.status}" data-testid="space-status">
+          {s.status_label}
+        </span>
       {:else if col.id === 'ready'}
-        <span class="text-meta text-fg-2 {WIDTH.ready}"
-          >{s.ready_at ? formatInstant(s.ready_at) : 'Not yet'}</span
-        >
+        <span class="text-meta text-fg-2 {WIDTH.ready}">
+          {s.ready_at ? formatInstant(s.ready_at) : 'Not yet'}
+        </span>
       {:else if col.id === 'docs'}
         <span class="text-meta {WIDTH.docs}">{s.docs_with_vector ?? '—'}</span>
       {:else if col.id === 'build'}
@@ -118,8 +119,10 @@
             >
               <span
                 class="rounded border border-line-strong px-1.5 text-caption text-fg-1"
-                data-testid="last-run-status">{s.run_status_label ?? s.run_status}</span
+                data-testid="last-run-status"
               >
+                {s.run_status_label ?? s.run_status}
+              </span>
               <span class="text-fg-2">{s.run_mode_label ?? s.run_mode}</span>
             </span>
           {:else}
@@ -132,15 +135,19 @@
             type="button"
             class="btn btn-sm whitespace-nowrap"
             aria-label="Restart or backfill {s.display_name}"
-            onclick={() => onaction('build', s)}>Restart or backfill</button
+            onclick={() => onaction('build', s)}
           >
+            Restart or backfill
+          </button>
           {#if st.isFollowing(s)}
             <button
               type="button"
               class="btn btn-sm whitespace-nowrap"
               aria-label="Cancel build of {s.display_name}"
-              onclick={() => onaction('cancel', s)}>Cancel build</button
+              onclick={() => onaction('cancel', s)}
             >
+              Cancel build
+            </button>
           {/if}
           {#if s.role !== 'primary'}
             <button
@@ -148,20 +155,26 @@
               class="btn btn-sm"
               data-testid="space-evaluation-open"
               aria-label="Evaluation, {s.display_name}"
-              onclick={() => onevaluation(s)}>Evaluation</button
+              onclick={() => onevaluation(s)}
             >
+              Evaluation
+            </button>
             <button
               type="button"
               class="btn btn-sm"
               aria-label="Promote {s.display_name}"
-              onclick={() => onaction('promote', s)}>Promote</button
+              onclick={() => onaction('promote', s)}
             >
+              Promote
+            </button>
             <button
               type="button"
               class="btn btn-sm"
               aria-label="Retire {s.display_name}"
-              onclick={() => onaction('retire', s)}>Retire</button
+              onclick={() => onaction('retire', s)}
             >
+              Retire
+            </button>
           {/if}
         </div>
       {/if}

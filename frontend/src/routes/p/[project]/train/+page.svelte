@@ -131,8 +131,10 @@
             runs.refreshRuns(),
             runs.pullStatus(),
           ]);
-        }}>Refresh page</Button
+        }}
       >
+        Refresh page
+      </Button>
     {/snippet}
   </PageHeader>
 

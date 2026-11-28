@@ -114,8 +114,10 @@
           type="button"
           class="btn btn-sm self-start"
           data-testid="rerun-open"
-          onclick={() => void startRerun()}>Re-run items from other profiles…</button
+          onclick={() => void startRerun()}
         >
+          Re-run items from other profiles…
+        </button>
       {:else}
         {@const f = flow}
         {#if f.busy && !f.dryRun && !f.result}
@@ -131,16 +133,20 @@
               class="btn btn-sm btn-primary"
               disabled={!f.canApply}
               data-testid="rerun-apply"
-              onclick={() => (confirming = true)}>Re-run</button
+              onclick={() => (confirming = true)}
             >
+              Re-run
+            </button>
             <button
               type="button"
               class="btn btn-sm"
               onclick={() => {
                 f.destroy();
                 flow = null;
-              }}>Cancel</button
+              }}
             >
+              Cancel
+            </button>
           </div>
         {/if}
         {#if f.result}
@@ -151,8 +157,8 @@
                 Job <code>{f.job.job_id}</code>:
                 {datasetsAvailability.statusLabel(f.job.status)}
                 {#if f.job.error}<span class="text-danger-text">
-                    — {f.job.error}</span
-                  >{/if}
+                    — {f.job.error}
+                  </span>{/if}
               </p>
             {/if}
           </div>

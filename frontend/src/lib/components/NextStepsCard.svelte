@@ -71,8 +71,10 @@
               href={resolve(projectHref(path(step), slug))}
               class="btn btn-primary btn-sm"
               aria-current="step"
-              data-testid="next-step-current">{step.label}</a
+              data-testid="next-step-current"
             >
+              {step.label}
+            </a>
           {:else}
             <a
               href={resolve(projectHref(path(step), slug))}
@@ -80,8 +82,10 @@
                 ? 'text-fg-3'
                 : 'text-fg-1'}"
               aria-current={current ? 'step' : undefined}
-              data-testid={current ? 'next-step-current' : undefined}>{step.label}</a
+              data-testid={current ? 'next-step-current' : undefined}
             >
+              {step.label}
+            </a>
           {/if}
           {#if !step.done}
             {@const parts = detailParts(step)}
@@ -90,8 +94,10 @@
                 {parts[0]}<a
                   href={resolve(projectHref(path(step.detail_link!), slug))}
                   class="underline"
-                  data-testid="next-step-detail-link">{parts[1]}</a
-                >{parts[2]}
+                  data-testid="next-step-detail-link"
+                >
+                  {parts[1]}
+                </a>{parts[2]}
               {:else}
                 {step.detail}
               {/if}
@@ -102,8 +108,10 @@
               size="sm"
               variant={current ? 'primary' : 'secondary'}
               onclick={() => onaction(step)}
-              data-testid="next-step-action">{actionLabel(step)}</Button
+              data-testid="next-step-action"
             >
+              {actionLabel(step)}
+            </Button>
           {/if}
         </div>
       </li>

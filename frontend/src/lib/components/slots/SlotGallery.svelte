@@ -222,9 +222,9 @@
         >
           <Icon name="arrow-left" size={14} class="mr-1 -mt-0.5 inline-block" />Clusters
         </button>
-        <span class="text-meta text-fg-2" title={gallery.selectedCluster}
-          >cluster <code>{gallery.selectedCluster.slice(0, 8)}</code></span
-        >
+        <span class="text-meta text-fg-2" title={gallery.selectedCluster}>
+          cluster <code>{gallery.selectedCluster.slice(0, 8)}</code>
+        </span>
       {/if}
       <span class="grow"></span>
       {#if gallery.pager.items.length > 0}
@@ -356,9 +356,9 @@
               {/each}
             </div>
             <div class="flex items-center justify-between gap-1 p-2 text-meta">
-              <span class="font-semibold text-fg-1" title={c.uid}
-                >{displayNoText(c) || c.uid.slice(0, 8)}</span
-              >
+              <span class="font-semibold text-fg-1" title={c.uid}>
+                {displayNoText(c) || c.uid.slice(0, 8)}
+              </span>
               <span
                 class="text-fg-2"
                 title={c.box_count != null && c.box_count !== c.size

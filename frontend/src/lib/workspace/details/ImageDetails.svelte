@@ -108,8 +108,10 @@
           class="btn"
           data-testid="open-image"
           title="Edit boxes ({keymapStore.glyph('workspace.open_editor')})"
-          href={resolve(editorHref(image.image_id, page.url.search))}>Edit boxes</a
+          href={resolve(editorHref(image.image_id, page.url.search))}
         >
+          Edit boxes
+        </a>
         <button
           type="button"
           class="btn"
@@ -141,8 +143,9 @@
             class="btn"
             data-testid="scope-image"
             onclick={() => ws.showImageItems(image.image_id)}
-            >Show its {counts.items} detection{counts.items === 1 ? '' : 's'}</button
           >
+            Show its {counts.items} detection{counts.items === 1 ? '' : 's'}
+          </button>
         {/if}
       </div>
       {#if image.near_dup}
@@ -152,8 +155,10 @@
             type="button"
             class="text-accent-text underline underline-offset-2"
             data-testid="decide-near-dup"
-            onclick={() => (groupOpen = true)}>Review this group</button
+            onclick={() => (groupOpen = true)}
           >
+            Review this group
+          </button>
           {#if image.near_dup.is_representative}
             ·
             <button
@@ -162,8 +167,9 @@
               data-testid="scope-near-dup"
               onclick={() =>
                 ws.setScope({ kind: 'near_dup', id: image.near_dup?.group_id ?? '' })}
-              >Show its duplicate group</button
             >
+              Show its duplicate group
+            </button>
           {/if}
         </p>
       {/if}

@@ -35,9 +35,9 @@
     <NearDupStalePanel refresh={freeze.nearDup} />
     <label class="mb-3 block text-body">
       <span class="mb-1 block text-fg-2">Percent of validated crops</span>
-      <span class="mb-1 block text-meta text-fg-3" data-testid="freeze-percent-help"
-        >The share of each class's validated crops to set aside, from 1 to 50 percent.</span
-      >
+      <span class="mb-1 block text-meta text-fg-3" data-testid="freeze-percent-help">
+        The share of each class's validated crops to set aside, from 1 to 50 percent.
+      </span>
       <input
         type="number"
         min="1"

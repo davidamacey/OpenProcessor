@@ -55,9 +55,9 @@
   >
     {#each ['thresholds', 'weights'] as const as group (group)}
       <fieldset class="flex flex-col gap-3">
-        <legend class="mb-1 text-title font-semibold text-fg-1"
-          >{group === 'thresholds' ? 'Limits' : 'Weights for the top photo'}</legend
-        >
+        <legend class="mb-1 text-title font-semibold text-fg-1">
+          {group === 'thresholds' ? 'Limits' : 'Weights for the top photo'}
+        </legend>
         {#each rows.filter((r) => r.group === group) as row (row.key)}
           <div class="flex flex-col gap-1">
             <label class="flex items-center justify-between gap-3 text-body text-fg-1">
@@ -110,8 +110,10 @@
             (draft = {
               thresholds: { ...profile.thresholds },
               weights: { ...profile.weights },
-            })}>Discard</Button
+            })}
         >
+          Discard
+        </Button>
       {/if}
       <Button
         type="submit"
@@ -119,8 +121,10 @@
         loading={saving}
         disabled={!dirty}
         title={dirty ? undefined : 'Nothing has changed'}
-        data-testid="profile-save">Save</Button
+        data-testid="profile-save"
       >
+        Save
+      </Button>
     </div>
   </form>
 </Drawer>

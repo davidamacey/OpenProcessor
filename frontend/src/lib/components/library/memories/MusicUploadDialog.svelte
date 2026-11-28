@@ -105,9 +105,9 @@
         required
         data-testid="track-licence"
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >For example CC0, Public domain or CC BY 4.0.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        For example CC0, Public domain or CC BY 4.0.
+      </span>
     </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Licence link</span>
@@ -129,9 +129,9 @@
         maxlength="500"
         data-testid="track-attribution"
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >Optional. Printed on the end card of a video that uses the track.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        Optional. Printed on the end card of a video that uses the track.
+      </span>
     </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Mood</span>
@@ -141,9 +141,9 @@
           <option {value}>{word}</option>
         {/each}
       </select>
-      <span class="mt-1 block text-caption text-fg-3"
-        >A memory suggests a track with the same mood.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        A memory suggests a track with the same mood.
+      </span>
     </label>
     {#if error}
       <p class="text-body text-danger-text" role="alert" data-testid="track-error">
@@ -161,8 +161,10 @@
         title={complete
           ? undefined
           : 'Choose a file and fill in every field but the credit line'}
-        data-testid="track-add">Add track</Button
+        data-testid="track-add"
       >
+        Add track
+      </Button>
     </div>
   </form>
 </Modal>

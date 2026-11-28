@@ -96,15 +96,19 @@
     disabled={!googleConfigured}
     title={googleConfigured ? undefined : 'Google sign-in is not set up on this server'}
     data-testid="connect-google"
-    onclick={() => (dialog = { kind: 'google' })}>Connect Google Calendar</Button
+    onclick={() => (dialog = { kind: 'google' })}
   >
+    Connect Google Calendar
+  </Button>
   <Button
     variant={primary && !googleConfigured ? 'primary' : 'secondary'}
     class="touch:min-h-11"
     icon="plus"
     data-testid="add-ics"
-    onclick={() => (dialog = { kind: 'ics' })}>Add an ICS calendar</Button
+    onclick={() => (dialog = { kind: 'ics' })}
   >
+    Add an ICS calendar
+  </Button>
 {/snippet}
 
 <PageShell data-testid="calendars-page">

@@ -25,8 +25,9 @@
   {#each timeline.items as shot, i (shot.image_id)}
     {@const photo = photos.get(shot.image_id)}
     <li class="flex items-center gap-2 rounded-control px-1 py-1" data-testid="shot-row">
-      <span class="w-6 shrink-0 text-right text-meta text-fg-3 tabular-nums">{i + 1}</span
-      >
+      <span class="w-6 shrink-0 text-right text-meta text-fg-3 tabular-nums">
+        {i + 1}
+      </span>
       {#if photo}
         <img
           src={resolveApiUrl(photo.thumbnail_url)}

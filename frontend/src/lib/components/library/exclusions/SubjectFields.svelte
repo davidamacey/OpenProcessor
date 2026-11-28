@@ -66,9 +66,9 @@
       autocomplete="off"
       data-testid="subject-text"
     />
-    <span class="mt-1 block text-caption text-fg-3"
-      >Photos where this text was read in the picture.</span
-    >
+    <span class="mt-1 block text-caption text-fg-3">
+      Photos where this text was read in the picture.
+    </span>
   </label>
 {:else if draft.kind === 'date_range'}
   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -117,8 +117,10 @@
           No holidays are listed because no holiday country is set. Choose one in the
           <a
             class="text-accent-text hover:underline"
-            href={resolve(libraryHref('/library/settings') as '/')}>library settings</a
-          >.
+            href={resolve(libraryHref('/library/settings') as '/')}
+          >
+            library settings
+          </a>.
         </p>
       {/snippet}
     </ChoiceField>
@@ -133,11 +135,11 @@
         >
           <option value="" disabled>Month</option>
           {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
-            <option value={String(m)}
-              >{new Date(2000, m - 1, 1).toLocaleString(undefined, {
+            <option value={String(m)}>
+              {new Date(2000, m - 1, 1).toLocaleString(undefined, {
                 month: 'long',
-              })}</option
-            >
+              })}
+            </option>
           {/each}
         </select>
       </label>

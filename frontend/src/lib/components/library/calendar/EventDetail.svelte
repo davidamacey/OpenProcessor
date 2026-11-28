@@ -108,12 +108,15 @@
             <span class="min-w-0 break-words">{event.calendar_match.summary}</span>
             <Badge
               tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}
-              >{wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}</Badge
             >
+              {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
+            </Badge>
             <a
               class="btn-sm btn-ghost touch:min-h-11"
-              href={resolve(libraryHref('/library/calendars') as '/')}>Review matches</a
+              href={resolve(libraryHref('/library/calendars') as '/')}
             >
+              Review matches
+            </a>
           </p>
         </Card>
       </Section>
@@ -129,12 +132,12 @@
             <li
               class="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2"
             >
-              <span class="text-body text-fg-1"
-                >{formatSpan(c.start_local, c.end_local)}</span
-              >
-              <span class="text-meta text-fg-2 tabular-nums"
-                >{plural(c.photo_count, 'photo')}</span
-              >
+              <span class="text-body text-fg-1">
+                {formatSpan(c.start_local, c.end_local)}
+              </span>
+              <span class="text-meta text-fg-2 tabular-nums">
+                {plural(c.photo_count, 'photo')}
+              </span>
             </li>
           {/each}
         </ul>

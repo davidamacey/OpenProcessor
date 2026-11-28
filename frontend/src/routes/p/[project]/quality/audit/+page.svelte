@@ -34,9 +34,9 @@
 
 <div class="flex flex-col gap-4">
   <header class="flex justify-end">
-    <Button icon="refresh-cw" disabled={audit.loading} onclick={() => void audit.load()}
-      >Refresh</Button
-    >
+    <Button icon="refresh-cw" disabled={audit.loading} onclick={() => void audit.load()}>
+      Refresh
+    </Button>
   </header>
 
   <AuditStartForm {audit} />
@@ -46,9 +46,9 @@
   {:else if audit.loadError}
     <section class="surface flex flex-col gap-3 p-6 text-body">
       <p class="text-danger-text" data-testid="audit-load-error">{audit.loadError}</p>
-      <button type="button" class="btn w-fit" onclick={() => void audit.load()}
-        >Retry</button
-      >
+      <button type="button" class="btn w-fit" onclick={() => void audit.load()}>
+        Retry
+      </button>
     </section>
   {:else if blank}
     <div data-testid="audit-empty">
@@ -63,18 +63,18 @@
       class="surface flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-body"
       data-testid="audit-summary"
     >
-      <span
-        ><span class="text-title tabular-nums" data-testid="audit-audited"
-          >{r.audited}</span
-        >
-        <span class="text-fg-2">labelled by a human</span></span
-      >
-      <span
-        ><span class="text-title tabular-nums" data-testid="audit-pending"
-          >{r.pending}</span
-        >
-        <span class="text-fg-2">still waiting</span></span
-      >
+      <span>
+        <span class="text-title tabular-nums" data-testid="audit-audited">
+          {r.audited}
+        </span>
+        <span class="text-fg-2">labelled by a human</span>
+      </span>
+      <span>
+        <span class="text-title tabular-nums" data-testid="audit-pending">
+          {r.pending}
+        </span>
+        <span class="text-fg-2">still waiting</span>
+      </span>
       <AuditOutcomes outcomes={r.outcomes} />
     </section>
 
@@ -101,9 +101,9 @@
       <AuditPendingStrip audited={r.audited} pending={r.pending} />
     {:else}
       <section class="surface p-4 text-body">
-        <span class="text-fg-3" data-testid="audit-nothing-waiting"
-          >Nothing is waiting. Draw a sample to start an audit.</span
-        >
+        <span class="text-fg-3" data-testid="audit-nothing-waiting">
+          Nothing is waiting. Draw a sample to start an audit.
+        </span>
       </section>
     {/if}
   {/if}

@@ -38,8 +38,10 @@
     title="Open {targetName} to label these photos and train a model"
     data-testid="send-open"
     data-sveltekit-preload-data="tap"
-    onclick={onclose}>Open {targetName}</a
+    onclick={onclose}
   >
+    Open {targetName}
+  </a>
 </div>
 <div class="mt-4 flex justify-end gap-2">
   <Button class="touch:min-h-11" onclick={onclose}>Close</Button>

@@ -146,8 +146,9 @@
           class="flex flex-col gap-1.5 border-t border-line pt-4 first:border-0 first:pt-0"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <span class="w-full shrink-0 text-body font-medium sm:w-44">{copy.label}</span
-            >
+            <span class="w-full shrink-0 text-body font-medium sm:w-44">
+              {copy.label}
+            </span>
             {#if options.length === 0}
               <span class="text-body text-fg-3">no options advertised</span>
             {:else}
@@ -162,14 +163,14 @@
                   <!-- Nothing pinned and no served default for this
                        axis (e.g. review sort: each tab keeps its own), so
                        say that instead of rendering a blank select. -->
-                  <option value="" disabled
-                    >not set: each view uses its own default</option
-                  >
+                  <option value="" disabled>
+                    not set: each view uses its own default
+                  </option>
                 {/if}
                 {#if unofferedServedValue(selected, options)}
-                  <option value={selected} disabled
-                    >{selected} (served, not an offered choice)</option
-                  >
+                  <option value={selected} disabled>
+                    {selected} (served, not an offered choice)
+                  </option>
                 {/if}
                 {#each options as opt (opt.id)}
                   {@const view = settingsOptionView(spec, opt)}
@@ -187,8 +188,10 @@
               {#if selectedWarning}
                 <span
                   class="rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-caption text-danger-text"
-                  data-testid="settings-option-warning">{selectedWarning}</span
+                  data-testid="settings-option-warning"
                 >
+                  {selectedWarning}
+                </span>
               {/if}
               {#if selectedOpt && !coverageOf(selectedOpt)}
                 <span
@@ -237,8 +240,10 @@
               is activated.
               <a
                 class="text-accent-text hover:underline"
-                href={resolve(projectHref('/settings/models'))}>Models and VLM settings</a
+                href={resolve(projectHref('/settings/models'))}
               >
+                Models and VLM settings
+              </a>
             </p>
           {/if}
           {#if saveErrors[spec.axis]}
@@ -251,8 +256,9 @@
                 <a
                   class="ml-1 text-accent-text hover:underline"
                   href={resolve(projectHref('/settings/models'))}
-                  >Models and VLM settings</a
                 >
+                  Models and VLM settings
+                </a>
               {/if}
             </p>
           {/if}
@@ -271,15 +277,13 @@
           {@const options = axisOptions(strategiesStore.methods, spec)}
           {#if options.length > 0}
             <div class="flex flex-wrap items-center gap-2 text-body">
-              <span class="w-44 shrink-0 font-medium text-fg-2"
-                >{axisCopy(strategiesStore.methods, spec).label}</span
-              >
+              <span class="w-44 shrink-0 font-medium text-fg-2">
+                {axisCopy(strategiesStore.methods, spec).label}
+              </span>
               {#each options as opt (opt.id)}
-                <span class="text-fg-2"
-                  >{opt.label}{(opt as { default?: boolean }).default
-                    ? ' (active)'
-                    : ''}</span
-                >
+                <span class="text-fg-2">
+                  {opt.label}{(opt as { default?: boolean }).default ? ' (active)' : ''}
+                </span>
               {/each}
             </div>
           {/if}

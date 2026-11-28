@@ -241,9 +241,9 @@
           {job.status.replaceAll('_', ' ')}
         </span>
         {#if isPaused && job.pause_reason}
-          <span class="text-fg-2" data-testid="auto-label-pause-reason"
-            >{job.pause_reason.replaceAll('_', ' ')}</span
-          >
+          <span class="text-fg-2" data-testid="auto-label-pause-reason">
+            {job.pause_reason.replaceAll('_', ' ')}
+          </span>
         {/if}
         {#if isLive}
           <span class="text-fg-2">{STAGE_LABEL[job.stage] ?? job.stage}</span>
@@ -349,9 +349,10 @@
                     <td class="py-1 text-fg-2">
                       {#if row.reason}<span class="mr-2">{row.reason}</span>{/if}
                       {#each row.fields as f (f.name)}
-                        <span class="mr-2 inline-block text-caption"
-                          ><span class="text-fg-3">{f.name}</span> {f.value}</span
-                        >
+                        <span class="mr-2 inline-block text-caption">
+                          <span class="text-fg-3">{f.name}</span>
+                          {f.value}
+                        </span>
                       {/each}
                     </td>
                   </tr>
@@ -367,8 +368,9 @@
                 tag="pre"
                 label="Raw JSON result"
                 class="mt-1 max-h-64 overflow-auto rounded bg-surface-1 p-2 text-caption text-fg-2"
-                >{JSON.stringify(job.result, null, 2)}</ScrollRegion
               >
+                {JSON.stringify(job.result, null, 2)}
+              </ScrollRegion>
             </Disclosure>
           </Disclosure>
         {/if}

@@ -62,8 +62,10 @@
   {#if stateLabel}
     <span
       class="pointer-events-none absolute bottom-1 left-1 rounded-chip bg-black/60 px-1.5 py-0.5 text-caption text-white"
-      data-testid="face-state">{stateLabel}</span
+      data-testid="face-state"
     >
+      {stateLabel}
+    </span>
   {/if}
   <a
     href={resolve(libraryHref(photoPath) as '/')}

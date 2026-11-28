@@ -26,9 +26,9 @@
   data-level={none ? 'none' : partial ? 'partial' : 'full'}
 >
   <p>
-    <span class="font-semibold tabular-nums" data-testid="validated-ratio-counts"
-      >{formatCount(validated)} of {formatCount(total)}</span
-    >
+    <span class="font-semibold tabular-nums" data-testid="validated-ratio-counts">
+      {formatCount(validated)} of {formatCount(total)}
+    </span>
     crops are validated.
     {#if none}
       Nothing is exportable yet: VLM and detector labels are suggestions until a human

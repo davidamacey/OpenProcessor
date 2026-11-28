@@ -186,8 +186,10 @@
                     icon="x"
                     disabled={busy === m.match_id}
                     data-testid="match-reject"
-                    onclick={() => void decide(m, false)}>Reject</Button
+                    onclick={() => void decide(m, false)}
                   >
+                    Reject
+                  </Button>
                 {/if}
                 {#if shown !== 'accepted'}
                   <Button
@@ -196,8 +198,10 @@
                     icon="check"
                     disabled={busy === m.match_id}
                     data-testid="match-accept"
-                    onclick={() => void decide(m, true)}>Accept</Button
+                    onclick={() => void decide(m, true)}
                   >
+                    Accept
+                  </Button>
                 {/if}
               </div>
             </Card>
@@ -206,9 +210,9 @@
       </ul>
       {#if cursor}
         <div class="mt-3 flex justify-center">
-          <Button data-testid="matches-more" onclick={() => void load(true)}
-            >Show more matches</Button
-          >
+          <Button data-testid="matches-more" onclick={() => void load(true)}>
+            Show more matches
+          </Button>
         </div>
       {/if}
     {/if}

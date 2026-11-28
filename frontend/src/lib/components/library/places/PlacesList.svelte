@@ -96,12 +96,17 @@
             <a
               class="btn-sm btn-ghost ml-2"
               href={resolve(photosOf(step) as '/')}
-              data-testid="place-trail-photos">Show photos in {step.name}</a
+              data-testid="place-trail-photos"
             >
+              Show photos in {step.name}
+            </a>
           {:else}
-            <a class="btn-sm btn-ghost" href={resolve(here(trail.slice(0, i + 1)) as '/')}
-              >{step.name}</a
+            <a
+              class="btn-sm btn-ghost"
+              href={resolve(here(trail.slice(0, i + 1)) as '/')}
             >
+              {step.name}
+            </a>
           {/if}
         </li>
       {/each}
@@ -136,8 +141,9 @@
       <a
         class="btn btn-primary"
         href={resolve((trail.length > 0 ? here([]) : libraryHref('/library')) as '/')}
-        >{trail.length > 0 ? 'Show all places' : 'Go to Photos'}</a
       >
+        {trail.length > 0 ? 'Show all places' : 'Go to Photos'}
+      </a>
     {/snippet}
   </EmptyState>
 {:else}
@@ -160,8 +166,10 @@
       <Button
         loading={pager.loadingMore}
         data-testid="places-more"
-        onclick={() => void pager.loadMore()}>Show more places</Button
+        onclick={() => void pager.loadMore()}
       >
+        Show more places
+      </Button>
     </div>
   {/if}
 {/if}

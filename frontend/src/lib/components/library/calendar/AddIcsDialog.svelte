@@ -68,9 +68,9 @@
           data-testid="ics-file"
           onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
         />
-        <span class="mt-1 block text-caption text-fg-3"
-          >A calendar exported from another app. It is a snapshot of that day.</span
-        >
+        <span class="mt-1 block text-caption text-fg-3">
+          A calendar exported from another app. It is a snapshot of that day.
+        </span>
       </label>
     {:else}
       <label class="block text-body">
@@ -82,9 +82,9 @@
           placeholder="https://"
           data-testid="ics-url"
         />
-        <span class="mt-1 block text-caption text-fg-3"
-          >A shared or public calendar address, often ending in .ics.</span
-        >
+        <span class="mt-1 block text-caption text-fg-3">
+          A shared or public calendar address, often ending in .ics.
+        </span>
       </label>
     {/if}
     {#if error}
@@ -99,8 +99,10 @@
         variant="primary"
         loading={busy}
         disabled={!ready}
-        data-testid="ics-add">Add calendar</Button
+        data-testid="ics-add"
       >
+        Add calendar
+      </Button>
     </div>
   </form>
 </Modal>

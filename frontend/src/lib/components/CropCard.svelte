@@ -273,8 +273,10 @@
       {#if thumbTries >= 2}
         <span
           class="flex h-full w-full items-center justify-center text-meta text-fg-3"
-          data-testid="no-preview">No preview</span
+          data-testid="no-preview"
         >
+          No preview
+        </span>
       {:else if !sourceMissing}
         <img
           src={thumbSrc}
@@ -295,8 +297,10 @@
       <span
         class="pointer-events-none absolute top-1/2 left-1 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-accent-fill text-white"
         data-testid="crop-selected-mark"
-        aria-hidden="true"><Icon name="check" size={14} /></span
+        aria-hidden="true"
       >
+        <Icon name="check" size={14} />
+      </span>
     {/if}
 
     {#if noSlot}

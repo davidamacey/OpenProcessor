@@ -58,8 +58,10 @@
           type="button"
           class="chip"
           title="Remove"
-          onclick={() => toggle(name, false)}>{name} x</button
+          onclick={() => toggle(name, false)}
         >
+          {name} x
+        </button>
       {/each}
     </div>
   {/if}

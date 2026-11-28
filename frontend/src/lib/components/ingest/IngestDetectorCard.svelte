@@ -83,8 +83,10 @@
         filter: {detectFacts.join(', ')}{/if}.
       <a
         class="text-accent-text hover:underline"
-        href={resolve(projectHref('/settings/ingest-policy'))}>Edit the ingest policy</a
+        href={resolve(projectHref('/settings/ingest-policy'))}
       >
+        Edit the ingest policy
+      </a>
     </p>
   {/if}
 </section>

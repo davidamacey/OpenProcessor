@@ -187,10 +187,10 @@
         <Disclosure class="mt-2" summaryClass="text-fg-2">
           {#snippet summary()}Answers needed per cluster size{/snippet}
           <table class="mt-1 w-full text-left" data-testid="loop-sample-table">
-            <caption class="sr-only"
-              >VLM answers a cluster of each size needs to pass, by sampled answers
-              allowed to disagree</caption
-            >
+            <caption class="sr-only">
+              VLM answers a cluster of each size needs to pass, by sampled answers allowed
+              to disagree
+            </caption>
             <thead class="text-fg-3">
               <tr>
                 <th scope="col" class="pr-4 font-normal">Cluster size</th>

@@ -70,17 +70,17 @@
         Pack version
         <select class="select select-sm" bind:value={t.source} data-testid="test-source">
           {#if !savedOnly}<option value="draft">Unsaved draft</option>{/if}
-          <option value="saved"
-            >{revision == null ? 'Saved pack' : `Saved revision ${revision}`}</option
-          >
+          <option value="saved">
+            {revision == null ? 'Saved pack' : `Saved revision ${revision}`}
+          </option>
         </select>
       </label>
       <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
         Crops to test on
-        <span class="text-caption text-fg-3"
-          >Pick some recent crops, or paste ids of crops you opened in Review, separated
-          by commas or spaces.</span
-        >
+        <span class="text-caption text-fg-3">
+          Pick some recent crops, or paste ids of crops you opened in Review, separated by
+          commas or spaces.
+        </span>
         <input
           class="input input-sm font-mono {t.missingCropIds.length > 0
             ? 'border-danger'
@@ -126,15 +126,16 @@
         <TestRefs pack={r.pack} vlm={r.vlm} latencyMs={r.latency_ms} />
         <p class="text-meta" data-testid="test-parse-status">
           {#if r.parse_ok}
-            <span class="rounded border border-success/40 px-1.5 text-success-text"
-              >parsed</span
-            >
+            <span class="rounded border border-success/40 px-1.5 text-success-text">
+              parsed
+            </span>
           {:else}
-            <span class="rounded border border-danger/40 px-1.5 text-danger-text"
-              >not parsed</span
-            >
-            {#if r.parse_error}<span class="ml-1 text-danger-text">{r.parse_error}</span
-              >{/if}
+            <span class="rounded border border-danger/40 px-1.5 text-danger-text">
+              not parsed
+            </span>
+            {#if r.parse_error}<span class="ml-1 text-danger-text">
+                {r.parse_error}
+              </span>{/if}
           {/if}
         </p>
         {#if r.validation}
@@ -150,15 +151,19 @@
             tag="pre"
             label="Prompt system text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-system">{r.prompt.system ?? ''}</ScrollRegion
+            data-testid="test-prompt-system"
           >
+            {r.prompt.system ?? ''}
+          </ScrollRegion>
           <p class="mt-1 text-caption text-fg-3">User</p>
           <ScrollRegion
             tag="pre"
             label="Prompt user text"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-prompt-user">{r.prompt.user_text ?? ''}</ScrollRegion
+            data-testid="test-prompt-user"
           >
+            {r.prompt.user_text ?? ''}
+          </ScrollRegion>
         </Disclosure>
         <div>
           <p class="text-meta text-fg-3">Raw reply</p>
@@ -166,8 +171,10 @@
             tag="pre"
             label="Raw reply"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-            data-testid="test-raw-reply">{r.raw_reply ?? ''}</ScrollRegion
+            data-testid="test-raw-reply"
           >
+            {r.raw_reply ?? ''}
+          </ScrollRegion>
         </div>
         {#if r.reasoning}
           <div>
@@ -176,8 +183,9 @@
               tag="pre"
               label="Reasoning"
               class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              >{r.reasoning}</ScrollRegion
             >
+              {r.reasoning}
+            </ScrollRegion>
           </div>
         {/if}
         {#each r.results as res, idx (res.crop_id + ':' + (res.box_id ?? '') + ':' + idx)}
@@ -205,8 +213,9 @@
                 label="Parsed reply"
                 class="max-h-48 overflow-auto rounded bg-surface-1 p-2 text-caption"
                 data-testid="test-parsed"
-                >{JSON.stringify(res.parsed, null, 2)}</ScrollRegion
               >
+                {JSON.stringify(res.parsed, null, 2)}
+              </ScrollRegion>
             {/if}
             {#if res.preview}
               <p class="text-caption text-fg-3">The item as this reply would leave it</p>
@@ -217,8 +226,9 @@
                   tag="pre"
                   label="Preview item"
                   class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption"
-                  >{JSON.stringify(res.preview_item, null, 2)}</ScrollRegion
                 >
+                  {JSON.stringify(res.preview_item, null, 2)}
+                </ScrollRegion>
               </Disclosure>
             {/if}
           </article>

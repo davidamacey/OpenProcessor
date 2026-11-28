@@ -34,8 +34,10 @@
     <p class="mt-2 text-meta">
       <a
         class="text-accent-text underline hover:text-accent-text"
-        href={resolve(projectHref(emptyMessage.link.href))}>{emptyMessage.link.text}</a
+        href={resolve(projectHref(emptyMessage.link.href))}
       >
+        {emptyMessage.link.text}
+      </a>
     </p>
   {/if}
   <!-- The served empty_state offers the exact request that embeds the

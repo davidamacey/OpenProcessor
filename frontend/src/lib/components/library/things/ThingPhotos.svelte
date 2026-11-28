@@ -83,8 +83,10 @@
         <a
           class="btn"
           href={resolve(libraryHref('/library/things') as '/')}
-          data-testid="all-things">All things</a
+          data-testid="all-things"
         >
+          All things
+        </a>
       {/snippet}
     </PageHeader>
     <div class="md:pointer-events-none md:absolute md:inset-0">
@@ -116,9 +118,9 @@
         description="Photos recognised as this thing appear here."
       >
         {#snippet action()}
-          <a class="btn" href={resolve(libraryHref('/library/things') as '/')}
-            >Back to things</a
-          >
+          <a class="btn" href={resolve(libraryHref('/library/things') as '/')}>
+            Back to things
+          </a>
         {/snippet}
       </EmptyState>
     {:else}

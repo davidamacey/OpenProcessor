@@ -63,8 +63,10 @@
         <a
           class="btn btn-primary"
           href={resolve(newHref as '/')}
-          data-testid="new-smart-album"><Icon name="plus" size={16} />New smart album</a
+          data-testid="new-smart-album"
         >
+          <Icon name="plus" size={16} />New smart album
+        </a>
       {/if}
     {/snippet}
   </PageHeader>
@@ -84,9 +86,9 @@
       description="Describe the photos you want, and the album keeps itself up to date."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(newHref as '/')}
-          ><Icon name="plus" size={16} />New smart album</a
-        >
+        <a class="btn btn-primary" href={resolve(newHref as '/')}>
+          <Icon name="plus" size={16} />New smart album
+        </a>
       {/snippet}
     </EmptyState>
   {:else}

@@ -83,9 +83,9 @@
   {#if phase === 'paste' || phase === 'finishing'}
     <form class="flex flex-col gap-3" onsubmit={finish}>
       <label class="block text-body">
-        <span class="mb-1 block text-meta text-fg-2"
-          >Address from the browser's address bar</span
-        >
+        <span class="mb-1 block text-meta text-fg-2">
+          Address from the browser's address bar
+        </span>
         <textarea
           class="input w-full"
           rows="3"
@@ -93,9 +93,9 @@
           autocomplete="off"
           spellcheck="false"
           data-testid="google-paste"></textarea>
-        <span class="mt-1 block text-caption text-fg-3"
-          >It starts with the address Google sent you to and contains "code=".</span
-        >
+        <span class="mt-1 block text-caption text-fg-3">
+          It starts with the address Google sent you to and contains "code=".
+        </span>
       </label>
       {#if error}
         <p class="text-body text-danger-text" role="alert" data-testid="google-error">
@@ -109,8 +109,10 @@
           variant="primary"
           loading={phase === 'finishing'}
           disabled={pasted.trim() === ''}
-          data-testid="google-finish">Finish connecting</Button
+          data-testid="google-finish"
         >
+          Finish connecting
+        </Button>
       </div>
     </form>
   {:else}
@@ -126,8 +128,10 @@
         icon="external-link"
         loading={phase === 'starting'}
         data-testid="google-continue"
-        onclick={() => void start()}>Continue to Google</Button
+        onclick={() => void start()}
       >
+        Continue to Google
+      </Button>
     </div>
   {/if}
 </Modal>

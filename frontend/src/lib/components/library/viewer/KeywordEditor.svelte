@@ -132,8 +132,9 @@
               title={out ? 'Keep this keyword' : 'Remove this keyword'}
               data-testid="keyword-toggle"
               onclick={() => toggleRemoved(path)}
-              ><span class={out ? 'line-through' : ''}>{path}</span></Button
             >
+              <span class={out ? 'line-through' : ''}>{path}</span>
+            </Button>
           </li>
         {/each}
       </ul>
@@ -159,8 +160,10 @@
         disabled={draft.trim() === ''}
         title={draft.trim() === '' ? 'Type a keyword first' : undefined}
         data-testid="keyword-add"
-        onclick={() => add(draft)}>Add</Button
+        onclick={() => add(draft)}
       >
+        Add
+      </Button>
     </div>
     <p id="keyword-help" class="mt-1 text-meta text-fg-3">
       Use a slash to put one inside another, like Travel/Portugal.
@@ -173,11 +176,10 @@
       >
         {#each suggestions as k (k.keyword_id)}
           <li>
-            <Button size="sm" variant="ghost" icon="keyword" onclick={() => add(k.path)}
-              >{k.path}
-              <span class="text-fg-3 tabular-nums">{k.count.toLocaleString()}</span
-              ></Button
-            >
+            <Button size="sm" variant="ghost" icon="keyword" onclick={() => add(k.path)}>
+              {k.path}
+              <span class="text-fg-3 tabular-nums">{k.count.toLocaleString()}</span>
+            </Button>
           </li>
         {/each}
       </ul>

@@ -150,8 +150,10 @@
           type="button"
           class="btn mb-3"
           data-testid="delete-project-retry"
-          onclick={retry}>Retry</button
+          onclick={retry}
         >
+          Retry
+        </button>
       {/if}
     {:else if report}
       <ScrollRegion
@@ -218,9 +220,9 @@
     >
       {#if report && !blocked}
         <label class="mb-3 block text-body">
-          <span class="mb-1 block text-meta text-fg-2"
-            >Type <code class="text-fg-1">{project.slug}</code> to confirm</span
-          >
+          <span class="mb-1 block text-meta text-fg-2">
+            Type <code class="text-fg-1">{project.slug}</code> to confirm
+          </span>
           <input
             type="text"
             bind:value={typed}
@@ -247,11 +249,14 @@
             class="btn"
             data-testid="delete-project-retry"
             onclick={retry}
-            disabled={busy}>Retry</button
+            disabled={busy}
           >
+            Retry
+          </button>
         {/if}
-        <button type="button" class="btn" onclick={onclose} disabled={busy}>Cancel</button
-        >
+        <button type="button" class="btn" onclick={onclose} disabled={busy}>
+          Cancel
+        </button>
         <button
           type="submit"
           class="btn border-danger-line text-danger-text hover:border-danger"

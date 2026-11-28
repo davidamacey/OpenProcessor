@@ -38,10 +38,10 @@
     summaryClass="text-body font-semibold text-fg-1"
   >
     {#snippet summary()}New class proposals
-      <span class="ml-1 font-normal text-fg-3"
-        >({totals.total_pending} pending{#if totals.without_term > 0},
-          {totals.without_term} with no proposed term{/if})</span
-      >{/snippet}
+      <span class="ml-1 font-normal text-fg-3">
+        ({totals.total_pending} pending{#if totals.without_term > 0},
+          {totals.without_term} with no proposed term{/if})
+      </span>{/snippet}
     <p class="mb-3 mt-2 text-meta text-fg-3">
       Crops the VLM flagged as needing a class the registry doesn't have yet. Each row is
       a proposed term with a few sample thumbnails — create a class or map onto an

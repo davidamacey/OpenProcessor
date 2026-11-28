@@ -90,8 +90,10 @@
       size="sm"
       icon="refresh-cw"
       onclick={() => void ctl.load()}
-      loading={ctl.loading}>Refresh counts</Button
+      loading={ctl.loading}
     >
+      Refresh counts
+    </Button>
   </header>
 
   <div class="p-4">
@@ -125,8 +127,9 @@
               <span
                 class="ml-1 text-caption text-fg-3"
                 title="A label the detector named that the registry has no class for"
-                >detector label</span
               >
+                detector label
+              </span>
             {/if}
           {:else}
             {@const column = ctl.summary!.cohorts.find((c) => c.id === col.id)!}
@@ -137,14 +140,17 @@
                 class="link-cell"
                 onclick={() => void ctl.openPreview(row, column)}
                 aria-label="Preview {text} {column.label} for {row.display_name}"
-                >{text}</button
               >
+                {text}
+              </button>
             {:else}
               <span
                 class={!unknown(row, col.id) && row.counts[col.id] === 0
                   ? 'text-fg-3'
-                  : 'text-fg-1'}>{text}</span
+                  : 'text-fg-1'}
               >
+                {text}
+              </span>
             {/if}
           {/if}
         {/snippet}

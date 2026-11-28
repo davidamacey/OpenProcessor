@@ -34,8 +34,10 @@
     <button
       type="button"
       class="btn btn-sm"
-      onclick={() => void datasetsAvailability.retry()}>Retry</button
+      onclick={() => void datasetsAvailability.retry()}
     >
+      Retry
+    </button>
   </div>
 {:else}
   <p class="text-body text-fg-3">Loading…</p>

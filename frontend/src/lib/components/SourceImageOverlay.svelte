@@ -231,8 +231,9 @@
                 >
                   <span
                     class="absolute -top-4 left-0 rounded-sm bg-surface-0/90 px-1 py-0.5 text-caption leading-none whitespace-nowrap text-fg-1"
-                    >{s.label}</span
                   >
+                    {s.label}
+                  </span>
                 </div>
               {:else}
                 <svg

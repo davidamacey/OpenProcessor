@@ -120,9 +120,9 @@
                   <dt class="text-info-text"><code>{`{${p.name}}`}</code></dt>
                   <dd class="text-fg-2">
                     {p.meaning}
-                    {#if p.example}<span class="block text-fg-3"
-                        >e.g. <code>{p.example}</code></span
-                      >{/if}
+                    {#if p.example}<span class="block text-fg-3">
+                        e.g. <code>{p.example}</code>
+                      </span>{/if}
                   </dd>
                 {/each}
               </dl>

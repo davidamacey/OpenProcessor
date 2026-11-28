@@ -28,30 +28,34 @@
       data-testid="label-op-row"
     >
       <div class="flex min-w-0 grow flex-col gap-0.5">
-        <span class="truncate font-medium" data-testid="label-op-title"
-          >{labelOpTitle(op)}</span
-        >
+        <span class="truncate font-medium" data-testid="label-op-title">
+          {labelOpTitle(op)}
+        </span>
         <span class="text-meta text-fg-2" title={op.at}>
           {labelOpSubtitle(op)}
         </span>
       </div>
       <span class="text-meta text-fg-2" data-testid="label-op-count">
-        <span class="tabular-nums"
-          >{op.count == null ? '—' : plural(op.count, 'item')}</span
-        >,
+        <span class="tabular-nums">
+          {op.count == null ? '—' : plural(op.count, 'item')}
+        </span>,
         <span class="tabular-nums">{formatCount(op.current)}</span>
         {labelOpStillLabel(op)}
       </span>
       <span
         class="rounded border border-line-strong px-1.5 py-0.5 text-meta text-fg-2"
-        data-testid="label-op-status">{humanizeId(op.status)}</span
+        data-testid="label-op-status"
       >
+        {humanizeId(op.status)}
+      </span>
       <button
         type="button"
         class="btn"
         aria-label={`Details for ${labelOpTitle(op)} at ${formatInstant(op.at)}`}
-        onclick={() => onopen(op.op_id)}>Details</button
+        onclick={() => onopen(op.op_id)}
       >
+        Details
+      </button>
     </li>
   {/each}
 </ul>

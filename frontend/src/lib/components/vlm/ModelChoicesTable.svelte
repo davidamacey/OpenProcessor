@@ -59,8 +59,10 @@
             {#if link}
               <a
                 class="inline-flex min-h-6 items-center text-accent-text hover:underline"
-                href={resolve(projectHref(link))}>{c.label}</a
+                href={resolve(projectHref(link))}
               >
+                {c.label}
+              </a>
             {:else}
               <span class="text-fg-1">{c.label}</span>
             {/if}

@@ -140,9 +140,9 @@
             <p class="text-meta text-fg-2" data-testid="profile-effective">
               {ed.viewing ? `Revision ${ed.viewing.revision}` : 'The saved revision'}:
               finds regions with
-              <span class="text-fg-1"
-                >{eff.legs.length > 0 ? eff.legs.join(' + ') : 'nothing'}</span
-              >;
+              <span class="text-fg-1">
+                {eff.legs.length > 0 ? eff.legs.join(' + ') : 'nothing'}
+              </span>;
               {eff.reads_text ? 'reads text' : 'reads no text'}{eff.text_hint_active
                 ? ' (with an OCR hint)'
                 : ''}; segmenter {eff.segmenter_enabled ? 'enabled' : 'not enabled'}.
@@ -212,10 +212,9 @@
                         : undefined}
                       data-testid="check-segmenter-prompt"
                       onclick={() => void ed.checkSegmenterPrompt()}
-                      >{ed.promptChecking
-                        ? 'Checking…'
-                        : 'Check segmenter prompt'}</button
                     >
+                      {ed.promptChecking ? 'Checking…' : 'Check segmenter prompt'}
+                    </button>
                     {#if ed.promptCheckError}
                       <p class="text-meta text-danger-text">{ed.promptCheckError}</p>
                     {/if}

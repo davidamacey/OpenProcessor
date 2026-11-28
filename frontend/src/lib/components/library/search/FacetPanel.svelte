@@ -66,9 +66,9 @@
                   {#if on}<Icon name="check" size={14} />{/if}
                 </span>
                 <span class="min-w-0 flex-1 truncate">{v.label}</span>
-                <span class="text-meta text-fg-2 tabular-nums"
-                  >{v.count.toLocaleString()}</span
-                >
+                <span class="text-meta text-fg-2 tabular-nums">
+                  {v.count.toLocaleString()}
+                </span>
               </button>
             </li>
           {/each}

@@ -108,15 +108,18 @@
               type="button"
               class="mt-1 text-accent-text hover:underline"
               data-testid="edit-project-reload"
-              onclick={() => void reload()}>Reload the latest version</button
+              onclick={() => void reload()}
             >
+              Reload the latest version
+            </button>
           {/if}
         </div>
       {/if}
 
       <div class="flex items-center justify-end gap-2">
-        <button type="button" class="btn" onclick={onclose} disabled={busy}>Cancel</button
-        >
+        <button type="button" class="btn" onclick={onclose} disabled={busy}>
+          Cancel
+        </button>
         <button
           type="submit"
           class="btn btn-primary"

@@ -41,8 +41,10 @@
               libraryHref(
                 `/library/exclusions/${encodeURIComponent(r.rule_id)}` as `/library/${string}`,
               ) as '/',
-            )}>{r.reason_label}</a
+            )}
           >
+            {r.reason_label}
+          </a>
           <Chip tone={levelTone(r.level)}>{exclusionWords.level(r.level)}</Chip>
         </li>
       {/each}

@@ -49,8 +49,9 @@
 <label
   for={selectId}
   class="mb-1 block text-meta font-medium text-fg-2 {SELECT_HIDDEN[collapseBelow]}"
-  >{selectLabel ?? label}</label
 >
+  {selectLabel ?? label}
+</label>
 <select
   id={selectId}
   class="select w-full {SELECT_HIDDEN[collapseBelow]}"

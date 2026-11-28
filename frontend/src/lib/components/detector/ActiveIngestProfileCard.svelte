@@ -45,8 +45,13 @@
   <p class="text-meta text-fg-3">
     The detector a project ingests with is chosen by its active ingest profile, not by
     this policy. See
-    <a class="text-accent-text hover:underline" href={DOCS} target="_blank" rel="noopener"
-      >Ingest profiles</a
-    >.
+    <a
+      class="text-accent-text hover:underline"
+      href={DOCS}
+      target="_blank"
+      rel="noopener"
+    >
+      Ingest profiles
+    </a>.
   </p>
 </section>

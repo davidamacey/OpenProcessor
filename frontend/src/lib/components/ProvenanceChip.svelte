@@ -89,8 +89,9 @@
     : ''}"
   title={version ? `${parsed.detector ?? ''} v${version}` : (parsed.detector ?? '')}
 >
-  <span class="max-w-[140px] min-w-0 truncate" title={detectorLabel}>{detectorLabel}</span
-  >
+  <span class="max-w-[140px] min-w-0 truncate" title={detectorLabel}>
+    {detectorLabel}
+  </span>
   {#if parsed.tag}
     <span class="max-w-[140px] min-w-0 shrink truncate text-caption" title={parsed.tag}>
       {parsed.tag}

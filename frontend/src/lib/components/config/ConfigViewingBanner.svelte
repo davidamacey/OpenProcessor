@@ -22,22 +22,26 @@
   >
     <span>Viewing revision {v.revision} (read-only)</span>
     <span class="grow"></span>
-    <button type="button" class="btn btn-sm" onclick={() => ed.closeRevision()}
-      >Back to latest</button
-    >
+    <button type="button" class="btn btn-sm" onclick={() => ed.closeRevision()}>
+      Back to latest
+    </button>
     {#if ed.doc && !ed.doc.read_only}
       <button
         type="button"
         class="btn btn-sm"
         onclick={onrestore}
-        data-testid="restore-revision">Restore as new revision</button
+        data-testid="restore-revision"
       >
+        Restore as new revision
+      </button>
     {/if}
     <button
       type="button"
       class="btn btn-sm"
       onclick={onactivate}
-      data-testid="activate-viewed">Activate revision {v.revision}</button
+      data-testid="activate-viewed"
     >
+      Activate revision {v.revision}
+    </button>
   </div>
 {/if}

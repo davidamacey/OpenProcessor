@@ -256,9 +256,9 @@
         placeholder="Filter by name, group, id…"
         class="input w-64 placeholder:text-fg-3"
       />
-      <button class="btn" type="button" onclick={merge.openMerge} disabled={busy}
-        >Merge classes</button
-      >
+      <button class="btn" type="button" onclick={merge.openMerge} disabled={busy}>
+        Merge classes
+      </button>
       <button class="btn btn-primary" type="button" onclick={openAdd} disabled={busy}>
         <Icon name="plus" size={14} />Add class
       </button>

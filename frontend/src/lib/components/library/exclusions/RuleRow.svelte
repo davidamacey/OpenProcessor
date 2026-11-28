@@ -49,12 +49,14 @@
         href={resolve(libraryHref(base) as '/')}
         title={rule.subject_label}
         aria-label={linkName}
-        data-testid="rule-link">{rule.subject_label}</a
+        data-testid="rule-link"
       >
+        {rule.subject_label}
+      </a>
       <Chip>{exclusionWords.kind(rule.subject_kind)}</Chip>
-      <Chip tone={levelTone(rule.level)} title={exclusionWords.levelHelp(rule.level)}
-        >{exclusionWords.level(rule.level)}</Chip
-      >
+      <Chip tone={levelTone(rule.level)} title={exclusionWords.levelHelp(rule.level)}>
+        {exclusionWords.level(rule.level)}
+      </Chip>
       {#if !rule.enabled}<Chip icon="eye-off">Off</Chip>{/if}
     </div>
     <p
@@ -68,9 +70,9 @@
       {/if}
       <span>{rule.n_candidates.toLocaleString()} to review</span>
       {#if rule.n_waiting != null && rule.n_waiting > 0}
-        <span class="text-warn-text"
-          >{rule.n_waiting.toLocaleString()} not processed yet</span
-        >
+        <span class="text-warn-text">
+          {rule.n_waiting.toLocaleString()} not processed yet
+        </span>
       {/if}
     </p>
   </div>
@@ -80,8 +82,10 @@
         class="btn btn-sm touch:min-h-11"
         href={resolve(libraryHref(`${base}/review` as `/library/${string}`) as '/')}
         aria-label="Review {plural(rule.n_candidates, 'photo')} of {rule.subject_label}"
-        data-testid="rule-review-link">Review {plural(rule.n_candidates, 'photo')}</a
+        data-testid="rule-review-link"
       >
+        Review {plural(rule.n_candidates, 'photo')}
+      </a>
     {/if}
     <label class="flex min-h-6 items-center gap-2 text-body text-fg-2 touch:min-h-11">
       <input

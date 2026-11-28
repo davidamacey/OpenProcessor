@@ -36,12 +36,12 @@
 <section class="surface flex flex-col gap-2 p-4 text-body" aria-label="Save">
   {#if report || ed.validating}
     <div class="flex flex-wrap items-center gap-2 text-meta" data-testid="report-counts">
-      <span class={counts.errors > 0 ? 'text-danger-text' : 'text-fg-2'}
-        >{counts.errors} error{counts.errors === 1 ? '' : 's'}</span
-      >
-      <span class={counts.warnings > 0 ? 'text-warn-text' : 'text-fg-2'}
-        >{counts.warnings} warning{counts.warnings === 1 ? '' : 's'}</span
-      >
+      <span class={counts.errors > 0 ? 'text-danger-text' : 'text-fg-2'}>
+        {counts.errors} error{counts.errors === 1 ? '' : 's'}
+      </span>
+      <span class={counts.warnings > 0 ? 'text-warn-text' : 'text-fg-2'}>
+        {counts.warnings} warning{counts.warnings === 1 ? '' : 's'}
+      </span>
       <span class="text-fg-2">{counts.info} note{counts.info === 1 ? '' : 's'}</span>
       {#if ed.validating}<span class="text-fg-3">checking…</span>{/if}
     </div>
@@ -63,16 +63,20 @@
             ? 'The draft has a problem to fix first.'
             : 'There are no edits to save.'}
         onclick={onsave}
-        data-testid="config-save">{ed.saving ? 'Saving…' : 'Save'}</Button
+        data-testid="config-save"
       >
+        {ed.saving ? 'Saving…' : 'Save'}
+      </Button>
       <Button
         size="sm"
         disabled={!ed.dirty || ed.saving}
         disabledReason={ed.saving
           ? 'Saving is in progress.'
           : 'There are no edits to discard.'}
-        onclick={() => void ed.reloadLatest()}>Discard edits</Button
+        onclick={() => void ed.reloadLatest()}
       >
+        Discard edits
+      </Button>
     </div>
     <p class="text-meta text-fg-3">
       {ed.dirty ? 'Unsaved edits.' : 'No unsaved edits.'} Saving writes a new revision; it doesn't
@@ -94,18 +98,20 @@
     >
       <p>{ed.conflict.message}</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-sm" onclick={() => void ed.reloadLatest()}
-          >Reload{ed.conflict.currentRevision != null
+        <button type="button" class="btn btn-sm" onclick={() => void ed.reloadLatest()}>
+          Reload{ed.conflict.currentRevision != null
             ? ` revision ${ed.conflict.currentRevision}`
-            : ''} (discard my edits)</button
-        >
+            : ''} (discard my edits)
+        </button>
         {#if ed.conflict.currentRevision != null}
           <button
             type="button"
             class="btn btn-sm"
             onclick={() => ed.keepMine()}
-            data-testid="keep-mine">Keep my edits</button
+            data-testid="keep-mine"
           >
+            Keep my edits
+          </button>
         {/if}
       </div>
     </div>
@@ -116,9 +122,9 @@
       data-testid="remote-changed"
     >
       <p>This {noun} changed on the server while you were editing.</p>
-      <button type="button" class="btn btn-sm" onclick={() => void ed.reloadLatest()}
-        >Load it (discard my edits)</button
-      >
+      <button type="button" class="btn btn-sm" onclick={() => void ed.reloadLatest()}>
+        Load it (discard my edits)
+      </button>
     </div>
   {/if}
   {@render extra?.()}
@@ -129,8 +135,9 @@
         class="btn btn-sm {ed.canSave ? '' : 'btn-primary'}"
         onclick={onactivate}
         data-testid="config-activate"
-        >Activate{ed.doc.revision != null ? ` revision ${ed.doc.revision}` : ''}</button
       >
+        Activate{ed.doc.revision != null ? ` revision ${ed.doc.revision}` : ''}
+      </button>
     </div>
   {/if}
 </section>

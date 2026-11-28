@@ -68,9 +68,9 @@
     <p class="mt-3 text-danger-text" role="alert" data-testid="body-link-error">
       {reason}
     </p>
-    <Button size="sm" icon="refresh-cw" class="mt-2" onclick={() => void read()}
-      >Try again</Button
-    >
+    <Button size="sm" icon="refresh-cw" class="mt-2" onclick={() => void read()}>
+      Try again
+    </Button>
   {:else if settings}
     <label
       class="mt-3 flex min-h-6 items-center gap-2 text-body text-fg-1 touch:min-h-11"

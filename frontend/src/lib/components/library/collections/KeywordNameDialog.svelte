@@ -50,9 +50,9 @@
         required
         data-testid="keyword-name"
       />
-      <span class="mt-1 block text-caption text-fg-3"
-        >A short word or phrase, such as Lisbon or Birthday.</span
-      >
+      <span class="mt-1 block text-caption text-fg-3">
+        A short word or phrase, such as Lisbon or Birthday.
+      </span>
     </label>
     {#if error}
       <p class="text-body text-danger-text" role="alert" data-testid="keyword-error">
@@ -67,8 +67,10 @@
         loading={busy}
         disabled={name.trim() === ''}
         title={name.trim() === '' ? 'Type a keyword first' : undefined}
-        data-testid="keyword-save">{confirmLabel}</Button
+        data-testid="keyword-save"
       >
+        {confirmLabel}
+      </Button>
     </div>
   </form>
 </Modal>

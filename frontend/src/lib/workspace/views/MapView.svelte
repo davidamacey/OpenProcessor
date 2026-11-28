@@ -110,16 +110,17 @@
           class="inline-flex min-h-6 items-center underline decoration-dotted underline-offset-2 hover:text-white"
           data-testid="map-without-location"
           onclick={() => ctl.showWithoutLocation()}
-          >{withoutLocation.toLocaleString()} without location</button
         >
+          {withoutLocation.toLocaleString()} without location
+        </button>
       {:else}
         <span data-testid="map-without-location">0 without location</span>
       {/if}
-      <span class="chip text-fg-2" data-testid="map-policy"
-        >Location: {ctl.meta.location_policy === 'store_coarse'
+      <span class="chip text-fg-2" data-testid="map-policy">
+        Location: {ctl.meta.location_policy === 'store_coarse'
           ? 'coarse (about 1 km)'
-          : 'exact'}</span
-      >
+          : 'exact'}
+      </span>
       <span class="grow"></span>
       <button
         type="button"
@@ -221,12 +222,12 @@
           role="status"
           data-testid="map-none-match"
         >
-          <span
-            >None of the {ctl.meta.n_located.toLocaleString()} located photo{ctl.meta
+          <span>
+            None of the {ctl.meta.n_located.toLocaleString()} located photo{ctl.meta
               .n_located === 1
               ? ''
-              : 's'} match the filter.</span
-          >
+              : 's'} match the filter.
+          </span>
           <button
             type="button"
             class="btn"

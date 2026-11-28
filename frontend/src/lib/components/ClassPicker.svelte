@@ -122,9 +122,9 @@
             onmouseenter={() => (picker.index = i)}
             data-testid="class-picker-create"
           >
-            <span class="shrink-0 rounded bg-surface-3 px-1.5 text-caption text-fg-2"
-              >New class</span
-            >
+            <span class="shrink-0 rounded bg-surface-3 px-1.5 text-caption text-fg-2">
+              New class
+            </span>
             <span class="grow truncate">Create new class "{picker.createName}"</span>
           </button>
         </li>

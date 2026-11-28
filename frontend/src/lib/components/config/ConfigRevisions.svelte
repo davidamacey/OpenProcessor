@@ -39,15 +39,19 @@
           <span class="text-fg-3" title={r.saved_at}>{formatInstant(r.saved_at)}</span>
           {#if r.revision === ed.doc?.revision}<span class="text-fg-2">latest</span>{/if}
           {#if ed.doc?.active && r.revision === ed.doc.active_revision}<span
-              class="text-success-text">active</span
-            >{/if}
+              class="text-success-text"
+            >
+              active
+            </span>{/if}
           <span class="grow"></span>
           <button
             type="button"
             class="btn btn-sm"
             disabled={ed.viewing?.revision === r.revision}
-            onclick={() => void ed.viewRevision(r.revision)}>View</button
+            onclick={() => void ed.viewRevision(r.revision)}
           >
+            View
+          </button>
           {#if r.description}
             <span class="w-full text-fg-2">{r.description}</span>
           {/if}

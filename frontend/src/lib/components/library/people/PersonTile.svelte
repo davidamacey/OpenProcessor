@@ -56,11 +56,13 @@
         class="w-full truncate text-body font-medium {person.name
           ? 'text-fg-1'
           : 'text-fg-3'}"
-        title={label}>{label}</span
+        title={label}
       >
-      <span class="text-meta text-fg-2 tabular-nums"
-        >{plural(person.photo_count, 'photo')}</span
-      >
+        {label}
+      </span>
+      <span class="text-meta text-fg-2 tabular-nums">
+        {plural(person.photo_count, 'photo')}
+      </span>
       {#if person.hidden}
         <span class="mt-0.5 inline-flex items-center gap-1 text-meta text-fg-3">
           <Icon name="eye-off" size={12} />Hidden

@@ -54,6 +54,7 @@
     title="Include the people you hid"
     class="touch:min-h-11 {filter.includeHidden ? 'bg-accent-soft text-accent-text' : ''}"
     onclick={() => onchange({ ...filter, includeHidden: !filter.includeHidden })}
-    >Hidden people</Button
   >
+    Hidden people
+  </Button>
 </div>

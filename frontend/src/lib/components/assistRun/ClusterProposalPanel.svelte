@@ -27,15 +27,15 @@
     class="rounded-md border border-info/30 bg-info/5"
     summaryClass="flex flex-wrap items-baseline gap-x-2 px-3 py-2 text-body"
   >
-    {#snippet summary()}<span class="font-medium text-fg-1"
-        >VLM proposal for {scopeLabel(run.request.target)}:</span
-      >
-      <span class="text-fg-1" data-testid="proposal-summary-class"
-        >{proposal.class_name ?? 'no class reached the gate'}</span
-      >
-      <span class="text-meta text-fg-2"
-        >{Math.round(proposal.agreement * 100)}% of {proposal.answered} answers</span
-      >
+    {#snippet summary()}<span class="font-medium text-fg-1">
+        VLM proposal for {scopeLabel(run.request.target)}:
+      </span>
+      <span class="text-fg-1" data-testid="proposal-summary-class">
+        {proposal.class_name ?? 'no class reached the gate'}
+      </span>
+      <span class="text-meta text-fg-2">
+        {Math.round(proposal.agreement * 100)}% of {proposal.answered} answers
+      </span>
       {#if run.scope_now?.changed}
         <span class="text-meta text-warn-text">scope changed since</span>
       {/if}{/snippet}

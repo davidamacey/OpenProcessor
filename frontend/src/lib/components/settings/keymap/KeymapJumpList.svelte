@@ -37,8 +37,10 @@
           <!-- eslint-disable svelte/no-navigation-without-resolve -- a same-page anchor, not a route -->
           <a
             class="inline-flex min-h-6 items-center text-accent-text hover:underline"
-            href={link.href}>{link.label}</a
+            href={link.href}
           >
+            {link.label}
+          </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->
         </li>
       {/each}

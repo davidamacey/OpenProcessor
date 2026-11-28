@@ -276,9 +276,9 @@
       >
         Draw a box
       </button>
-      <span class="text-fg-3"
-        >Drag to select, Shift+drag for a box, click a dot to open it.</span
-      >
+      <span class="text-fg-3">
+        Drag to select, Shift+drag for a box, click a dot to open it.
+      </span>
     {/if}
     <span class="grow"></span>
     {#if rebuild.job}

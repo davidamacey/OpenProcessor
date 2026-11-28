@@ -80,8 +80,10 @@
       onclick={() => {
         status = '';
         pageNo = 1;
-      }}>All</button
+      }}
     >
+      All
+    </button>
     {#each Object.entries(formats.status_labels) as [id, label] (id)}
       <button
         type="button"
@@ -90,8 +92,10 @@
         onclick={() => {
           status = id;
           pageNo = 1;
-        }}>{label}</button
+        }}
       >
+        {label}
+      </button>
     {/each}
   </div>
 
@@ -116,8 +120,10 @@
               class="text-accent-text hover:underline"
               href={resolve(
                 projectHref(`/ingest/imports/${encodeURIComponent(j.import_id)}`),
-              )}>{j.name ?? j.import_id}</a
+              )}
             >
+              {j.name ?? j.import_id}
+            </a>
           {:else if col.id === 'format'}
             {formatLabel(j.source.format)}
           {:else if col.id === 'images'}
@@ -136,15 +142,19 @@
           type="button"
           class="btn btn-sm"
           disabled={pageNo <= 1}
-          onclick={() => pageNo--}>Prev</button
+          onclick={() => pageNo--}
         >
+          Prev
+        </button>
         <span>page {pageNo} of {pages}</span>
         <button
           type="button"
           class="btn btn-sm"
           disabled={pageNo >= pages}
-          onclick={() => pageNo++}>Next</button
+          onclick={() => pageNo++}
         >
+          Next
+        </button>
       </div>
     {/if}
   {/if}

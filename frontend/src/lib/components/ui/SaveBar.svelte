@@ -33,6 +33,8 @@
     disabled={!dirty || saving}
     disabledReason="There are no changes to save."
     loading={saving}
-    onclick={onsave}>Save</Button
+    onclick={onsave}
   >
+    Save
+  </Button>
 </div>

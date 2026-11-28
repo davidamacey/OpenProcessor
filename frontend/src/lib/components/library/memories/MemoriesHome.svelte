@@ -121,9 +121,9 @@
       description={EMPTY[shown]?.description}
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {:else}
@@ -138,8 +138,10 @@
           class="touch:min-h-11"
           loading={list.paging}
           onclick={() => void list.more()}
-          data-testid="more-memories">Show more memories</Button
+          data-testid="more-memories"
         >
+          Show more memories
+        </Button>
       </div>
     {/if}
   {/if}

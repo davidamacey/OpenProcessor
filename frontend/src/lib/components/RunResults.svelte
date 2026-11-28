@@ -219,23 +219,24 @@
               class="ml-1 text-caption text-fg-3"
               data-testid="eval-protocol"
               title="Ultralytics' own val protocol and defaults. A bake-off scores the same split with its profile's served thresholds, so its mAP differs."
-              >({TRAINER_PROTOCOL_LABEL})</span
             >
-            <span class="ml-3 text-fg-1 tabular-nums"
-              >mAP50 {formatMetric(evalData.map50)}</span
-            >
-            <span class="ml-2 text-fg-1 tabular-nums"
-              >mAP50-95 {formatMetric(evalData.map50_95)}</span
-            >
+              ({TRAINER_PROTOCOL_LABEL})
+            </span>
+            <span class="ml-3 text-fg-1 tabular-nums">
+              mAP50 {formatMetric(evalData.map50)}
+            </span>
+            <span class="ml-2 text-fg-1 tabular-nums">
+              mAP50-95 {formatMetric(evalData.map50_95)}
+            </span>
             {#if evalData.precision != null}
-              <span class="ml-2 text-fg-1 tabular-nums"
-                >precision {formatMetric(evalData.precision)}</span
-              >
+              <span class="ml-2 text-fg-1 tabular-nums">
+                precision {formatMetric(evalData.precision)}
+              </span>
             {/if}
             {#if evalData.recall != null}
-              <span class="ml-2 text-fg-1 tabular-nums"
-                >recall {formatMetric(evalData.recall)}</span
-              >
+              <span class="ml-2 text-fg-1 tabular-nums">
+                recall {formatMetric(evalData.recall)}
+              </span>
             {/if}
             {#if evalData.head}
               <span class="ml-2 text-fg-3">head: {evalData.head}</span>
@@ -244,12 +245,12 @@
           {#if evalData.val_last}
             <p class="mb-2 text-fg-2" data-testid="eval-val-last">
               validation (last epoch):
-              <span class="ml-1 text-fg-1 tabular-nums"
-                >mAP50 {formatMetric(evalData.val_last.map50)}</span
-              >
-              <span class="ml-2 text-fg-1 tabular-nums"
-                >mAP50-95 {formatMetric(evalData.val_last.map50_95)}</span
-              >
+              <span class="ml-1 text-fg-1 tabular-nums">
+                mAP50 {formatMetric(evalData.val_last.map50)}
+              </span>
+              <span class="ml-2 text-fg-1 tabular-nums">
+                mAP50-95 {formatMetric(evalData.val_last.map50_95)}
+              </span>
             </p>
           {/if}
           {#if perClass.length > 0}
@@ -274,21 +275,21 @@
                   {#each perClass as row (row.class_id)}
                     <tr class="border-b border-line text-fg-2 last:border-b-0">
                       <td class="px-2 py-1">{row.name}</td>
-                      <td class="px-2 py-1 text-right tabular-nums"
-                        >{formatMetric(row.precision)}</td
-                      >
-                      <td class="px-2 py-1 text-right tabular-nums"
-                        >{formatMetric(row.recall)}</td
-                      >
-                      <td class="px-2 py-1 text-right tabular-nums"
-                        >{formatMetric(row.f1)}</td
-                      >
-                      <td class="px-2 py-1 text-right tabular-nums"
-                        >{formatMetric(row.ap50)}</td
-                      >
-                      <td class="px-2 py-1 text-right tabular-nums"
-                        >{formatCount(row.support)}</td
-                      >
+                      <td class="px-2 py-1 text-right tabular-nums">
+                        {formatMetric(row.precision)}
+                      </td>
+                      <td class="px-2 py-1 text-right tabular-nums">
+                        {formatMetric(row.recall)}
+                      </td>
+                      <td class="px-2 py-1 text-right tabular-nums">
+                        {formatMetric(row.f1)}
+                      </td>
+                      <td class="px-2 py-1 text-right tabular-nums">
+                        {formatMetric(row.ap50)}
+                      </td>
+                      <td class="px-2 py-1 text-right tabular-nums">
+                        {formatCount(row.support)}
+                      </td>
                     </tr>
                   {/each}
                 </tbody>
@@ -335,8 +336,10 @@
                 href={mlflowRunUrl}
                 target="_blank"
                 rel="noopener"
-                class="text-accent-text underline">{mlflowRunUrl}</a
+                class="text-accent-text underline"
               >
+                {mlflowRunUrl}
+              </a>
               <!-- eslint-enable svelte/no-navigation-without-resolve -->
             {:else if mlflowRunId}
               <code>{mlflowRunId}</code>
@@ -447,9 +450,9 @@
                   {#each remapRows as row (row.newId)}
                     <tr class="border-b border-line text-fg-2 last:border-b-0">
                       <td class="px-2 py-1"><code>{row.newId}</code></td>
-                      <td class="px-2 py-1"
-                        ><code>{formatScalar(row.originalId)}</code></td
-                      >
+                      <td class="px-2 py-1">
+                        <code>{formatScalar(row.originalId)}</code>
+                      </td>
                       <td class="px-2 py-1">{formatScalar(row.name)}</td>
                     </tr>
                   {/each}

@@ -56,9 +56,9 @@
   }
 </script>
 
-<Button icon="trash" data-testid="move-to-trash" onclick={() => (asking = true)}
-  >Move to trash</Button
->
+<Button icon="trash" data-testid="move-to-trash" onclick={() => (asking = true)}>
+  Move to trash
+</Button>
 
 {#if asking}
   <ConfirmDialog

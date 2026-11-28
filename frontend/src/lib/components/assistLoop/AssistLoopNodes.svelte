@@ -73,24 +73,22 @@
         {#each ctl.nodes as n (n.path)}
           {@const open = ctl.openNode === n.path}
           <tr class="border-t border-line/70" data-testid="loop-node-row">
-            <th scope="row" class="py-1 pr-3 text-left font-normal"
-              ><code>{n.path}</code></th
-            >
+            <th scope="row" class="py-1 pr-3 text-left font-normal">
+              <code>{n.path}</code>
+            </th>
             <td class="pr-3" title={n.reason ?? ''}>
               {n.decision ? LABEL[n.decision] : 'Open'}
               {#if n.decision === 'unvisited' && n.reason}
-                <span class="block text-fg-3" data-testid="loop-node-why"
-                  >{n.reason_message ?? n.reason}</span
-                >
+                <span class="block text-fg-3" data-testid="loop-node-why">
+                  {n.reason_message ?? n.reason}
+                </span>
               {/if}
             </td>
             <td class="pr-3">{n.class_name ?? '—'}</td>
             <td class="pr-3 text-right">{formatCount(n.n)}</td>
-            <td class="pr-3 text-right"
-              >{n.agree === null ? '—' : formatCount(n.agree)} / {formatCount(
-                n.answered,
-              )}</td
-            >
+            <td class="pr-3 text-right">
+              {n.agree === null ? '—' : formatCount(n.agree)} / {formatCount(n.answered)}
+            </td>
             <td class="pr-3 text-right">{n.bound === null ? '—' : n.bound.toFixed(3)}</td>
             <td class="pr-3 text-right">{formatCount(n.items_propagated)}</td>
             <td class="whitespace-nowrap text-right">

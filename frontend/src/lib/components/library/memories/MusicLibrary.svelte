@@ -94,8 +94,10 @@
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
-          data-testid="add-track">Add a track</Button
+          data-testid="add-track"
         >
+          Add a track
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -116,8 +118,10 @@
           variant="primary"
           icon="plus"
           onclick={() => (adding = true)}
-          data-testid="add-track">Add a track</Button
+          data-testid="add-track"
         >
+          Add a track
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}

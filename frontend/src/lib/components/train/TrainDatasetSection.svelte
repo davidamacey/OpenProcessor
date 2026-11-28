@@ -112,8 +112,9 @@
               dataset.multiClassExportState.image_count,
             )} images
             {#if dataset.multiClassExportState.group_key}
-              <span class="text-fg-3">(by {dataset.multiClassExportState.group_key})</span
-              >
+              <span class="text-fg-3">
+                (by {dataset.multiClassExportState.group_key})
+              </span>
             {/if}
           </span>
         {/if}
@@ -216,9 +217,9 @@
         </select>
       </label>
       <label class="block">
-        <span class="mb-1 block text-meta text-fg-2"
-          >sample N positives (blank = all)</span
-        >
+        <span class="mb-1 block text-meta text-fg-2">
+          sample N positives (blank = all)
+        </span>
         <input
           type="number"
           min="0"

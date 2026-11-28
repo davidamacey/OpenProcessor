@@ -96,24 +96,28 @@
     >
       {#if view.clusterName}
         <span class="capitalize text-fg-1">{view.clusterName}</span>
-        <span class="text-body font-normal text-fg-3 tabular-nums" title={view.clusterUid}
-          >{displayNoText(card ?? {})}</span
+        <span
+          class="text-body font-normal text-fg-3 tabular-nums"
+          title={view.clusterUid}
         >
+          {displayNoText(card ?? {})}
+        </span>
       {:else}
-        <span class="text-fg-1" title={view.clusterUid}
-          >Cluster {displayNoText(card ?? {})}</span
-        >
+        <span class="text-fg-1" title={view.clusterUid}>
+          Cluster {displayNoText(card ?? {})}
+        </span>
         {#if card?.is_unlabeled}
           <span class="text-body font-normal text-warn-text">unlabeled</span>
         {/if}
       {/if}
     </div>
-    <span class="text-meta text-fg-2 tabular-nums" data-testid="scope-facts">{facts}</span
-    >
+    <span class="text-meta text-fg-2 tabular-nums" data-testid="scope-facts">
+      {facts}
+    </span>
     {#if view.cardError}
-      <span class="text-meta text-warn-text" data-testid="cluster-card-error"
-        >Cluster details unavailable: {view.cardError}</span
-      >
+      <span class="text-meta text-warn-text" data-testid="cluster-card-error">
+        Cluster details unavailable: {view.cardError}
+      </span>
     {/if}
     <span class="grow"></span>
     <button

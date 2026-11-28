@@ -32,8 +32,10 @@
       <a
         class="btn btn-primary"
         href={resolve(projectHref('/identity_text/privacy') as '/')}
-        data-testid="identity-text-open-privacy">Open privacy settings</a
+        data-testid="identity-text-open-privacy"
       >
+        Open privacy settings
+      </a>
     {/snippet}
   </EmptyState>
 {/if}

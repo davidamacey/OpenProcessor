@@ -84,25 +84,27 @@
             class="text-accent-text underline"
             data-testid="adopt-undo-link"
             href={resolve(projectHref('/quality/history'))}
-            >Undo it in the Label history</a
-          >.
+          >
+            Undo it in the Label history
+          </a>.
         {/if}
       </p>
     {/if}
   {/if}
 
   <div class="mt-4 flex justify-end gap-2">
-    <Button onclick={onclose} disabled={busy}
-      >{ctl.phase === 'done' ? 'Close' : 'Cancel'}</Button
-    >
+    <Button onclick={onclose} disabled={busy}>
+      {ctl.phase === 'done' ? 'Close' : 'Cancel'}
+    </Button>
     {#if ctl.phase === 'ready' || ctl.phase === 'writing'}
       <Button
         variant="primary"
         loading={ctl.phase === 'writing'}
         disabled={!ctl.preview || ctl.preview.items === 0}
         onclick={() => void confirm()}
-        >Adopt {formatCount(ctl.preview?.items ?? 0)} items</Button
       >
+        Adopt {formatCount(ctl.preview?.items ?? 0)} items
+      </Button>
     {/if}
   </div>
 </Modal>

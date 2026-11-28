@@ -170,15 +170,18 @@
         <Chip
           tone={memory.state === 'saved' ? 'success' : 'neutral'}
           title={STATE_HELP[memory.state]}
-          >{STATE_WORDS[memory.state] ?? memory.state}</Chip
         >
+          {STATE_WORDS[memory.state] ?? memory.state}
+        </Chip>
       {/if}
     {/snippet}
     {#snippet actions()}
       <a
         class="btn touch:min-h-11"
-        href={resolve(libraryHref('/library/memories') as '/')}>All memories</a
+        href={resolve(libraryHref('/library/memories') as '/')}
       >
+        All memories
+      </a>
       {#if memory && status === 'ready'}
         {#if memory.state === 'suggested'}
           <Button
@@ -187,8 +190,10 @@
             loading={changing}
             onclick={() => void change('saved', `"${memory!.title}" saved`)}
             title={ACT_HELP.save}
-            data-testid="memory-save">Save memory</Button
+            data-testid="memory-save"
           >
+            Save memory
+          </Button>
         {/if}
         {#if memory.state === 'dismissed'}
           <Button
@@ -196,8 +201,10 @@
             icon="rotate-ccw"
             loading={changing}
             onclick={() => void change('suggested', `"${memory!.title}" restored`)}
-            data-testid="memory-restore">Restore</Button
+            data-testid="memory-restore"
           >
+            Restore
+          </Button>
         {:else}
           <Button
             class="touch:min-h-11"
@@ -206,16 +213,20 @@
             loading={changing}
             onclick={() => void change('dismissed', `"${memory!.title}" dismissed`)}
             title={ACT_HELP.dismiss}
-            data-testid="memory-dismiss">Dismiss</Button
+            data-testid="memory-dismiss"
           >
+            Dismiss
+          </Button>
         {/if}
         <Button
           class="touch:min-h-11"
           icon="pencil"
           onclick={() => (editing = !editing)}
           aria-pressed={editing}
-          data-testid="memory-edit">{editing ? 'Done editing' : 'Edit slideshow'}</Button
+          data-testid="memory-edit"
         >
+          {editing ? 'Done editing' : 'Edit slideshow'}
+        </Button>
         <Button
           class="touch:min-h-11"
           variant={editing ? 'secondary' : 'primary'}
@@ -223,8 +234,10 @@
           disabled={dirty}
           title={dirty ? 'Save the slideshow first' : undefined}
           onclick={() => (rendering = true)}
-          data-testid="memory-render">Make video</Button
+          data-testid="memory-render"
         >
+          Make video
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>

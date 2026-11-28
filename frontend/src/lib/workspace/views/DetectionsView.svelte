@@ -115,9 +115,9 @@
       <HiddenItemsNote hidden={items.hidden} />
     </p>
     {#if ws.url.scope?.kind === 'image'}
-      <span class="chip chip-accent" data-testid="detections-image-scope"
-        >One image's detections</span
-      >
+      <span class="chip chip-accent" data-testid="detections-image-scope">
+        One image's detections
+      </span>
     {/if}
     <span class="grow"></span>
     <button

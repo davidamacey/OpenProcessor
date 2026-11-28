@@ -85,26 +85,26 @@
           <dt>In effect now</dt>
           <dd>
             <Chip tone={served.effective_mode === 'off' ? 'neutral' : 'accent'}>
-              <span data-testid="privacy-effective"
-                >{words.mode(served.effective_mode).label}</span
-              >
+              <span data-testid="privacy-effective">
+                {words.mode(served.effective_mode).label}
+              </span>
             </Chip>
           </dd>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <dt>This installation allows at most</dt>
           <dd>
-            <Chip
-              ><span data-testid="privacy-ceiling"
-                >{words.mode(served.ceiling).label}</span
-              ></Chip
-            >
+            <Chip>
+              <span data-testid="privacy-ceiling">
+                {words.mode(served.ceiling).label}
+              </span>
+            </Chip>
           </dd>
         </div>
       </dl>
       {#if storing}
-        <label class="flex max-w-xs flex-col gap-1 text-meta text-fg-2"
-          >Keep stored text for (days)
+        <label class="flex max-w-xs flex-col gap-1 text-meta text-fg-2">
+          Keep stored text for (days)
           <input
             class="input tabular-nums"
             type="number"
@@ -124,9 +124,9 @@
         >
           <p class="text-body text-danger-text">{policy.saveError}</p>
           {#if policy.conflict}
-            <Button size="sm" icon="refresh-cw" onclick={() => void policy.load()}
-              >Reload the setting</Button
-            >
+            <Button size="sm" icon="refresh-cw" onclick={() => void policy.load()}>
+              Reload the setting
+            </Button>
           {/if}
         </div>
       {/if}

@@ -128,14 +128,17 @@
               class="btn btn-primary"
               href={resolve(libraryHref(`${base}/review`) as '/')}
               data-testid="person-empty-review"
-              >Review {plural(suggested, 'suggestion')}</a
             >
+              Review {plural(suggested, 'suggestion')}
+            </a>
           {:else if faces > 0}
             <a
               class="btn btn-primary"
               href={resolve(libraryHref(`${base}?tab=faces`) as '/')}
-              data-testid="person-empty-faces">Show faces</a
+              data-testid="person-empty-faces"
             >
+              Show faces
+            </a>
           {/if}
         {/snippet}
       </EmptyState>

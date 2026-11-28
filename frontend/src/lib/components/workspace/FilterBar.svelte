@@ -81,9 +81,9 @@
   </div>
   {#if ws.matching}
     <span class="text-meta text-fg-2" data-testid="matching-note">
-      <strong class="text-fg-1"
-        >{ws.matching.totalText ?? ws.matching.total.toLocaleString()}</strong
-      >
+      <strong class="text-fg-1">
+        {ws.matching.totalText ?? ws.matching.total.toLocaleString()}
+      </strong>
       matching<HiddenItemsNote hidden={ws.matching.hidden} />
     </span>
   {/if}

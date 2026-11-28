@@ -69,9 +69,9 @@
   <div class="grid gap-2 sm:grid-cols-2">
     <label class="flex flex-col gap-1 text-meta text-fg-2 sm:col-span-2">
       Crop to test on
-      <span class="text-caption text-fg-3"
-        >Pick a recent crop, or paste the id of one you opened in Review.</span
-      >
+      <span class="text-caption text-fg-3">
+        Pick a recent crop, or paste the id of one you opened in Review.
+      </span>
       <input
         class="input input-sm font-mono {t.missingCropIds.length > 0
           ? 'border-danger'
@@ -98,9 +98,9 @@
       Profile version
       <select class="select select-sm" bind:value={t.source} data-testid="test-source">
         {#if !savedOnly}<option value="draft">Unsaved draft</option>{/if}
-        <option value="saved"
-          >{revision == null ? 'Saved profile' : `Saved revision ${revision}`}</option
-        >
+        <option value="saved">
+          {revision == null ? 'Saved profile' : `Saved revision ${revision}`}
+        </option>
       </select>
     </label>
     <label class="flex flex-col gap-1 text-meta text-fg-2">
@@ -166,8 +166,9 @@
             tag="pre"
             label="Preview item"
             class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption"
-            >{JSON.stringify(r.preview_item, null, 2)}</ScrollRegion
           >
+            {JSON.stringify(r.preview_item, null, 2)}
+          </ScrollRegion>
         </Disclosure>
       </div>
 
@@ -186,15 +187,16 @@
           />
           <p class="text-meta" data-testid="test-parse-status">
             {#if v.parse_ok}
-              <span class="rounded border border-success/40 px-1.5 text-success-text"
-                >parsed</span
-              >
+              <span class="rounded border border-success/40 px-1.5 text-success-text">
+                parsed
+              </span>
             {:else}
-              <span class="rounded border border-danger/40 px-1.5 text-danger-text"
-                >not parsed</span
-              >
-              {#if v.parse_error}<span class="ml-1 text-danger-text">{v.parse_error}</span
-                >{/if}
+              <span class="rounded border border-danger/40 px-1.5 text-danger-text">
+                not parsed
+              </span>
+              {#if v.parse_error}<span class="ml-1 text-danger-text">
+                  {v.parse_error}
+                </span>{/if}
             {/if}
           </p>
           <Disclosure summaryClass="text-meta text-fg-2">
@@ -204,15 +206,19 @@
               tag="pre"
               label="Prompt system text"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-prompt-system">{v.prompt.system ?? ''}</ScrollRegion
+              data-testid="test-prompt-system"
             >
+              {v.prompt.system ?? ''}
+            </ScrollRegion>
             <p class="mt-1 text-caption text-fg-3">User</p>
             <ScrollRegion
               tag="pre"
               label="Prompt user text"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-prompt-user">{v.prompt.user_text ?? ''}</ScrollRegion
+              data-testid="test-prompt-user"
             >
+              {v.prompt.user_text ?? ''}
+            </ScrollRegion>
           </Disclosure>
           <div>
             <p class="text-meta text-fg-3">Raw reply</p>
@@ -220,8 +226,10 @@
               tag="pre"
               label="Raw reply"
               class="max-h-60 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-              data-testid="test-raw-reply">{v.raw_reply ?? ''}</ScrollRegion
+              data-testid="test-raw-reply"
             >
+              {v.raw_reply ?? ''}
+            </ScrollRegion>
           </div>
           {#if v.reasoning}
             <div>
@@ -230,8 +238,9 @@
                 tag="pre"
                 label="Reasoning"
                 class="max-h-40 overflow-auto rounded bg-surface-1 p-2 text-caption whitespace-pre-wrap"
-                >{v.reasoning}</ScrollRegion
               >
+                {v.reasoning}
+              </ScrollRegion>
             </div>
           {/if}
         </div>

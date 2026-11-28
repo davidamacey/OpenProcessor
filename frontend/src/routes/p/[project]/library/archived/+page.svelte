@@ -24,9 +24,9 @@
       description="Select photos in Photos and choose Archive to put them away without deleting them."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
-          >Go to Photos</a
-        >
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
+          Go to Photos
+        </a>
       {/snippet}
     </EmptyState>
   {/snippet}
@@ -35,7 +35,9 @@
       icon="archived"
       disabled={busy}
       onclick={() => void run(UNARCHIVE)}
-      data-testid="unarchive">Unarchive</Button
+      data-testid="unarchive"
     >
+      Unarchive
+    </Button>
   {/snippet}
 </LibraryPhotoList>

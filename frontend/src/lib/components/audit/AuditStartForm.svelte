@@ -40,9 +40,9 @@
         oninput={(e) => (audit.sampleSize = num(e))}
         data-testid="audit-sample-size"
       />
-      <span id="audit-sample-size-help" class="text-caption text-fg-3"
-        >How many crops to draw in all.</span
-      >
+      <span id="audit-sample-size-help" class="text-caption text-fg-3">
+        How many crops to draw in all.
+      </span>
     </label>
     <label class="flex flex-col gap-1 text-meta text-fg-2">
       Crops per class
@@ -57,9 +57,9 @@
         oninput={(e) => (audit.minPerClass = num(e))}
         data-testid="audit-min-per-class"
       />
-      <span id="audit-min-per-class-help" class="text-caption text-fg-3"
-        >The fewest crops to draw for any one class.</span
-      >
+      <span id="audit-min-per-class-help" class="text-caption text-fg-3">
+        The fewest crops to draw for any one class.
+      </span>
     </label>
     <button
       type="button"

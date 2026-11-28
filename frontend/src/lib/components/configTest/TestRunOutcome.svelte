@@ -31,8 +31,10 @@
       ? 'A test is already running.'
       : 'Enter what to test on first.'}
     onclick={onrun}
-    data-testid="test-run">{t.running ? 'Testing…' : 'Run test'}</Button
+    data-testid="test-run"
   >
+    {t.running ? 'Testing…' : 'Run test'}
+  </Button>
 </div>
 
 {#if t.error}

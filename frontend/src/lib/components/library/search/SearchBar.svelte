@@ -172,6 +172,8 @@
     type="submit"
     variant="primary"
     class="touch:min-h-11"
-    data-testid="search-submit">Search</Button
+    data-testid="search-submit"
   >
+    Search
+  </Button>
 </form>

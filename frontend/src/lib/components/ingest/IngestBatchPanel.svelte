@@ -149,54 +149,55 @@
       <span class="chip">duplicate {result.summary.duplicates}</span>
       <span class="chip">failed {result.summary.failed}</span>
       <span class="chip">crops indexed {result.summary.crops_indexed}</span>
-      <span class="chip" data-testid="batch-embedding-totals"
-        >embedded {result.summary.n_embedded} · not embedded {result.summary
+      <span class="chip" data-testid="batch-embedding-totals">
+        embedded {result.summary.n_embedded} · not embedded {result.summary
           .n_not_embedded}{#if result.summary.n_embed_failed > 0}
           · encoder failed {result.summary
             .n_embed_failed}{/if}{#if result.summary.n_filtered > 0}
-          · filtered out {result.summary.n_filtered}{/if}</span
-      >
+          · filtered out {result.summary.n_filtered}{/if}
+      </span>
       {#if result.summary.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
           data-testid="batch-secondary-failures"
-          >detector failed {result.summary.detector_failures}</span
         >
+          detector failed {result.summary.detector_failures}
+        </span>
       {/if}
     </div>
 
     {#if notEmbedded.length > 0}
-      <ScrollRegion label="Images not embedded" class="max-h-32"
-        ><ul class="text-meta" data-testid="batch-not-embedded-list">
+      <ScrollRegion label="Images not embedded" class="max-h-32">
+        <ul class="text-meta" data-testid="batch-not-embedded-list">
           {#each notEmbedded as r, i (i)}
             <li class="border-b border-line py-1">
               <code>{r.image_path}</code>
               <span class="text-warn-text">
                 — embedded {r.n_embedded} / not embedded {r.n_not_embedded}{#if r.n_embed_failed > 0}
-                  ({r.n_embed_failed} encoder failed){/if}</span
-              >
+                  ({r.n_embed_failed} encoder failed){/if}
+              </span>
             </li>
           {/each}
-        </ul></ScrollRegion
-      >
+        </ul>
+      </ScrollRegion>
     {/if}
 
     {#if detectorFailures.length > 0}
       <!-- These images ingested with the boxes of the detectors that did not fail. -->
-      <ScrollRegion label="Detector failures" class="max-h-32"
-        ><ul class="text-meta" data-testid="batch-secondary-list">
+      <ScrollRegion label="Detector failures" class="max-h-32">
+        <ul class="text-meta" data-testid="batch-secondary-list">
           {#each detectorFailures as r, i (i)}
             <li class="border-b border-line py-1">
               <code>{r.image_path}</code>
               {#each r.detector_errors as e (e.detector)}
                 <span class="text-warn-text">
-                  — detector {e.model} failed: {e.error}</span
-                >
+                  — detector {e.model} failed: {e.error}
+                </span>
               {/each}
             </li>
           {/each}
-        </ul></ScrollRegion
-      >
+        </ul>
+      </ScrollRegion>
     {/if}
 
     {#if errorKindCounts.length > 0}
@@ -220,8 +221,8 @@
           </button>
         {/each}
       </div>
-      <ScrollRegion label="Failed images" class="max-h-48"
-        ><ul class="text-meta">
+      <ScrollRegion label="Failed images" class="max-h-48">
+        <ul class="text-meta">
           {#each visibleFailures as r, i (i)}
             <li class="border-b border-line py-1">
               <code>{r.image_path}</code>
@@ -233,8 +234,8 @@
               {/if}
             </li>
           {/each}
-        </ul></ScrollRegion
-      >
+        </ul>
+      </ScrollRegion>
     {/if}
   {/if}
 </div>

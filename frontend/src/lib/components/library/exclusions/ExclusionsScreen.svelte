@@ -100,16 +100,20 @@
           variant="ghost"
           icon="trash"
           data-testid="exclusions-reset"
-          onclick={() => (resetting = true)}>Remove all rules</Button
+          onclick={() => (resetting = true)}
         >
+          Remove all rules
+        </Button>
       {/if}
       {#if status === 'ready'}
         <Button
           variant={rules.length === 0 ? 'secondary' : 'primary'}
           icon="plus"
           data-testid="exclusions-new"
-          onclick={() => (editing = emptyDraft())}>New rule</Button
+          onclick={() => (editing = emptyDraft())}
         >
+          New rule
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -133,8 +137,10 @@
           variant="primary"
           icon="plus"
           data-testid="exclusions-new-empty"
-          onclick={() => (editing = emptyDraft())}>New rule</Button
+          onclick={() => (editing = emptyDraft())}
         >
+          New rule
+        </Button>
       {/snippet}
     </EmptyState>
   {:else}

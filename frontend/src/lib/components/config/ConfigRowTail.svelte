@@ -25,11 +25,13 @@
   <button
     type="button"
     class="btn btn-sm"
-    onclick={() => flow.openClone({ name: row.name, source: null })}>Clone</button
+    onclick={() => flow.openClone({ name: row.name, source: null })}
   >
+    Clone
+  </button>
   {#if !row.read_only}
-    <button type="button" class="btn btn-sm" onclick={() => flow.askDelete(row)}
-      >Delete</button
-    >
+    <button type="button" class="btn btn-sm" onclick={() => flow.askDelete(row)}>
+      Delete
+    </button>
   {/if}
 </td>

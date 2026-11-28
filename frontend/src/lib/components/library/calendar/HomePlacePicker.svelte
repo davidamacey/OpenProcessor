@@ -31,9 +31,9 @@
 
 <div data-testid="home-place-picker">
   <label class="block text-body">
-    <span class="mb-1 block text-meta text-fg-2"
-      >{hasHome ? 'Choose another place' : 'Choose a home place'}</span
-    >
+    <span class="mb-1 block text-meta text-fg-2">
+      {hasHome ? 'Choose another place' : 'Choose a home place'}
+    </span>
     <input
       class="input w-full max-w-sm touch:min-h-11"
       type="text"
@@ -44,9 +44,9 @@
       placeholder="Town, region or country"
       data-testid="home-place-input"
     />
-    <span class="mt-1 block text-meta text-fg-2"
-      >Type a town, region or country, then pick it from the list.</span
-    >
+    <span class="mt-1 block text-meta text-fg-2">
+      Type a town, region or country, then pick it from the list.
+    </span>
   </label>
   {#if suggest.status === 'ready' && words.trim() !== ''}
     {#if places.length === 0}
@@ -62,8 +62,10 @@
               class="touch:min-h-11"
               icon="location"
               data-testid="home-place-option"
-              onclick={() => pick(item)}>{item.label}</Button
+              onclick={() => pick(item)}
             >
+              {item.label}
+            </Button>
           </li>
         {/each}
       </ul>

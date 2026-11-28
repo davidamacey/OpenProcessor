@@ -67,11 +67,9 @@
       >
         <option value="">{defaultLabel}</option>
         {#each entries as e (e.id)}
-          <option value={e.id}
-            >{e.label}{e.endpoint_status_label
-              ? ` · ${e.endpoint_status_label}`
-              : ''}</option
-          >
+          <option value={e.id}>
+            {e.label}{e.endpoint_status_label ? ` · ${e.endpoint_status_label}` : ''}
+          </option>
         {/each}
       </select>
     </label>

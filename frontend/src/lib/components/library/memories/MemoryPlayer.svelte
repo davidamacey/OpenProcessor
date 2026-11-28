@@ -50,9 +50,9 @@
         data-testid="player-start"
         onclick={() => player.toggle()}
       >
-        <span class="btn btn-primary pointer-events-none"
-          ><Icon name="play" size={16} />Play preview</span
-        >
+        <span class="btn btn-primary pointer-events-none">
+          <Icon name="play" size={16} />Play preview
+        </span>
       </button>
     {/if}
   </div>
@@ -78,9 +78,9 @@
       oninput={(e) => player.seek(Number(e.currentTarget.value))}
       data-testid="player-position"
     />
-    <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="player-time"
-      >{formatDuration(player.time)} / {formatDuration(length)}</span
-    >
+    <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="player-time">
+      {formatDuration(player.time)} / {formatDuration(length)}
+    </span>
   </div>
   <p class="text-meta text-fg-3" data-testid="player-music">
     {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'} The preview has no sound; the

@@ -321,8 +321,10 @@
       <a
         class="btn-sm mt-2 inline-block border border-line-strong bg-surface-1 text-meta text-fg-1 hover:bg-surface-2"
         href={resolve(similarHref(current.id))}
-        data-testid="review-similar">More like this</a
+        data-testid="review-similar"
       >
+        More like this
+      </a>
     {/if}
 
     {#if activeSlot && slotLabels}

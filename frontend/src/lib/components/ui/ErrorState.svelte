@@ -49,9 +49,9 @@
   {/if}
   {#if shownId}
     <p class="text-meta text-fg-2">
-      Request id <code class="text-fg-1" data-testid="error-state-request-id"
-        >{shownId}</code
-      >
+      Request id <code class="text-fg-1" data-testid="error-state-request-id">
+        {shownId}
+      </code>
     </p>
   {/if}
   {#if onretry}

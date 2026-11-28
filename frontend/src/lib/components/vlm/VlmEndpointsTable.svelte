@@ -98,46 +98,51 @@
             data-name={e.name}
             href={resolve(
               projectHref(`/settings/models/vlm/${encodeURIComponent(e.name)}`),
-            )}>{e.display_name}</a
+            )}
           >
-          <span class="block text-meta text-fg-3"
-            >{label(list.labels.source, e.source)}{e.revision != null
+            {e.display_name}
+          </a>
+          <span class="block text-meta text-fg-3">
+            {label(list.labels.source, e.source)}{e.revision != null
               ? ` · revision ${e.revision}`
-              : ''}</span
-          >
+              : ''}
+          </span>
           {#if e.read_only}
             <span
               class="rounded border border-line-strong px-1 text-caption text-fg-2"
-              data-testid="vlm-read-only">read-only</span
+              data-testid="vlm-read-only"
             >
+              read-only
+            </span>
           {/if}
         {:else if col.id === 'status'}
-          <span class="text-meta" data-testid="vlm-endpoint-status"
-            >{label(list.labels.status, e.status)}</span
-          >
+          <span class="text-meta" data-testid="vlm-endpoint-status">
+            {label(list.labels.status, e.status)}
+          </span>
         {:else if col.id === 'where'}
           <span class="text-meta">{label(list.labels.locality, e.locality)}</span>
           {#if e.sends_images_externally}
             <span
               class="mt-1 block max-w-64 whitespace-normal rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 text-caption text-danger-text"
               data-testid="vlm-external-warning"
-              >{e.warning ?? 'Sends crops outside this deployment.'}</span
             >
+              {e.warning ?? 'Sends crops outside this deployment.'}
+            </span>
           {/if}
         {:else if col.id === 'model'}
           <span class="text-meta" title={e.model}>{e.model}</span>
         {:else if col.id === 'connection'}
           <code class="block max-w-64 break-all text-meta text-fg-2">{e.base_url}</code>
           {#if e.api_key_ref}
-            <span class="block text-meta text-fg-3" data-testid="vlm-key-ref"
-              >Key: {e.api_key_label}
-              {e.api_key_present ? '' : '(not found on the server)'}</span
-            >
+            <span class="block text-meta text-fg-3" data-testid="vlm-key-ref">
+              Key: {e.api_key_label}
+              {e.api_key_present ? '' : '(not found on the server)'}
+            </span>
           {/if}
         {:else if col.id === 'tested'}
-          <span class="text-meta text-fg-2" title={e.last_probe_at ?? ''}
-            >{formatInstant(e.last_probe_at)}</span
-          >
+          <span class="text-meta text-fg-2" title={e.last_probe_at ?? ''}>
+            {formatInstant(e.last_probe_at)}
+          </span>
         {:else if col.id === 'used'}
           <span class="text-meta" data-testid="vlm-active-in">
             {#each e.active_in ?? [] as slug (slug)}
@@ -145,8 +150,9 @@
                 class="mr-1 inline-block rounded border px-1 {slug === currentSlug
                   ? 'border-success/40 bg-success/10 text-success-text'
                   : 'border-line-strong text-fg-2'}"
-                >{slug}{slug === currentSlug ? ' (this project)' : ''}</span
               >
+                {slug}{slug === currentSlug ? ' (this project)' : ''}
+              </span>
             {:else}
               <span class="text-fg-3">none</span>
             {/each}
@@ -159,8 +165,10 @@
               disabled={busy}
               data-testid="vlm-activate"
               aria-label="Activate here: {e.display_name}"
-              onclick={() => onactivate(e)}>Activate here</button
+              onclick={() => onactivate(e)}
             >
+              Activate here
+            </button>
             <button
               type="button"
               class="btn btn-sm whitespace-nowrap"
@@ -170,16 +178,19 @@
                 ? 'Testing…'
                 : 'Test connection'}: {e.display_name}"
               onclick={() => onprobe(e)}
-              >{probing === e.name ? 'Testing…' : 'Test connection'}</button
             >
+              {probing === e.name ? 'Testing…' : 'Test connection'}
+            </button>
             <button
               type="button"
               class="btn btn-sm"
               disabled={busy}
               data-testid="vlm-clone"
               aria-label="Clone {e.display_name}"
-              onclick={() => onclone(e)}>Clone</button
+              onclick={() => onclone(e)}
             >
+              Clone
+            </button>
             {#if e.source === 'stored'}
               <button
                 type="button"
@@ -187,8 +198,10 @@
                 disabled={busy}
                 data-testid="vlm-delete"
                 aria-label="Delete {e.display_name}"
-                onclick={() => ondelete(e)}>Delete</button
+                onclick={() => ondelete(e)}
               >
+                Delete
+              </button>
             {/if}
           </div>
         {/if}

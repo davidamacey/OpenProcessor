@@ -75,13 +75,14 @@
           Already undone: <span class="tabular-nums">{op.last_undo.already_undone}</span>
         </li>
         <li>
-          Kept, changed since: <span class="tabular-nums"
-            >{op.last_undo.kept_changed}</span
-          >
+          Kept, changed since: <span class="tabular-nums">
+            {op.last_undo.kept_changed}
+          </span>
         </li>
         <li>
-          Kept, test holdout: <span class="tabular-nums">{op.last_undo.kept_holdout}</span
-          >
+          Kept, test holdout: <span class="tabular-nums">
+            {op.last_undo.kept_holdout}
+          </span>
         </li>
         <li>
           Kept, restore class renamed:
@@ -111,9 +112,9 @@
         {r.dry_run ? 'Dry run: nothing has been written' : 'Undo finished'}
       </h3>
       <p class="mt-1 text-meta text-fg-2">
-        Matched <span class="tabular-nums" data-testid="label-op-matched"
-          >{r.matched}</span
-        > items.
+        Matched <span class="tabular-nums" data-testid="label-op-matched">
+          {r.matched}
+        </span> items.
       </p>
       <ul class="mt-2 flex flex-col gap-0.5 text-meta">
         {#each OUTCOMES as [key, label] (key)}
@@ -135,8 +136,10 @@
         type="button"
         class="btn btn-danger"
         data-testid="label-op-confirm"
-        onclick={() => void ctl.confirmUndo()}>Confirm undo</button
+        onclick={() => void ctl.confirmUndo()}
       >
+        Confirm undo
+      </button>
     {:else if op.undoable && ctl.phase !== 'done'}
       <button
         type="button"
@@ -144,14 +147,15 @@
         disabled={busy}
         data-testid="label-op-undo"
         onclick={() => void ctl.startUndo()}
-        >{ctl.phase === 'dry' ? 'Checking…' : 'Undo…'}</button
       >
+        {ctl.phase === 'dry' ? 'Checking…' : 'Undo…'}
+      </button>
     {/if}
     {#if ctl.phase === 'writing'}
       <span class="self-center text-meta text-fg-2" role="status">Undoing…</span>
     {/if}
-    <button type="button" class="btn" disabled={busy} onclick={() => ctl.close()}
-      >Close</button
-    >
+    <button type="button" class="btn" disabled={busy} onclick={() => ctl.close()}>
+      Close
+    </button>
   </div>
 </Modal>

@@ -118,15 +118,18 @@
           <div class="flex flex-wrap items-center gap-2">
             <code
               class="break-all rounded bg-surface-0 px-2 py-1 text-meta text-fg-1"
-              data-testid="local-vlm-command">{local.desired.command}</code
+              data-testid="local-vlm-command"
             >
+              {local.desired.command}
+            </code>
             <button
               type="button"
               class="btn btn-sm"
               data-testid="local-vlm-copy"
               onclick={() => void copyCommand(local.desired!.command)}
-              >{copied ? 'Copied' : 'Copy'}</button
             >
+              {copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
         {/if}
         <div>
@@ -135,8 +138,10 @@
             class="btn btn-sm"
             disabled={busy}
             data-testid="local-vlm-cancel"
-            onclick={() => (cancelling = true)}>Cancel the request</button
+            onclick={() => (cancelling = true)}
           >
+            Cancel the request
+          </button>
         </div>
       </div>
     {/if}
@@ -159,12 +164,16 @@
               <span class="text-fg-1">{e.choice.label}</span>
               {#if e.serving}<span
                   class="ml-1 rounded border border-success/40 bg-success/10 px-1 text-caption text-success-text"
-                  data-testid="local-vlm-serving">serving</span
-                >{/if}
+                  data-testid="local-vlm-serving"
+                >
+                  serving
+                </span>{/if}
               {#if e.desired}<span
                   class="ml-1 rounded border border-warn/40 bg-warn/10 px-1 text-caption text-warn-text"
-                  data-testid="local-vlm-desired">requested</span
-                >{/if}
+                  data-testid="local-vlm-desired"
+                >
+                  requested
+                </span>{/if}
             </span>
           {:else if col.id === 'repo'}
             <code class="text-meta" title={e.hf_repo}>{e.hf_repo}</code>
@@ -176,19 +185,21 @@
                   class="inline-flex min-h-6 items-center text-accent-text hover:underline"
                   href={externalHref(e.license_url)}
                   target="_blank"
-                  rel="noreferrer noopener">{e.license}</a
+                  rel="noreferrer noopener"
                 >
+                  {e.license}
+                </a>
                 <!-- eslint-enable svelte/no-navigation-without-resolve -->
               {:else}
                 {e.license}
               {/if}{#if e.gated}<span class="ml-1 text-warn-text">gated</span>{/if}
             </span>
           {:else if col.id === 'size'}
-            <span class="text-meta"
-              >{e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
+            <span class="text-meta">
+              {e.params_b == null ? '—' : `${e.params_b}B`}{e.quantization
                 ? ` ${e.quantization}`
-                : ''}</span
-            >
+                : ''}
+            </span>
           {:else if col.id === 'memory'}
             <span class="text-meta">{e.vram_gb}</span>
           {:else if col.id === 'disk'}
@@ -215,8 +226,10 @@
                 disabled={busy}
                 data-testid="local-vlm-switch"
                 aria-label="Switch to {e.choice.label}"
-                onclick={() => openSwitch(e)}>Switch</button
+                onclick={() => openSwitch(e)}
               >
+                Switch
+              </button>
             {/if}
           {/if}
         {/snippet}

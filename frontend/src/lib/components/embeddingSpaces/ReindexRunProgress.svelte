@@ -13,8 +13,10 @@
   <div class="flex flex-wrap items-center gap-2">
     <span
       class="rounded border border-line-strong px-1.5 text-caption text-fg-1"
-      data-testid="run-status">{run.job_status ?? 'waiting'}</span
+      data-testid="run-status"
     >
+      {run.job_status ?? 'waiting'}
+    </span>
     <span class="text-fg-2">{run.mode}</span>
   </div>
   {#if run.docs_total != null}
@@ -25,8 +27,8 @@
       aria-label="Documents embedded"
     ></progress>
   {/if}
-  <span class="text-fg-2" data-testid="run-counts"
-    >{run.docs_done}{run.docs_total != null ? ` of ${run.docs_total}` : ''} done · {run.docs_failed}
-    failed · {run.docs_skipped} skipped</span
-  >
+  <span class="text-fg-2" data-testid="run-counts">
+    {run.docs_done}{run.docs_total != null ? ` of ${run.docs_total}` : ''} done · {run.docs_failed}
+    failed · {run.docs_skipped} skipped
+  </span>
 </div>

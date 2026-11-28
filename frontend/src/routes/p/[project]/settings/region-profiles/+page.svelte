@@ -83,8 +83,9 @@
           data-testid="impact-open"
           title="How many items each profile revision made, and which items a profile change never touches."
           onclick={() => void list.loadImpact()}
-          >{list.impact ? 'Refresh impact' : 'Show impact'}</button
         >
+          {list.impact ? 'Refresh impact' : 'Show impact'}
+        </button>
       {/snippet}
     </ConfigActivePanel>
 
@@ -125,45 +126,49 @@
                 class="inline-flex min-h-6 items-center text-accent-text hover:underline"
                 href={resolve(
                   projectHref(`/settings/region-profiles/${encodeURIComponent(p.name)}`),
-                )}>{p.profile_display_name}</a
+                )}
               >
+                {p.profile_display_name}
+              </a>
               {#if p.active}
                 <span
                   class="ml-1 rounded border border-success/40 bg-success/10 px-1.5 text-caption text-success-text"
                   data-testid="profile-active-chip"
-                  >active{p.active_revision != null ? ` r${p.active_revision}` : ''}</span
                 >
+                  active{p.active_revision != null ? ` r${p.active_revision}` : ''}
+                </span>
                 {#if p.revision != null && p.active_revision != null && p.revision !== p.active_revision}
                   <span
                     class="ml-1 block text-caption text-warn-text"
                     data-testid="profile-saved-vs-active"
-                    >saved r{p.revision}, active r{p.active_revision}</span
                   >
+                    saved r{p.revision}, active r{p.active_revision}
+                  </span>
                 {/if}
               {/if}
             {:else if col.id === 'region'}
               <span class="text-meta">
                 <span class="text-fg-1">{p.display_name ?? '—'}</span>
-                <span class="block text-fg-3"
-                  >{p.reads_text ? 'Reads text' : 'No text'}</span
-                >
+                <span class="block text-fg-3">
+                  {p.reads_text ? 'Reads text' : 'No text'}
+                </span>
               </span>
             {:else if col.id === 'source'}
-              <span class="text-meta text-fg-2"
-                >{p.source}{p.read_only ? ' · read-only' : ''}</span
-              >
+              <span class="text-meta text-fg-2">
+                {p.source}{p.read_only ? ' · read-only' : ''}
+              </span>
             {:else if col.id === 'revision'}
               <span class="text-meta">{p.revision ?? '—'}</span>
             {:else if col.id === 'finds'}
               <span class="block min-w-56 whitespace-normal text-meta">
                 <span class="block">Detector: {p.detector_display_name || 'none'}</span>
-                <span class="block"
-                  >Segmenter prompt: {p.segmenter_text_prompt || 'none'}</span
-                >
+                <span class="block">
+                  Segmenter prompt: {p.segmenter_text_prompt || 'none'}
+                </span>
                 {#if p.max_regions_per_item != null}
-                  <span class="block text-fg-3"
-                    >Up to {p.max_regions_per_item} per item</span
-                  >
+                  <span class="block text-fg-3">
+                    Up to {p.max_regions_per_item} per item
+                  </span>
                 {/if}
               </span>
             {:else if col.id === 'classes'}
@@ -171,9 +176,9 @@
                 {p.parent_classes.length > 0 ? p.parent_classes.join(', ') : '—'}
               </span>
             {:else if col.id === 'updated'}
-              <span class="text-meta text-fg-3"
-                >{p.updated_at ? formatInstant(p.updated_at) : '—'}</span
-              >
+              <span class="text-meta text-fg-3">
+                {p.updated_at ? formatInstant(p.updated_at) : '—'}
+              </span>
             {:else if col.id === 'actions'}
               <div class="flex flex-nowrap justify-end gap-1">
                 <button
@@ -181,15 +186,18 @@
                   class="btn btn-sm"
                   aria-label="Clone {p.profile_display_name}"
                   onclick={() => flow.openClone({ name: p.name, source: null })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
                 {#if !p.read_only}
                   <button
                     type="button"
                     class="btn btn-sm"
                     aria-label="Delete {p.profile_display_name}"
-                    onclick={() => flow.askDelete(p)}>Delete</button
+                    onclick={() => flow.askDelete(p)}
                   >
+                    Delete
+                  </button>
                 {/if}
               </div>
             {/if}
@@ -211,19 +219,20 @@
           <ul class="space-y-1 text-body" data-testid="profile-templates">
             {#each l.templates ?? [] as t, i (t.name + t.path)}
               <li class="flex flex-wrap items-center gap-2" data-testid="template-row">
-                <span class="font-medium text-fg-1" title={t.name}
-                  >{t.display_name ?? humanizeId(t.name)}</span
-                >
-                <span class="text-meta text-fg-3"
-                  >{t.reads_text ? 'reads text' : 'no text'}</span
-                >
+                <span class="font-medium text-fg-1" title={t.name}>
+                  {t.display_name ?? humanizeId(t.name)}
+                </span>
+                <span class="text-meta text-fg-3">
+                  {t.reads_text ? 'reads text' : 'no text'}
+                </span>
                 <button
                   type="button"
                   class="btn btn-sm {i === 0 ? 'btn-primary' : ''}"
                   aria-label="Clone the template {t.display_name ?? humanizeId(t.name)}"
                   onclick={() => flow.openClone({ name: t.name, source: 'template' })}
-                  >Clone</button
                 >
+                  Clone
+                </button>
               </li>
             {/each}
           </ul>

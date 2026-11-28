@@ -70,8 +70,10 @@
           class="btn btn-sm"
           data-testid="seed-preview"
           disabled={controller.busy}
-          onclick={() => void controller.preview()}>Preview</button
+          onclick={() => void controller.preview()}
         >
+          Preview
+        </button>
         {#if controller.result && controller.result.created.length > 0}
           <button
             type="button"
@@ -79,8 +81,9 @@
             data-testid="seed-create"
             disabled={controller.busy}
             onclick={() => (confirming = true)}
-            >Create {controller.result.created.length} classes</button
           >
+            Create {controller.result.created.length} classes
+          </button>
         {/if}
       </div>
 

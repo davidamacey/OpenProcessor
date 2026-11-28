@@ -100,8 +100,10 @@
         ? undefined
         : `A rule holds at most ${schema.max_conditions} tests`}
       onclick={() => onchange(addCondition(rule, path, schema))}
-      data-testid="add-test">Add a test</Button
+      data-testid="add-test"
     >
+      Add a test
+    </Button>
     <Button
       size="sm"
       icon="group"
@@ -110,7 +112,9 @@
         ? undefined
         : `Groups go ${schema.max_depth} levels deep at most, and a rule holds at most ${schema.max_conditions} tests`}
       onclick={() => onchange(addGroup(rule, path, schema))}
-      data-testid="add-group">Add a group</Button
+      data-testid="add-group"
     >
+      Add a group
+    </Button>
   </div>
 </div>

@@ -59,9 +59,9 @@
           data-testid="training-set-row"
         >
           <span class="flex min-w-0 grow items-center gap-1">
-            <span class="min-w-0 truncate font-medium text-fg-1" title={d.label}
-              >{d.label}</span
-            >
+            <span class="min-w-0 truncate font-medium text-fg-1" title={d.label}>
+              {d.label}
+            </span>
             <CopyId what="Detector id" value={d.id} />
           </span>
           <span

@@ -77,8 +77,10 @@
           variant="primary"
           icon="plus"
           onclick={() => (creating = true)}
-          data-testid="new-album">New album</Button
+          data-testid="new-album"
         >
+          New album
+        </Button>
       {/if}
     {/snippet}
   </PageHeader>
@@ -110,9 +112,9 @@
           description="Make an album to gather photos from different days in one place."
         >
           {#snippet action()}
-            <Button variant="primary" icon="plus" onclick={() => (creating = true)}
-              >New album</Button
-            >
+            <Button variant="primary" icon="plus" onclick={() => (creating = true)}>
+              New album
+            </Button>
           {/snippet}
         </EmptyState>
       </div>

@@ -39,12 +39,13 @@
       {#if d.active}
         <span
           class="rounded border border-success/40 bg-success/10 px-1.5 text-meta text-success-text"
-          >active{d.active_revision != null ? ` r${d.active_revision}` : ''}</span
         >
+          active{d.active_revision != null ? ` r${d.active_revision}` : ''}
+        </span>
         {#if lineage && d.revision != null && d.active_revision != null && d.revision !== d.active_revision}
-          <span class="text-meta text-warn-text" data-testid="saved-vs-active"
-            >saved r{d.revision}, active r{d.active_revision}</span
-          >
+          <span class="text-meta text-warn-text" data-testid="saved-vs-active">
+            saved r{d.revision}, active r{d.active_revision}
+          </span>
         {/if}
       {/if}
       {#if lineage && d.cloned_from}

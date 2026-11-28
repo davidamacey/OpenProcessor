@@ -63,9 +63,9 @@
               </span>
             </p>
           </div>
-          <Badge tone={STATUS_TONES[a.status] ?? 'neutral'}
-            >{wordsOf(STATUS_LABELS, a.status)}</Badge
-          >
+          <Badge tone={STATUS_TONES[a.status] ?? 'neutral'}>
+            {wordsOf(STATUS_LABELS, a.status)}
+          </Badge>
           <div class="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
@@ -77,24 +77,30 @@
                 ? 'Read this account for new events now'
                 : 'Reconnect this account before it can be read'}
               data-testid="account-sync"
-              onclick={() => onsync(a)}>Sync now</Button
+              onclick={() => onsync(a)}
             >
+              Sync now
+            </Button>
             <Button
               size="sm"
               class="touch:min-h-11"
               icon={open.includes(a.account_id) ? 'chevron-up' : 'chevron-down'}
               aria-expanded={open.includes(a.account_id)}
               data-testid="account-sources-toggle"
-              onclick={() => toggle(a.account_id)}>Calendars</Button
+              onclick={() => toggle(a.account_id)}
             >
+              Calendars
+            </Button>
             {#if a.status === 'needs_reauth'}
               <Button
                 size="sm"
                 class="touch:min-h-11"
                 icon="link"
                 data-testid="account-reconnect"
-                onclick={() => onreconnect(a)}>Reconnect</Button
+                onclick={() => onreconnect(a)}
               >
+                Reconnect
+              </Button>
             {/if}
             <Button
               size="sm"
@@ -102,8 +108,10 @@
               class="touch:min-h-11"
               icon="unlink"
               data-testid="account-disconnect"
-              onclick={() => ondisconnect(a)}>Disconnect</Button
+              onclick={() => ondisconnect(a)}
             >
+              Disconnect
+            </Button>
           </div>
         </div>
         {#if open.includes(a.account_id)}

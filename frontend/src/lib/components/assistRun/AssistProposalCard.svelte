@@ -71,9 +71,9 @@
     {#if proposal.class_name}
       <p class="flex flex-wrap items-baseline gap-2">
         <span class="text-fg-2">Proposed class</span>
-        <strong class="text-title text-fg-1" data-testid="proposal-class"
-          >{proposal.class_name}</strong
-        >
+        <strong class="text-title text-fg-1" data-testid="proposal-class">
+          {proposal.class_name}
+        </strong>
         {#if !proposal.in_registry}
           <span class="text-meta text-warn-text">not in the class registry</span>
         {/if}
@@ -94,9 +94,9 @@
     <ul class="flex flex-col gap-1" data-testid="proposal-distribution">
       {#each proposal.distribution as d (d.class_name)}
         <li class="flex items-center gap-2 text-meta">
-          <span class="w-32 shrink-0 truncate text-fg-1" title={d.class_name}
-            >{d.class_name}</span
-          >
+          <span class="w-32 shrink-0 truncate text-fg-1" title={d.class_name}>
+            {d.class_name}
+          </span>
           <span class="h-2 grow rounded bg-surface-2">
             <span
               class="block h-2 rounded bg-info/60"
@@ -109,8 +109,10 @@
             class="btn-sm"
             data-testid="proposal-use-{d.class_name}"
             disabled={chosen === d.class_name}
-            onclick={() => (picked = d.class_name)}>Use</button
+            onclick={() => (picked = d.class_name)}
           >
+            Use
+          </button>
         </li>
       {/each}
     </ul>
@@ -129,17 +131,19 @@
 
     {#if proposal.attribute_summary.length > 0}
       <div class="flex flex-col gap-1" data-testid="proposal-attributes">
-        <span class="text-meta text-fg-2 font-semibold"
-          >Attribute suggestions, not labels</span
-        >
+        <span class="text-meta text-fg-2 font-semibold">
+          Attribute suggestions, not labels
+        </span>
         {#each proposal.attribute_summary as a (a.key)}
           <div class="flex flex-wrap items-center gap-1 text-meta">
             <span class="text-fg-2">{a.key} ({a.answered} answered):</span>
             {#each a.values as v (v.value)}
               <span
                 class="rounded border border-dashed border-info/50 px-1 text-info-text"
-                >{v.value} {v.count}</span
               >
+                {v.value}
+                {v.count}
+              </span>
             {/each}
           </div>
         {/each}

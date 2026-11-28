@@ -70,12 +70,13 @@
             disabled={ctl.busyLevel !== null}
             data-testid="near-dup-run-full-{lv.level}"
             onclick={() => void ctl.startRun(lv.level, 'full')}
-            >{ctl.busyLevel === lv.level
+          >
+            {ctl.busyLevel === lv.level
               ? 'Running…'
               : lv.current_run
                 ? 'Full rebuild'
-                : 'Build'}</Button
-          >
+                : 'Build'}
+          </Button>
         </div>
       </div>
     {/each}

@@ -105,8 +105,10 @@
     </button>
     <a
       href={resolve(projectHref('/dashboard'))}
-      class="hidden min-h-6 items-center hover:text-white xl:inline-flex">{appName}</a
+      class="hidden min-h-6 items-center hover:text-white xl:inline-flex"
     >
+      {appName}
+    </a>
   </div>
 
   <div class="shrink-0 max-md:hidden" data-testid="space-switch-bar">
@@ -153,16 +155,20 @@
               ? 'shrink-0 text-fg-1'
               : 'text-fg-2'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
-            title={crumb.label}>{crumb.label}</a
+            title={crumb.label}
           >
+            {crumb.label}
+          </a>
         {:else}
           <span
             class="max-w-48 min-w-6 truncate px-1.5 {k === shownCrumbs.length - 1
               ? 'shrink-0 text-fg-1'
               : 'text-fg-3'}"
             aria-current={k === shownCrumbs.length - 1 ? 'page' : undefined}
-            title={crumb.label}>{crumb.label}</span
+            title={crumb.label}
           >
+            {crumb.label}
+          </span>
         {/if}
       {/each}
     </nav>
@@ -177,8 +183,10 @@
         <a
           href={resolve(projectHref(`/${only.section}`))}
           class={itemClass(activeGroup === group.id)}
-          aria-current={section === only.section ? 'page' : undefined}>{only.label}</a
+          aria-current={section === only.section ? 'page' : undefined}
         >
+          {only.label}
+        </a>
       {:else}
         <Menu
           label={group.label}
@@ -243,8 +251,10 @@
               ? 'border-accent bg-accent-soft text-fg-1'
               : 'border-transparent text-fg-2 hover:bg-surface-2 hover:text-fg-1'}"
             aria-current={section === s.section ? 'page' : undefined}
-            onclick={() => (drawerOpen = false)}>{s.label}</a
+            onclick={() => (drawerOpen = false)}
           >
+            {s.label}
+          </a>
         {/each}
       {/each}
     </nav>

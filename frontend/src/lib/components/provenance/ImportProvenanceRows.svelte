@@ -40,8 +40,9 @@
         <a
           class="text-accent-text underline hover:text-accent-text"
           href={resolve(projectHref(`/ingest/imports/${encodeURIComponent(id)}`))}
-          ><code>{id}</code></a
         >
+          <code>{id}</code>
+        </a>
       {:else}
         <code>{id}</code>
       {/if}
@@ -76,8 +77,9 @@
     {#each chain as step, i (i)}
       <span
         class="rounded border border-line-strong bg-surface-2/60 px-1 text-caption text-fg-2"
-        >{step}</span
       >
+        {step}
+      </span>
     {/each}
   </dd>
 {/if}

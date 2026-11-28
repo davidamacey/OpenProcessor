@@ -98,8 +98,10 @@
       title={pager.items.length === 0 && !pager.loading
         ? 'There is nothing in this list to act on.'
         : undefined}
-      onclick={() => void actions.open(spec.action)}>{spec.act}</Button
+      onclick={() => void actions.open(spec.action)}
     >
+      {spec.act}
+    </Button>
   </div>
 
   <p class="text-meta text-fg-2" data-testid="training-set-total-{mode}">

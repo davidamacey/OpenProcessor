@@ -99,8 +99,10 @@
           class="btn touch:min-h-11"
           href={resolveApiUrl(render.file_url)}
           download
-          data-testid="render-download">Download video</a
+          data-testid="render-download"
         >
+          Download video
+        </a>
         <Button class="touch:min-h-11" variant="primary" onclick={onclose}>Close</Button>
       </div>
     </div>
@@ -157,8 +159,10 @@
         variant="primary"
         loading={following}
         onclick={() => void make()}
-        data-testid="render-start">Make video</Button
+        data-testid="render-start"
       >
+        Make video
+      </Button>
     </div>
   {/if}
 </Modal>

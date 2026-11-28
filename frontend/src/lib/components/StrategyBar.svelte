@@ -381,9 +381,9 @@
         </select>
       </label>
       {#if pinnedFallbackLabel}
-        <span data-testid="pinned-sort-fallback-chip" class="text-warn-text"
-          >{pinnedFallbackLabel}</span
-        >
+        <span data-testid="pinned-sort-fallback-chip" class="text-warn-text">
+          {pinnedFallbackLabel}
+        </span>
       {:else if appliedLabel}
         <span class="text-fg-3">applied: {appliedLabel}</span>
       {/if}

@@ -57,12 +57,12 @@
             <td class="px-2 py-1 text-fg-1"><code>{s.project}</code></td>
             <td class="px-2 py-1 text-right tabular-nums">{formatCount(s.images)}</td>
             <td class="px-2 py-1 text-right tabular-nums">{formatCount(s.items)}</td>
-            <td class="px-2 py-1 text-right tabular-nums"
-              >{formatCount(s.labeled_items)}</td
-            >
-            <td class="px-2 py-1 text-right tabular-nums"
-              >{formatCount(s.holdout_images)}</td
-            >
+            <td class="px-2 py-1 text-right tabular-nums">
+              {formatCount(s.labeled_items)}
+            </td>
+            <td class="px-2 py-1 text-right tabular-nums">
+              {formatCount(s.holdout_images)}
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -76,9 +76,9 @@
     <p class="mb-1 text-fg-2">
       Target <code class="text-fg-1">{target.slug ?? '—'}</code>
       {#if target.slug_available === false}
-        <span class="ml-1 text-danger-text" data-testid="combine-slug-unavailable"
-          >slug not available</span
-        >
+        <span class="ml-1 text-danger-text" data-testid="combine-slug-unavailable">
+          slug not available
+        </span>
       {:else if target.slug_available === true}
         <span class="ml-1 text-success-text">slug available</span>
       {/if}
@@ -98,10 +98,8 @@
             <span class="tabular-nums text-fg-2">· {formatCount(c.count)}</span>
             {#if (c.from ?? []).length > 0}
               <span class="text-fg-3">
-                from {(c.from ?? [])
-                  .map((f) => `${f.project}/${f.class}`)
-                  .join(', ')}</span
-              >
+                from {(c.from ?? []).map((f) => `${f.project}/${f.class}`).join(', ')}
+              </span>
             {/if}
           </li>
         {/each}
@@ -133,8 +131,9 @@
           tag="pre"
           label="Conflict samples"
           class="mt-1 max-h-48 overflow-auto rounded bg-surface-0 p-1 text-caption text-fg-2"
-          >{JSON.stringify(dedup.conflict_samples, null, 2)}</ScrollRegion
         >
+          {JSON.stringify(dedup.conflict_samples, null, 2)}
+        </ScrollRegion>
       </Disclosure>
     {/if}
   </div>

@@ -99,9 +99,9 @@
 <PageShell class="flex flex-col gap-4">
   <PageHeader title="Export dataset">
     {#snippet actions()}
-      <Button icon="refresh-cw" onclick={() => void loadAll()} disabled={loading}
-        >{loading ? 'Refreshing…' : 'Refresh'}</Button
-      >
+      <Button icon="refresh-cw" onclick={() => void loadAll()} disabled={loading}>
+        {loading ? 'Refreshing…' : 'Refresh'}
+      </Button>
     {/snippet}
   </PageHeader>
 

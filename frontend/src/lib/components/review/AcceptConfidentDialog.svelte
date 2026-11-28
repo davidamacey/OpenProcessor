@@ -90,15 +90,15 @@
     <p class="text-fg-3">Counting…</p>
   {:else if ctl.dryRun}
     <p class="text-fg-1" data-testid="accept-total">
-      This accepts <strong class="tabular-nums"
-        >{ctl.dryRun.items.toLocaleString()}</strong
-      >
+      This accepts <strong class="tabular-nums">
+        {ctl.dryRun.items.toLocaleString()}
+      </strong>
       label{ctl.dryRun.items === 1 ? '' : 's'}.
       {#if ctl.dryRun.remaining > 0}
-        <span class="text-fg-2"
-          >{ctl.dryRun.remaining.toLocaleString()} more are beyond one operation: accept again
-          afterwards.</span
-        >
+        <span class="text-fg-2">
+          {ctl.dryRun.remaining.toLocaleString()} more are beyond one operation: accept again
+          afterwards.
+        </span>
       {/if}
     </p>
     {#if ctl.dryRun.by_class.length > 0}
@@ -133,9 +133,9 @@
       <p class="text-meta text-fg-2" data-testid="accept-held-back">
         Held back:
         {#each held as [key, label], i (key)}
-          {i > 0 ? ', ' : ''}<span class="tabular-nums"
-            >{ctl.dryRun.held_back[key].toLocaleString()}</span
-          >
+          {i > 0 ? ', ' : ''}<span class="tabular-nums">
+            {ctl.dryRun.held_back[key].toLocaleString()}
+          </span>
           {label}
         {/each}.
       </p>
