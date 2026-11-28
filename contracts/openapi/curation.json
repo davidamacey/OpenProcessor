@@ -12264,6 +12264,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -12341,6 +12354,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "suggest",
           "reasons"
         ],
@@ -17130,6 +17144,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -17191,6 +17218,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "evidence"
         ],
         "title": "ExclusionCandidatePhoto",
@@ -19903,6 +19931,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -19968,6 +20009,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "years_ago"
         ],
         "title": "FeaturedPhoto",
@@ -32552,6 +32594,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -32613,6 +32668,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "mark"
         ],
         "title": "MemoryCandidate",
@@ -33138,6 +33194,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -33215,6 +33284,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "role",
           "caption",
           "reasons"
@@ -38509,6 +38579,19 @@
             "title": "Objects",
             "type": "array"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/PhotoPersonWire"
@@ -38603,7 +38686,8 @@
           "files",
           "faces",
           "excluded_by",
-          "has_text_lines"
+          "has_text_lines",
+          "panorama"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -39058,6 +39142,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -39118,7 +39215,8 @@
           "badges",
           "alt",
           "stack_size",
-          "motion_url"
+          "motion_url",
+          "panorama"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -53693,6 +53791,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -53758,6 +53869,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "score"
         ],
         "title": "SearchTile",
@@ -55853,6 +55965,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -55931,6 +56056,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "rank",
           "score",
           "contributions",
@@ -59746,6 +59872,19 @@
             "description": "The clip of a Live or motion photo, for hover play; else null.",
             "title": "Motion Url"
           },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
           "pick": {
             "enum": [
               "pick",
@@ -59811,6 +59950,7 @@
           "alt",
           "stack_size",
           "motion_url",
+          "panorama",
           "trashed_at",
           "days_left"
         ],

@@ -325,6 +325,7 @@ class PhotoTile(LibraryResponse):
         alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
         stack_size=None,
         motion_url=None,
+        panorama=None,
     )
 
     image_id: str
@@ -341,6 +342,11 @@ class PhotoTile(LibraryResponse):
     )
     motion_url: str | None = Field(
         default=None, description='The clip of a Live or motion photo, for hover play; else null.'
+    )
+    panorama: Literal['equirectangular'] | None = Field(
+        default=None,
+        description='The 360-degree kind: the GPano XMP `ProjectionType` value '
+        '(https://developers.google.com/streetview/spherical-metadata); else null.',
     )
 
 
@@ -496,6 +502,7 @@ class PhotoDetail(LibraryResponse):
         faces=[sample(PhotoFaceWire)],
         excluded_by=[sample(ExcludedBy)],
         has_text_lines=True,
+        panorama=None,
     )
 
     image_id: str
@@ -530,6 +537,11 @@ class PhotoDetail(LibraryResponse):
     )
     has_text_lines: bool = Field(
         default=False, description='Text lines with boxes can be had from `photos/{id}/text`.'
+    )
+    panorama: Literal['equirectangular'] | None = Field(
+        default=None,
+        description='The 360-degree kind: the GPano XMP `ProjectionType` value '
+        '(https://developers.google.com/streetview/spherical-metadata); else null.',
     )
 
 

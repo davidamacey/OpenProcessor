@@ -472,6 +472,7 @@ export interface CullingSuggestion {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -668,6 +669,7 @@ export interface ExclusionCandidatePhoto {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   evidence: CandidateEvidence[];
 }
 
@@ -870,6 +872,7 @@ export interface FeaturedPhoto {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   years_ago: number;
 }
 
@@ -1510,6 +1513,7 @@ export interface MemoryCandidate {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   mark: string | null;
 }
 
@@ -1579,6 +1583,7 @@ export interface MemoryPhoto {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -1898,6 +1903,7 @@ export interface PhotoDetail {
   faces: PhotoFaceWire[];
   excluded_by: ExcludedBy[];
   has_text_lines: boolean;
+  panorama: string | null;
 }
 
 export interface PhotoFaceDrawRequest {
@@ -1996,6 +2002,7 @@ export interface PhotoTile {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
 }
 
 export interface PhotosViewedRequest {
@@ -2381,6 +2388,7 @@ export interface SearchTile {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   score: number;
 }
 
@@ -2512,6 +2520,7 @@ export interface StackMember {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -2955,6 +2964,7 @@ export interface TrashTile {
   alt: string;
   stack_size: number | null;
   motion_url: string | null;
+  panorama: string | null;
   trashed_at: string;
   days_left: number;
 }

@@ -456,3 +456,15 @@ def test_the_colour_choices_are_served_with_the_count_of_photos_without_colours(
         library_search.ColourChoices.model_fields
     )
     assert {'name', 'label', 'swatch'} == set(library_search.ColourChoice.model_fields)
+
+
+def test_tile_and_detail_carry_the_panorama_kind_defaulting_to_null() -> None:
+    for model in (PhotoTile, PhotoDetail):
+        body = sample(model)
+        assert 'panorama' in body
+        assert model.model_validate(body).panorama is None
+        assert model.model_validate({**body, 'panorama': 'equirectangular'}).panorama == (
+            'equirectangular'
+        )
+        with pytest.raises(ValidationError):
+            model.model_validate({**body, 'panorama': 'cylindrical'})
