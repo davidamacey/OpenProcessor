@@ -31,6 +31,7 @@ import pytest
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from _storage_seed import analyser
 
 from src.db.queries.library_filter import LibraryScope
 from src.domain.library_filter import LibraryFilterSpec
@@ -147,3 +148,91 @@ def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
     assert re.search(r'photos_pkey|pk_photos', plan), plan
+
+
+UTILITY_MEANINGS = 10
+UTILITY_MEMBER_EVERY = 20
+"""One photo in 20 is a member of each utility meaning (the shape ``test_meanings_plans`` seeds)."""
+
+
+def _rule_plan(conn: Any, project: Any, field: str, value: bool) -> str:
+    rule = {'match': 'all', 'rules': [{'field': field, 'op': 'is', 'value': value}]}
+    scope = LibraryScope(project_id=project, location_policy='store')
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule))
+    sql, params = built.statement('v', None, 201)
+    return _explain(conn, sql, params)
+
+
+def _assert_probes_by_index(plan: str, index: str) -> None:
+    assert re.search(index, plan), plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on membership_state' not in plan, plan
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_not_in_album_probes_the_photos_memberships_by_the_subject_index(
+    library_planner, value: bool
+) -> None:
+    conn, project = library_planner
+    plan = _rule_plan(conn, project, 'not_in_album', value)
+    assert 'ix_photo_state_taken' in plan, plan
+    _assert_probes_by_index(plan, 'ix_membership_state_subject')
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_has_keyword_probes_the_photos_memberships_by_the_subject_index(
+    library_planner, value: bool
+) -> None:
+    conn, project = library_planner
+    plan = _rule_plan(conn, project, 'has_keyword', value)
+    assert 'ix_photo_state_taken' in plan, plan
+    _assert_probes_by_index(plan, 'ix_membership_state_subject')
+
+
+@pytest.fixture(scope='module')
+def utility_library(pg):
+    """``(connection, project)``: a library of 100,000 photos holding ten active utility meanings."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        project = seed.seed_library_query(conn)
+        det = analyser(conn, 'meanings', 'meaning_set', '1')
+        with seed.seed.unchecked_loading(conn):
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id) '
+                "SELECT %s, 'meaning', %s FROM generate_series(1, %s)",
+                (project, det, UTILITY_MEANINGS),
+            )
+            conn.execute(
+                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+                "'m' || entity_key, 'm' || entity_key, 'active', 0, 1, now() FROM entities "
+                "WHERE project_id = %s AND kind = 'meaning'",
+                (project,),
+            )
+            conn.execute(
+                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+                "document_revision) SELECT entity_key, project_id, 'utility', 'photo', true, 1 "
+                "FROM entities WHERE project_id = %s AND kind = 'meaning'",
+                (project,),
+            )
+            conn.execute(
+                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', 0.9 "
+                'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
+                "WHERE project_id = %s AND kind = 'meaning') m "
+                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% %s = 0',
+                (project, project, UTILITY_MEMBER_EVERY),
+            )
+        analyse(conn, 'entity_state', 'meaning_details', 'membership_state')
+        yield conn, project
+
+
+@pytest.mark.parametrize('value', [True, False])
+def test_utility_probes_the_photos_memberships_by_the_subject_index(
+    utility_library, value: bool
+) -> None:
+    conn, project = utility_library
+    plan = _rule_plan(conn, project, 'utility', value)
+    assert 'ix_photo_state_taken' in plan, plan
+    _assert_probes_by_index(plan, 'ix_membership_state_subject|pk_membership_state')

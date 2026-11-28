@@ -38,6 +38,7 @@ from src.db.queries.library_filter import (
     stacks,
     text,
     time,
+    utility,
     visibility,
 )
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
@@ -122,6 +123,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
     ),
     'size': LibraryFamily(size.FIELDS, size.clauses, size.condition, size.RULE_FIELDS),
+    'utility': LibraryFamily(
+        utility.FIELDS, utility.clauses, utility.condition, utility.RULE_FIELDS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled

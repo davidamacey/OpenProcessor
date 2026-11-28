@@ -24,11 +24,14 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import Binder
 
 
-UTILITY_SQL = (
-    'NOT EXISTS (SELECT 1 FROM membership_state um JOIN meaning_details ud '
+UTILITY_MEMBER_SQL = (
+    'EXISTS (SELECT 1 FROM membership_state um JOIN meaning_details ud '
     'ON ud.entity_key = um.entity_key WHERE um.project_id = s.project_id '
     "AND um.subject_kind = 'photo' AND um.subject_key = s.photo_key "
-    "AND ud.meaning_kind = 'utility' AND ud.active) "
+    "AND ud.meaning_kind = 'utility' AND ud.active)"
+)
+UTILITY_SQL = (
+    f'NOT {UTILITY_MEMBER_SQL} '  # nosec B608  constant fragments; no value is interpolated
     'AND EXISTS (SELECT 1 FROM analysis_ledger ul WHERE ul.photo_key = s.photo_key '
     "AND ul.kind = 'meanings' AND ul.state = 'done')"
 )
@@ -57,4 +60,11 @@ def meaning_clause(meaning_key: int, b: Binder) -> str:
     )
 
 
-__all__ = ['KEEP_OUT_SQL', 'METADATA_SQL', 'UTILITY_SQL', 'meaning_clause', 'utility_clause']
+__all__ = [
+    'KEEP_OUT_SQL',
+    'METADATA_SQL',
+    'UTILITY_MEMBER_SQL',
+    'UTILITY_SQL',
+    'meaning_clause',
+    'utility_clause',
+]

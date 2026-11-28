@@ -52,6 +52,9 @@ SERVED = {
     'trip': ('string_list', ('in',)),
     'holiday': ('string_list', ('in',)),
     'calendar_event': ('string_list', ('in', 'summary_contains')),
+    'not_in_album': ('bool', ('is',)),
+    'has_keyword': ('bool', ('is',)),
+    'utility': ('bool', ('is',)),
 }
 
 

@@ -40,10 +40,31 @@ PRESETS: tuple[PresetRow, ...] = (
         _all({'field': 'has_location', 'op': 'is', 'value': False}),
     ),
     PresetRow(
+        'no_album',
+        'Photos in no album',
+        'Photos you have not put in any album yet.',
+        _all({'field': 'not_in_album', 'op': 'is', 'value': True}),
+    ),
+    PresetRow(
         'on_this_day',
         'On this day',
         "Photos taken on today's date in any year.",
         _all({'field': 'on_this_day', 'op': 'is', 'value': True}),
+    ),
+    PresetRow(
+        'screenshots',
+        'Screenshots, documents and receipts',
+        'Photos the library recognises as a screenshot, a document or a receipt.',
+        _all({'field': 'utility', 'op': 'is', 'value': True}),
+    ),
+    PresetRow(
+        'favourites_no_keyword',
+        'Favourites without a keyword',
+        'Photos you starred that still have no keyword.',
+        _all(
+            {'field': 'favourite', 'op': 'is', 'value': True},
+            {'field': 'has_keyword', 'op': 'is', 'value': False},
+        ),
     ),
 )
 

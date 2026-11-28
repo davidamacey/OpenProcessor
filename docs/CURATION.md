@@ -940,9 +940,12 @@ followed. If the example photo was erased the search says so and runs without it
 rather than dropped.
 
 **Ready-made rules.** `GET {L}/rules/presets` lists rules a person can start an album from, each with a title, a help line
-and the rule itself (today: photos with no place, and photos taken on this day). Saving one is the ordinary smart album
-save, and its list is the same as the rule written by hand. A ready-made rule that needs a field the library does not serve is
-not offered.
+and the rule itself: photos with no place, photos in no album, photos taken on this day, screenshots, documents and
+receipts, and favourites without a keyword. Saving one is the ordinary smart album save, and its list is the same as the
+rule written by hand. A ready-made rule that needs a field the library does not serve is not offered. Three fields were
+added to the rule grammar for them: `not_in_album` (the photo is in no album), `has_keyword` (the photo has, or lacks,
+a keyword) and `utility` (the photo is a member of an active utility meaning, so it needs the meanings of chapter 5).
+Videos are not a ready-made rule: a photo list holds no videos, they have their own list.
 
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
