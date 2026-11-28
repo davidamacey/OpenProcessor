@@ -1,6 +1,6 @@
 {
  "generated_by": "scripts/codegen/frame_engine_signals_goldens.py",
- "numpy": "2.5.4",
+ "numpy": "2.5.5",
  "pattern": "((((x*73856093 ^ y*19349663 ^ c*83492791) & 0xFFFFFFFF) * 2654435761) & 0xFFFFFFFF) >> 24",
  "modes": {
   "noise": "v",
