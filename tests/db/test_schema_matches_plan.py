@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
@@ -256,6 +257,16 @@ FOREIGN_KEYS |= memories8.FOREIGN_KEYS
 # 0029: the event reference of a memory
 PARTIAL_INDEXES |= memory_event.PARTIAL_INDEXES
 FOREIGN_KEYS |= memory_event.FOREIGN_KEYS
+# 0031: chapter 9's tables, indexes and checks
+TABLES |= library9.TABLES
+UNIQUE_CONSTRAINTS |= library9.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= library9.PARTIAL_INDEXES
+PLAIN_INDEXES |= library9.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= library9.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= library9.NAMED_CHECKS
+POLICIES |= library9.POLICIES
+UNPROTECTED |= library9.UNPROTECTED
+FOREIGN_KEYS |= library9.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

@@ -93,6 +93,7 @@ class ClaimKind(StrEnum):
     ENTITY_NOTE_SET = 'entity_note_set'
     PERSON_BIRTH_DATE_SET = 'person_birth_date_set'
     MEMORY_READY_SET = 'memory_ready_set'
+    PERSON_PINNED_SET = 'person_pinned_set'
 
 
 class Layer(StrEnum):
@@ -162,6 +163,7 @@ _ENTITY_KINDS = (
     ClaimKind.ENTITY_NOTE_SET,
     ClaimKind.PERSON_BIRTH_DATE_SET,
     ClaimKind.MEMORY_READY_SET,
+    ClaimKind.PERSON_PINNED_SET,
 )
 KINDS: dict[ClaimKind, KindInfo] = dict(
     (
@@ -266,6 +268,7 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.ENTITY_NOTE_SET: False,
     ClaimKind.PERSON_BIRTH_DATE_SET: False,
     ClaimKind.MEMORY_READY_SET: False,
+    ClaimKind.PERSON_PINNED_SET: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

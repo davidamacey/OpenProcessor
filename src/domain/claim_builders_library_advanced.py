@@ -20,6 +20,7 @@ from src.domain.claim_payloads import (
     MemoryTimelineSet,
     Payload,
     PersonBirthDateSet,
+    PersonPinnedSet,
     StackPickSet,
 )
 from src.domain.claims import ClaimDraft, Subject
@@ -121,6 +122,20 @@ def person_birth_date_set(
     _refuse_kind('a birth date', entity_kind, (BIRTH_DATE_ENTITY_KIND,))
     payload = PersonBirthDateSet(month=month, day=day, year=year)
     return _entity_draft(ClaimKind.PERSON_BIRTH_DATE_SET, entity_key, payload, op_id)
+
+
+def person_pinned_set(
+    entity_key: int, *, entity_kind: str, pinned: bool, op_id: str | None
+) -> ClaimDraft:
+    """A person pins a person (``pinned`` true) or lets the pin go (false).
+
+    Raises:
+        ValueError: the entity is not a person.
+    """
+    _refuse_kind('a pin', entity_kind, (BIRTH_DATE_ENTITY_KIND,))
+    return _entity_draft(
+        ClaimKind.PERSON_PINNED_SET, entity_key, PersonPinnedSet(pinned=pinned), op_id
+    )
 
 
 def memory_timeline_set(

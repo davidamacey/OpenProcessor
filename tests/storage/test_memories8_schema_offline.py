@@ -14,6 +14,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _library9_plan as chapter9
 import _memories8_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memory_event_plan as event_plan
 import pytest
@@ -66,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0030_collection_words'
+    assert code_head() == '0031_library_completeness'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -80,12 +81,14 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        later = chapter9.ADDED_COLUMNS.get(table, ())  # 0031 appends to person_details
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name
             for c in Base.metadata.tables[table].columns
             if c.name not in event_plan.ADDED_COLUMNS.get(table, ())  # revision 0029's
+            and c.name not in chapter9.ADDED_COLUMNS.get(table, ())  # and 0031's
         ]
         assert names[-len(added) :] == list(added), table
 
@@ -130,6 +133,10 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
     return tuple(re.findall(r"'([^']*)'", found[0]))
 
 
+# values revision 0031 added to a closed list of 0026 (the revision's own render keeps the old list)
+LATER_CONFIG_VALUES = {'config_documents': ('library_automation',)}
+
+
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     from src.db.models.config import CONFIG_KINDS
@@ -143,7 +150,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     }
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
-    assert models[table] == expected
+    assert models[table] == (*expected, *LATER_CONFIG_VALUES.get(table, ()))
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.COLUMN_CHECKS))
