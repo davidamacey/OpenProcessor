@@ -359,12 +359,11 @@
     {@render heading('info-files', 'File')}
     <p
       class="text-body break-all text-fg-1"
-      title={photo.file_name}
+      title={photo.folder ? `${photo.folder}/${photo.file_name}` : photo.file_name}
       data-testid="info-file"
     >
       {photo.file_name}
     </p>
-    <p class="text-meta break-all text-fg-3" title={photo.folder}>{photo.folder}</p>
     <p class="text-meta text-fg-2 tabular-nums">
       {photo.width.toLocaleString()} × {photo.height.toLocaleString()} pixels
     </p>

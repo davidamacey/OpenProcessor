@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The photo viewer no longer prints the internal folder under the file name; it is in the file name tooltip.
 - Albums with only Favourites says "You have not made an album yet" instead of "No albums yet" under a Favourites card.
 - "Hide low-quality photos" is one setting in one set of words on Library settings and the culling screen (no "blur limit"), and the things status says "may be less exact" instead of "use the general limit".
 - A track is titled by the server (`title`: "GPS track" or "Track from a video") on its page and in the tracks list, not by its file name; the file name stays as a tooltip in the list.
