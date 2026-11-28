@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import { AuditController } from '$lib/labelConfirmation/auditController.svelte';
   import AuditClassTable from '$lib/components/audit/AuditClassTable.svelte';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import AuditOutcomes from '$lib/components/audit/AuditOutcomes.svelte';
   import AuditPendingStrip from '$lib/components/audit/AuditPendingStrip.svelte';
@@ -32,14 +33,9 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <header class="flex flex-wrap items-center gap-3">
-    <h2 class="text-title font-semibold text-fg-1">Accuracy audit</h2>
-    <span class="grow"></span>
-    <button
-      type="button"
-      class="btn"
-      disabled={audit.loading}
-      onclick={() => void audit.load()}>Refresh</button
+  <header class="flex justify-end">
+    <Button icon="refresh-cw" disabled={audit.loading} onclick={() => void audit.load()}
+      >Refresh</Button
     >
   </header>
 
@@ -71,7 +67,7 @@
         ><span class="text-title tabular-nums" data-testid="audit-audited"
           >{r.audited}</span
         >
-        <span class="text-fg-2">labeled by a human</span></span
+        <span class="text-fg-2">labelled by a human</span></span
       >
       <span
         ><span class="text-title tabular-nums" data-testid="audit-pending"

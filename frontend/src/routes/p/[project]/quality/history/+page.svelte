@@ -5,12 +5,15 @@
    * (what it would restore, what it would keep, the conflicts) before it
    * offers Confirm. Every figure is served.
    */
+  import { resolve } from '$app/paths';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import { onMount } from 'svelte';
   import LabelOpDialog from '$lib/components/labelOps/LabelOpDialog.svelte';
   import LabelOpsList from '$lib/components/labelOps/LabelOpsList.svelte';
   import { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
   import { formatCount } from '$lib/format/count';
+  import { projectHref } from '$lib/projectPaths';
 
   const ctl = new LabelOpsController();
 
@@ -22,17 +25,12 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <header class="flex flex-wrap items-center gap-3">
-    <h2 class="text-title font-semibold text-fg-1">Label history</h2>
-    <span class="grow"></span>
-    <button
-      type="button"
-      class="btn"
-      disabled={ctl.loading}
-      onclick={() => void ctl.load()}>Refresh</button
+  <header class="flex justify-end">
+    <Button icon="refresh-cw" disabled={ctl.loading} onclick={() => void ctl.load()}
+      >Refresh</Button
     >
   </header>
-  <p class="text-meta text-fg-2">
+  <p class="max-w-3xl text-meta text-fg-2">
     Labels and moves recorded for this project, one at a time or in bulk. Undoing one puts
     back only the items that still carry its label. An item is left as it is when someone
     changed it since, when it is in the test set (crops kept back for testing), or when
@@ -60,7 +58,11 @@
         icon="rotate-ccw"
         title="No label operations yet"
         description="A bulk label or move from a cluster shows up here, and can be undone from here."
-      />
+      >
+        {#snippet action()}
+          <a class="btn" href={resolve(projectHref('/workspace'))}>Start labelling</a>
+        {/snippet}
+      </EmptyState>
     </div>
   {:else}
     <LabelOpsList items={ctl.items} onopen={(id) => ctl.open(id)} />
