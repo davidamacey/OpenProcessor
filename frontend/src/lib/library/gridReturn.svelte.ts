@@ -12,6 +12,7 @@ import type { LibraryFilter } from '$contracts/ts/libraryWire';
 import { getTimelineLocate } from '$lib/api_library';
 import { rememberOpened, takeAnchor } from '$lib/library/gridAnchor';
 import { libraryPathOf } from '$lib/library/libraryUrl';
+import type { Zoom } from '$lib/library/timelineZoom';
 
 export interface GridRestore {
   imageId: string;
@@ -26,12 +27,18 @@ export class GridReturn {
 
   readonly #filter: () => LibraryFilter;
   readonly #scroller: () => HTMLElement | null;
+  readonly #zoom: () => Zoom;
 
   /** `filter` is the list's filter (the server says in which month a stepped-to photo is);
-   *  `scroller` is the grid's scrolling element. */
-  constructor(filter: () => LibraryFilter, scroller: () => HTMLElement | null) {
+   *  `scroller` is the grid's scrolling element; `zoom` the bucket size the grid is showing. */
+  constructor(
+    filter: () => LibraryFilter,
+    scroller: () => HTMLElement | null,
+    zoom: () => Zoom = () => 'month',
+  ) {
     this.#filter = filter;
     this.#scroller = scroller;
+    this.#zoom = zoom;
     afterNavigate(({ from }) => {
       // Taken on every arrival so a record never outlives the visit it was made for.
       const anchor = takeAnchor(this.#listKey());
@@ -47,18 +54,23 @@ export class GridReturn {
         return;
       }
       // A photo stepped to in the viewer: the server says which month it is in.
-      getTimelineLocate({
-        ...this.#filter(),
-        image_id: anchor.imageId,
-        granularity: 'month',
-      }).then(
-        (where) =>
-          (this.restore = { imageId: anchor.imageId, month: where.bucket, offset: null }),
-        () => {
-          // A photo that left the list (trashed in the viewer): the grid opens at the top.
-        },
-      );
+      this.follow(anchor.imageId);
     });
+  }
+
+  /** Scrolls to `imageId` in the bucket the server says holds it at the zoom now shown (a zoom
+   *  change keeps the photo that was on screen in view). A photo that left the list is left. */
+  follow(imageId: string): void {
+    getTimelineLocate({
+      ...this.#filter(),
+      image_id: imageId,
+      granularity: this.#zoom(),
+    }).then(
+      (where) => (this.restore = { imageId, month: where.bucket, offset: null }),
+      () => {
+        // A photo that left the list (trashed in the viewer): the grid opens at the top.
+      },
+    );
   }
 
   #listKey(): string {

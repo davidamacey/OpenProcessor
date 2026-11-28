@@ -5,6 +5,7 @@
  * the server's; nothing here sorts or counts.
  */
 import type { LibraryFilter, PhotoTile, TimelineBucket } from '$contracts/ts/libraryWire';
+import type { Zoom } from '$lib/library/timelineZoom';
 import {
   TIMELINE_PAGE_LIMIT,
   type TimelineOrder,
@@ -75,13 +76,19 @@ export class TimelineStore {
 
   #filter: LibraryFilter;
   #order: TimelineOrder | undefined;
+  #zoom: Zoom;
   #ctrl = new AbortController();
 
   /** `order` is the served order inside each month (`added` is Recently added); the server's
    *  default (`taken`) when left out. */
-  constructor(filter: LibraryFilter = NO_FILTER, order?: TimelineOrder) {
+  constructor(
+    filter: LibraryFilter = NO_FILTER,
+    order?: TimelineOrder,
+    zoom: Zoom = 'month',
+  ) {
     this.#filter = filter;
     this.#order = order;
+    this.#zoom = zoom;
   }
 
   /** The filter the timeline shows. */
@@ -89,23 +96,24 @@ export class TimelineStore {
     return this.#filter;
   }
 
-  /** Shows the timeline of another filter: drops what was read for the old one, reads the new
-   *  month counts. */
-  show(filter: LibraryFilter): Promise<void> {
+  /** Shows the timeline of another filter, or another zoom level: drops what was read for the
+   *  old one, reads the new bucket counts. */
+  show(filter: LibraryFilter, zoom: Zoom = this.#zoom): Promise<void> {
     this.#ctrl.abort();
     this.#ctrl = new AbortController();
     this.#filter = filter;
+    this.#zoom = zoom;
     this.sections = {};
     return this.load();
   }
 
-  /** Reads the month counts; every month's photos are read later, on demand. */
+  /** Reads the bucket counts; every bucket's photos are read later, on demand. */
   async load(): Promise<void> {
     this.status = 'loading';
     this.error = null;
     try {
       const res = await getTimelineBuckets(
-        { ...this.#filter, granularity: 'month' },
+        { ...this.#filter, granularity: this.#zoom },
         this.#ctrl.signal,
       );
       this.buckets = res.buckets;
@@ -142,7 +150,7 @@ export class TimelineStore {
   async refresh(): Promise<void> {
     try {
       const res = await getTimelineBuckets(
-        { ...this.#filter, granularity: 'month' },
+        { ...this.#filter, granularity: this.#zoom },
         this.#ctrl.signal,
       );
       this.buckets = res.buckets;

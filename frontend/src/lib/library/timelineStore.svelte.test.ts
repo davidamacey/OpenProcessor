@@ -129,3 +129,30 @@ describe('TimelineStore', () => {
     });
   });
 });
+
+describe('TimelineStore zoom', () => {
+  it('asks for the buckets of the zoom level and starts again when it changes', async () => {
+    vi.mocked(getTimelineBuckets).mockReset();
+    vi.mocked(getTimelineBuckets).mockResolvedValue({
+      granularity: 'day',
+      buckets: [bucket('2024-05-30', 2)],
+      undated_count: 0,
+      total: 2,
+      revision: 1,
+    });
+    const store = new TimelineStore();
+    await store.show(store.filter, 'day');
+    expect(vi.mocked(getTimelineBuckets).mock.calls[0]![0]).toMatchObject({
+      granularity: 'day',
+    });
+    expect(store.buckets.map((b) => b.key)).toEqual(['2024-05-30']);
+    await store.show(store.filter, 'year');
+    expect(vi.mocked(getTimelineBuckets).mock.calls[1]![0]).toMatchObject({
+      granularity: 'year',
+    });
+    await store.refresh();
+    expect(vi.mocked(getTimelineBuckets).mock.calls[2]![0]).toMatchObject({
+      granularity: 'year',
+    });
+  });
+});

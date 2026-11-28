@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fixtures.wire import library_model as model
-from stub_data import Library, serve_library
+from stub_data import Library, photo_id, serve_library, tile
 from stub_places_search import serve_search
 
 
@@ -123,6 +123,7 @@ class Browse:
         self.folder_reads: list[dict[str, list[str]]] = []
         self.saved: list[dict[str, Any]] = []
         self.timeline_reads: list[dict[str, list[str]]] = []
+        self.locates: list[dict[str, list[str]]] = []
 
 
 def _refuse_pending(query: dict[str, list[str]], pending: tuple[str, ...]) -> Any:
@@ -192,6 +193,7 @@ def serve_browse(
 
     stub.on('POST', r'/library/search/save$', save)
 
+    serve_zoom(stub, lib, live)
     for pattern in (
         r'/library/timeline/buckets$',
         r'/library/timeline/photos$',
@@ -202,18 +204,123 @@ def serve_browse(
     return live
 
 
-def _refusing(stub: Any, pattern: str, live: Browse) -> None:
-    """Puts the 400 of a pending family in front of the handler already serving `pattern`."""
-    handler = next(
+def _wrap(stub: Any, pattern: str, fn: Any) -> None:
+    """Replaces the GET handler of `pattern` by `fn(request, match, previous)`; `previous` is the
+    handler that served it until now (a function or a fixed body)."""
+    previous = next(
         h for m, rx, h in reversed(stub._handlers) if m == 'GET' and rx.pattern == pattern
     )
 
-    def wrapped(request: Any, match: Any) -> Any:
+    def call(request: Any, match: Any) -> Any:
+        return fn(request, match, previous)
+
+    stub.on('GET', pattern, call)
+
+
+def _refusing(stub: Any, pattern: str, live: Browse) -> None:
+    """Puts the 400 of a pending family in front of the handler already serving `pattern`."""
+
+    def refuse(request: Any, match: Any, previous: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
         live.timeline_reads.append(query)
         refused = _refuse_pending(query, live.pending)
         if refused is not None:
             return refused
-        return handler(request, match) if callable(handler) else handler
+        return previous(request, match) if callable(previous) else previous
 
-    stub.on('GET', pattern, wrapped)
+    _wrap(stub, pattern, refuse)
+
+
+# ---------------------------------------------------------------- the timeline at three zooms
+
+DAYS_PER_MONTH = 3
+PHOTOS_PER_DAY = 12
+
+
+def _years(lib: Library) -> list[dict[str, Any]]:
+    counts: dict[str, int] = {}
+    for m in lib.months:
+        counts[m.key[:4]] = counts.get(m.key[:4], 0) + m.count
+    return [
+        {
+            'key': y,
+            'label': y,
+            'count': n,
+            'first_taken_local': f'{y}-01-01T08:00:00',
+            'last_taken_local': f'{y}-12-28T20:00:00',
+        }
+        for y, n in counts.items()
+    ]
+
+
+def _days(lib: Library) -> list[dict[str, Any]]:
+    out = []
+    for m in lib.months[:2]:
+        for day in range(28, 28 - DAYS_PER_MONTH, -1):
+            key = f'{m.key}-{day:02d}'
+            out.append(
+                {
+                    'key': key,
+                    'label': f'{m.label.split()[0]} {day}, {m.key[:4]}',
+                    'count': PHOTOS_PER_DAY,
+                    'first_taken_local': f'{key}T08:00:00',
+                    'last_taken_local': f'{key}T20:00:00',
+                }
+            )
+    return out
+
+
+def zoom_tile(key: str, i: int) -> dict[str, Any]:
+    """A photo of a year or a day bucket (`stub_data.tile` is for a month's key)."""
+    base = tile(key[:7] if len(key) > 7 else f'{key}-06', i, key)
+    return {**base, 'image_id': photo_id(key, i)}
+
+
+def serve_zoom(stub: Any, lib: Library, live: Browse) -> None:
+    """The timeline's buckets and photos at the year and day levels, and where a photo is."""
+    from stub_data import buckets as month_buckets
+
+    def buckets(request: Any, match: Any, previous: Any) -> Any:
+        query = parse_qs(urlparse(request.url).query)
+        level = query.get('granularity', ['month'])[0]
+        if level == 'month':
+            return previous(request, match) if callable(previous) else previous
+        rows = _years(lib) if level == 'year' else _days(lib)
+        return {
+            **month_buckets(lib),
+            'granularity': level,
+            'buckets': rows,
+            'total': sum(r['count'] for r in rows),
+        }
+
+    def photos(request: Any, match: Any, previous: Any) -> Any:
+        query = parse_qs(urlparse(request.url).query)
+        key = query['bucket'][0]
+        if len(key) == 7 or key == 'undated':
+            return previous(request, match) if callable(previous) else previous
+        rows = {r['key']: r for r in (_years(lib) if len(key) == 4 else _days(lib))}
+        count = rows[key]['count']
+        start = int(query.get('cursor', ['0'])[0])
+        end = min(count, start + int(query.get('limit', ['500'])[0]))
+        return {
+            'next_cursor': str(end) if end < count else None,
+            'total': count,
+            'total_capped': False,
+            'total_unknown': False,
+            'bucket': key,
+            'photos': [zoom_tile(key, i) for i in range(start, end)],
+        }
+
+    _wrap(stub, r'/library/timeline/buckets$', buckets)
+    _wrap(stub, r'/library/timeline/photos$', photos)
+
+    def locate(request: Any, _match: Any) -> Any:
+        query = parse_qs(urlparse(request.url).query)
+        live.locates.append(query)
+        digits = query['image_id'][0][1:].split('-')[0]
+        size = {'year': 4, 'month': 6, 'day': 8}[query.get('granularity', ['month'])[0]]
+        raw = digits[:size]
+        key = '-'.join(p for p in (raw[:4], raw[4:6], raw[6:8]) if p)
+        return {'bucket': key, 'index': 0}
+
+    stub.on('GET', r'/library/timeline/locate$', locate)
