@@ -95,6 +95,10 @@ const SCANNED_FILES = [
   'lib/api_libraryStacks.ts',
   'lib/api_libraryRanking.ts',
   'lib/api_libraryToday.ts',
+  'lib/api_libraryRunning.ts',
+  'lib/api_libraryTidy.ts',
+  'lib/api_libraryViewer.ts',
+  'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
 
@@ -159,6 +163,11 @@ const LIBRARY_FILTER_KEYS = [
   'quality',
   'event',
   'trip',
+  'folder',
+  'rule',
+  'size_min_bytes',
+  'size_max_bytes',
+  'colour',
 ];
 
 /** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,
