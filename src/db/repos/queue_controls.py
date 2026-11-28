@@ -72,20 +72,20 @@ def resume(session: Session, queue: str) -> bool:
     return row is not None
 
 
+_RESTART_WAITS = text(
+    'UPDATE jobs SET queued_at = now(), last_dispatched_at = NULL, updated_at = now() '
+    "WHERE queue = :queue AND status = 'queued'"
+)
+
+
 def restart_waits(session: Session, queue: str) -> int:
     """Start the queue wait of its queued jobs again and forget their last dispatch.
 
     Rule d fails a job past its queue wait, and the time a queue was held is not the job's fault; rule c
     sends a queued job whose last dispatch is old or unset and whose marker is gone, which the held
-    deliveries cleared.
+    deliveries cleared (``ix_jobs_queued``: the queued rows by their wait).
     """
-    result = session.execute(
-        text(
-            'UPDATE jobs SET queued_at = now(), last_dispatched_at = NULL, updated_at = now() '
-            "WHERE queue = :queue AND status = 'queued'"
-        ),
-        {'queue': queue},
-    )
+    result = session.execute(_RESTART_WAITS, {'queue': queue})
     return int(result.rowcount)  # type: ignore[attr-defined]
 
 
@@ -107,13 +107,24 @@ def job_counts(
     return {(r.kind, r.status): int(r.n) for r in rows}
 
 
-def running_count(session: Session, queue: str) -> int:
+RUNNING_CAP = 1000
+"""Most running jobs one hold reads; a queue runs as many jobs as it has workers, far fewer."""
+
+_RUNNING = text(
+    'SELECT id, project_id, kind, status FROM jobs '
+    "WHERE queue = :queue AND status IN ('running', 'cancelling') ORDER BY queued_at LIMIT :cap"
+)
+
+
+@dataclass(frozen=True)
+class RunningJob:
+    id: uuid.UUID
+    project_id: uuid.UUID | None
+    kind: str
+    status: str
+
+
+def running_jobs(session: Session, queue: str) -> list[RunningJob]:
     """Jobs of the queue that run now, in every project (``ix_jobs_live``); deployment scope."""
-    return int(
-        session.execute(
-            text(
-                "SELECT count(*) FROM jobs WHERE queue = :queue AND status IN ('running', 'cancelling')"
-            ),
-            {'queue': queue},
-        ).scalar_one()
-    )
+    rows = session.execute(_RUNNING, {'queue': queue, 'cap': RUNNING_CAP})
+    return [RunningJob(r.id, r.project_id, r.kind, r.status) for r in rows]

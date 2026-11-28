@@ -22,7 +22,7 @@ from fixtures.reaper_support import Broker, environment, reaper, row, status
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.db.engine import dispose_engines, get_sync_engine
-from src.db.repos import jobs as repo
+from src.db.repos import jobs as repo, jobs_reaper
 from src.db.session import async_session_factory
 from src.domain.queue_words import EXEMPT_KINDS
 from src.services.jobs import blockers
@@ -190,6 +190,19 @@ def test_a_resume_in_a_held_queue_is_refused_with_its_reason(monkeypatch) -> Non
     assert blockers.resume_blocker(None, fake_job(), vlm_ok=True) == 'queue_paused'  # type: ignore[arg-type]
     assert blockers.resume_blocker(None, fake_job(queue='media_render'), vlm_ok=True) is None  # type: ignore[arg-type]
     assert blockers.resume_blocker(None, fake_job('library_erasure'), vlm_ok=True) is None  # type: ignore[arg-type]
+
+
+def test_a_job_paused_for_its_queue_is_the_reapers_to_resume_once_the_queue_runs(
+    monkeypatch,
+) -> None:
+    assert 'queue_paused' in str(jobs_reaper._SELECT_SYSTEM_PAUSED)
+    held = {LIBRARY}
+    monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue in held)
+    assert blockers.queue_is_held(None, fake_job())  # type: ignore[arg-type]
+    assert not blockers.queue_is_held(None, fake_job(queue='media_render'))  # type: ignore[arg-type]
+    assert not blockers.queue_is_held(None, fake_job('library_erasure'))  # type: ignore[arg-type]
+    held.clear()
+    assert not blockers.queue_is_held(None, fake_job())  # type: ignore[arg-type]
 
 
 @pytest.mark.db

@@ -15,6 +15,13 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_person_details_pinned ON person_details (project_id, pinned_at) '
         'WHERE pinned_at IS NOT NULL'
     ),
+    # the review counts of the people screens (lane L-PP's "faces to review"): the faces a person has still to
+    # answer, one entry per face. The count walks it by project and probes each person by key; a partial
+    # index holds only the faces in review (a small share of the library's faces).
+    (
+        'CREATE INDEX ix_face_state_review ON face_state (project_id, person_entity_key, face_key) '
+        "WHERE person_state = 'suggested'"
+    ),
     # Q1 (lane L-QR): the quarantine list, newest first
     (
         'CREATE INDEX ix_erased_originals_quarantine ON erased_originals '

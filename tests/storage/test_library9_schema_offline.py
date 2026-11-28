@@ -138,8 +138,13 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     from src.db.models.analysis import ANALYSER_KINDS
     from src.db.models.config import CONFIG_KINDS
+    from src.db.models.jobs import PAUSE_REASONS
 
-    models = {'analysers': ANALYSER_KINDS, 'config_documents': CONFIG_KINDS}
+    models = {
+        'analysers': ANALYSER_KINDS,
+        'config_documents': CONFIG_KINDS,
+        'jobs': PAUSE_REASONS,
+    }
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
     assert models[table] == expected
@@ -256,6 +261,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             'CREATE INDEX ix_erased_originals_quarantine ON erased_originals '
             '(project_id, quarantined_at DESC) WHERE quarantine_key IS NOT NULL;'
         ),
+        (
+            'CREATE INDEX ix_face_state_review ON face_state '
+            "(project_id, person_entity_key, face_key) WHERE person_state = 'suggested';"
+        ),
         'CREATE INDEX ix_photo_signals_colours ON photo_signals USING gin (project_id, colours);',
         'CREATE INDEX ix_photos_checked ON photos (project_id, checked_at NULLS FIRST, photo_key);',
         (
@@ -318,7 +327,12 @@ def test_the_downgrade_undoes_every_change_and_restores_the_old_lists_not_valid(
     for table, body in re.findall(r'^ALTER TABLE (\w+) (DROP COLUMN [^;]*);', sql, flags=re.M):
         dropped[table] = re.findall(r'DROP COLUMN (\w+)', body)
     assert {t: tuple(c) for t, c in dropped.items()} == dict(plan.ADDED_COLUMNS)
-    for index in ('ix_photos_storage_key_c', 'ix_library_videos_size', 'ix_claims_face_confirmed'):
+    for index in (
+        'ix_photos_storage_key_c',
+        'ix_library_videos_size',
+        'ix_claims_face_confirmed',
+        'ix_face_state_review',
+    ):
         assert f'DROP INDEX {index};' in sql
     for (table, name), old in plan.PREVIOUS_LISTS.items():
         restored = re.search(

@@ -96,3 +96,19 @@ def test_a_tree_layout_outside_the_closed_tokens_or_leaving_the_tree_is_refused(
     with pytest.raises(RequestRejectedError) as raised:
         settings.patched({}, _patch(storage_tree_template=template))
     assert raised.value.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('deployment', 'served'), [('true', True), ('false', False)])
+async def test_the_settings_serve_whether_the_deployment_has_faces_on(
+    monkeypatch: pytest.MonkeyPatch, deployment: str, served: bool
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', deployment)
+    wire = await settings._wire(None, settings.values_of({'faces_enabled': True}))  # type: ignore[arg-type]
+    assert wire.faces_available is served
+    assert wire.faces_enabled is True  # the library's own switch is a separate fact
+
+
+def test_the_deployment_flag_is_read_only() -> None:
+    assert 'faces_available' in LibrarySettings.model_fields
+    assert 'faces_available' not in LibrarySettingsPatch.model_fields

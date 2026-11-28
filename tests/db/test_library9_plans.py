@@ -43,7 +43,6 @@ from _library_people_seed import seed_people
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import analyser
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
@@ -239,8 +238,10 @@ def test_s1_the_heatmap_reads_the_last_365_days_through_an_index(planner) -> Non
     from src.db.repos.library_statistics import ADDED_DAYS_SQL
 
     conn, params = planner
-    statement = ADDED_DAYS_SQL.text.replace(':project', '%(p)s').replace(
-        ':since', "now() - interval '365 days'"
+    statement = (
+        ADDED_DAYS_SQL.text.replace(':project', '%(p)s')
+        .replace(':since', "now() - interval '365 days'")
+        .replace(':zone', "'Europe/Lisbon'")
     )
     assert_plan(conn, params, statement, 'photos', 'ix_photos_')
 
@@ -462,21 +463,56 @@ def test_j1_the_reaper_rules_c_and_d_read_the_queued_index(planner, rule: str) -
     assert 'Seq Scan on jobs' not in found, found
 
 
-def test_j1_clear_failed_reads_the_project_and_kind_index(planner) -> None:
+def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
+    """The delete ``clear_failed`` sends: the reaper's retention delete narrowed to the project, the kinds
+    and ``failed``, with the ``NOT EXISTS`` probe of every table that keeps its job (read from the catalog)."""
+    from sqlalchemy import delete
+    from sqlalchemy.dialects.postgresql import psycopg as pg_dialect
+    from sqlalchemy.orm import Session
+
+    from src.db.models.jobs import Job
+
     conn, params = planner
+    engine = pg.engine('super')
+    with Session(engine) as session:
+        conditions = jobs_reaper._unreferenced_jobs_conditions(session)
+    engine.dispose()
+    assert conditions, 'the catalog names tables that keep their job'
     ids = jobs_reaper.oldest_terminal_ids(
-        [],
+        conditions,
         dt.timedelta(0),
         200,
         project_id=params['p'],
         kinds=['library_places', 'library_people_assign'],
         statuses=['failed'],
     )
-    statement = str(
-        ids.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
-    )
-    found = explain(conn, statement, {}, project=params['p'])
+    compiled = delete(Job).where(Job.id.in_(ids)).compile(dialect=pg_dialect.dialect())
+    found = explain(conn, str(compiled), compiled.params, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
+    assert 'Seq Scan on jobs' not in found, found
+    assert found.count('SubPlan') + found.count('Anti Join') >= len(conditions), found
+
+
+def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index(planner) -> None:
+    conn, _params = planner
+    rows = app_explain(
+        conn, 'EXPLAIN ' + _named(queue_controls._RESTART_WAITS), {'queue': 'library'}, project=None
+    )  # a resume acts for every library: deployment scope
+    found = '\n'.join(r[0] for r in rows.fetchall())
+    assert 'ix_jobs_queued' in found, found
+    assert 'Seq Scan on jobs' not in found, found
+
+
+def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) -> None:
+    conn, _params = planner
+    rows = app_explain(
+        conn,
+        'EXPLAIN ' + _named(queue_controls._RUNNING),
+        {'queue': 'library', 'cap': queue_controls.RUNNING_CAP},
+        project=None,
+    )
+    found = '\n'.join(r[0] for r in rows.fetchall())
+    assert 'ix_jobs_live' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
 
@@ -502,7 +538,6 @@ def people_planner(pg):
             {
                 'p': people.project,
                 'states': list(reads.OWNING),
-                'review_states': list(reads.SUGGESTED),
                 'cap': 10_001,
             },
         )
@@ -525,11 +560,13 @@ def test_the_unnamed_people_count_uses_the_people_list_index(people_planner) -> 
 def test_the_review_faces_count_probes_each_person_by_its_key_and_stops_at_the_cap(
     people_planner,
 ) -> None:
-    """No index leads with ``person_state``: the count reads the project's faces and stops at its cap
-    (and at its time budget), as the unassigned count does."""
+    """The count walks the partial review index (the faces in review only) and stops at its cap."""
     conn, params = people_planner
     statement = _psycopg(reads.review_faces_statement())
-    _assert_bounded(explain(conn, statement, params, project=params['p']), probes='pk_entity_state')
+    plan = explain(conn, statement, params, project=params['p'])
+    _assert_bounded(plan, probes='ix_face_state_review')
+    assert 'pk_entity_state' in plan, plan
+    assert 'Seq Scan on face_state' not in plan, plan
 
 
 def test_the_unassigned_faces_count_stops_at_its_cap(people_planner) -> None:
@@ -545,8 +582,9 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
     conn, params = people_planner
     plan = explain(conn, _psycopg(reads.review_person_statement()), params, project=params['p'])
     assert 'ix_entity_state_list' in plan, plan
-    assert 'ix_face_state_person_entity_key' in plan, plan
+    assert 'ix_face_state_review' in plan, plan
     assert 'Seq Scan on entity_state' not in plan, plan
+    assert 'Seq Scan on face_state' not in plan, plan
 
 
 def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_planner) -> None:
@@ -567,3 +605,17 @@ def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each
     assert 'pk_entity_state' in plan, plan
     assert 'Seq Scan on entity_state' not in plan, plan
     assert 'Seq Scan on person_details' not in plan, plan
+
+
+def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner) -> None:
+    from src.db.repos import erasure_purges
+
+    conn, params = planner
+    named = {
+        **params,
+        'project': params['p'],
+        'active': ['queued', 'running', 'paused', 'cancelling'],
+    }
+    found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
+    assert 'ix_jobs_project_recent' in found, found
+    assert 'Seq Scan on jobs' not in found, found

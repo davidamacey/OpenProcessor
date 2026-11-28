@@ -4,7 +4,8 @@
 subject ``faces_all`` (:mod:`src.services.erasure.purges`): chunked, resumable, one at a time per project
 (the kind's ``exclusive_group``) and audited with counts only by the runner. It is refused while face
 recognition is on for the library (:func:`~src.services.library.people.face_switch.faces_on`), so a
-grouping run never refills what a purge empties.
+grouping run never refills what a purge empties. The job itself stops, cleanly, if the switch is turned back
+on while it runs (``purges.library_faces_on``), and the settings write refuses to turn it on meanwhile.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ async def purge_faces(project: uuid.UUID, request: ForgetRequest) -> ForgetRespo
                 session,
                 ERASURE_KIND,
                 project,
-                params={'subject': FACES_ALL},
+                params={'subject': FACES_ALL, 'while_faces_off': True},
                 requested_by='api',
             )
         job_id = str(started.job.id)

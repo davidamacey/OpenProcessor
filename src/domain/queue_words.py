@@ -55,14 +55,18 @@ COUNT_OF_STATUS: Final[dict[str, str]] = {
 
 PAUSED_REFUSAL: Final = 'This work is paused. Resume the queue first.'
 QUEUES_SENTENCE: Final = (
-    'A pause holds a queue for every library on this server. Work that has started finishes, and '
-    'erasing photos is never held.'
+    'A pause holds a queue for every library on this server. Work that can pause stops at its next step, '
+    'other work that has started finishes, and erasing photos is never held.'
 )
 
 
 @dataclass(frozen=True)
 class Stage:
     """A library stage with a job: the ledger kind that says which photos wait, and the job it starts.
+
+    ``ledger_states`` are the ledger states the job takes as its work and the count therefore serves as
+    waiting: the assignment job reads only ``pending`` rows (a ``failed`` face row means the face branch
+    failed at ingest, and placing "no faces" over it would close it as done), the other two read both.
 
     ``scopes`` is what the stage's job takes: all three read their work list from the ledger, and none
     takes a parameter that means every photo, so ``all`` is not offered for any of them.
@@ -72,13 +76,14 @@ class Stage:
     label: str
     job_kind: str
     ledger_kind: str
+    ledger_states: tuple[str, ...] = ('pending', 'failed')
     scopes: tuple[str, ...] = ('missing',)
 
 
 STAGES: Final[tuple[Stage, ...]] = (
     Stage('places', 'Places', 'library_places', 'geocoder'),
     Stage('meanings', 'Meanings', 'library_meanings_build', 'meanings'),
-    Stage('people', 'People', 'library_people_assign', 'face_grouping'),
+    Stage('people', 'People', 'library_people_assign', 'face_grouping', ledger_states=('pending',)),
 )
 
 

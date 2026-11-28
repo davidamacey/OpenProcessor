@@ -37,7 +37,6 @@ from src.db.queries.library_filter import (
     page_sql,
     summary_count_sql,
 )
-from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
 from src.db.queries.library_filter.exclusions import (
     ENABLED_RULES_SQL,
     ExclusionSql,
@@ -55,6 +54,7 @@ from src.db.queries.totals import scalar_in_budget
 from src.db.repos import (
     calendar_albums as calendar_albums_repo,
     library_people_reads,
+    library_smart_albums as smart_album_repo,
     near_dup as near_dup_repo,
     settings as settings_repo,
 )
@@ -283,13 +283,13 @@ async def _stored_rules(
     found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
     calendar: dict[str, tuple[int, Mapping[str, Any]]] = {}
     if ids:
-        rows = await session.execute(
-            text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': sorted(ids)}
-        )
-        for smart_album_id, rule, kind, key in rows.all():
-            found[ids[str(smart_album_id)]] = rule
-            if kind == 'calendar_album':
-                calendar[ids[str(smart_album_id)]] = (int(key), rule)
+        for stored in await smart_album_repo.stored_rules(session, project_id, sorted(ids)):
+            found[ids[str(stored.smart_album_id)]] = stored.rule
+            if stored.kind == 'calendar_album':
+                calendar[ids[str(stored.smart_album_id)]] = (
+                    int(stored.smart_album_key),
+                    stored.rule,
+                )
     return found, calendar
 
 

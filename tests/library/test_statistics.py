@@ -114,6 +114,47 @@ def test_the_statistics_route_only_reads_the_snapshot() -> None:
     assert 'repo' not in source
 
 
+@pytest.mark.asyncio
+async def test_the_days_are_the_librarys_days_not_the_servers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The heatmap groups photos added by the library's own day (the setting ``time_zone``), as the
+    memories and the calendar do, so a photo added at 23:30 local is that day's."""
+    from src.services.library import settings
+
+    seen: dict[str, Any] = {}
+
+    async def values(_session: Any, _project: Any) -> settings.LibraryValues:
+        return settings.values_of({'time_zone': 'America/Los_Angeles'})
+
+    async def months(*_a: Any) -> list[Any]:
+        return []
+
+    async def zero(*_a: Any) -> Any:
+        return type(
+            'Z', (), {'uploaded': 0, 'folders': 0, 'live': 0, 'raw_pairs': 0, 'n': 0, 'bytes': 0}
+        )()
+
+    async def days(_session: Any, _project: Any, now: Any, time_zone: Any) -> list[Any]:
+        seen['zone'] = time_zone
+        return []
+
+    monkeypatch.setattr(settings, 'read_values', values)
+    monkeypatch.setattr(repo, 'shown_photos_per_month', months)
+    monkeypatch.setattr(repo, 'photo_bytes', zero)
+    monkeypatch.setattr(repo, 'file_roles', zero)
+    monkeypatch.setattr(repo, 'video_totals', zero)
+    monkeypatch.setattr(repo, 'added_per_day', days)
+    await statistics.compute(None, PROJECT)  # type: ignore[arg-type]
+    assert seen['zone'] == 'America/Los_Angeles'
+
+
+def test_the_day_statement_takes_the_zone_as_a_value() -> None:
+    sql = repo.ADDED_DAYS_SQL.text
+    assert 'AT TIME ZONE :zone' in sql
+    assert "'UTC'" not in sql
+
+
 # --- the database half: pending the wave run -------------------------------------------------------
 
 
@@ -184,3 +225,26 @@ def test_the_job_replaces_the_snapshot_and_a_read_returns_it(w: PeopleWorld) -> 
     assert (
         w.sql('SELECT count(*) FROM library_statistics WHERE project_id = %s', w.project)[0][0] == 1
     )
+
+
+@pytest.mark.db
+def test_a_photo_added_late_in_the_evening_counts_on_the_librarys_own_day(w: PeopleWorld) -> None:
+    key = w.photo(1)
+    w.sql("UPDATE photos SET created_at = '2026-11-20 03:30:00+00' WHERE photo_key = %s", key)
+
+    assert [
+        d
+        for d, _n in w.run(
+            lambda s: repo.added_per_day(
+                s, w.project, dt.datetime(2026, 11, 21, tzinfo=dt.UTC), None
+            )
+        )
+    ] == [dt.date(2026, 11, 20)]
+    assert [
+        d
+        for d, _n in w.run(
+            lambda s: repo.added_per_day(
+                s, w.project, dt.datetime(2026, 11, 21, tzinfo=dt.UTC), 'America/Los_Angeles'
+            )
+        )
+    ] == [dt.date(2026, 11, 19)]

@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.config.advisory_locks import LIBRARY_PEOPLE_PINS
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
+from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
 
@@ -43,6 +45,8 @@ MERGE_CHAIN_MAX = 64
 PINNED_MAX = 50
 """The most people a library pins: the pinned block of the list is one read of at most this many."""
 SUGGESTED = ('suggested',)
+_REVIEW_FACE = f"fs.person_state = '{IN_REVIEW}'"
+"""The faces in review, as the literal the partial index ``ix_face_state_review`` is written with."""
 PEOPLE_SORTS: dict[str, SortSpec] = {
     'photos': sort_spec(
         'people_photos',
@@ -340,6 +344,17 @@ def people_page_statement(
     ).bindparams(_STATES)
 
 
+_LOCK_PINS = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_PEOPLE_PINS}, hashtext(CAST(:p AS text)))'  # nosec B608  an int constant
+)
+
+
+async def lock_pins(session: AsyncSession, project: uuid.UUID) -> None:
+    """Hold the project's pin lock to the end of the transaction: the count of pinned people and the
+    pin's claim that follows are one step (a short write section, as the calendar albums' cap)."""
+    await session.execute(_LOCK_PINS, {'p': project})
+
+
 def pinned_people_statement(
     *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
 ) -> Any:
@@ -576,10 +591,10 @@ def review_faces_statement(view: PeopleView = NO_VIEW) -> Any:
     listed = _people_where(include_hidden=False, named=None, view=view)
     return text(
         'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
-        'AND fs.person_state = ANY(:review_states) AND EXISTS (SELECT 1 FROM entity_state e '
+        f'AND {_REVIEW_FACE} AND EXISTS (SELECT 1 FROM entity_state e '
         f'WHERE e.entity_key = fs.person_entity_key AND {listed}){on_kept_photo(view.where)} '
         'LIMIT :cap) c'
-    ).bindparams(bindparam('review_states', type_=ARRAY(Text())))
+    )
 
 
 def review_person_statement(view: PeopleView = NO_VIEW) -> Any:
@@ -589,10 +604,10 @@ def review_person_statement(view: PeopleView = NO_VIEW) -> Any:
     listed = _people_where(include_hidden=False, named=None, view=view)
     return text(
         'SELECT (SELECT en.entity_id FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key '  # nosec B608  constant fragments; values are bound
-        f'WHERE {listed} AND EXISTS (SELECT 1 FROM face_state fs '
-        'WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:review_states)'
+        f'WHERE {listed} AND EXISTS (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '
+        f'AND fs.person_entity_key = e.entity_key AND {_REVIEW_FACE}'
         f'{on_kept_photo(view.where)}) ORDER BY e.member_count DESC, e.entity_key LIMIT 1)'
-    ).bindparams(bindparam('review_states', type_=ARRAY(Text())))
+    )
 
 
 async def review_person(
@@ -603,7 +618,7 @@ async def review_person(
     found: uuid.UUID | None = await scalar_in_budget(
         session,
         review_person_statement(view),
-        {**view.binds(), 'p': project, 'states': list(OWNING), 'review_states': list(SUGGESTED)},
+        {**view.binds(), 'p': project, 'states': list(OWNING)},
         COUNT_BUDGET_MS,
     )
     return found
@@ -621,7 +636,6 @@ async def review_faces(
             **view.binds(),
             'p': project,
             'states': list(OWNING),
-            'review_states': list(SUGGESTED),
             'cap': TOTAL_CAP + 1,
         },
         COUNT_BUDGET_MS,

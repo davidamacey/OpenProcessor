@@ -138,8 +138,13 @@ class Inserted:
     created: bool
 
 
-def get(session: Session, job_id: uuid.UUID) -> JobRow | None:
-    row = session.execute(select(*_ROW_COLUMNS).where(Job.id == job_id)).mappings().first()
+def get(session: Session, job_id: uuid.UUID, project_id: uuid.UUID | None = None) -> JobRow | None:
+    """The job by id; with ``project_id`` only when it is that project's (a request names it: row-level
+    security is the second guard, not the only one)."""
+    query = select(*_ROW_COLUMNS).where(Job.id == job_id)
+    if project_id is not None:
+        query = query.where(Job.project_id == project_id)
+    row = session.execute(query).mappings().first()
     return None if row is None else _to_row(row)
 
 

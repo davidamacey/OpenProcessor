@@ -1351,7 +1351,7 @@ queues, the word for each count and the stages that can run again.
 
 - A pause holds a queue for every library on the server, because the server is one machine. `POST .../library/queues/{queue}/pause`
   and `.../resume` change it and answer the same view; both are safe to repeat.
-- Work that has started finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
+- Work that has started and can pause is asked to pause at its next step (the reaper puts it back in the queue when you resume; a job you paused yourself stays paused); other running work finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
   a job sent to the broker before the pause is acknowledged without running, and the reaper neither sends it again nor fails it
   for waiting. Resuming starts the waiting time again and the reaper sends the jobs within one tick.
 - Erasing photos is never held: the trash, an expiry and a person's erase request run while the queue is paused.
@@ -1404,7 +1404,11 @@ it is effective only while the deployment's `OP_FACES_ENABLED` is on, and the de
 While it is off the library's ingest stores each photo with no face branch (the face ledger rows are
 `skipped`), no grouping or assignment job starts for it, and the people routes answer `409 faces_off` with a
 served sentence that says which switch is off (the grouping status, the forget of a person and a face crop
-keep answering). Nothing already found is removed by the switch alone.
+keep answering). `GET {L}/settings` serves `faces_available` (read only: whether the deployment runs face
+recognition at all), so the people screens can say why faces are off before any call. Nothing already found is
+removed by the switch alone. The purge (`POST {L}/people/purge`, only while the switch is off) stops cleanly
+if the switch is turned back on while it runs, and the settings write refuses to turn it on (`409 in_use`) while
+the library's purge is running.
 
 `POST .../library/people/purge` removes what recognition found, for this library only (another library's faces
 stay). It takes the body of the person forget (`dry_run`, `confirm_count`) and answers its shape
@@ -1712,8 +1716,8 @@ environment-variable prefixes are rejected at startup by
 `GET /curation/projects/{project}/library/statistics` serves the last snapshot of how big a library is: the shown photos,
 videos, live photos (photos with a motion file) and raw pairs, the bytes of the originals the product kept and of those read
 from watched folders (every stored photo, the trash included), the bytes of the videos, the photos per capture year (the
-timeline's own tallies, the no-date bucket left out) and the photos added per day of the last 365 days (days with none are
-left out). A job computes it nightly after local 04:00 and `POST /curation/projects/{project}/library/statistics/refresh`
+timeline's own tallies, the no-date bucket left out) and the photos added per day of the last 365 days (a day is the library's own, by its
+`time_zone` setting; days with none are left out). A job computes it nightly after local 04:00 and `POST /curation/projects/{project}/library/statistics/refresh`
 starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
 0 and `computed_at` is null.
 

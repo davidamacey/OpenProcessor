@@ -35,7 +35,8 @@ https://www.postgresql.org/docs/18/sql-createindex.html); ``ix_photos_checked`` 
 check); ``uq_library_health_findings_target`` (H3 the idempotent upsert and the resolve),
 ``ix_library_health_open`` (H2 open findings) and ``ix_library_health_closed`` (H2b dismissed and
 resolved), both partial (https://www.postgresql.org/docs/18/indexes-partial.html);
-``ix_person_details_pinned`` (PP1 pinned people first); ``ix_erased_originals_quarantine`` (Q1 the
+``ix_person_details_pinned`` (PP1 pinned people first); ``ix_face_state_review`` (the review counts of the
+people screens, a partial index over the faces in review); ``ix_erased_originals_quarantine`` (Q1 the
 quarantine list); ``ix_photo_signals_colours`` (C1 photos of a colour: a GIN index over the project and the
 colour array, the uuid operator class from ``btree_gin``, https://www.postgresql.org/docs/18/gin.html and
 https://www.postgresql.org/docs/18/btree-gin.html); ``ix_library_videos_size`` (CU3 large videos);

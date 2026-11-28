@@ -214,6 +214,14 @@ class FaceState(Base):
     __table_args__ = (
         fk_index('face_state', 'project_id'),
         fk_index('face_state', 'person_entity_key', partial=True),
+        # the review counts of the people screens (chapter 9): the faces in review, by project and person
+        Index(
+            'ix_face_state_review',
+            'project_id',
+            'person_entity_key',
+            'face_key',
+            postgresql_where=text("person_state = 'suggested'"),
+        ),
         check('person_state', in_list('person_state', PERSON_STATES)),
     )
 

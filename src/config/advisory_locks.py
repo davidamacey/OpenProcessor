@@ -53,6 +53,9 @@ REGION_TEXT_VOTE_SWEEP = 67
 # pg_advisory_xact_lock(82, hashtext(<project id>)): every suggestion of calendar albums of one library, so two
 # syncs, or a sync and an events run, never race the cap of 50 suggested albums.
 LIBRARY_CALENDAR_ALBUMS = 82
+# pg_advisory_xact_lock(83, hashtext(<project id>)): every pin of a person in one library, so the count of
+# pinned people and the pin's claim are one step and two pins never pass the limit of 50.
+LIBRARY_PEOPLE_PINS = 83
 # pg_advisory_xact_lock(80, hashtext(<project id>)): the daily pick of one library, so two pickers never
 # choose the same day at once.
 LIBRARY_TODAY_PICK = 80

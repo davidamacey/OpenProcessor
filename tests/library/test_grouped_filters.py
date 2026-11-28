@@ -137,6 +137,28 @@ async def test_the_scope_of_a_bulk_selection_resolves_what_its_rule_names(
     assert list(seen['rules']) == []
 
 
+@pytest.mark.asyncio
+async def test_a_selection_filtered_by_a_smart_album_resolves_that_albums_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bulk selection filtered by a smart album asked ``library_scope`` for no album, so its compile
+    raised "was not resolved"; the album id goes to the scope as the timeline's ``scope_for`` sends it."""
+    seen: dict[str, Any] = {}
+
+    async def fake(_session: Any, _project: Any, **kw: Any) -> Any:
+        seen.update(kw)
+        return SENTINEL
+
+    monkeypatch.setattr(query, 'library_scope', fake)
+    album = str(uuid.uuid4())
+    chosen = LibrarySelection(filter=LibraryFilter(smart_album=album))
+    await selection_scope(None, uuid.uuid4(), chosen)  # type: ignore[arg-type]
+    assert list(seen['smart_albums']) == [album]
+    seen.clear()
+    await selection_scope(None, uuid.uuid4(), LibrarySelection(image_ids=['a']))  # type: ignore[arg-type]
+    assert list(seen['smart_albums']) == []
+
+
 def test_a_size_range_is_one_probe_of_the_photo_by_its_key() -> None:
     where = _where(size_min_bytes=1_000, size_max_bytes=5_000)
     sql = next(w for w in where if 'size_bytes' in w)

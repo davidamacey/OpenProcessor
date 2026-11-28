@@ -13,6 +13,7 @@ from src.db.migrations.schema_0020.changes import ANALYSER_KINDS_0020, swap_chec
 from src.db.migrations.schema_0026.changes import CONFIG_KINDS_0026
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.config import CONFIG_KINDS
+from src.db.models.jobs import PAUSE_REASONS
 from src.db.models.near_dup import STACK_REASONS
 from src.db.models.photos import PHOTO_PROJECTIONS
 
@@ -79,6 +80,7 @@ DOWN_FACE_STATEMENTS: tuple[str, ...] = (
 
 # a column drops its checks and its indexes with it; an index on other columns is dropped by name
 DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
+    'DROP INDEX ix_face_state_review',
     'DROP INDEX ix_photos_storage_key_c',
     'DROP INDEX ix_library_videos_size',
     'DROP INDEX ix_claims_face_confirmed',
@@ -94,10 +96,14 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'ALTER TABLE person_details DROP COLUMN pinned_at',
 )
 
+# the pause reasons 0001 left; ``queue_paused`` is the reason a held queue gives a running job it paused
+PAUSE_REASONS_0001 = ('user', 'audit', 'budget', 'project_paused', 'vlm_unavailable')
+
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ('analysers', 'kind', 'kind', ANALYSER_KINDS, ANALYSER_KINDS_0020),
     ('config_documents', 'kind', 'kind', CONFIG_KINDS, CONFIG_KINDS_0026),
+    ('jobs', 'pause_reason', 'pause_reason', PAUSE_REASONS, PAUSE_REASONS_0001),
 )
 
 
@@ -107,7 +113,7 @@ def widen_statements() -> tuple[str, ...]:
 
 def narrow_statements() -> tuple[str, ...]:
     """The old lists come back ``NOT VALID``: an analyser or an automation document of a new value is not
-    deleted by a downgrade (analysers are immutable), and the check holds for every row written since
+    deleted by a downgrade (analysers are immutable), and a job a held queue paused keeps its reason; the check holds for every row written since
     (PostgreSQL 18, ALTER TABLE, ``ADD CONSTRAINT ... NOT VALID``)."""
     return tuple(
         s for t, n, c, _, old in CLOSED_LISTS for s in swap_check(t, n, c, old, ' NOT VALID')

@@ -192,13 +192,25 @@ def fail_queue_wait_exceeded(session: Session, batch: int = BATCH) -> list[JobRo
 
 _SELECT_SYSTEM_PAUSED = text(
     "SELECT j.* FROM jobs j WHERE j.status = 'paused' "
-    "AND j.pause_reason IN ('project_paused', 'vlm_unavailable') "
+    "AND j.pause_reason IN ('project_paused', 'vlm_unavailable', 'queue_paused') "
     'ORDER BY j.updated_at LIMIT :batch FOR UPDATE OF j SKIP LOCKED'
 )
 
 
 def select_system_paused(session: Session, batch: int = BATCH) -> list[JobRow]:
     return [_to_row(r) for r in session.execute(_SELECT_SYSTEM_PAUSED, {'batch': batch}).mappings()]
+
+
+_CLEAR_QUEUE_ASKS = text(
+    'UPDATE jobs SET pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+    "WHERE queue = :queue AND status = 'running' AND pause_reason = 'queue_paused' RETURNING *"
+)
+
+
+def clear_queue_pause_asks(session: Session, queue: str) -> list[JobRow]:
+    """Take back the pause a held queue asked of its running jobs (``ix_jobs_live``): a job that has not
+    reached its next step keeps running. A job a person asked to pause has another reason and is not touched."""
+    return [_to_row(r) for r in session.execute(_CLEAR_QUEUE_ASKS, {'queue': queue}).mappings()]
 
 
 # --- rule f: retention ----------------------------------------------------------------------

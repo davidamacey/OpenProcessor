@@ -17,7 +17,9 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
+from src.config.faces import faces_enabled
 from src.db.repos import (
+    erasure_purges,
     library_calendar as calendar_repo,
     library_events as events_repo,
     library_place_reads,
@@ -25,6 +27,7 @@ from src.db.repos import (
 )
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
+from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
@@ -233,6 +236,7 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         time_zone=values.time_zone,
         time_zone_options=time_zone_options(),
         faces_enabled=values.faces_enabled,
+        faces_available=faces_enabled(),
         quarantine=values.quarantine,
         quarantine_days=values.quarantine_days,
         face_regions_import=values.face_regions_import,
@@ -259,6 +263,8 @@ async def patch_settings(
     async with project_tx(session, project_id):
         row = await repo.get_settings(session, project_id, for_update=True)
         stored = {} if row is None else row.library
+        if body.faces_enabled and await erasure_purges.faces_purge_running(session, project_id):
+            raise rejection(409, 'in_use', people_words.PURGE_RUNNING)
         new = patched(stored, body)
         try:
             saved = await repo.put_settings(

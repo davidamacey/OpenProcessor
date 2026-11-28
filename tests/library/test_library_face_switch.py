@@ -242,7 +242,11 @@ async def test_a_confirmed_purge_starts_one_faces_all_job_for_this_project(
     got = await _purge(OFF, monkeypatch, confirm_count=40)
     assert got.job_id == str(uuid.UUID(int=77))
     assert jobs == [
-        ('library_erasure', PROJECT, {'params': {'subject': 'faces_all'}, 'requested_by': 'api'})
+        (
+            'library_erasure',
+            PROJECT,
+            {'params': {'subject': 'faces_all', 'while_faces_off': True}, 'requested_by': 'api'},
+        )
     ]
 
 
@@ -429,3 +433,387 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
         service = await factory.get_ingest_service(Registry())
     assert service.recipe.library_values == OFF
     assert seen == [PROJECT]
+
+
+# --- every ingest path of a library reads the library's switch -----------------------------------------
+
+
+class _Closable:
+    async def close(self) -> None:
+        return None
+
+
+def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[uuid.UUID]:
+    """The heavy parts of ``WorkerIngest.service`` (pools, profiles, registry) stand-ins; the service
+    class records what it was built with. Returns the projects whose settings were read."""
+    from src.clients import frame_engine, pe_encoder
+    from src.services import serving_router
+    from src.services.classes import registry
+    from src.services.curation import (
+        ingest as ingest_module,
+        ingest_detector,
+        ingest_policy_store,
+        ingest_service_factory as factory,
+    )
+
+    seen: list[uuid.UUID] = []
+
+    async def open_pool(**_kw: Any) -> _Closable:
+        return _Closable()
+
+    async def sync_router(_pool: Any) -> None:
+        return None
+
+    async def profiles() -> Any:
+        return SimpleNamespace(detectors=[SimpleNamespace(detector_model='det')])
+
+    async def policy() -> Any:
+        from src.services.curation.ingest_policy import IngestPolicy
+
+        return IngestPolicy()
+
+    async def read(project: uuid.UUID) -> Any:
+        seen.append(project)
+        return values
+
+    class Registry:
+        async def snapshot(self) -> Any:
+            return SimpleNamespace(classes=[])
+
+    monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
+    monkeypatch.setattr(serving_router, 'sync_router', sync_router)
+    monkeypatch.setattr(frame_engine, 'open_pool', open_pool)
+    monkeypatch.setattr(pe_encoder, 'PEEncoder', lambda **_kw: object())
+    monkeypatch.setattr(registry, 'get_class_registry', Registry)
+    monkeypatch.setattr(ingest_detector, 'refreshed_ingest_profiles', profiles)
+    monkeypatch.setattr(ingest_policy_store, 'get_ingest_policy', policy)
+    monkeypatch.setattr(ingest_module, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(factory, 'library_values', read)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_worker_ingest_of_a_library_reads_that_librarys_switch(
+    monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import dataclasses
+
+    from src.config.project_context import bind_project
+    from src.tasks.jobs_a_support import WorkerIngest
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    worker = WorkerIngest()
+    try:
+        with bind_project(dataclasses.replace(library_record, id=PROJECT)):
+            service = await worker.service()
+    finally:
+        await worker.aclose()
+    assert service.recipe.library_values == OFF
+    assert seen == [PROJECT]
+
+
+@pytest.mark.asyncio
+async def test_the_worker_ingest_of_a_workspace_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, workspace_record: Any
+) -> None:
+    from src.config.project_context import bind_project
+    from src.tasks.jobs_a_support import WorkerIngest
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    worker = WorkerIngest()
+    try:
+        with bind_project(workspace_record):
+            service = await worker.service()
+    finally:
+        await worker.aclose()
+    assert getattr(service, 'recipe', None) is None  # the service builds its own default, as before
+    assert seen == []  # a workspace has no library settings to read
+
+
+@pytest.mark.asyncio
+async def test_the_dataset_import_of_a_library_reads_that_librarys_switch(
+    monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import dataclasses
+
+    from src.config.project_context import bind_project
+    from src.services.curation.dataset_import import job as import_job
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
+    runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
+    with bind_project(dataclasses.replace(library_record, id=PROJECT)):
+        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+    assert service.recipe.library_values == OFF
+    assert seen == [PROJECT]
+
+
+def _snapshot_registry() -> Any:
+    class Registry:
+        async def snapshot(self) -> Any:
+            return SimpleNamespace(classes=[])
+
+    return Registry()
+
+
+@pytest.mark.asyncio
+async def test_the_dataset_import_of_a_workspace_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, workspace_record: Any
+) -> None:
+    from src.config.project_context import bind_project
+    from src.services.curation.dataset_import import job as import_job
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
+    runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
+    with bind_project(workspace_record):
+        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+    assert getattr(service, 'recipe', None) is None
+    assert seen == []
+
+
+# --- the people stage and the assignment job obey the switch ---------------------------------------------
+
+
+def _stage_session() -> Any:
+    async def run_sync(_fn: Any) -> bool:
+        return False  # the stage's queue is not held
+
+    return SimpleNamespace(run_sync=run_sync)
+
+
+@pytest.mark.asyncio
+async def test_run_for_missing_on_the_people_stage_is_refused_while_faces_are_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.schemas.curation.library_running import StageRunRequest
+    from src.services.library import stage_runs
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    _values(monkeypatch, face_switch, OFF)
+    monkeypatch.setattr(stage_runs, 'project_tx', _no_tx)
+    started: list[str] = []
+
+    async def start(_session: Any, kind: str, *_a: Any, **_k: Any) -> Any:
+        started.append(kind)
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=5)))
+
+    monkeypatch.setattr(stage_runs, 'start_job', start)
+    with pytest.raises(RequestRejectedError) as refused:
+        await stage_runs.run_stage(
+            _stage_session(), PROJECT, 'people', StageRunRequest(scope='missing')
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail['error'] == 'faces_off'
+    assert refused.value.detail['message'] == words.FACES_OFF_LIBRARY
+    assert started == []  # nothing was started
+    # another stage does not read the face switch
+    await stage_runs.run_stage(
+        _stage_session(), PROJECT, 'places', StageRunRequest(scope='missing')
+    )
+    assert started == ['library_places']
+
+
+@pytest.mark.asyncio
+async def test_the_assign_job_of_a_library_that_is_off_places_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.face_identity import assignment
+
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+
+    @asynccontextmanager
+    async def bound(_ctx: Any) -> AsyncIterator[uuid.UUID]:
+        yield PROJECT
+
+    async def read(_project: Any) -> settings.LibraryValues:
+        return OFF
+
+    async def never(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('the pending photos of a library that is off are not read')
+
+    monkeypatch.setattr(assignment, 'bound_job_project', bound)
+    monkeypatch.setattr(face_switch, 'library_values', read)
+    monkeypatch.setattr(assignment.repo, 'pending_photos', never)
+    ctx = SimpleNamespace(cancelled=lambda: False, session=never)
+    totals = await assignment.run_assign_job(ctx)  # type: ignore[arg-type]
+    assert totals == {'photos': 0, 'faces': 0, 'accepted': 0, 'questioned': 0, 'skipped': 0}
+
+
+# --- a purge never races a switch turned back on ---------------------------------------------------------
+
+
+def _purge_fakes(monkeypatch: pytest.MonkeyPatch, *, chunks: int) -> list[str]:
+    """``erase_all_faces`` with its database steps replaced: ``chunks`` face chunks, then one person
+    chunk, then the audit row; the list records the order they ran in."""
+    from src.services.erasure import files, purges, runner
+
+    ran: list[str] = []
+    left = {'face': chunks, 'person': 1}
+
+    async def project_of(_project: Any) -> Any:
+        return SimpleNamespace(id=PROJECT)
+
+    async def open_row(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(state='running')
+
+    async def chunk(kind: str, _project: Any, row: Any) -> tuple[Any, bool]:
+        ran.append(kind)
+        left[kind] -= 1
+        return row, left[kind] > 0
+
+    async def face(project: Any, row: Any) -> tuple[Any, bool]:
+        return await chunk('face', project, row)
+
+    async def person(project: Any, row: Any) -> tuple[Any, bool]:
+        return await chunk('person', project, row)
+
+    async def remove(_project: Any, row: Any) -> Any:
+        return row
+
+    async def finish(*_a: Any) -> None:
+        ran.append('finish')
+
+    async def totals(*_a: Any) -> dict[str, Any]:
+        return {'faces': 1}
+
+    monkeypatch.setattr(runner, 'project_of', project_of)
+    monkeypatch.setattr(runner, 'open_row', open_row)
+    monkeypatch.setattr(runner, 'finish', finish)
+    monkeypatch.setattr(files, 'remove_pending', remove)
+    monkeypatch.setattr(purges, '_face_chunk', face)
+    monkeypatch.setattr(purges, '_person_chunk', person)
+    monkeypatch.setattr(purges, '_totals', totals)
+    return ran
+
+
+@pytest.mark.asyncio
+async def test_a_purge_with_a_guard_stops_at_its_start_when_faces_are_on_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+
+    async def back_on(_project: Any) -> bool:
+        return True
+
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT, stop_if=back_on)
+    assert ran == []  # not one face was removed, and no audit row says the purge is done
+    assert result['stopped'] == 'faces_on'
+
+
+@pytest.mark.asyncio
+async def test_a_purge_with_a_guard_stops_between_its_slices_when_faces_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+    asked: list[int] = []
+
+    async def back_on_after_one(_project: Any) -> bool:
+        asked.append(1)
+        return len(ran) >= 1
+
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT, stop_if=back_on_after_one)
+    assert ran == ['face']  # the slice in hand finished, the next did not start
+    assert result['stopped'] == 'faces_on'
+    assert 'finish' not in ran
+
+
+@pytest.mark.asyncio
+async def test_a_purge_without_a_guard_runs_every_slice_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    ran = _purge_fakes(monkeypatch, chunks=3)
+    result = await purges.erase_all_faces(uuid.UUID(int=1), PROJECT)
+    assert ran == ['face', 'face', 'face', 'person', 'finish']
+    assert 'stopped' not in result
+
+
+@pytest.mark.asyncio
+async def test_the_library_purge_job_carries_the_guard_and_the_deployment_purge_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges, runner
+
+    seen: list[Any] = []
+
+    async def erase(_job: Any, _project: Any, *, stop_if: Any = None) -> dict[str, Any]:
+        seen.append(stop_if)
+        return {}
+
+    monkeypatch.setattr(purges, 'erase_all_faces', erase)
+    for params in (
+        {'subject': 'faces_all', 'while_faces_off': True},
+        {'subject': 'faces_all'},
+    ):
+        ctx = SimpleNamespace(project_id=PROJECT, job_id=uuid.UUID(int=2), params=params)
+        await runner.run(ctx)  # type: ignore[arg-type]
+    assert seen == [purges.library_faces_on, None]
+
+
+@pytest.mark.asyncio
+async def test_the_guard_reads_the_librarys_switch_and_the_deployments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.erasure import purges
+
+    async def read(_project: Any) -> settings.LibraryValues:
+        return ON
+
+    monkeypatch.setattr(face_switch, 'library_values', read)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    assert await purges.library_faces_on(PROJECT) is True
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    assert await purges.library_faces_on(PROJECT) is False
+
+
+class _ReachedError(Exception):
+    """The settings write began: nothing refused it."""
+
+
+def _settings_write(monkeypatch: pytest.MonkeyPatch, *, purging: bool) -> None:
+    async def get(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(library={'faces_enabled': False})
+
+    async def running(_session: Any, _project: Any) -> bool:
+        return purging
+
+    async def put(*_a: Any, **_k: Any) -> Any:
+        raise _ReachedError
+
+    monkeypatch.setattr(settings, 'project_tx', _no_tx)
+    monkeypatch.setattr(settings.repo, 'get_settings', get)
+    monkeypatch.setattr(settings.erasure_purges, 'faces_purge_running', running)
+    monkeypatch.setattr(settings.repo, 'put_settings', put)
+
+
+@pytest.mark.asyncio
+async def test_faces_cannot_be_turned_on_while_a_purge_of_this_library_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.schemas.curation.library_create import LibrarySettingsPatch
+
+    _settings_write(monkeypatch, purging=True)
+    patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
+    with pytest.raises(RequestRejectedError) as refused:
+        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]
+    assert refused.value.status_code == 409
+    assert refused.value.detail['message'] == words.PURGE_RUNNING
+    other = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'quarantine_days': 9})
+    with pytest.raises(_ReachedError):  # a patch that leaves the switch alone is not held up
+        await settings.patch_settings(None, PROJECT, other)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_faces_can_be_turned_on_when_no_purge_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.schemas.curation.library_create import LibrarySettingsPatch
+
+    _settings_write(monkeypatch, purging=False)
+    patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
+    with pytest.raises(_ReachedError):
+        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]

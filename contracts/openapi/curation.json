@@ -29065,6 +29065,7 @@
             "calendar_store_descriptions": false,
             "face_regions_export": false,
             "face_regions_import": false,
+            "faces_available": true,
             "faces_enabled": true,
             "health_check_minutes": 60,
             "health_check_share": 0.05,
@@ -29111,6 +29112,12 @@
             "default": false,
             "description": "Read named face regions from files at ingest.",
             "title": "Face Regions Import",
+            "type": "boolean"
+          },
+          "faces_available": {
+            "default": true,
+            "description": "Whether the deployment runs face recognition at all (`OP_FACES_ENABLED`); read only. While false, `faces_enabled` has no effect and the people screens say so.",
+            "title": "Faces Available",
             "type": "boolean"
           },
           "faces_enabled": {
@@ -29273,6 +29280,7 @@
           "time_zone",
           "time_zone_options",
           "faces_enabled",
+          "faces_available",
           "quarantine",
           "quarantine_days",
           "face_regions_import",
@@ -93918,7 +93926,7 @@
     },
     "/curation/projects/{project}/library/queues/{queue}/pause": {
       "post": {
-        "description": "Hold the queue for every library on this server; running jobs finish. Idempotent. 404\n`not_found` for a queue that cannot be held.",
+        "description": "Hold the queue for every library on this server. A running job of a pausable kind is asked to pause at its\nnext step and comes back when the queue is resumed; any other running job finishes. Idempotent. 404\n`not_found` for a queue that cannot be held.",
         "operationId": "pause_library_queue_curation_projects__project__library_queues__queue__pause_post",
         "parameters": [
           {

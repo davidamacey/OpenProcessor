@@ -57,6 +57,7 @@ class WorkerIngest:
         from src.services.curation.ingest import CurationIngestService
         from src.services.curation.ingest_detector import refreshed_ingest_profiles
         from src.services.curation.ingest_policy_store import get_ingest_policy
+        from src.services.curation.ingest_service_factory import with_library_settings
         from src.services.curation.location_policy_store import get_location_policy
         from src.services.serving_router import open_routed_pool, sync_router
 
@@ -85,6 +86,7 @@ class WorkerIngest:
             location_policy=get_location_policy,
             class_ensurer=ensure_detector_classes,
             frame_engine=self._engine,
+            recipe=await with_library_settings(None),
         )
 
     async def aclose(self) -> None:

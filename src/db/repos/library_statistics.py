@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from src.config.storage import SOURCE_ROOT_NAME
 from src.db.queries.library_filter import summary_buckets_sql
+from src.domain.library_day import UTC_NAME
 from src.domain.library_visibility import SHOWN
 from src.domain.storage_keys import STORE_ROOT
 
@@ -54,7 +55,7 @@ VIDEOS_SQL = text(
     'FROM library_videos WHERE project_id = :project AND trashed_at IS NULL'
 )
 ADDED_DAYS_SQL = text(
-    "SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*)::bigint AS photos "
+    'SELECT (created_at AT TIME ZONE :zone)::date AS day, count(*)::bigint AS photos '
     'FROM photos WHERE project_id = :project AND created_at >= :since GROUP BY day ORDER BY day'
 )
 SNAPSHOT_SQL = text('SELECT computed_at, body FROM library_statistics WHERE project_id = :project')
@@ -110,11 +111,14 @@ async def video_totals(session: AsyncSession, project: uuid.UUID) -> VideoTotals
 
 
 async def added_per_day(
-    session: AsyncSession, project: uuid.UUID, now: dt.datetime
+    session: AsyncSession, project: uuid.UUID, now: dt.datetime, time_zone: str | None
 ) -> list[tuple[dt.date, int]]:
-    """``(day, photos)`` of the days with a photo added in the last :data:`HEATMAP_DAYS` days, oldest first."""
+    """``(day, photos)`` of the days with a photo added in the last :data:`HEATMAP_DAYS` days, oldest first.
+    A day is the library's own (``time_zone`` is the library setting, an IANA name; none is UTC)."""
     since = now - dt.timedelta(days=HEATMAP_DAYS)
-    rows = await session.execute(ADDED_DAYS_SQL, {'project': project, 'since': since})
+    rows = await session.execute(
+        ADDED_DAYS_SQL, {'project': project, 'since': since, 'zone': time_zone or UTC_NAME}
+    )
     return [(r.day, int(r.photos)) for r in rows]
 
 

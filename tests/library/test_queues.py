@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -80,6 +81,184 @@ def test_counts_are_kept_per_queue_and_every_key_is_served() -> None:
     assert not any(s.paused for s in by_queue.values())
 
 
+# --- a hold pauses the running work that can pause, and the resume gives it back -------------
+
+
+class _Session:
+    """``run_sync`` runs the function at once, as the repository functions of the service expect."""
+
+    async def run_sync(self, fn, *args):
+        return fn(self, *args)
+
+
+class _Tx:
+    def __init__(self, session, *_args) -> None:
+        self.session = session
+
+    async def __aenter__(self):
+        return self.session
+
+    async def __aexit__(self, *_exc) -> None:
+        return None
+
+
+@pytest.fixture
+def hold_calls(monkeypatch):
+    """Running jobs as the repository reads them, the asks made through ``pause_job``, the asks cleared."""
+    calls = SimpleNamespace(running=[], asked=[], refuse=set(), cleared=[], released=[])
+    monkeypatch.setattr(service, 'deployment_tx', _Tx)
+    monkeypatch.setattr(service.repo, 'pause', lambda _s, _q, _by: True)
+    monkeypatch.setattr(service.repo, 'resume', lambda _s, q: calls.released.append(q) or True)
+    monkeypatch.setattr(service.repo, 'restart_waits', lambda _s, _q: 0)
+    monkeypatch.setattr(service.repo, 'running_jobs', lambda _s, _q: calls.running)
+    monkeypatch.setattr(
+        service.jobs_reaper, 'clear_queue_pause_asks', lambda _s, q: calls.cleared.append(q) or []
+    )
+
+    async def pause_job(_session, job_id, project, *, reason):
+        calls.asked.append((job_id, project, reason))
+        if job_id in calls.refuse:
+            raise RequestRejectedError(409, {'error': 'job_finished', 'message': 'done'})
+
+    async def read(_session, _project, sentence=''):
+        calls.sentence = sentence
+
+    monkeypatch.setattr(service, 'pause_job', pause_job)
+    monkeypatch.setattr(service, 'read_queues', read)
+    return calls
+
+
+def _running(kind: str, status: str = 'running'):
+    return SimpleNamespace(id=uuid.uuid4(), project_id=uuid.uuid4(), kind=kind, status=status)
+
+
+@pytest.mark.asyncio
+async def test_a_hold_asks_the_running_jobs_that_can_pause_and_counts_the_ones_that_finish(
+    hold_calls,
+) -> None:
+    pausable = next(k for k, s in KINDS.items() if s.queue == 'library' and s.pausable)
+    plain = next(k for k, s in KINDS.items() if s.queue == 'library' and not s.pausable)
+    hold_calls.running = [
+        _running(pausable),
+        _running(plain),
+        _running('library_erasure'),
+        _running(pausable, 'cancelling'),
+    ]
+    await service.pause_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    assert [(job, project, reason) for job, project, reason in hold_calls.asked] == [
+        (hold_calls.running[0].id, hold_calls.running[0].project_id, 'queue_paused')
+    ]  # only a running job of a pausable kind, never an erasure, never one being cancelled
+    assert '1 running job will pause at its next step' in hold_calls.sentence
+    assert '3 jobs that are running now will finish what they started' in hold_calls.sentence
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_finished_while_the_hold_was_written_does_not_stop_the_hold(
+    hold_calls,
+) -> None:
+    pausable = next(k for k, s in KINDS.items() if s.queue == 'library' and s.pausable)
+    gone, kept = _running(pausable), _running(pausable)
+    hold_calls.running = [gone, kept]
+    hold_calls.refuse = {gone.id}
+    await service.pause_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    assert [a[0] for a in hold_calls.asked] == [gone.id, kept.id]
+    assert '1 running job will pause at its next step' in hold_calls.sentence
+    assert 'will finish' not in hold_calls.sentence  # the one that was gone is not running
+
+
+@pytest.mark.asyncio
+async def test_a_release_takes_back_the_asks_of_the_hold_and_only_those(hold_calls) -> None:
+    await service.resume_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    assert hold_calls.cleared == ['library']
+
+
+@pytest.mark.asyncio
+async def test_a_resume_of_a_queue_that_was_not_held_takes_back_nothing(
+    hold_calls, monkeypatch
+) -> None:
+    monkeypatch.setattr(service.repo, 'resume', lambda _s, _q: False)
+    await service.resume_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    assert hold_calls.cleared == []
+
+
+# --- a retry reads the job with its project --------------------------------------------------------------
+
+
+def test_a_job_read_for_a_project_carries_the_project_predicate() -> None:
+    from src.db.repos import jobs as jobs_repo
+
+    statements: list[str] = []
+
+    class Result:
+        def mappings(self) -> Result:
+            return self
+
+        def first(self) -> None:
+            return None
+
+    class Session:
+        def execute(self, statement):
+            statements.append(str(statement))
+            return Result()
+
+    assert jobs_repo.get(Session(), uuid.uuid4(), project_id=uuid.uuid4()) is None  # type: ignore[arg-type]
+    assert 'jobs.project_id = ' in statements[0]
+    jobs_repo.get(Session(), uuid.uuid4())  # type: ignore[arg-type]
+    assert (
+        'jobs.project_id' not in statements[1].split('WHERE')[1]
+    )  # the claim and the reaper read by id
+
+
+@pytest.mark.asyncio
+async def test_a_retry_names_the_project_it_reads_the_job_in(monkeypatch) -> None:
+    asked: dict = {}
+
+    def get(_s, job_id, project_id=None):
+        asked.update(job=job_id, project=project_id)
+
+    monkeypatch.setattr(service.jobs_repo, 'get', get)
+    monkeypatch.setattr(service, 'project_tx', _Tx)
+    project, job = uuid.uuid4(), uuid.uuid4()
+    with pytest.raises(RequestRejectedError) as refused:
+        await service.retry_job(_Session(), project, job)  # type: ignore[arg-type]
+    assert refused.value.status_code == 404
+    assert asked == {'job': job, 'project': project}
+
+
+# --- what a stage counts is what its job takes ---------------------------------------------------------
+
+
+def test_the_people_stage_counts_only_the_rows_its_job_takes() -> None:
+    from src.db.repos import person_faces
+
+    people = words.stage_of('people')
+    assert people is not None
+    assert people.ledger_states == ('pending',)
+    sql = str(person_faces._PENDING)  # the work list of the assign job
+    assert all(f"state = '{state}'" in sql for state in people.ledger_states)
+    assert "state = 'failed'" not in sql
+
+
+def test_a_stage_adds_up_only_the_states_it_counts() -> None:
+    rows = {
+        ('face_grouping', 'pending'): 3,
+        ('face_grouping', 'failed'): 2,
+        ('geocoder', 'pending'): 4,
+        ('geocoder', 'failed'): 1,
+        ('geocoder', 'skipped'): 9,
+    }
+    by_stage = {s.stage: s.n_missing for s in service._stages(rows)}
+    assert by_stage == {'people': 3, 'places': 5, 'meanings': 0}
+
+
+def test_the_statements_the_plan_tests_explain_are_the_ones_the_repository_sends() -> None:
+    from src.db.repos import queue_controls
+
+    restart = str(queue_controls._RESTART_WAITS)
+    assert "WHERE queue = :queue AND status = 'queued'" in restart
+    assert "queue = :queue AND status IN ('running', 'cancelling')" in str(queue_controls._RUNNING)
+
+
 # --- hold and resume on a database ------------------------------------------------------------
 
 db = pytest.mark.db
@@ -111,7 +290,8 @@ def state_of(view, queue: str):
 @pytest.mark.usefixtures('bound_async_engine')
 async def test_pause_holds_for_every_library_and_running_jobs_finish(env) -> None:
     mine, other = make_project(env), make_project(env)
-    running = insert_row(env, mine, 'running', kind='library_metadata_scan', queue='library')
+    plain = next(k for k, s in KINDS.items() if s.queue == 'library' and not s.pausable)
+    running = insert_row(env, mine, 'running', kind=plain, queue='library')
     insert_row(env, mine, 'queued', kind='library_places', queue='library')
     insert_row(env, other, 'queued', kind='library_places', queue='library')
 
@@ -125,6 +305,61 @@ async def test_pause_holds_for_every_library_and_running_jobs_finish(env) -> Non
     assert state_of(seen_by_other, 'library').paused  # one machine: held for every library
     assert state_of(seen_by_other, 'library').counts['queued'] == 1  # its own jobs only
     assert not state_of(seen_by_other, 'media_render').paused
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_hold_pauses_running_pausable_jobs_and_a_release_gives_them_back_but_not_a_persons(
+    env, reaper_broker
+) -> None:
+    project = make_project(env)
+    pausable = next(k for k, s in KINDS.items() if s.queue == 'library' and s.pausable)
+    ours = insert_row(env, project, 'running', kind=pausable, queue='library')
+    paused_by_a_person = insert_row(env, project, 'paused', kind=pausable, queue='library')
+
+    view = await call(service.pause_queue, project, 'library')
+    assert '1 running job will pause at its next step' in view.sentence
+    assert sql(
+        env, 'SELECT pause_requested_at IS NOT NULL, pause_reason FROM jobs WHERE id = %s', ours
+    ) == [(True, 'queue_paused')]
+    # the job reaches its next step: the worker writes the pause with the reason it was asked for
+    sql(
+        env,
+        "UPDATE jobs SET status = 'paused', owner = NULL, lease_expires_at = NULL WHERE id = %s",
+        ours,
+    )
+    reaper(reaper_broker).tick()
+    assert status(env, ours) == 'paused'  # held: the reaper leaves it while the queue is held
+
+    await call(service.resume_queue, project, 'library')
+    reaper(reaper_broker).tick()
+    assert status(env, ours) == 'queued'
+    assert [j for _k, j in reaper_broker.sent] == [ours]
+    assert sql(env, 'SELECT pause_reason FROM jobs WHERE id = %s', ours) == [(None,)]
+    assert status(env, paused_by_a_person) == 'paused'  # a person's pause stands
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_release_before_the_job_reached_its_step_takes_the_ask_back(env) -> None:
+    project = make_project(env)
+    pausable = next(k for k, s in KINDS.items() if s.queue == 'library' and s.pausable)
+    ours = insert_row(env, project, 'running', kind=pausable, queue='library')
+    asked_by_a_person = insert_row(
+        env, project, 'running', kind=pausable, queue='library', pause_requested_at=dt.datetime.now(dt.UTC), pause_reason='user'
+    )  # fmt: skip
+    await call(service.pause_queue, project, 'library')
+    await call(service.resume_queue, project, 'library')
+    assert sql(
+        env, 'SELECT pause_requested_at IS NOT NULL, pause_reason FROM jobs WHERE id = %s', ours
+    ) == [(False, None)]
+    assert sql(
+        env,
+        'SELECT pause_requested_at IS NOT NULL, pause_reason FROM jobs WHERE id = %s',
+        asked_by_a_person,
+    ) == [(True, 'user')]
 
 
 @db
@@ -338,3 +573,52 @@ async def test_a_stage_is_refused_while_its_queue_is_paused(env, broker, wakes) 
     assert refused.value.status_code == 409
     assert refused.value.detail['message'] == words.PAUSED_REFUSAL
     assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'library_places'") == [(0,)]
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_people_count_after_a_run_is_the_rows_the_job_leaves(env) -> None:
+    """Pending rows are the job's work; a failed row is not, and the count never promises it."""
+    from src.db.repos import person_faces
+    from src.db.session import project_tx
+
+    project = make_project(env)
+    analyser = sql(
+        env,
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('face_grouping', 'q', '1', %s) "
+        'RETURNING analyser_id',
+        'c' * 64,
+    )[0][0]
+    photos = []
+    for state in ('pending', 'pending', 'failed', 'done'):
+        image_id = uuid.uuid4()
+        [(photo,)] = sql(
+            env,
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+            "frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, 1, 'gpu', 'test') "
+            'RETURNING photo_key',
+            project, image_id, image_id.bytes, f'source/{image_id.hex}.jpg',
+        )  # fmt: skip
+        sql(
+            env,
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "VALUES (%s, %s, 'face_grouping', %s, %s)",
+            photo, project, analyser, state,
+        )  # fmt: skip
+        photos.append(photo)
+
+    view = await call(service.read_queues, project)
+    people = next(s for s in view.stages if s.stage == 'people')
+    async with async_session_factory()() as session, project_tx(session, project):
+        taken = await person_faces.pending_photos(session, project, after=0, limit=100)
+    assert people.n_missing == len(taken) == 2  # what the job would take
+    sql(
+        env,
+        "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = ANY(%s) AND state = 'pending'",
+        photos,
+    )
+    after = next(
+        s for s in (await call(service.read_queues, project)).stages if s.stage == 'people'
+    )
+    assert after.n_missing == 0  # the failed row stays failed and is not counted as waiting
