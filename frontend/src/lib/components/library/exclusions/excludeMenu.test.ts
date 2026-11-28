@@ -9,6 +9,7 @@ import {
 } from '$lib/components/library/exclusions/excludeMenu';
 import { SLOTS } from '$lib/library/slots';
 import { mountUi } from '$lib/test/mountUi';
+import { person as personFixture } from '$lib/test/fixtures/libraryWire';
 
 vi.mock('$lib/projectPaths', () => ({ projectHref: (p: string) => `/p/holiday${p}` }));
 
@@ -30,19 +31,7 @@ const { getExclusions } = vi.hoisted(() => ({
 }));
 vi.mock('$lib/api_libraryExclusions', () => ({ getExclusions }));
 
-const person = {
-  person_id: 'p1',
-  name: null,
-  hidden: false,
-  photo_count: 1,
-  cover_url: null,
-  face_count: 1,
-  suggested_count: 0,
-  state: 'unnamed',
-  revision: 1,
-  birth_date: null,
-  age_years: null,
-};
+const person = personFixture();
 
 function photo(excluded_by: PhotoDetail['excluded_by']): PhotoDetail {
   return { excluded_by } as PhotoDetail;

@@ -21,6 +21,7 @@ from src.schemas.curation.library_create import MemoriesQuery, MemoryCard
 from src.services.library.memories import builder, detail, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
 from src.services.library.memories.store import MemoryPlan
+from src.services.library.settings import LibraryValues
 
 
 QUIET = 7
@@ -148,7 +149,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
         return {}
 
     async def values(*_a: Any) -> Any:
-        return SimpleNamespace(language='en')
+        return LibraryValues(language='en')
 
     monkeypatch.setattr(detail, 'eligibility', eligible)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: Tx())
@@ -159,7 +160,12 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pins)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark)
     monkeypatch.setattr(detail.views, 'kind_counts', kinds)
+
+    async def picks(*_a: Any) -> list[Any]:
+        return []
+
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
+    monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', picks)
     for q in (MemoriesQuery(limit=10), MemoriesQuery(limit=10, stage='draft')):
         asyncio.run(detail.list_memories(None, uuid.UUID(int=1), q))  # type: ignore[arg-type]
     assert seen == seen_kinds == ['ready', 'draft']  # the kinds are counted for the same stage

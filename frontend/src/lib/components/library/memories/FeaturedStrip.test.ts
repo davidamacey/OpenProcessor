@@ -1,19 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FeaturedPhoto } from '$contracts/ts/libraryWire';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 import FeaturedStrip from './FeaturedStrip.svelte';
 
 const photo = (id: string, years: number, alt: string): FeaturedPhoto => ({
-  image_id: id,
-  aspect: 1.5,
-  thumbhash: null,
-  thumbnail_url: `/t/${id}`,
-  taken_local: null,
-  favourite: false,
-  pick: 'none',
-  badges: [],
-  alt,
-  stack_size: null,
+  ...photoTile(id, { alt }),
   years_ago: years,
 });
 

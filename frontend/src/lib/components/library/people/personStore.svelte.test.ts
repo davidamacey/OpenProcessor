@@ -4,21 +4,19 @@ vi.mock('$lib/api_libraryPeople', () => ({ getPerson: vi.fn(), patchPerson: vi.f
 import { getPerson, patchPerson } from '$lib/api_libraryPeople';
 import { PersonStore } from '$lib/components/library/people/personStore.svelte';
 import { toastStore } from '$stores/toast.svelte';
+import type { Person } from '$contracts/ts/libraryWire';
+import { person as personFixture } from '$lib/test/fixtures/libraryWire';
 
-const person = (revision: number, over: object = {}) => ({
-  person_id: 'p1',
-  name: 'Ana',
-  hidden: false,
-  photo_count: 4,
-  cover_url: null,
-  face_count: 5,
-  suggested_count: 2,
-  state: 'named',
-  revision,
-  birth_date: null,
-  age_years: null,
-  ...over,
-});
+const person = (revision: number, over: Partial<Person> = {}) =>
+  personFixture({
+    name: 'Ana',
+    photo_count: 4,
+    face_count: 5,
+    suggested_count: 2,
+    state: 'named',
+    revision,
+    ...over,
+  });
 
 afterEach(() => {
   vi.restoreAllMocks();

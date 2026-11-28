@@ -26,6 +26,7 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     ObjectCount,
     PageQuery,
+    PhotoFaceWire,
     collect_wire_models,
     example,
     page_example,
@@ -68,6 +69,7 @@ class PersonCard(LibraryResponse):
         hidden=False,
         photo_count=412,
         cover_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
+        pinned=False,
     )
 
     person_id: str
@@ -75,6 +77,7 @@ class PersonCard(LibraryResponse):
     hidden: bool
     photo_count: int
     cover_url: str | None
+    pinned: bool = Field(default=False, description='Pinned people are listed first.')
 
 
 class People(CountedPage):
@@ -115,13 +118,19 @@ class PersonPatch(LibraryWire):
     birth_date: BirthDate | None = Field(
         default=None, description='A date sets it; an explicit null clears it.'
     )
+    pinned: bool | None = Field(default=None, description='Pin or unpin: pinned people come first.')
     expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')
 
     @model_validator(mode='after')
     def _changes_something(self) -> Self:
-        unset = self.name is None and self.hidden is None and self.cover_face_id is None
+        unset = (
+            self.name is None
+            and self.hidden is None
+            and self.cover_face_id is None
+            and self.pinned is None
+        )
         if unset and 'birth_date' not in self.model_fields_set:
-            raise ValueError('give name, hidden, cover_face_id or birth_date')
+            raise ValueError('give name, hidden, cover_face_id, birth_date or pinned')
         return self
 
 
@@ -292,6 +301,80 @@ class GroupingStatus(LibraryResponse):
     """The count did not finish inside its time budget: ``faces_unassigned`` means nothing."""
     thresholds: dict[str, float]
     model: str
+
+
+class ReviewCounts(LibraryResponse):
+    """``GET {L}/people/review_counts``: what waits for the person; each count equals the list it
+    opens, with the same cap."""
+
+    model_config = example(
+        unnamed_people=18,
+        unnamed_people_capped=False,
+        unnamed_people_unknown=False,
+        review_faces=140,
+        review_faces_capped=False,
+        review_faces_unknown=False,
+        unassigned_faces=2300,
+        unassigned_faces_capped=False,
+        unassigned_faces_unknown=False,
+    )
+
+    unnamed_people: int = Field(ge=0, description='People with faces and no name.')
+    unnamed_people_capped: bool = Field(description='At least `unnamed_people`.')
+    unnamed_people_unknown: bool = Field(description='The count timed out; it means nothing.')
+    review_faces: int = Field(
+        ge=0, description='Faces in the review band, waiting for a yes or no.'
+    )
+    review_faces_capped: bool
+    review_faces_unknown: bool
+    unassigned_faces: int = Field(ge=0, description='Faces that belong to no person yet.')
+    unassigned_faces_capped: bool
+    unassigned_faces_unknown: bool
+
+
+# --- a face drawn by hand ----------------------------------------------------
+
+
+class PhotoFaceDrawRequest(LibraryWire):
+    """``POST {L}/photos/{image_id}/faces``: a face the detector missed, drawn by the person and
+    given to an existing person or a new name."""
+
+    model_config = example(box=[0.05, 0.6, 0.15, 0.78], person_id=PERSON_ID)
+
+    box: list[float] = Field(
+        min_length=4, max_length=4, description='Normalized x1, y1, x2, y2 of the displayed photo.'
+    )
+    person_id: str | None = None
+    name: str | None = Field(
+        default=None, min_length=1, max_length=200, description='A new person.'
+    )
+
+    @model_validator(mode='after')
+    def _a_box_and_one_person(self) -> Self:
+        x1, y1, x2, y2 = self.box
+        if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+            raise ValueError('box must be x1 < x2 and y1 < y2, inside 0 to 1')
+        if (self.person_id is None) == (self.name is None):
+            raise ValueError('give person_id or name, not both and not neither')
+        return self
+
+
+class PhotoFaceDrawn(LibraryResponse):
+    """The face a person drew. It is human-confirmed: regrouping never moves it."""
+
+    model_config = example(
+        face=sample(PhotoFaceWire),
+        person=sample(PersonCard),
+        has_vector=False,
+        sentence='Saved. This face has no match data, so it is not used to find more of Ana.',
+        op_id=OP_ID,
+    )
+
+    face: PhotoFaceWire
+    person: PersonCard
+    has_vector: bool = Field(description='False when the engine found no landmarks in the box.')
+    sentence: str | None = Field(description='Served: what to know when there is no vector.')
+    op_id: str = Field(description='The recorded operation (undo it by id).')
 
 
 # --- send to project --------------------------------------------------------

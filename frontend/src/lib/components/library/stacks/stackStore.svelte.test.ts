@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Stack } from '$contracts/ts/libraryWire';
 import { ApiError } from '$lib/api_errors';
 import { toastStore } from '$stores/toast.svelte';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
 
 const api = vi.hoisted(() => ({
   getStack: vi.fn(),
@@ -14,16 +15,7 @@ vi.mock('$lib/api_libraryStacks', () => api);
 import { StackStore } from './stackStore.svelte';
 
 const member = (id: string, rank: number) => ({
-  image_id: id,
-  aspect: 1.5,
-  thumbhash: null,
-  thumbnail_url: `/t/${id}`,
-  taken_local: null,
-  favourite: false,
-  pick: 'none',
-  badges: [],
-  alt: id,
-  stack_size: 2,
+  ...photoTile(id, { stack_size: 2 }),
   rank,
   score: 1 - rank / 10,
   contributions: {},
