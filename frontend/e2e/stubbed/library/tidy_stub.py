@@ -25,8 +25,8 @@ from fixtures.wire import library_model as model
 from stub_data import LIBRARY_PREFIX
 
 
-GB = 1024**3
-MB = 1024**2
+GB = 1000**3
+MB = 1000**2
 SENTENCE_STALE_SETTINGS = 'Your library settings were changed since you opened them.'
 SENTENCE_READ_ONLY = (
     'Your photo folders are read-only for the server. Turn on the quarantine overlay in your '

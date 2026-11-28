@@ -184,14 +184,14 @@ def test_a_file_size_range_filters_and_shows_as_a_chip(stub, page, app_url):
     filters = _filters(page)
     filters.get_by_test_id('size-min').fill('1')
     filters.get_by_test_id('size-min').press('Enter')
-    expect(page).to_have_url(re.compile(r'size_min=1048576'))
+    expect(page).to_have_url(re.compile(r'size_min=1000000'))
     expect(page.get_by_test_id('filter-chip')).to_have_text('File size: at least 1.0 MB')
     filters.get_by_test_id('size-max').fill('5')
     filters.get_by_test_id('size-max').press('Enter')
-    expect(page).to_have_url(re.compile(r'size_max=5242880'))
+    expect(page).to_have_url(re.compile(r'size_max=5000000'))
     expect(page.get_by_test_id('filter-chip')).to_have_text('File size: 1.0 MB to 5.0 MB')
     page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert any(q.get('size_min_bytes') == ['1048576'] for q in live.timeline_reads)
+    assert any(q.get('size_min_bytes') == ['1000000'] for q in live.timeline_reads)
     stub.assert_fail_closed()
 
 
@@ -205,7 +205,7 @@ def test_a_size_that_is_not_a_number_is_not_sent(stub, page, app_url):
 
 
 def test_a_size_the_server_cannot_filter_by_yet_says_so(stub, page, app_url):
-    _search(stub, page, app_url, query='?q=dog&size_min=1048576')
+    _search(stub, page, app_url, query='?q=dog&size_min=1000000')
     expect(page.get_by_text(NOT_YET.format(family='size')).first).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )

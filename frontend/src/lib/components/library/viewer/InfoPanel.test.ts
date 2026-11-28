@@ -82,7 +82,7 @@ describe('the info panel file section', () => {
   it('shows the photo own file with its kind, size and a download of the original', () => {
     const panel = mountUi(InfoPanel, { photo });
     const section = panel.querySelector('[aria-labelledby=info-files]');
-    expect(section?.textContent).toContain('JPEG · 4.0 MB');
+    expect(section?.textContent).toContain('JPEG · 4.2 MB');
     expect(
       section?.querySelector('[data-testid=file-download]')?.getAttribute('href'),
     ).toBe('/curation/projects/p/images/p1/file');

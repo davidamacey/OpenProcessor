@@ -237,7 +237,7 @@ describe('BulkIngestPanel preview', () => {
     await previewed();
     const t = byId('bulk-preview')?.textContent ?? '';
     expect(t).toContain('2000 files');
-    expect(t).toContain('797.3 MB');
+    expect(t).toContain('836.0 MB');
     expect(t).toContain('.jpg');
     expect(t).toContain('1990');
     expect(t).toContain('1m 09s');

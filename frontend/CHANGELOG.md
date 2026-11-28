@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sizes are counted in thousands everywhere (1 MB is 1,000,000 bytes): every size a screen writes (`formatBytes`: clean-up cards, zip status, file facts, statistics, the combine and bulk previews, the project delete list, memory renders, the file-size chip) and the file-size filter box now agree with the sizes the server writes in its sentences, where a 3 GB card used to read 2.8 GB. A size that rounds to 1000.0 of a unit reads as 1.0 of the next.
 - On a phone the project menu spans the top bar (it made the page 408 px wide at 360 px); the detector label of a region's provenance and the cluster badge carry their full words as a tooltip when cut.
 - Bake-off: the list of previous runs stacks above the selected run's results below 768 px instead of squeezing both side by side.
 - Classes has a one-line description; the Privacy tab of Text on objects titles its section for what it sets and lists its two state lines as a labelled list.
