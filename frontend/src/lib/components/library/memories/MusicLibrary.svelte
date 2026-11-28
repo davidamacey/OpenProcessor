@@ -44,7 +44,7 @@
     { id: 'length', label: 'Length', value: (t) => t.duration_s, numeric: true },
     { id: 'licence', label: 'Licence', value: (t) => t.licence.toLowerCase() },
     { id: 'beats', label: 'Beats', value: (t) => t.bpm ?? 0, numeric: true },
-    { id: 'actions', label: 'Actions' },
+    { id: 'actions', label: 'Actions', acts: true },
   ];
 
   async function load(signal?: AbortSignal): Promise<void> {

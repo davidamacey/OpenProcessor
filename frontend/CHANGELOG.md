@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone the Music rows stack as labelled blocks (DataTable `acts`), so Delete is on screen instead of off the right edge.
 - Cut text in the library keeps its words: the search placeholder fits at 430 px, event titles wrap to two lines, and the metadata Camera column ends with one ellipsis and the full name as a tooltip.
 - Dates read one way: the viewer time follows the locale clock like every other screen (12-hour in en-US), and an event title without a place is "Saturday, June 13, 2026", month first like the dates beside it.
 - The photo viewer no longer prints the internal folder under the file name; it is in the file name tooltip.
