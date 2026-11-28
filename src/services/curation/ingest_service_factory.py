@@ -25,6 +25,19 @@ if TYPE_CHECKING:
     from src.services.curation.ingest_recipe import IngestRecipe
 
 
+async def with_library_settings(recipe: IngestRecipe | None) -> IngestRecipe | None:
+    """``recipe`` carrying the settings of the bound library (its face switch), read once in a short
+    transaction of their own; a workspace's recipe, which has no library settings, is returned as it is.
+
+    Every path that builds a :class:`CurationIngestService` for a project (the request, the ingest worker,
+    the dataset import) passes its recipe through here, so a library never ingests on the defaults."""
+    if not is_library():
+        return recipe
+    return dataclasses.replace(
+        recipe or curation_recipe(), library_values=await library_values(current_project_id())
+    )
+
+
 async def get_ingest_service(
     registry: Any, recipe: IngestRecipe | None = None
 ) -> CurationIngestService:
@@ -58,11 +71,7 @@ async def get_ingest_service(
         )
     if recipe is None and current_project().record.slug == CORE_SLUG:
         recipe = core_recipe(CoreFlags())
-    if is_library():
-        # the library's own settings (its face switch) ride on the recipe: one more short read per service
-        recipe = dataclasses.replace(
-            recipe or curation_recipe(), library_values=await library_values(current_project_id())
-        )
+    recipe = await with_library_settings(recipe)
     return CurationIngestService(
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),

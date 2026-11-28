@@ -429,3 +429,140 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
         service = await factory.get_ingest_service(Registry())
     assert service.recipe.library_values == OFF
     assert seen == [PROJECT]
+
+
+# --- every ingest path of a library reads the library's switch -----------------------------------------
+
+
+class _Closable:
+    async def close(self) -> None:
+        return None
+
+
+def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[uuid.UUID]:
+    """The heavy parts of ``WorkerIngest.service`` (pools, profiles, registry) stand-ins; the service
+    class records what it was built with. Returns the projects whose settings were read."""
+    from src.clients import frame_engine, pe_encoder
+    from src.services import serving_router
+    from src.services.classes import registry
+    from src.services.curation import (
+        ingest as ingest_module,
+        ingest_detector,
+        ingest_policy_store,
+        ingest_service_factory as factory,
+    )
+
+    seen: list[uuid.UUID] = []
+
+    async def open_pool(**_kw: Any) -> _Closable:
+        return _Closable()
+
+    async def sync_router(_pool: Any) -> None:
+        return None
+
+    async def profiles() -> Any:
+        return SimpleNamespace(detectors=[SimpleNamespace(detector_model='det')])
+
+    async def policy() -> Any:
+        from src.services.curation.ingest_policy import IngestPolicy
+
+        return IngestPolicy()
+
+    async def read(project: uuid.UUID) -> Any:
+        seen.append(project)
+        return values
+
+    class Registry:
+        async def snapshot(self) -> Any:
+            return SimpleNamespace(classes=[])
+
+    monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
+    monkeypatch.setattr(serving_router, 'sync_router', sync_router)
+    monkeypatch.setattr(frame_engine, 'open_pool', open_pool)
+    monkeypatch.setattr(pe_encoder, 'PEEncoder', lambda **_kw: object())
+    monkeypatch.setattr(registry, 'get_class_registry', Registry)
+    monkeypatch.setattr(ingest_detector, 'refreshed_ingest_profiles', profiles)
+    monkeypatch.setattr(ingest_policy_store, 'get_ingest_policy', policy)
+    monkeypatch.setattr(ingest_module, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(factory, 'library_values', read)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_worker_ingest_of_a_library_reads_that_librarys_switch(
+    monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import dataclasses
+
+    from src.config.project_context import bind_project
+    from src.tasks.jobs_a_support import WorkerIngest
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    worker = WorkerIngest()
+    try:
+        with bind_project(dataclasses.replace(library_record, id=PROJECT)):
+            service = await worker.service()
+    finally:
+        await worker.aclose()
+    assert service.recipe.library_values == OFF
+    assert seen == [PROJECT]
+
+
+@pytest.mark.asyncio
+async def test_the_worker_ingest_of_a_workspace_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, workspace_record: Any
+) -> None:
+    from src.config.project_context import bind_project
+    from src.tasks.jobs_a_support import WorkerIngest
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    worker = WorkerIngest()
+    try:
+        with bind_project(workspace_record):
+            service = await worker.service()
+    finally:
+        await worker.aclose()
+    assert getattr(service, 'recipe', None) is None  # the service builds its own default, as before
+    assert seen == []  # a workspace has no library settings to read
+
+
+@pytest.mark.asyncio
+async def test_the_dataset_import_of_a_library_reads_that_librarys_switch(
+    monkeypatch: pytest.MonkeyPatch, library_record: Any
+) -> None:
+    import dataclasses
+
+    from src.config.project_context import bind_project
+    from src.services.curation.dataset_import import job as import_job
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
+    runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
+    with bind_project(dataclasses.replace(library_record, id=PROJECT)):
+        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+    assert service.recipe.library_values == OFF
+    assert seen == [PROJECT]
+
+
+def _snapshot_registry() -> Any:
+    class Registry:
+        async def snapshot(self) -> Any:
+            return SimpleNamespace(classes=[])
+
+    return Registry()
+
+
+@pytest.mark.asyncio
+async def test_the_dataset_import_of_a_workspace_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, workspace_record: Any
+) -> None:
+    from src.config.project_context import bind_project
+    from src.services.curation.dataset_import import job as import_job
+
+    seen = _patch_worker_ingest(monkeypatch, OFF)
+    monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
+    runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
+    with bind_project(workspace_record):
+        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+    assert getattr(service, 'recipe', None) is None
+    assert seen == []
