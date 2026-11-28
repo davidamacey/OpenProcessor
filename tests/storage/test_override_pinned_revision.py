@@ -1,4 +1,4 @@
-"""The statements of revision ``0025_override_pinned`` (offline; the swap on a server is in the wave run)."""
+"""The statements of revision ``0027_override_pinned`` (offline; the swap on a server is in the wave run)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from src.db.models.library_memories import OVERRIDE_DECISIONS
 
 
 def _revision():
-    return importlib.import_module('src.db.migrations.versions.0025_override_pinned')
+    return importlib.import_module('src.db.migrations.versions.0027_override_pinned')
 
 
 def _statements(call) -> list[str]:
@@ -21,8 +21,8 @@ def _statements(call) -> list[str]:
 def test_the_revision_follows_0024_and_the_model_names_pinned() -> None:
     module = _revision()
     assert (module.revision, module.down_revision) == (
-        '0025_override_pinned',
-        '0024_memories_calendar',
+        '0027_override_pinned',
+        '0026_memories_calendar',
     )
     assert OVERRIDE_DECISIONS == ('added', 'removed', 'pinned')
 

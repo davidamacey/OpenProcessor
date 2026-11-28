@@ -1,4 +1,4 @@
-"""What revision 0027 changes: the event or trip an event or trip memory is made from, as a typed reference.
+"""What revision 0029 changes: the event or trip an event or trip memory is made from, as a typed reference.
 
 ``memory_details.event_entity_key`` replaces the string ``reasons->>'subject' = 'event:<key>'`` as the way to find
 the event of a memory. ``ON DELETE SET NULL``: deleting the event never deletes the memory. The column is added

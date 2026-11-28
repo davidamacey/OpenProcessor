@@ -1,6 +1,6 @@
-"""The definer reader of revision 0028 answers the bound project's collections only, and refuses unbound.
+"""The definer reader of revision 0030 answers the bound project's collections only, and refuses unbound.
 
-``op_collections_matching`` (``src/db/migrations/schema_0028/collection_words.py``) reads
+``op_collections_matching`` (``src/db/migrations/schema_0030/collection_words.py``) reads
 ``ix_entity_state_words`` past row-level security, as its owner, so the project clause in its body is the one
 barrier between projects. Two projects hold the same words here, so a body that lost its clause would answer
 the other project's keys too. A call outside project scope must raise, never fall back to every project.
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'db'))
 from _app_plan import APP_ROLE, as_app
 from _research_seed import make_project
 
-from src.db.migrations.schema_0028 import collection_words
+from src.db.migrations.schema_0030 import collection_words
 
 
 if TYPE_CHECKING:

@@ -1,4 +1,4 @@
-"""The objects of revision 0027_memory_event_key, written by hand from the decision of lane FX4.
+"""The objects of revision 0029_memory_event_key, written by hand from the decision of lane FX4.
 
 Written out, not read from the models or the migration, so a model and a migration that drift together still
 fail. The offline schema tests compare the models and the rendered revision with these sets; the whole-schema

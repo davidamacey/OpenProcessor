@@ -1,4 +1,4 @@
-"""The definer word reader of revision 0028, read as text with no database.
+"""The definer word reader of revision 0030, read as text with no database.
 
 What only a server answers (the body compiles, reads ``ix_entity_state_words``, keeps projects apart) is in
 ``tests/curation/cross_project_leak/test_collection_words_isolation.py`` and ``tests/db/test_entity_words_plans.py``.
@@ -13,11 +13,11 @@ import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
-from src.db.migrations.schema_0028 import collection_words
+from src.db.migrations.schema_0030 import collection_words
 from src.db.models.gallery import COLLECTION_KINDS, COLLECTION_WORDS
 
 
-REVISION = 'src.db.migrations.versions.0028_collection_words'
+REVISION = 'src.db.migrations.versions.0030_collection_words'
 BODY = collection_words.CREATE_STATEMENT
 
 

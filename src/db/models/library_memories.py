@@ -1,6 +1,6 @@
 """The tables of the memories and calendar chapter (chapter 8): birthdays, surfacing, views, overrides.
 
-Created by ``0024_memories_calendar``. Inside, rows join by their integer key. Every table carries
+Created by ``0026_memories_calendar``. Inside, rows join by their integer key. Every table carries
 ``project_id`` and the forced row-level-security policy of ``schema_0010``. The docstring of each class
 names the statement its indexes serve; a foreign key that no key leads with has its own index named
 ``ix_<table>_<column>``.

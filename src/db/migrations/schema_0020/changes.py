@@ -29,7 +29,7 @@ PREVIOUS_CONFIG_KINDS = (
     'serving_profile', 'cluster_profile', 'assist_loop_preset', 'near_dup_profile',
 )  # fmt: skip
 PREVIOUS_READERS = ('ocr', 'vlm')
-# the closed list as 0020 made it; ``0024`` widens it (the model's list grows with the chapters)
+# the closed list as 0020 made it; ``0026`` widens it (the model's list grows with the chapters)
 CONFIG_KINDS_0020 = (*PREVIOUS_CONFIG_KINDS, 'culling_profile', 'memories_profile', 'meaning_set')
 OLD_MARKER = 'region_text_consensus_marker'
 NEW_MARKER = 'region_text_vote_marker'

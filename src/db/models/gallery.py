@@ -128,7 +128,7 @@ class EntityState(Base):
         fk_index('entity_state', 'cover_photo_key', partial=True),
         check('sort', 'sort IS NULL OR ' + in_list('sort', ALBUM_SORTS)),
         check('note', f'note IS NULL OR char_length(note) <= {NOTE_MAX_CHARS}'),
-        # N1 (0024): collections found by typed words; the statement uses COLLECTION_WORDS
+        # N1 (0026): collections found by typed words; the statement uses COLLECTION_WORDS
         Index(
             'ix_entity_state_words',
             text(COLLECTION_WORDS),

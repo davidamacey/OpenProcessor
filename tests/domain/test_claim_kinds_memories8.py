@@ -39,7 +39,7 @@ NEW_KINDS = (ClaimKind.ENTITY_NOTE_SET, ClaimKind.PERSON_BIRTH_DATE_SET)
 
 
 def test_the_two_kinds_are_the_ones_the_migration_seeds() -> None:
-    from src.db.migrations.schema_0024.changes import NEW_CLAIM_KINDS
+    from src.db.migrations.schema_0026.changes import NEW_CLAIM_KINDS
 
     assert (
         {k.value for k in NEW_KINDS}

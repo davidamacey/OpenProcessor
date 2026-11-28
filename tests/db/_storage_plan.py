@@ -324,9 +324,9 @@ ADDED_COLUMNS_0020 = advanced.ADDED_COLUMNS
 # revision 0020a: the stored verdict of the metadata utility rule
 ADDED_COLUMNS_0020A = {'photo_state': ('utility_by_metadata',)}
 DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
-# revision 0024 (chapter 8, B8): the columns it appends to existing tables; written out in _memories8_plan.py
+# revision 0026 (chapter 8, B8): the columns it appends to existing tables; written out in _memories8_plan.py
 ADDED_COLUMNS_0024 = memories8.ADDED_COLUMNS
-# revision 0027 (lane FX4): the event reference of a memory; written out in _memory_event_plan.py
+# revision 0029 (lane FX4): the event reference of a memory; written out in _memory_event_plan.py
 ADDED_COLUMNS_0027 = memory_event.ADDED_COLUMNS
 
 _COLUMNS_BEFORE_0024 = {

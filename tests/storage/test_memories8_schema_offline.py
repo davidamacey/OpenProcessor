@@ -1,4 +1,4 @@
-"""Revision 0024_memories_calendar rendered to SQL with no database, against the hand-written plan.
+"""Revision 0026_memories_calendar rendered to SQL with no database, against the hand-written plan.
 
 The expectations are in ``tests/db/_memories8_plan.py`` (written from INTERFACE section 3 of chapter 8), never
 read from the models or the migration. What only a server can answer (that the SQL runs, that the policies
@@ -30,9 +30,9 @@ from src.db.search_config import SEARCH_CONFIG
 from src.services.erasure import catalogue
 
 
-MODULE = 'src.db.migrations.versions.0024_memories_calendar'
+MODULE = 'src.db.migrations.versions.0026_memories_calendar'
 VERSIONS = Path('src/db/migrations/versions')
-BASE_HEAD = '0024_definer_reads'
+BASE_HEAD = '0025_gpu_devices_by_host'
 
 
 def _render(module_name: str, name: str) -> str:
@@ -57,7 +57,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0024_memories_calendar'
+    assert module.revision == '0026_memories_calendar'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     named = {
         m.group(1)
@@ -66,7 +66,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0028_collection_words'
+    assert code_head() == '0030_collection_words'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -85,7 +85,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         names = [
             c.name
             for c in Base.metadata.tables[table].columns
-            if c.name not in event_plan.ADDED_COLUMNS.get(table, ())  # revision 0027's
+            if c.name not in event_plan.ADDED_COLUMNS.get(table, ())  # revision 0029's
         ]
         assert names[-len(added) :] == list(added), table
 

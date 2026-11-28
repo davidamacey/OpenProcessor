@@ -21,7 +21,7 @@ from src.db.models.library import (
 from src.db.models.photos import SOURCE_STATES
 
 
-# the closed list as 0019 made it; ``0024`` widens it (the model's list grows with the chapters)
+# the closed list as 0019 made it; ``0026`` widens it (the model's list grows with the chapters)
 SMART_ALBUM_KINDS_0019 = ('smart_album', 'saved_search')
 
 SMART_ALBUMS = Table(

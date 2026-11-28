@@ -1,12 +1,12 @@
 """A ``SECURITY DEFINER`` key reader for the word index of the collections.
 
-Revision ID: 0028_collection_words
-Revises: 0027_memory_event_key
+Revision ID: 0030_collection_words
+Revises: 0029_memory_event_key
 
 The collections found by typed words (statement N1, ``ix_entity_state_words``) test ``@@``, which is not
 leakproof, so under the row policy the application role walked every collection of the project. The
 function, why it is a definer function and how it keeps the project isolation:
-``src/db/migrations/schema_0028/collection_words.py``. The function text is this revision's own; a later
+``src/db/migrations/schema_0030/collection_words.py``. The function text is this revision's own; a later
 change is a new revision.
 
 Nothing is rebuilt: the index stays as it is, only who reads it changes. The grant to the application role
@@ -24,11 +24,11 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db.migrations.schema_0028 import collection_words
+from src.db.migrations.schema_0030 import collection_words
 
 
-revision = '0028_collection_words'
-down_revision = '0027_memory_event_key'
+revision = '0030_collection_words'
+down_revision = '0029_memory_event_key'
 branch_labels = None
 depends_on = None
 

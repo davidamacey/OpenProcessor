@@ -1,11 +1,11 @@
 """Memories and calendar albums: two claim kinds, a birth date, the surfacing log, photo views, album overrides.
 
-Revision ID: 0024_memories_calendar
-Revises: 0024_definer_reads
+Revision ID: 0026_memories_calendar
+Revises: 0025_gpu_devices_by_host
 
 Chapter 8, lane B8. Everything chapter 8 stores, in one revision so no later lane writes a migration.
 
-New tables (``schema_0024/tables.py``, each with ``project_id`` and the forced row-level-security policy
+New tables (``schema_0026/tables.py``, each with ``project_id`` and the forced row-level-security policy
 of ``schema_0010``): ``person_details`` (a person's birth date, the fold output of ``person_birth_date_set``),
 ``memory_surfaced`` (the memories shown on a day), ``photo_exposure`` (when a photo was shown and opened)
 and ``smart_album_overrides`` (a person's adds and removals on a calendar album).
@@ -20,7 +20,7 @@ the pattern of ``0020a_utility_by_metadata``): ``entity_state.note``; ``memory_d
 ``tradition``, ``calendar_album`` and ``memories_ranking``; the two claim kinds ``entity_note_set`` and
 ``person_birth_date_set`` are seeded into ``claim_kinds``.
 
-The indexes (``schema_0024/indexes.py``) and the statement of the chapter's interface that needs each:
+The indexes (``schema_0026/indexes.py``) and the statement of the chapter's interface that needs each:
 ``ix_entity_state_words`` (N1, collections found by typed words: a partial GIN on the text-search
 expression of name, description and note; PostgreSQL 18 "Preferred index types for text search",
 https://www.postgresql.org/docs/18/textsearch-indexes.html and "Creating Indexes",
@@ -56,11 +56,11 @@ from __future__ import annotations
 from alembic import op
 
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0024 import changes, indexes, tables
+from src.db.migrations.schema_0026 import changes, indexes, tables
 
 
-revision = '0024_memories_calendar'
-down_revision = '0024_definer_reads'
+revision = '0026_memories_calendar'
+down_revision = '0025_gpu_devices_by_host'
 branch_labels = None
 depends_on = None
 

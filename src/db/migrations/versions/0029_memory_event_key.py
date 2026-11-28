@@ -1,7 +1,7 @@
 """``memory_details.event_entity_key``: the event or trip a memory is made from, as an indexed reference.
 
-Revision ID: 0027_memory_event_key
-Revises: 0026_memory_ready_claim
+Revision ID: 0029_memory_event_key
+Revises: 0028_memory_ready_claim
 
 An event or trip memory named its event only inside JSON (``reasons->>'subject' = 'event:<key>'``), with no
 index and no foreign key, so an events re-key could orphan a saved memory. The column is nullable, references
@@ -20,11 +20,11 @@ from __future__ import annotations
 
 from alembic import op
 
-from src.db.migrations.schema_0027 import changes
+from src.db.migrations.schema_0029 import changes
 
 
-revision = '0027_memory_event_key'
-down_revision = '0026_memory_ready_claim'
+revision = '0029_memory_event_key'
+down_revision = '0028_memory_ready_claim'
 branch_labels = None
 depends_on = None
 

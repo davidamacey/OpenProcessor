@@ -107,7 +107,7 @@ _HEADLINE = '\'MaxFragments=1, MaxWords=24, MinWords=8, StartSel="", StopSel=""\
 
 # The keys come from ``public.op_collections_matching``, the definer function that reads
 # ``ix_entity_state_words`` for the bound project: ``@@`` is not leakproof, so under row-level security the
-# statement itself could not use that index (``schema_0028/collection_words.py``). The statement joins the keys
+# statement itself could not use that index (``schema_0030/collection_words.py``). The statement joins the keys
 # by ``entity_key``, keeps the rows the person may find (a dismissed memory, a hidden or merged entity never is)
 # and sorts at most the rows of the words. ``ts_headline`` runs on the at most ``COLLECTION_LIMIT`` rows the
 # inner select keeps, as the PostgreSQL manual advises

@@ -1,4 +1,4 @@
-"""The indexes of revision 0024, each with the statement of INTERFACE section 3 (chapter 8) that needs it.
+"""The indexes of revision 0026, each with the statement of INTERFACE section 3 (chapter 8) that needs it.
 
 All are built in the revision's transaction: the tables are new, or the index is on a column this
 revision adds. A foreign key that no key leads with has its own index; those are listed last.

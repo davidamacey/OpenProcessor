@@ -32,7 +32,7 @@ NAME: Final = 'op_collections_matching'
 SIGNATURE: Final = f'{NAME}(tsquery)'
 """``name(argument type)`` as ``REVOKE``/``DROP`` and ``regprocedure`` name it."""
 
-# the expression and predicate of ix_entity_state_words (revision 0024_memories_calendar); the configuration is
+# the expression and predicate of ix_entity_state_words (revision 0026_memories_calendar); the configuration is
 # schema qualified because the pinned search_path holds no schema of ours, and names the same configuration object
 _WORDS = (
     "to_tsvector('public.op_simple', (((coalesce(s.name, '') || ' ') || coalesce(s.description, '')) "

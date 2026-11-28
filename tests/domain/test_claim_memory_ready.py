@@ -1,5 +1,5 @@
 """The claim kind ``memory_ready_set`` (a person's "Finish now"): an entity kind that changes no rank, has
-an empty payload and is the one row revision ``0026_memory_ready_claim`` seeds."""
+an empty payload and is the one row revision ``0028_memory_ready_claim`` seeds."""
 
 from __future__ import annotations
 
@@ -25,5 +25,5 @@ def test_the_builder_names_the_memory_and_the_operation() -> None:
 
 
 def test_the_revision_seeds_exactly_this_kind() -> None:
-    module = importlib.import_module('src.db.migrations.versions.0026_memory_ready_claim')
+    module = importlib.import_module('src.db.migrations.versions.0028_memory_ready_claim')
     assert (ClaimKind.MEMORY_READY_SET.value,) == module.NEW_CLAIM_KINDS

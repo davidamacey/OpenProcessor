@@ -1,4 +1,4 @@
-"""What revision 0024 changes in tables that exist: columns, their checks, the wider closed lists.
+"""What revision 0026 changes in tables that exist: columns, their checks, the wider closed lists.
 
 The new closed lists are read from the model constants, so a check and its model cannot differ; the
 ``*_0020`` and ``*_0019`` lists are what the revisions before left, for the downgrade. Every added column
@@ -22,7 +22,7 @@ from src.db.models.library_advanced import (
 from src.domain.claim_payloads import NOTE_MAX_CHARS
 
 
-# the claim kinds 0024 adds; the downgrade removes their catalogue rows
+# the claim kinds 0026 adds; the downgrade removes their catalogue rows
 NEW_CLAIM_KINDS = ('entity_note_set', 'person_birth_date_set')
 
 COLUMN_STATEMENTS: tuple[str, ...] = (

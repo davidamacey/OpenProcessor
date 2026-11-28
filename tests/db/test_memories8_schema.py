@@ -1,4 +1,4 @@
-"""Revision 0024_memories_calendar on a real PostgreSQL: policies, checks, keys, cascades and the round trip.
+"""Revision 0026_memories_calendar on a real PostgreSQL: policies, checks, keys, cascades and the round trip.
 
 The catalogue comparisons (tables, keys, indexes, policies, foreign keys) are in ``test_schema_matches_plan.py``
 and ``test_storage_schema_matches_plan.py``; the migrate and drift checks are in ``test_migrations.py``. This
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-BASE_HEAD = '0024_definer_reads'
+BASE_HEAD = '0025_gpu_devices_by_host'
 
 
 @pytest.fixture(scope='module')

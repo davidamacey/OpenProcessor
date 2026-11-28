@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'library'))
 from _exclusion_worlds import _sql, make_world  # path set on the line above
 from _memories_world import bound, days, meanings_off, small_profile
 
-from src.db.migrations.schema_0027 import changes
+from src.db.migrations.schema_0029 import changes
 from src.services.library.memories import builder
 from src.services.library.memories.candidate_types import span_facts
 from src.services.library.memories.candidates import BuildContext, Candidate

@@ -1,7 +1,7 @@
 """``pinned``: a photo a calendar album holds because matching pinned it, not because a person added it.
 
-Revision ID: 0025_override_pinned
-Revises: 0024_memories_calendar
+Revision ID: 0027_override_pinned
+Revises: 0026_memories_calendar
 
 An ``add_only`` calendar album records the photos its window holds so they never leave it. That is a machine
 decision, so it gets its own ``smart_album_overrides.decision`` value and stays under the utility test of
@@ -16,12 +16,12 @@ from __future__ import annotations
 from alembic import op
 
 from src.db.migrations.schema_0020.changes import swap_check
-from src.db.migrations.schema_0024.tables import OVERRIDE_DECISIONS_0024
+from src.db.migrations.schema_0026.tables import OVERRIDE_DECISIONS_0026
 from src.db.models.library_memories import OVERRIDE_DECISIONS
 
 
-revision = '0025_override_pinned'
-down_revision = '0024_memories_calendar'
+revision = '0027_override_pinned'
+down_revision = '0026_memories_calendar'
 branch_labels = None
 depends_on = None
 
@@ -35,6 +35,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for statement in swap_check(
-        _TABLE, 'decision', 'decision', OVERRIDE_DECISIONS_0024, ' NOT VALID'
+        _TABLE, 'decision', 'decision', OVERRIDE_DECISIONS_0026, ' NOT VALID'
     ):
         op.execute(statement)

@@ -243,7 +243,7 @@ FOREIGN_KEYS |= {
     ('meaning_keep_out', 'photo_key', 'photos', 'c'),
     ('meaning_keep_out', 'entity_key', 'entities', 'c'),
 }
-# 0024: chapter 8's tables
+# 0026: chapter 8's tables
 TABLES |= memories8.TABLES
 UNIQUE_CONSTRAINTS |= memories8.UNIQUE_CONSTRAINTS
 PARTIAL_INDEXES |= memories8.PARTIAL_INDEXES
@@ -253,7 +253,7 @@ NAMED_CHECKS |= memories8.NAMED_CHECKS
 POLICIES |= memories8.POLICIES
 UNPROTECTED |= memories8.UNPROTECTED
 FOREIGN_KEYS |= memories8.FOREIGN_KEYS
-# 0027: the event reference of a memory
+# 0029: the event reference of a memory
 PARTIAL_INDEXES |= memory_event.PARTIAL_INDEXES
 FOREIGN_KEYS |= memory_event.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table

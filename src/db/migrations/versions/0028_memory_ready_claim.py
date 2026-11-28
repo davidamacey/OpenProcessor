@@ -1,7 +1,7 @@
 """The claim kind ``memory_ready_set``: a person's "Finish now" on a memory is a claim.
 
-Revision ID: 0026_memory_ready_claim
-Revises: 0025_override_pinned
+Revision ID: 0028_memory_ready_claim
+Revises: 0027_override_pinned
 
 ``POST {L}/memories/{memory_id}/ready`` writes ``memory_details.ready_at`` and, in the same transaction, a
 ``memory_ready_set`` claim on the memory, so the catalogue's clean-up (which keeps every memory with a claim)
@@ -17,8 +17,8 @@ from alembic import op
 from src.db.migrations.schema_0010 import security
 
 
-revision = '0026_memory_ready_claim'
-down_revision = '0025_override_pinned'
+revision = '0028_memory_ready_claim'
+down_revision = '0027_override_pinned'
 branch_labels = None
 depends_on = None
 

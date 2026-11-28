@@ -1,4 +1,4 @@
-"""The objects of revision 0024_memories_calendar (chapter 8, lane B8), written by hand from INTERFACE section 3.
+"""The objects of revision 0026_memories_calendar (chapter 8, lane B8), written by hand from INTERFACE section 3.
 
 Written out from the interface file, not read from the models or the migration, so a model and a
 migration that drift together still fail. ``test_memories8_schema_offline.py`` compares the models and the
@@ -41,7 +41,7 @@ ADDED_COLUMNS = {
 
 UNIQUE_CONSTRAINTS: set[str] = set()
 
-# indexes with a WHERE (the statement each serves is in schema_0024/indexes.py)
+# indexes with a WHERE (the statement each serves is in schema_0026/indexes.py)
 PARTIAL_INDEXES = {
     'ix_entity_state_words', 'ix_person_details_birthday', 'uq_smart_albums_calendar_event',
     'ix_smart_albums_calendar_event_key',
@@ -75,7 +75,7 @@ NAMED_CHECKS = {
     'ck_memory_surfaced_reason', 'ck_smart_album_overrides_decision',
 }  # fmt: skip
 
-# (table, check name) -> the whole closed list after 0024, written out: the models' constants must equal it
+# (table, check name) -> the whole closed list after 0026, written out: the models' constants must equal it
 CLOSED_LISTS = {
     ('memory_details', 'ck_memory_details_kind'): (
         'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme',
@@ -89,7 +89,7 @@ CLOSED_LISTS = {
     ),
 }  # fmt: skip
 
-# the closed lists as the revisions before 0024 left them (the downgrade restores them)
+# the closed lists as the revisions before 0026 left them (the downgrade restores them)
 PREVIOUS_LISTS = {
     ('memory_details', 'ck_memory_details_kind'): (
         'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme',

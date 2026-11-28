@@ -1,4 +1,4 @@
-"""Plans of the chapter 8 statements that read an index of revision 0024 (pending the wave run: PostgreSQL 18).
+"""Plans of the chapter 8 statements that read an index of revision 0026 (pending the wave run: PostgreSQL 18).
 
 The frame: a project beside a neighbour that holds as many rows, each table loaded by a function registered
 with ``@seeded`` (one ``generate_series`` statement per table, with the foreign-key triggers off, the rows
@@ -284,7 +284,7 @@ def _memory_details(conn: Any, project: uuid.UUID, base: int) -> None:
 
 @seeded('memory_details')
 def _memory_events(conn: Any, project: uuid.UUID, base: int) -> None:
-    """Every trip and event memory names an event (revision 0027's ``event_entity_key``); the others stay null."""
+    """Every trip and event memory names an event (revision 0029's ``event_entity_key``); the others stay null."""
     conn.execute(
         'UPDATE memory_details SET event_entity_key = %(base)s + %(events)s + (entity_key - %(first)s) '
         "WHERE project_id = %(p)s AND kind IN ('trip', 'event')",

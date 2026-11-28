@@ -28,7 +28,7 @@ from src.db.models.library_advanced import (
 )
 
 
-# the closed list as 0020 made it; ``0024`` widens it (the model's list grows with the chapters)
+# the closed list as 0020 made it; ``0026`` widens it (the model's list grows with the chapters)
 MEMORY_KINDS_0020 = (
     'on_this_day', 'trip', 'event', 'person', 'holiday', 'birthday', 'calendar', 'theme', 'prompt',
     'period',

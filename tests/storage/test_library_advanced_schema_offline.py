@@ -79,8 +79,8 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
         later = (
-            *chapter8.ADDED_COLUMNS.get(table, ()),  # revision 0024 appends to some of these tables
-            *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0027 to one
+            *chapter8.ADDED_COLUMNS.get(table, ()),  # revision 0026 appends to some of these tables
+            *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0029 to one
         )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
@@ -145,7 +145,7 @@ MODEL_LISTS = {
 }
 
 
-# values revision 0024 added to a closed list of 0020 (the revision's own render keeps the old list)
+# values revision 0026 added to a closed list of 0020 (the revision's own render keeps the old list)
 LATER_VALUES = {('config_documents', 'ck_config_documents_kind'): ('memories_ranking',)}
 
 
