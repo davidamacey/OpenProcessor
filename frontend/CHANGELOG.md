@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Calendars: the primary button is the act that works (Add an ICS calendar while Google sign-in is not set up), and Add uses the plus icon.
+- On a phone the Music rows stack as labelled blocks (DataTable `acts`), so Delete is on screen instead of off the right edge.
+- Cut text in the library keeps its words: the search placeholder fits at 430 px, event titles wrap to two lines, and the metadata Camera column ends with one ellipsis and the full name as a tooltip.
+- Dates read one way: the viewer time follows the locale clock like every other screen (12-hour in en-US), and an event title without a place is "Saturday, June 13, 2026", month first like the dates beside it.
+- The photo viewer no longer prints the internal folder under the file name; it is in the file name tooltip.
+- Albums with only Favourites says "You have not made an album yet" instead of "No albums yet" under a Favourites card.
+- "Hide low-quality photos" is one setting in one set of words on Library settings and the culling screen (no "blur limit"), and the things status says "may be less exact" instead of "use the general limit".
+- A track is titled by the server (`title`: "GPS track" or "Track from a video") on its page and in the tracks list, not by its file name; the file name stays as a tooltip in the list.
+- Repeated row buttons in the library say which row they act on: the exclusion rule link and review link name the person or class and the counts, each keyword's edit menu is "Edit <keyword>" (an ellipsis button with that tooltip), and a stack photo's button reads "Make this the top, photo 2 of 3".
+- On a phone the Music table cuts a long track or artist on one line (full text as a tooltip) instead of wrapping it over five lines, and the exclusion rule's "Earlier runs" dates stay on one line.
+- The library sidebar counts the photos the grid shows (near-copies in a stack count once), and a Favourites or Albums entry with nothing in it shows no "0" badge.
 - Workspace: the cryptic "AI" button reads "AI labeling" and has a tooltip saying what it opens.
 - Accuracy audit: the sample form is a card of its own (not inside the dashed empty-state box, with centred labels), and its inputs are wide enough to show their whole placeholder.
 - Projects: each row's Open and More buttons are named for the project, the search box has a visible "Find a project" label like Status and Sort by, and an image card's Details button is named for its photo.

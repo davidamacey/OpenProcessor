@@ -35,6 +35,24 @@ def test_the_tracks_show_artist_mood_length_licence_and_beats(stub, page, app_ur
     expect(other).to_contain_text('Not analysed yet')
 
 
+def test_a_long_title_or_artist_is_cut_on_one_line_with_its_full_text_as_a_tooltip(
+    stub, page, app_url
+):
+    serve_memories(stub)
+    _open(page, app_url, viewport=NARROW)
+    row = page.get_by_role('row').filter(has_text='Dawn')
+    expect(row.get_by_role('cell').nth(1)).to_have_attribute('title', 'A. Artist')
+    expect(row.get_by_role('cell').nth(0)).to_have_attribute('title', 'Dawn')
+
+
+def test_the_delete_button_is_on_screen_at_430(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url, viewport=NARROW)
+    box = page.get_by_test_id('delete-track').first.bounding_box()
+    assert box is not None
+    assert box['x'] >= 0 and box['x'] + box['width'] <= NARROW['width'], box
+
+
 def test_adding_a_track_sends_the_file_the_licence_and_the_mood(stub, page, app_url):
     data = serve_memories(stub)
     _open(page, app_url)

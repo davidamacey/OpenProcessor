@@ -106,7 +106,7 @@
       <div class={albums.length > 0 ? 'mt-6' : ''}>
         <EmptyState
           icon="album"
-          title="No albums yet"
+          title={albums.length > 0 ? 'You have not made an album yet' : 'No albums yet'}
           description="Make an album to gather photos from different days in one place."
         >
           {#snippet action()}

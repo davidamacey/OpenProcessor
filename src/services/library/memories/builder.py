@@ -341,8 +341,7 @@ async def finish(
         ),
         reasons=(
             ('Why', why_line(c.kind, templates)),
-            ('Photos found', str(c.n_eligible)),
-            ('Photos chosen', str(len(d.chosen.picks))),
+            ('Photos considered', str(c.n_eligible)),
         ),
     )
 

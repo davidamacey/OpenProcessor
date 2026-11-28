@@ -131,8 +131,10 @@ def test_things_are_on_only_with_a_document_a_model_and_a_scorable_thing(
 def test_the_reason_says_what_is_missing() -> None:
     assert 'no set of things' in status.reason_of(_current(loaded=False))
     assert 'no image model' in status.reason_of(_current(model=None))
-    assert 'no measured threshold' in status.reason_of(_current(scorable=False))
-    assert '1 of 2' in status.reason_of(_current())
+    assert 'has not been measured yet' in status.reason_of(_current(scorable=False))
+    partial = status.reason_of(_current())
+    assert partial.startswith('Things are on. 1 of 2 may be less exact')
+    assert 'limit' not in partial, 'a person is not told about limits'
 
 
 # --- the page, the counts and the status on a real database -------------------------------------

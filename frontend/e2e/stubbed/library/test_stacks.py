@@ -151,6 +151,9 @@ def test_a_stack_shows_its_members_best_first_with_the_served_reasons(stub, page
     expect(page.get_by_test_id('keep-top')).to_have_text('Keep the top, trash 2 other photos')
     expect(members.nth(1).get_by_test_id('reasons')).to_contain_text('Sharper faces')
     assert members.first.get_by_test_id('make-top').count() == 0
+    expect(members.nth(1).get_by_test_id('make-top')).to_have_attribute(
+        'aria-label', 'Make this the top, photo 2 of 3'
+    )
 
 
 def test_making_another_photo_the_top_is_written_against_the_revision(stub, page, app_url):
@@ -311,6 +314,8 @@ def test_the_hide_low_quality_switch_is_written_against_the_settings_revision(st
     data = _open_culling(stub, page, app_url)
     switch = page.get_by_test_id('hide-low-quality-switch')
     expect(switch).not_to_be_checked()
+    expect(page.get_by_label('Hide low-quality photos')).to_have_count(1)
+    expect(page.get_by_test_id('hide-low-quality')).not_to_contain_text('blur limit')
     with page.expect_request(lambda r: r.method == 'PATCH') as sent:
         switch.check()
     assert json.loads(sent.value.post_data) == {'hide_low_quality': True, 'expected_revision': 4}

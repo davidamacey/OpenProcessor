@@ -32,6 +32,10 @@
     regionName,
     wordsOf,
   } from './calendarLabels';
+  import {
+    HIDE_LOW_QUALITY_HELP,
+    HIDE_LOW_QUALITY_LABEL,
+  } from '$lib/library/lowQualityWords';
   import HomePlacePicker from './HomePlacePicker.svelte';
   import SettingSwitch from './SettingSwitch.svelte';
 
@@ -362,8 +366,8 @@
       description="How the grid and the exclusion review treat photos."
     >
       <SettingSwitch
-        label="Hide low-quality photos"
-        help="Photos rated low quality are left out of the grid. Nothing is deleted."
+        label={HIDE_LOW_QUALITY_LABEL}
+        help={HIDE_LOW_QUALITY_HELP}
         checked={settings.hide_low_quality}
         disabled={busy}
         testid="setting-hide-low-quality"

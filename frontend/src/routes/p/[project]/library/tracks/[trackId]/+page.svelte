@@ -89,7 +89,7 @@
 
 <PageShell width="full">
   <PageHeader
-    title={track?.file_name ?? 'Track'}
+    title={track?.title ?? 'Track'}
     description={track
       ? `${formatUtc(from)} to ${formatUtc(to)}, ${plural(track.n_points, 'point')}`
       : undefined}

@@ -43,6 +43,8 @@ def test_the_page_shows_counts_and_one_row_per_camera(stub, page, app_url):
     expect(rows).to_have_count(3)
     first = rows.first
     expect(first).to_contain_text('Fujifilm X-T3')
+    expect(first.get_by_role('cell').first).to_have_attribute('title', 'Fujifilm X-T3')
+    expect(first).not_to_contain_text('…')
     expect(first).to_contain_text('4821')
     expect(first).to_contain_text('1,200')
     expect(first).to_contain_text('Camera clock')
@@ -61,16 +63,15 @@ def test_the_first_and_last_taken_tooltips_read_in_the_locale_not_as_iso(stub, p
     _open(page, app_url)
     _ready(page)
     first_row = page.get_by_role('table', name='Cameras in the library').locator('tbody tr').first
-    titles = first_row.locator('td span[title]').evaluate_all('(els) => els.map((e) => e.title)')[
-        -2:
-    ]
+    titles = first_row.locator(
+        'td:nth-child(5) span[title], td:nth-child(6) span[title]'
+    ).evaluate_all('(els) => els.map((e) => e.title)')
     assert len(titles) == 2
     for title in titles:
         assert 'T' not in title, title
     assert titles[0] == page.evaluate(
         """() => new Intl.DateTimeFormat(undefined, {
-            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
-            minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+            dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
         }).format(new Date('2016-05-01T09:00:00Z'))"""
     )
 

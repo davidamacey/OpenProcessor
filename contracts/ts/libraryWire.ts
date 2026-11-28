@@ -2170,6 +2170,7 @@ export interface TimelineTitleCard {
 
 export interface Track {
   track_id: string;
+  title: string;
   source_kind: string;
   device: string | null;
   file_name: string;
@@ -2186,6 +2187,7 @@ export interface Track {
 
 export interface TrackCard {
   track_id: string;
+  title: string;
   source_kind: string;
   device: string | null;
   file_name: string;

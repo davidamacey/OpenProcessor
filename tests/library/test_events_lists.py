@@ -65,9 +65,9 @@ def test_the_list_is_newest_first_with_counts_covers_and_served_titles(w: People
     assert {c.photo_count for c in page.events} == {12}
     assert all(c.cover_url and c.cover_url.endswith('/thumbnail') for c in page.events)
     assert [c.title for c in page.events] == [
-        'Saturday 27 June 2026',
-        'Saturday 20 June 2026',
-        'Saturday 13 June 2026',
+        'Saturday, June 27, 2026',
+        'Saturday, June 20, 2026',
+        'Saturday, June 13, 2026',
     ]
     assert {c.kind for c in page.events} == {'event'}
 

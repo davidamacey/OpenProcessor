@@ -190,7 +190,7 @@ def test_no_endpoint_means_the_meaning_of_the_words_alone(world: World) -> None:
     assert analyser_id == 7
     assert plan.candidate.kind == 'prompt'
     assert plan.candidate.subject == 'prompt:job-1'
-    assert plan.subtitle == 'the beach in summer'
+    assert plan.subtitle is None, 'the title already says the words'
     assert plan.title == 'The beach in summer'
     assert plan.title_source == 'template'
 
@@ -465,3 +465,9 @@ def test_a_long_prompt_is_cut_at_a_word_for_the_title() -> None:
     )
     assert words == 'Our hikes in autumn, with the dog and the…'
     assert fp.title_words('beach') == 'Beach'
+
+
+def test_the_words_go_under_the_title_only_when_the_title_cut_them() -> None:
+    long = 'our hikes in autumn, with the dog and the children, over many years'
+    assert fp._subtitle('beach') is None
+    assert fp._subtitle(long) == long

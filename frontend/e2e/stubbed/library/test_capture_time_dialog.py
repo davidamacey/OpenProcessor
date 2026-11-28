@@ -45,7 +45,7 @@ def test_the_dry_run_shows_what_changes_before_anything_is_written(stub, page, a
     preview = dialog.get_by_test_id('edit-preview')
     expect(preview.get_by_test_id('edit-preview-count')).to_contain_text('This changes 1 photo')
     expect(preview.get_by_test_id('edit-sample')).to_contain_text(
-        re.compile(r'Capture time:\s*Dec 25, 2024, 12:00:00\s*to\s*Dec 25, 2024, 13:00:00')
+        re.compile(r'Capture time:\s*Dec 25, 2024, 12:00:00 PM\s*to\s*Dec 25, 2024, 1:00:00 PM')
     )
     posts = _capture_posts(stub)
     assert len(posts) == 1
@@ -75,7 +75,7 @@ def test_apply_writes_once_and_the_time_is_now_yours(stub, page, app_url):
     assert len(writes) == 1
     assert v.edits[image_id]['taken_local'] == '2024-12-25T13:00:00'
     expect(page.get_by_text('Capture time changed for 1 photo')).to_be_visible()
-    expect(page.get_by_test_id('info-time')).to_contain_text('13:00:00')
+    expect(page.get_by_test_id('info-time')).to_contain_text('1:00:00 PM')
     expect(page.get_by_test_id('info-source').filter(has_text='Set by you')).to_have_count(1)
 
 
@@ -90,7 +90,7 @@ def test_undo_in_the_toast_takes_the_change_back(stub, page, app_url):
         undo.click()
     expect(page.get_by_text('Undone')).to_be_visible()
     assert v.edits[image_id] == {}
-    expect(page.get_by_test_id('info-time')).to_have_text(re.compile(r'12:00:00'))
+    expect(page.get_by_test_id('info-time')).to_have_text(re.compile(r'12:00:00 PM'))
 
 
 def test_apply_waits_for_a_valid_change_and_says_why(stub, page, app_url):
@@ -113,7 +113,7 @@ def test_earlier_by_days_hours_and_minutes(stub, page, app_url):
     dialog.get_by_label('Hours').fill('2')
     dialog.get_by_label('Minutes').fill('30')
     expect(dialog.get_by_test_id('edit-sample')).to_contain_text(
-        'Dec 24, 2024, 09:30:00', timeout=ACTION_TIMEOUT_MS
+        'Dec 24, 2024, 9:30:00 AM', timeout=ACTION_TIMEOUT_MS
     )
     assert _capture_posts(stub)[-1][2]['shift_minutes'] == -(1440 + 120 + 30)
 
@@ -124,7 +124,7 @@ def test_set_the_time_sends_the_clock_time_with_seconds(stub, page, app_url):
     dialog.get_by_role('radio', name='Set the time', exact=True).click()
     dialog.get_by_label('Date and time').fill('2024-12-26T08:30')
     expect(dialog.get_by_test_id('edit-sample')).to_contain_text(
-        'Dec 26, 2024, 08:30:00', timeout=ACTION_TIMEOUT_MS
+        'Dec 26, 2024, 8:30:00 AM', timeout=ACTION_TIMEOUT_MS
     )
     assert _capture_posts(stub)[-1][2]['set_taken_local'] == '2024-12-26T08:30:00'
 

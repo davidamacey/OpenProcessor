@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The library's sidebar: every gallery screen from `navEntries.ts`, in its group, with the
-   * served count beside the entries that have one. The current screen is the entry whose path
+   * served count beside the entries that have one (an entry with nothing in it shows no badge, as
+   * its page says so). The current screen is the entry whose path
    * is the longest prefix of the page. Below 768px `SidebarNav` turns it into a select.
    */
   import { page } from '$app/state';
@@ -25,7 +26,9 @@
         label: e.label,
         href: libraryHref(e.path),
         icon: e.icon,
-        ...(e.count && summary ? { count: formatCount(summary[e.count]) } : {}),
+        ...(e.count && summary && summary[e.count] > 0
+          ? { count: formatCount(summary[e.count]) }
+          : {}),
       })),
     })),
   );

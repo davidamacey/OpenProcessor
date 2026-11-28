@@ -1,7 +1,7 @@
 """``GET {L}``: the library's counts, each equal to the list it opens.
 
 ``photos_total`` and ``photos_undated`` are the timeline's own totals (``sum_timeline_now``, shown
-photos); ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
+photos) while nothing narrows the default list, else the grouped counts of that list; ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
 calls too, so the two cannot differ. While an exclusion rule hides photos, the photo counts are the
 grouped counts of the lists they open (``query.count``), never the summed tallies.
 ``places_data_set`` is the loaded GeoNames version (``None`` until ``places install`` has run).
@@ -69,10 +69,13 @@ async def count_places(session: AsyncSession, scope: FilterScope) -> int:
 async def _shown(session: AsyncSession, scope: FilterScope) -> reads.ShownPhotoCounts:
     """The default list's total and undated count: the summed tallies, or the grouped count of the
     list and of its ``undated`` bucket while an exclusion rule hides photos or the library setting
-    ``hide_low_quality`` leaves photos out of the Photos list (the tallies hold them all, so the
-    sidebar would count more photos than the grid shows)."""
-    low_quality_hidden = isinstance(scope, LibraryScope) and scope.hide_low_quality
-    if not has_view(rules_of(scope)) and not low_quality_hidden:
+    ``hide_low_quality`` leaves photos out of the Photos list, or a stack run collapses near-copies to
+    one tile (the tallies hold every photo, so the sidebar would count more photos than the grid
+    shows)."""
+    narrowed = isinstance(scope, LibraryScope) and (
+        scope.hide_low_quality or scope.stack_run_id is not None
+    )
+    if not has_view(rules_of(scope)) and not narrowed:
         return await reads.shown_photo_counts(session, _project(scope))
     plain = (
         timeline.defaulted(scope, LibraryFilterSpec())

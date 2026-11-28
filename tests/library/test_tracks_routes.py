@@ -123,6 +123,27 @@ def test_an_unknown_table_source_kind_fails_closed() -> None:
     }
 
 
+def test_a_track_card_is_titled_by_its_source_never_by_its_file_name() -> None:
+    row = {
+        'track_id': uuid.uuid4(),
+        'source_kind': 'gpx_upload',
+        'device': None,
+        'file_name': 'derived_hero8_track.gpx',
+        'start_utc': START,
+        'end_utc': START + timedelta(minutes=5),
+        'n_points': 11,
+        'min_lon': -9.2,
+        'min_lat': 38.7,
+        'max_lon': -9.1,
+        'max_lat': 38.8,
+        'video_id': None,
+    }
+    gpx = service._card(row)
+    assert (gpx.title, gpx.file_name) == ('GPS track', 'derived_hero8_track.gpx')
+    video = service._card({**row, 'source_kind': 'video_embedded', 'video_id': uuid.uuid4()})
+    assert video.title == 'Track from a video'
+
+
 # --- against PostgreSQL ---------------------------------------------------------------------------
 
 

@@ -50,6 +50,7 @@ def test_every_setting_shows_its_served_value_in_words(stub, page, app_url):
     expect(page.get_by_test_id('setting-memories-enabled')).to_be_checked()
     expect(page.get_by_test_id('setting-calendar-descriptions')).not_to_be_checked()
     expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()
+    expect(page.get_by_text('Nothing is deleted. Choose Low quality', exact=False)).to_be_visible()
     expect(page.get_by_test_id('setting-body-link')).not_to_be_checked()
     expect(page.get_by_test_id('setting-holiday-country')).to_have_value('PT')
     expect(page.get_by_test_id('home-place-name')).to_have_text('Not set')

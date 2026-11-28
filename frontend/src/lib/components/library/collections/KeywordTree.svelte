@@ -274,7 +274,8 @@
               data-testid="keyword-count">{plural(k.count, 'photo')}</span
             >
             <Menu
-              label="Edit"
+              label="Edit {k.name}"
+              triggerIcon="ellipsis"
               items={menuOf(k)}
               align="end"
               triggerTestid="keyword-menu"

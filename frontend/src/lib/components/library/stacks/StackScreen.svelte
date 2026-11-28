@@ -204,6 +204,7 @@
                 loading={store.busyTop === m.image_id}
                 disabled={store.busyTop !== null}
                 title="Make this the top photo of the stack. Every later run keeps your choice."
+                aria-label="Make this the top, photo {m.rank} of {members.length}"
                 data-testid="make-top"
                 onclick={() => void store.setTop(m.image_id)}>Make this the top</Button
               >

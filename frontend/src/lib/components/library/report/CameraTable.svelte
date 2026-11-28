@@ -7,7 +7,6 @@
   import type { CameraRow } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
   import { formatDay } from '$lib/format/date';
-  import { middleTruncate } from '$lib/format/middleTruncate';
   import { formatLocalTime } from '$lib/library/metadataFormat';
   import { breakdown, cameraName } from './reportRows';
 
@@ -22,7 +21,7 @@
   } = $props();
 
   const columns: Column<CameraRow>[] = [
-    { id: 'camera', label: 'Camera', value: cameraName },
+    { id: 'camera', label: 'Camera', value: cameraName, full: cameraName },
     {
       id: 'serial',
       label: 'Serial ending',
@@ -58,9 +57,7 @@
 >
   {#snippet cell(row, col)}
     {#if col.id === 'camera'}
-      <span class="font-medium whitespace-nowrap text-fg-1" title={cameraName(row)}
-        >{middleTruncate(cameraName(row), 20)}</span
-      >
+      <span class="font-medium text-fg-1">{cameraName(row)}</span>
     {:else if col.id === 'serial'}
       {row.serial_suffix ?? '—'}
     {:else if col.id === 'photos'}

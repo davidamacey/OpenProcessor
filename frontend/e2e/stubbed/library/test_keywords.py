@@ -46,6 +46,14 @@ def test_the_tree_lists_parents_before_children_with_served_counts(stub, page, a
     assert pad('Travel') < pad('Portugal') < pad('Lisbon')
 
 
+def test_each_edit_menu_is_named_by_its_keyword(stub, page, app_url):
+    serve_collections(stub)
+    _open(page, app_url)
+    menus = page.get_by_test_id('keyword-menu')
+    expect(menus.nth(0)).to_have_attribute('aria-label', 'Edit Animals')
+    expect(page.get_by_role('button', name='Edit Lisbon')).to_have_count(1)
+
+
 def test_a_keyword_with_keywords_inside_collapses_and_opens_again(stub, page, app_url):
     serve_collections(stub)
     _open(page, app_url)

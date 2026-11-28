@@ -88,6 +88,17 @@ describe('the info panel file section', () => {
   });
 });
 
+describe('the info panel file name', () => {
+  it('keeps the folder in the tooltip, not as plain text', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    const name = panel.querySelector('[data-testid=info-file]')!;
+    expect(name.getAttribute('title')).toBe('Trips/' + photo.file_name);
+    expect(
+      panel.querySelector('[aria-labelledby=info-files]')?.textContent,
+    ).not.toContain('Trips');
+  });
+});
+
 describe('the info panel mount points', () => {
   it('are empty by default', () => {
     const panel = mountUi(InfoPanel, { photo });

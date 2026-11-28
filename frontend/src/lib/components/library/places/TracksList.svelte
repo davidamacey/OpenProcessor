@@ -92,7 +92,7 @@
           <span class="min-w-0">
             <span
               class="block truncate text-body font-medium text-fg-1"
-              title={track.file_name}>{track.file_name}</span
+              title={track.file_name}>{track.title}</span
             >
             <span class="block text-meta text-fg-2">{when(track)}</span>
             <span class="block text-meta text-fg-2 tabular-nums">
