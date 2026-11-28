@@ -37273,6 +37273,128 @@
         "title": "OperationRow",
         "type": "object"
       },
+      "Outbound": {
+        "additionalProperties": false,
+        "description": "``GET {L}/outbound``.",
+        "examples": [
+          {
+            "entries": [
+              {
+                "entry_id": "map_tiles",
+                "label": "Map tiles",
+                "scope": "deployment",
+                "scope_label": "The whole server",
+                "sends": "The area of the map you look at, to the tile server.",
+                "setting": "OP_MAP_TILE_URL",
+                "state": "off",
+                "state_label": "Off",
+                "where_to_change": "Set in the server settings file."
+              }
+            ],
+            "sentence": "Nothing else leaves this host."
+          }
+        ],
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OutboundEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries",
+          "sentence"
+        ],
+        "title": "Outbound",
+        "type": "object"
+      },
+      "OutboundEntry": {
+        "additionalProperties": false,
+        "description": "One place the product can send data off this host.",
+        "examples": [
+          {
+            "entry_id": "map_tiles",
+            "label": "Map tiles",
+            "scope": "deployment",
+            "scope_label": "The whole server",
+            "sends": "The area of the map you look at, to the tile server.",
+            "setting": "OP_MAP_TILE_URL",
+            "state": "off",
+            "state_label": "Off",
+            "where_to_change": "Set in the server settings file."
+          }
+        ],
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "library",
+              "deployment"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "scope_label": {
+            "description": "Served: whether it is this library or the whole server.",
+            "title": "Scope Label",
+            "type": "string"
+          },
+          "sends": {
+            "description": "Served: what is sent.",
+            "title": "Sends",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The setting that turns it on.",
+            "title": "Setting",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off",
+              "not_configured"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "Served: the state in words.",
+            "title": "State Label",
+            "type": "string"
+          },
+          "where_to_change": {
+            "title": "Where To Change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "label",
+          "sends",
+          "state",
+          "state_label",
+          "scope",
+          "scope_label",
+          "setting",
+          "where_to_change"
+        ],
+        "title": "OutboundEntry",
+        "type": "object"
+      },
       "OverrideRow": {
         "additionalProperties": false,
         "description": "One value a person set over what the file says.",
@@ -89464,6 +89586,50 @@
         "summary": "Undo Operation",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/outbound": {
+      "get": {
+        "description": "Every place the product can send data off this host with its state now (on, off or not set up), what is\nsent, the setting and where to change it. Derived from the real settings; nothing here is kept by hand.",
+        "operationId": "get_library_outbound_curation_projects__project__library_outbound_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outbound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Outbound",
+        "tags": [
+          "Curation",
+          "Library running"
         ]
       }
     },

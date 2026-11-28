@@ -3286,3 +3286,9 @@ request). `POST {L}/statistics/refresh` answers 202 with a `JobRefWire` of the `
 `library_statistics`); while one runs it answers that running job's id. The job (`src/services/library/statistics.py`) is
 started nightly by `op.periodic.library_statistics` (hourly beat at minute 15, the library's local hour 4 or later, advisory
 class `LIBRARY_STATISTICS_NIGHTLY` = 91). `photos_by_year` leaves the no-date bucket out; `days` lists only days with photos added.
+
+`GET {L}/outbound` answers `Outbound`: one `OutboundEntry` per spec of `src/domain/outbound.py`, each with `state` and
+`state_label`, `scope` and `scope_label` (served words; the screen holds none), the sentence `sends` with its destination,
+the `setting` and `where_to_change`. States are read in `src/services/library/outbound.py` from the active VLM endpoint
+and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
+`OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.
