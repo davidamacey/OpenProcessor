@@ -10653,7 +10653,11 @@
               "rules_unreadable",
               "storage_unavailable",
               "faces_off",
-              "faces_on"
+              "faces_on",
+              "zip_too_large",
+              "zip_empty",
+              "zip_location_not_allowed",
+              "zip_expired"
             ],
             "title": "Error",
             "type": "string"
@@ -64782,6 +64786,338 @@
         "title": "WorkflowSteps",
         "type": "object"
       },
+      "ZipChoice": {
+        "additionalProperties": false,
+        "description": "One location choice of a zip, with the words that go with it and whether the library's location\npolicy allows it (a refused choice is served with the reason, never left out of the list).",
+        "examples": [
+          {
+            "allowed": true,
+            "help": "Positions in the copies are rounded to about 1 km, and place names below the city are removed.",
+            "label": "Blur the place",
+            "value": "coarse"
+          }
+        ],
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `allowed` is false.",
+            "title": "Reason"
+          },
+          "value": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help",
+          "allowed",
+          "reason"
+        ],
+        "title": "ZipChoice",
+        "type": "object"
+      },
+      "ZipEstimate": {
+        "additionalProperties": false,
+        "description": "What the zip dialog needs before it starts: the location choices under the library's policy, and the\nsize of the zips. Sizes are decimal bytes; ``refusal`` is a served sentence and the start is refused\nwhile it is set.",
+        "examples": [
+          {
+            "choices": [
+              {
+                "allowed": false,
+                "help": "Each copy says where its photo was taken.",
+                "label": "Keep the place",
+                "reason": "The library's location policy does not allow this choice.",
+                "value": "keep"
+              },
+              {
+                "allowed": true,
+                "help": "Positions in the copies are rounded to about 1 km, and place names below the city are removed.",
+                "label": "Blur the place",
+                "value": "coarse"
+              }
+            ],
+            "n_photos": 120,
+            "n_photos_capped": false,
+            "sentence": "The zip will hold 120 photos, about 504 MB. It is kept for 72 hours.",
+            "size_bytes": 504000000
+          }
+        ],
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ZipChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "n_photos": {
+            "description": "Photos a zip can take, over all parts.",
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_photos_capped": {
+            "description": "True when the count stopped at the cap.",
+            "title": "N Photos Capped",
+            "type": "boolean"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "choices",
+          "n_photos",
+          "n_photos_capped",
+          "size_bytes",
+          "refusal",
+          "sentence"
+        ],
+        "title": "ZipEstimate",
+        "type": "object"
+      },
+      "ZipEstimateRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exports/zip/estimate``: the parts of the selection the dialog would start as one zip.",
+        "examples": [
+          {
+            "parts": [
+              {
+                "image_ids": [
+                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySelection"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "ZipEstimateRequest",
+        "type": "object"
+      },
+      "ZipExport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exports/{export_id}``.",
+        "examples": [
+          {
+            "created_at": "2026-11-27T10:00:00Z",
+            "expires_at": "2026-11-30T10:00:00Z",
+            "export_id": "5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24",
+            "file_url": "/curation/projects/holiday/library/exports/5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24/file",
+            "location": "coarse",
+            "n_photos": 120,
+            "progress_photos": 120,
+            "sentence": "The file is kept for 72 hours.",
+            "sidecars": true,
+            "size_bytes": 504000000,
+            "state": "completed",
+            "state_label": "Ready"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is ready and while it lasts.",
+            "title": "File Url"
+          },
+          "location": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "progress_photos": {
+            "description": "Photos written so far.",
+            "minimum": 0.0,
+            "title": "Progress Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "sidecars": {
+            "title": "Sidecars",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is written.",
+            "title": "Size Bytes"
+          },
+          "state": {
+            "description": "A job status (`src/domain/job_states.py`).",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "state",
+          "state_label",
+          "n_photos",
+          "progress_photos",
+          "location",
+          "sidecars",
+          "size_bytes",
+          "created_at",
+          "expires_at",
+          "file_url",
+          "sentence"
+        ],
+        "title": "ZipExport",
+        "type": "object"
+      },
+      "ZipExportRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exports/zip``: the parts of a selection as one zip of their originals (a part is one\n``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference\nwhose id is the export id. ``location`` is never more than the library's location policy allows.",
+        "examples": [
+          {
+            "location": "coarse",
+            "parts": [
+              {
+                "image_ids": [
+                  "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                ]
+              }
+            ],
+            "sidecars": true
+          }
+        ],
+        "properties": {
+          "location": {
+            "default": "keep",
+            "description": "`keep` the position, `coarse` it, or `drop` it, in the copy.",
+            "enum": [
+              "keep",
+              "coarse",
+              "drop"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySelection"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "sidecars": {
+            "default": false,
+            "description": "Put a sidecar beside each original.",
+            "title": "Sidecars",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "title": "ZipExportRequest",
+        "type": "object"
+      },
       "_PathLookupRequest": {
         "description": "Bulk path-existence check input. Capped client-side to 10k paths.",
         "properties": {
@@ -86549,6 +86885,213 @@
         "tags": [
           "Curation",
           "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exports/zip": {
+      "post": {
+        "description": "Make one zip of the selected photos (a job; one at a time per library). 422 `zip_too_large`,\n`zip_empty` or `zip_location_not_allowed` with a served sentence.",
+        "operationId": "start_library_zip_curation_projects__project__library_exports_zip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZipExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Library Zip",
+        "tags": [
+          "Curation",
+          "Library exports"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exports/zip/estimate": {
+      "post": {
+        "description": "The three location choices with whether the library's location policy allows each, how many photos\nand bytes the zip would hold, and a served refusal when it is over the limits.",
+        "operationId": "estimate_library_zip_curation_projects__project__library_exports_zip_estimate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZipEstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZipEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate Library Zip",
+        "tags": [
+          "Curation",
+          "Library exports"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exports/{export_id}": {
+      "get": {
+        "description": "A zip's state, the photos written so far, its size and when it expires; `expired` once it is gone.",
+        "operationId": "get_library_zip_curation_projects__project__library_exports__export_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZipExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Zip",
+        "tags": [
+          "Curation",
+          "Library exports"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exports/{export_id}/file": {
+      "get": {
+        "description": "The zip itself. 404 before it is written, 410 `zip_expired` after its 72 hours.",
+        "operationId": "get_library_zip_file_curation_projects__project__library_exports__export_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Zip File",
+        "tags": [
+          "Curation",
+          "Library exports"
         ]
       }
     },

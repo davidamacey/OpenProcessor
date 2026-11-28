@@ -33,6 +33,7 @@ from src.config.job_kinds import (
     library_stack_rank,
     library_statistics,
     library_video,
+    library_zip,
     near_dup,
     promote,
     record_derived,
@@ -80,6 +81,7 @@ _MODULES = (
     library_exclusion,
     library_meanings,
     library_statistics,
+    library_zip,
 )
 
 

@@ -3073,6 +3073,27 @@ export interface Videos {
   videos: VideoRow[];
 }
 
+export interface ZipChoice {
+  value: string;
+  label: string;
+  help: string;
+  allowed: boolean;
+  reason: string | null;
+}
+
+export interface ZipEstimate {
+  choices: ZipChoice[];
+  n_photos: number;
+  n_photos_capped: boolean;
+  size_bytes: number;
+  refusal: string | null;
+  sentence: string;
+}
+
+export interface ZipEstimateRequest {
+  parts: LibrarySelection[];
+}
+
 export interface ZipExport {
   export_id: string;
   state: string;
@@ -3089,7 +3110,7 @@ export interface ZipExport {
 }
 
 export interface ZipExportRequest {
-  selection: LibrarySelection;
+  parts: LibrarySelection[];
   location: string;
   sidecars: boolean;
 }

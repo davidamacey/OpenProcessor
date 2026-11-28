@@ -26,6 +26,7 @@ from src.services.periodic import (
     library_source_scan,
     library_statistics,
     library_trash,
+    library_zip_expire,
     near_dup_ticks,
     open_vocab_sweep,
     project_size_reconcile,
@@ -220,6 +221,12 @@ def project_size_reconcile_tick() -> None:
 def region_text_vote_tick() -> None:
     """Start the vote over the frames of one object in each project whose readings have settled."""
     run_periodic('region_text_vote', region_text_vote.tick())
+
+
+@app.task(name='op.periodic.library_zip_expire', **_TICK)
+def library_zip_expire_tick() -> None:
+    """Remove the zips of every library that are past their 72 hours."""
+    run_periodic('library_zip_expire', library_zip_expire.tick())
 
 
 @app.task(name='op.periodic.library_statistics', **_TICK)

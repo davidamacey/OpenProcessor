@@ -176,6 +176,26 @@ class SidecarWritten:
 
 
 @dataclass(frozen=True)
+class LocationCopyItem:
+    """One copy to make: the photo's key (``source/...`` or a kept original ``store/...``), the key of the
+    copy in the store (``store/projects/<project key>/derived/exports/...``) and the choice, ``coarse``
+    or ``drop``."""
+
+    key: str
+    destination: str
+    location: str
+
+
+@dataclass(frozen=True)
+class LocationCopied:
+    """One copy kept in the store; ``size`` is its byte count."""
+
+    key: str
+    destination: str
+    size: int
+
+
+@dataclass(frozen=True)
 class LandedObject:
     """One object fetched into the landing folder."""
 
@@ -729,6 +749,28 @@ class PhotoPathClient:
         return [
             _error_of(e, i.key)
             or SidecarWritten(key=i.key, destination=e['destination'], size=e['size'])
+            for e, i in zip(entries, items, strict=True)
+        ]
+
+    async def location_copy(
+        self, project_key: int, items: Sequence[LocationCopyItem]
+    ) -> list[LocationCopied | PhotoPathError]:
+        """Make a copy of each photo with its place rewritten by ExifTool (``coarse`` or ``drop``) and keep
+        it in the project's derived exports folder; the original is read, never written. The front refuses,
+        per item, a destination outside that folder, a choice other than ``coarse`` and ``drop``, and a file
+        too large to rewrite."""
+        wire = [
+            {
+                'key': rust_key(i.key),
+                'destination': rust_key(i.destination),
+                'location': i.location,
+            }
+            for i in items
+        ]
+        entries = await self._results('location_copy', {'project_key': project_key}, 'items', wire)
+        return [
+            _error_of(e, i.key)
+            or LocationCopied(key=i.key, destination=i.destination, size=e['size'])
             for e, i in zip(entries, items, strict=True)
         ]
 

@@ -24,6 +24,7 @@
     "LIBRARY_STATISTICS_NIGHTLY": 91,
     "LIBRARY_TODAY_PICK": 80,
     "LIBRARY_TRASH_EXPIRE": 30,
+    "LIBRARY_ZIP_EXPIRE": 93,
     "MIGRATE": 2,
     "NEAR_DUP_RESCORE": 17,
     "OPEN_VOCAB_SWEEP": 11,
@@ -1097,6 +1098,24 @@
       "slice_s": null,
       "soft_limit_s": 7200,
       "task_name": "op.library_video.transcode"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_zip",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 15300,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_zip",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 14400,
+      "task_name": "op.library_zip.run"
     },
     {
       "auto_resume": false,

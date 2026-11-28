@@ -619,3 +619,23 @@ def test_the_running_faces_purge_probe_reads_the_project_and_kind_index(planner)
     found = explain(conn, _named(erasure_purges._PURGE_RUNNING), named, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found
+
+
+def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
+    """Statements of lane L-ZX: the totals, the capture order and the file facts of a zip's photos, each a
+    set read on ``photo_key = ANY(:keys)`` (``photos`` and ``photo_state`` primary keys)."""
+    from src.db.repos import library_zip
+
+    conn, params = planner
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 2000',
+            (params['p'],),
+        ).fetchall()
+    ]
+    for statement in (library_zip._TOTALS, library_zip._ORDER, library_zip._FILES):
+        found = explain(conn, _named(statement), {**params, 'keys': keys}, project=params['p'])
+        assert 'Seq Scan on photos' not in found, found
+        assert 'Seq Scan on photo_state' not in found, found
+        assert 'photos_pkey' in found or 'pk_photos' in found, found

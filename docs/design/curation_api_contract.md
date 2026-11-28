@@ -3316,3 +3316,15 @@ class `LIBRARY_STATISTICS_NIGHTLY` = 91). `photos_by_year` leaves the no-date bu
 the `setting` and `where_to_change`. States are read in `src/services/library/outbound.py` from the active VLM endpoint
 and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
 `OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.
+
+## Zip export, chapter 9 (lane L-ZX)
+
+`POST {L}/exports/zip/estimate` (`ZipEstimateRequest` of `parts`) answers `ZipEstimate`: `choices` (`ZipChoice` with `allowed`
+and a served `reason`), the photo count (`n_photos_capped` when the walk stopped above 20,000), `size_bytes`, a served
+`refusal` and `sentence`. `POST {L}/exports/zip` (`ZipExportRequest`: `parts`, `location`, `sidecars`) answers 202 with a
+`JobRefWire` of the `library_zip` job (exclusive group `library_zip`); its id is the export id. 422 `zip_location_not_allowed`,
+`zip_too_large` and `zip_empty` carry served sentences. `GET {L}/exports/{export_id}` answers `ZipExport` read from the job row
+(the state becomes `expired` past 72 hours or when the file is gone); `GET {L}/exports/{export_id}/file` answers the zip through
+the store (404 before it is written, 410 `zip_expired` after). The front's internal call `location_copy` makes the rewritten
+copies and its `sidecar` call keeps a sidecar under the exports folder; `op.periodic.library_zip_expire` (hourly at minute 45,
+advisory class `LIBRARY_ZIP_EXPIRE` = 93) removes files older than 72 hours.

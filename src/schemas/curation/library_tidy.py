@@ -46,6 +46,7 @@ AutomationActionKind = Literal['add_to_album', 'add_keyword', 'set_favourite', '
 MAX_RESTORE_IDS = 500
 MAX_IMPORT_ITEMS = 500
 MAX_AUTOMATION_ACTIONS = 10
+MAX_ZIP_PARTS = 50
 EXPORT_ID = '5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24'
 AUTOMATION_ID = '3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45'
 ACTION_ID = '9e1b3d5f-7a8c-4d02-8f4a-0b2c4e6a8d56'
@@ -203,13 +204,72 @@ class QuarantineRestoreRequest(LibraryWire):
 # --- zip export and the readable tree ---------------------------------------------------
 
 
+class ZipChoice(LibraryResponse):
+    """One location choice of a zip, with the words that go with it and whether the library's location
+    policy allows it (a refused choice is served with the reason, never left out of the list)."""
+
+    model_config = example(
+        value='coarse',
+        label='Blur the place',
+        help='Positions in the copies are rounded to about 1 km, and place names below the city are removed.',
+        allowed=True,
+        reason=None,
+    )
+
+    value: ZipLocation
+    label: str
+    help: str
+    allowed: bool
+    reason: str | None = Field(description='Served when `allowed` is false.')
+
+
+class ZipEstimateRequest(LibraryWire):
+    """``POST {L}/exports/zip/estimate``: the parts of the selection the dialog would start as one zip."""
+
+    model_config = example(parts=[{'image_ids': [IMAGE_ID]}])
+
+    parts: list[LibrarySelection] = Field(min_length=1, max_length=MAX_ZIP_PARTS)
+
+
+class ZipEstimate(LibraryResponse):
+    """What the zip dialog needs before it starts: the location choices under the library's policy, and the
+    size of the zips. Sizes are decimal bytes; ``refusal`` is a served sentence and the start is refused
+    while it is set."""
+
+    model_config = example(
+        choices=[
+            {
+                'value': 'keep',
+                'label': 'Keep the place',
+                'help': 'Each copy says where its photo was taken.',
+                'allowed': False,
+                'reason': "The library's location policy does not allow this choice.",
+            },
+            sample(ZipChoice),
+        ],
+        n_photos=120,
+        n_photos_capped=False,
+        size_bytes=504_000_000,
+        refusal=None,
+        sentence='The zip will hold 120 photos, about 504 MB. It is kept for 72 hours.',
+    )
+
+    choices: list[ZipChoice]
+    n_photos: int = Field(ge=0, description='Photos a zip can take, over all parts.')
+    n_photos_capped: bool = Field(description='True when the count stopped at the cap.')
+    size_bytes: int = Field(ge=0)
+    refusal: str | None
+    sentence: str
+
+
 class ZipExportRequest(LibraryWire):
-    """``POST {L}/exports/zip``: a selection as one zip of its originals; answers a job reference.
-    ``location`` is never more than the library's location policy allows."""
+    """``POST {L}/exports/zip``: the parts of a selection as one zip of their originals (a part is one
+    ``LibrarySelection``; a selection of many single photos is sent as several); answers a job reference
+    whose id is the export id. ``location`` is never more than the library's location policy allows."""
 
-    model_config = example(selection={'image_ids': [IMAGE_ID]}, location='coarse', sidecars=True)
+    model_config = example(parts=[{'image_ids': [IMAGE_ID]}], location='coarse', sidecars=True)
 
-    selection: LibrarySelection
+    parts: list[LibrarySelection] = Field(min_length=1, max_length=MAX_ZIP_PARTS)
     location: ZipLocation = Field(
         default='keep', description='`keep` the position, `coarse` it, or `drop` it, in the copy.'
     )

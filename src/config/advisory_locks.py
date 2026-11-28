@@ -65,3 +65,6 @@ LIBRARY_RANKING_FIT = 81
 # pg_try_advisory_xact_lock(91, <project lock_key>): the hourly tick that starts the nightly statistics job of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_STATISTICS_NIGHTLY = 91
+# pg_try_advisory_xact_lock(93, <project lock_key>): the hourly tick that removes the zips of one library project
+# that are past their 72 hours (chapter 9; the zip job itself is one at a time by its exclusive group).
+LIBRARY_ZIP_EXPIRE = 93
