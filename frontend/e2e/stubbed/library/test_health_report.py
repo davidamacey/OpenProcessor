@@ -37,6 +37,7 @@ def test_open_findings_are_grouped_by_kind_with_their_served_sentences(
     expect(page.get_by_test_id('finding')).to_have_count(len(open_findings))
     expect(page.get_by_text(open_findings[0]['sentence'])).to_be_visible()
     assert page.get_by_test_id('finding-group').count() >= 2
+    expect(page.get_by_text(open_findings[0]['kind_label'], exact=True)).to_be_visible()
     expect(page.get_by_role('heading', level=1)).to_have_text('Health')
     expect(page.get_by_test_id('health-last-run')).not_to_have_text('Not run yet')
     _no_sideways_scroll(page)

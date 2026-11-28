@@ -953,6 +953,10 @@ export interface GroupingStatus {
   model: string;
 }
 
+export interface HealthDismissRequest {
+  dismissed: boolean;
+}
+
 export interface HealthFinding {
   finding_id: string;
   kind: string;

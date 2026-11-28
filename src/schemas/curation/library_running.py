@@ -71,6 +71,14 @@ class HealthFinding(LibraryResponse):
     closed_at: str | None = Field(description='When it was dismissed or resolved.')
 
 
+class HealthDismissRequest(LibraryWire):
+    """``POST {L}/health_report/{finding_id}/dismiss``: hide the finding, or show it again (the undo)."""
+
+    model_config = example(dismissed=True)
+
+    dismissed: bool = Field(description='True hides the finding; false shows it again.')
+
+
 class HealthReport(CountedPage):
     """``GET {L}/health_report``: open findings, or the closed ones behind "show all"."""
 

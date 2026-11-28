@@ -23,12 +23,15 @@ export function getHealthReport(
   params: { closed: boolean; cursor: string | null },
   signal?: AbortSignal,
 ): Promise<HealthReport> {
-  const query = qs({
-    closed: params.closed ? 'true' : undefined,
-    cursor: params.cursor,
-    limit: RUNNING_PAGE_LIMIT,
-  });
-  return apiFetch<HealthReport>(`${scoped()}/library/health_report${query}`, {}, signal);
+  return apiFetch<HealthReport>(
+    `${scoped()}/library/health_report${qs({
+      closed: params.closed ? 'true' : undefined,
+      cursor: params.cursor,
+      limit: RUNNING_PAGE_LIMIT,
+    })}`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/health_report/run`: starts the check now; answers its job. */

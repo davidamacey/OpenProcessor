@@ -1721,6 +1721,27 @@ timeline's own tallies, the no-date bucket left out) and the photos added per da
 starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
 0 and `computed_at` is null.
 
+## Library health report
+
+`GET /curation/projects/{project}/library/health_report` serves what the nightly check found: files in a watched folder that
+no photo holds (`unknown_file`; a file that repeats a stored photo, one the ingest failed on or skipped, and anything in the
+hidden `.op-quarantine` folder are not unknown), originals the record names that are gone (`missing_original`), originals
+whose bytes no longer match the SHA-256 they were stored with (`checksum_mismatch`), stored thumbnails or crops of a photo
+the library does not have (`orphan_derived`) and a watched folder that is not connected (`root_unmounted`, one finding for the
+folder, never one per file). Each finding carries its `kind_label` (the section title), a `sentence`, the photo's `image_id`
+when there is one, and a `state`: `open`, `dismissed` (a person hid it) or `resolved` (a later run saw it fixed). Open
+findings are the default; `closed=true` lists every finding, newest first by `cursor`. The report also carries the last run's
+time, whether it stopped at its time limit and the share of the library checked in the last 30 days. A request reads stored
+findings and never scans or hashes.
+
+The check only reports: it never repairs, moves or deletes a file. The unknown, missing-in-folder and unmounted findings come
+from the source scan, which already holds the listing; the job `library_health` adds the kept originals the store lost, the
+leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
+never-checked first), stopping at `health_check_minutes` and carrying on the next night. A second run adds no duplicate.
+`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
+answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
+true}` hides a finding, or with `false` shows it again; either answers the open list.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its

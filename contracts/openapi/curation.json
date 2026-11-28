@@ -20704,6 +20704,238 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HealthDismissRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/health_report/{finding_id}/dismiss``: hide the finding, or show it again (the undo).",
+        "examples": [
+          {
+            "dismissed": true
+          }
+        ],
+        "properties": {
+          "dismissed": {
+            "description": "True hides the finding; false shows it again.",
+            "title": "Dismissed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dismissed"
+        ],
+        "title": "HealthDismissRequest",
+        "type": "object"
+      },
+      "HealthFinding": {
+        "additionalProperties": false,
+        "description": "One thing the nightly check found. The check only reports; it never repairs.",
+        "examples": [
+          {
+            "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
+            "found_at": "2026-11-27T02:10:00Z",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "missing_original",
+            "kind_label": "Originals that are missing",
+            "path": "Trips/2019/IMG_0042.JPG",
+            "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
+            "state": "open"
+          }
+        ],
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was dismissed or resolved.",
+            "title": "Closed At"
+          },
+          "finding_id": {
+            "description": "Opaque; pass it back to dismiss or show again.",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "found_at": {
+            "title": "Found At",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo concerned; null for a file with none.",
+            "title": "Image Id"
+          },
+          "kind": {
+            "enum": [
+              "unknown_file",
+              "missing_original",
+              "checksum_mismatch",
+              "orphan_derived",
+              "root_unmounted"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "description": "The section title of the kind, in words.",
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "description": "`dismissed` is a person hiding it; `resolved` is a later run seeing it fixed.",
+            "enum": [
+              "open",
+              "dismissed",
+              "resolved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "kind",
+          "kind_label",
+          "state",
+          "sentence",
+          "image_id",
+          "path",
+          "found_at",
+          "closed_at"
+        ],
+        "title": "HealthFinding",
+        "type": "object"
+      },
+      "HealthReport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/health_report``: open findings, or the closed ones behind \"show all\".",
+        "examples": [
+          {
+            "checked_share_30d": 0.62,
+            "findings": [
+              {
+                "finding_id": "4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78",
+                "found_at": "2026-11-27T02:10:00Z",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "missing_original",
+                "kind_label": "Originals that are missing",
+                "path": "Trips/2019/IMG_0042.JPG",
+                "sentence": "The original of IMG_0042.JPG is not on your folder any more.",
+                "state": "open"
+              }
+            ],
+            "last_run_at": "2026-11-27T02:00:00Z",
+            "sentence": "Last night 1 problem was found.",
+            "stopped_at_limit": false,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "checked_share_30d": {
+            "description": "The share of photos whose checksum was checked in 30 days.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Checked Share 30D",
+            "type": "number"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/HealthFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null before the first run.",
+            "title": "Last Run At"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stopped_at_limit": {
+            "description": "The last run ran out of its time limit.",
+            "title": "Stopped At Limit",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "findings",
+          "last_run_at",
+          "stopped_at_limit",
+          "checked_share_30d",
+          "sentence"
+        ],
+        "title": "HealthReport",
+        "type": "object"
+      },
       "HealthResponse": {
         "description": "Scoped ``{prefix}/health``. Project-bound keys: ``project``,\n``registry``, ``region_profile``; the rest are\ndeployment facts (also on the global ``/health``). See\n``src/routers/curation/health.py``.",
         "properties": {
@@ -87347,6 +87579,199 @@
         "tags": [
           "Curation",
           "Library folders"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/health_report": {
+      "get": {
+        "description": "What the nightly check found, newest first, with the last run's time and whether it stopped at its\ntime limit. A request reads stored findings and counts none.",
+        "operationId": "get_health_report_curation_projects__project__library_health_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "False (default): the open findings. True: every finding, the dismissed and resolved ones too (\"show all\").",
+            "in": "query",
+            "name": "closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "False (default): the open findings. True: every finding, the dismissed and resolved ones too (\"show all\").",
+              "title": "Closed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Health Report",
+        "tags": [
+          "Curation",
+          "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/health_report/run": {
+      "post": {
+        "description": "Run the check now (a job). While one runs, the answer is that running job.",
+        "operationId": "run_health_check_curation_projects__project__library_health_report_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Health Check",
+        "tags": [
+          "Curation",
+          "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/health_report/{finding_id}/dismiss": {
+      "post": {
+        "description": "Hide a finding (`dismissed` true) or show it again (false). A hidden finding stays hidden while the\nproblem lasts; one a later run sees fixed is marked resolved. The answer is the open list as it reads now.",
+        "operationId": "dismiss_health_finding_curation_projects__project__library_health_report__finding_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthDismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Health Finding",
+        "tags": [
+          "Curation",
+          "Library running"
         ]
       }
     },

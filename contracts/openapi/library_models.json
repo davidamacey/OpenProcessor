@@ -8432,6 +8432,27 @@
         "title": "GroupingStatus",
         "type": "object"
       },
+      "HealthDismissRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/health_report/{finding_id}/dismiss``: hide the finding, or show it again (the undo).",
+        "examples": [
+          {
+            "dismissed": true
+          }
+        ],
+        "properties": {
+          "dismissed": {
+            "description": "True hides the finding; false shows it again.",
+            "title": "Dismissed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dismissed"
+        ],
+        "title": "HealthDismissRequest",
+        "type": "object"
+      },
       "HealthFinding": {
         "additionalProperties": false,
         "description": "One thing the nightly check found. The check only reports; it never repairs.",

@@ -3316,3 +3316,16 @@ class `LIBRARY_STATISTICS_NIGHTLY` = 91). `photos_by_year` leaves the no-date bu
 the `setting` and `where_to_change`. States are read in `src/services/library/outbound.py` from the active VLM endpoint
 and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
 `OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.
+
+## Health report, chapter 9 (lane L-HR)
+
+`GET {L}/health_report?closed=false&cursor&limit` answers `HealthReport`: the open findings (`closed=true`: also the dismissed and
+resolved ones), newest first by keyset on the finding key, with `total` (capped at 10,000, `total_capped`), `last_run_at`,
+`stopped_at_limit`, `checked_share_30d` and the sentence. `HealthFinding` gains `kind_label`, the served section title (the
+frontend list is gone); `finding_id` is an opaque token, never the table key. `POST {L}/health_report/run` answers 202 with the
+`JobRefWire` of the `library_health` job (exclusive group `library_health`); while one runs it answers that job.
+`POST {L}/health_report/{finding_id}/dismiss` takes `HealthDismissRequest` (`dismissed`, true hides, false shows again) and answers
+the open list; a finding of another library or a token this build did not make is 404. Findings are written by the source scan
+(`unknown_file`, `missing_original` in a folder, `root_unmounted`) and by the job (`missing_original` of kept originals,
+`checksum_mismatch`, `orphan_derived`) through one upsert on (kind, photo, path); a later run that sees a finding fixed sets
+`resolved_at`, and a person's `dismissed_at` is a different fact that stays.
