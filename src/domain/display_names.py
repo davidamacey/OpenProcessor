@@ -153,6 +153,15 @@ def smaller_sizes_label(dims: Sequence[int]) -> str:
     return ', '.join(str(d) for d in dims) or 'None, one size only'
 
 
+def availability_words(*, available: bool, reason: str | None) -> str:
+    """Whether an encoder can back a space now, as a sentence: "Available", or the reason it cannot
+    with a capital first letter."""
+    if available:
+        return 'Available'
+    text = (reason or '').strip()
+    return text[:1].upper() + text[1:] if text else 'Not available'
+
+
 def label_of(labels: dict[str, str], key: str | None) -> str | None:
     """The words for a state; a state the table lacks is spelt out from its id."""
     return None if key is None else labels.get(key) or humanize_id(key)
@@ -176,6 +185,7 @@ __all__ = [
     'SPACE_ROLE_LABELS',
     'SPACE_STATUS_LABELS',
     'SPACE_TARGET_LABELS',
+    'availability_words',
     'class_display_name',
     'docs_count_note',
     'encoder_display_name',

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Embedding spaces: every column of the three tables shows in full at 1440 and 2560 px (the long Space and Encoder columns wrap, the row's acts wrap, the ready day is one served-style date with its time in a tooltip, the documents column is headed "Vectors" with an explaining tooltip). An unavailable encoder's reason starts with a capital (`availability_words`).
 - The audit collectors take a per-state `refusals` (statuses the stub answers on purpose, e.g. the stale-freeze view's 409): a request answered with one is not a failed request, any other status still is. No blanket 4xx allowance.
 - A VLM endpoint's title row no longer prints the endpoint id as its source ("env env"): the source word is the served one or absent.
 - Models: the class-mapping lines read as sentences ("4 classes match classes in this project") and the list opener says what it opens ("Show the 2 classes this project does not have").

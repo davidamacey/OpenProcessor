@@ -21,6 +21,7 @@ from src.domain.display_names import (
     SPACE_ROLE_LABELS,
     SPACE_STATUS_LABELS,
     SPACE_TARGET_LABELS,
+    availability_words,
     docs_count_note,
     encoder_display_name,
     label_of,
@@ -131,9 +132,9 @@ async def list_embedding_models(session: DbSessionDep) -> EmbeddingModelListResp
                 licence_label=licence_label(e.model.model_key, e.model.licence),
                 available=e.availability.available,
                 unavailable_reason=e.availability.reason,
-                availability_label='Available'
-                if e.availability.available
-                else (e.availability.reason or 'Not available'),
+                availability_label=availability_words(
+                    available=e.availability.available, reason=e.availability.reason
+                ),
             )
             for e in await views.catalog_entries(session)
         ]
