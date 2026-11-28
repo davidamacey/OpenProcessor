@@ -19,6 +19,7 @@ from typing import Any
 
 from fixtures.wire import default_project, project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 
 
 API_PREFIX = '/curation'
@@ -222,10 +223,14 @@ def test_another_projects_shared_model_shows_its_chip_and_mapping(stub, page, ap
 
     card = page.get_by_test_id('model-sharing-beta__crate_det')
     assert card.get_by_test_id('model-project-chip').inner_text() == 'from Beta lot'
-    assert card.get_by_test_id('model-mapped-count').inner_text() == '2 classes map'
-    card.get_by_text('2 not in this project').click()
+    assert (
+        card.get_by_test_id('model-mapped-count').inner_text()
+        == '2 classes match classes in this project'
+    )
+    card.get_by_text('Show the 2 classes this project does not have').click()
     assert card.get_by_test_id('model-unmapped-names').inner_text() == 'van, bus'
     assert page.get_by_test_id('model-share-toggle-beta__crate_det').count() == 0
+    shot(page, 'models', widths=(360, 768, 1440, 2560), height=1800)
 
 
 def test_unshare_in_use_shows_served_projects_and_confirm_gates_force(stub, page, app_url):

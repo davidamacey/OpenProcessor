@@ -16,6 +16,7 @@ def _box(crop_id: str, detector: str | None = None, version: str | None = None) 
         kind='item',
         bbox_norm=(0.1, 0.1, 0.5, 0.5),
         label='x',
+        row_name='x',
         label_kind='class',
         tone='machine',
         detector=detector,

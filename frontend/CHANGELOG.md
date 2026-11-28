@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The top bar is 48 px high again on a screen with a mouse (the `min-h-12` that came with the 44 px finger targets let the 48 px nav items plus the 1 px border make it 49 px); on a touch screen it is at least 48 px.
+- Embedding spaces: every column of the three tables shows in full at 1440 and 2560 px (the long Space and Encoder columns wrap, the row's acts wrap, the ready day is one served-style date with its time in a tooltip, the documents column is headed "Vectors" with an explaining tooltip). An unavailable encoder's reason starts with a capital (`availability_words`).
+- The audit collectors take a per-state `refusals` (statuses the stub answers on purpose, e.g. the stale-freeze view's 409): a request answered with one is not a failed request, any other status still is. No blanket 4xx allowance.
+- A VLM endpoint's title row no longer prints the endpoint id as its source ("env env"): the source word is the served one or absent.
+- Models: the class-mapping lines read as sentences ("4 classes match classes in this project") and the list opener says what it opens ("Show the 2 classes this project does not have").
+- Embedding spaces: a space with no document count says why (`docs_with_vector_note`: "Not built yet") and an encoder with no smaller sizes says so (`smaller_sizes_label`: "None, one size only") instead of a bare dash.
+- The editor's object rows are told apart: each row reads the served `row_name` ("person 1", "person 2" when a photo holds several with one label) instead of the same label on every row.
 - On a phone the project menu spans the top bar (it made the page 408 px wide at 360 px); the detector label of a region's provenance and the cluster badge carry their full words as a tooltip when cut.
 - Bake-off: the list of previous runs stacks above the selected run's results below 768 px instead of squeezing both side by side.
 - Classes has a one-line description; the Privacy tab of Text on objects titles its section for what it sets and lists its two state lines as a labelled list.

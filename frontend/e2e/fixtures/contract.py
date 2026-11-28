@@ -71,6 +71,7 @@ def box_view(crop_id: str, label: str, **over: Any) -> dict[str, Any]:
         'kind': 'item',
         'bbox_norm': [0.1, 0.1, 0.3, 0.3],
         'label': label,
+        'row_name': label,
         'label_kind': 'class',
         'tone': 'validated',
     }

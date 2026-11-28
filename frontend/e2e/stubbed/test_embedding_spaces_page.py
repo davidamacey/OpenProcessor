@@ -26,12 +26,20 @@ from harness.waits import expect_handled
 from playwright.sync_api import expect
 
 
-SHOT_WIDTHS = (1600, 430)
+SHOT_WIDTHS = (360, 768, 1440, 2560)
 PRIMARY = embedding_space(
-    'pe_core_v1_1024', model_key='pe_core', model_version=1, dim=1024, docs_with_vector=4000
+    'pe_core_v1_1024',
+    display_name='PE Core, 1024 numbers',
+    encoder_name='PE Core, version 1',
+    model_key='pe_core',
+    model_version=1,
+    dim=1024,
+    docs_with_vector=4000,
 )
 CANDIDATE = embedding_space(
     'mobileclip2_s2_v1_512',
+    display_name='MobileCLIP2 S2, 512 numbers',
+    encoder_name='MobileCLIP2 S2, version 1',
     model_key='mobileclip2_s2',
     model_version=1,
     dim=512,
@@ -40,8 +48,23 @@ CANDIDATE = embedding_space(
     ready_at='2026-11-10T10:00:00Z',
     docs_with_vector=4000,
 )
+PENDING = embedding_space(
+    'pe_core_v1_256',
+    display_name='PE Core, 256 numbers',
+    encoder_name='PE Core, version 1',
+    model_key='pe_core',
+    model_version=1,
+    dim=256,
+    role='candidate',
+    status='pending',
+    ready_at=None,
+    docs_with_vector=None,
+    docs_with_vector_note='Not built yet',
+)
 BOX_PRIMARY = embedding_space(
     'pe_core_v1_box',
+    display_name='PE Core, 1024 numbers',
+    encoder_name='PE Core, version 1',
     target='box',
     model_key='pe_core',
     model_version=1,
@@ -58,6 +81,7 @@ MODELS = fill(
             modalities=['image', 'text'],
             native_dim=512,
             matryoshka_dims=[256],
+            smaller_sizes_label='256',
             display_name='MobileCLIP2 S2, version 1',
             licence='apple-amlr',
             licence_label='Apple licence',
@@ -71,12 +95,13 @@ MODELS = fill(
             modalities=['image', 'text'],
             native_dim=768,
             matryoshka_dims=[],
+            smaller_sizes_label='None, one size only',
             display_name='SigLIP2, version 1',
             licence='apache-2.0',
             licence_label='Apache-2.0',
             available=False,
-            unavailable_reason='no ready engine for this model',
-            availability_label='no ready engine for this model',
+            unavailable_reason='No ready engine for this model',
+            availability_label='No ready engine for this model',
         ),
     ],
 )
@@ -178,13 +203,13 @@ def test_lists_spaces_per_target_and_the_encoders(stub, page, app_url):
     unavailable = page.locator('tr').filter(
         has=page.locator('[data-testid="model-row"][data-model="siglip2"]')
     )
-    expect(unavailable).to_contain_text('no ready engine for this model')
+    expect(unavailable).to_contain_text('No ready engine for this model')
     expect(
         page.locator('tr').filter(
             has=page.locator('[data-testid="model-row"][data-model="mobileclip2_s2"]')
         )
     ).to_contain_text('256')
-    shot(page, 'embedding-spaces', widths=SHOT_WIDTHS)
+    shot(page, 'embedding-spaces', widths=SHOT_WIDTHS, height=1400)
 
 
 def test_register_follows_the_served_run_to_its_end(stub, page, app_url):
@@ -221,7 +246,7 @@ def test_register_follows_the_served_run_to_its_end(stub, page, app_url):
     # the unavailable encoder is listed, with why, and cannot be chosen
     option = dialog.get_by_test_id('register-model').locator('option', has_text='siglip2')
     expect(option).to_have_attribute('disabled', '')
-    expect(option).to_contain_text('no ready engine for this model')
+    expect(option).to_contain_text('No ready engine for this model')
     dialog.get_by_test_id('register-model').select_option('mobileclip2_s2@1')
     dialog.get_by_test_id('register-dim').select_option('256')
     shot(page, 'embedding-register', widths=SHOT_WIDTHS)
@@ -483,3 +508,68 @@ def test_the_served_evaluation_is_shown_on_the_row_and_in_the_promote_step(stub,
     promote = page.get_by_role('dialog')
     expect(promote.get_by_test_id('evaluation-run')).to_have_count(2)
     shot(page, 'embedding-promote-with-evaluation', widths=SHOT_WIDTHS)
+
+
+def test_a_missing_count_or_size_is_said_in_words_not_a_dash(stub, page, app_url):
+    serve_spaces(stub, [PRIMARY, PENDING])
+    open_page(page, app_url)
+    expect(row(page, 'pe_core_v1_256')).to_contain_text('Not built yet')
+    expect(row(page, 'pe_core_v1_256')).not_to_contain_text('—')
+    siglip = page.locator('tr').filter(
+        has=page.locator('[data-testid="model-row"][data-model="siglip2"]')
+    )
+    expect(siglip).to_contain_text('None, one size only')
+    expect(siglip).not_to_contain_text('—')
+
+
+def test_the_encoders_card_is_the_last_thing_on_a_narrow_page(stub, page, app_url):
+    serve_spaces(stub)
+    for width in (360, 430, 768):
+        page.set_viewport_size({'width': width, 'height': 900})
+        open_page(page, app_url)
+        gap = page.evaluate(
+            """() => {
+              const card = document.querySelector('[data-testid="model-table"]');
+              let scroller = card.parentElement;
+              while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1) {
+                scroller = scroller.parentElement;
+              }
+              const bottom = card.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
+                + scroller.scrollTop;
+              return scroller.scrollHeight - bottom;
+            }"""
+        )
+        assert gap <= 48, f'{gap:.0f}px of empty space under the Encoders card at {width}px'
+
+
+def test_every_column_of_the_three_tables_shows_in_full_on_a_wide_screen(stub, page, app_url):
+    serve_spaces(stub, [PRIMARY, CANDIDATE, PENDING, BOX_PRIMARY])
+    for width in (1440, 2560):
+        page.set_viewport_size({'width': width, 'height': 1400})
+        open_page(page, app_url)
+        cut = page.evaluate(
+            """() => [...document.querySelectorAll('[data-testid="data-table"]')].map((frame) => {
+              const box = frame.getBoundingClientRect();
+              const outside = [...frame.querySelectorAll('th, td')]
+                .filter((c) => c.getBoundingClientRect().right > box.right + 1)
+                .map((c) => c.textContent.trim().slice(0, 30));
+              const widths = [...frame.querySelectorAll('thead th')].map((c) => Math.round(c.getBoundingClientRect().width));
+              return { scrolls: frame.scrollWidth - frame.clientWidth, outside, widths, frame: Math.round(box.width) };
+            })"""
+        )
+        assert len(cut) == 3
+        for table in cut:
+            assert table['scrolls'] <= 1, f'a table scrolls sideways at {width}px: {table}'
+            assert table['outside'] == [], f'cells cut off at {width}px: {table}'
+        docs = page.get_by_role('columnheader', name='Vectors').first
+        frame = docs.locator('xpath=ancestor::*[@data-testid="data-table"]')
+        assert docs.bounding_box()['x'] + docs.bounding_box()['width'] <= (
+            frame.bounding_box()['x'] + frame.bounding_box()['width'] + 1
+        )
+        date = row(page, 'mobileclip2_s2_v1_512').locator('td').nth(5).locator('span').first
+        line = page.evaluate(
+            '(el) => parseFloat(getComputedStyle(el).lineHeight)', date.element_handle()
+        )
+        assert date.bounding_box()['height'] <= 2 * line + 8, (
+            f'a date wraps over more than two lines: {date.bounding_box()} line {line}'
+        )

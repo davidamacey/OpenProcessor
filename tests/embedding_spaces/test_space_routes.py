@@ -298,9 +298,11 @@ async def test_docs_with_vector_comes_from_the_index_for_spaces_that_have_a_fiel
     await client.post(url(alpha, '/spaces'), json=REGISTER)
     pending = (await client.get(url(alpha, '/spaces'))).json()['spaces'][0]
     assert (pending['status'], pending['docs_with_vector']) == ('pending', None)
+    assert pending['docs_with_vector_note'] == 'Not built yet'
     _set_space_status(pg, alpha, 'building')
     building = (await client.get(url(alpha, '/spaces'))).json()['spaces'][0]
     assert (building['status'], building['docs_with_vector']) == ('building', 42)
+    assert building['docs_with_vector_note'] is None
 
 
 async def test_the_list_names_the_latest_run_of_a_space_started_elsewhere(app, pg, client) -> None:

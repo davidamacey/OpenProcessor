@@ -61,7 +61,8 @@ export interface CanvasApi {
 
 export interface ObjectRow {
   cropId: string;
-  label: string;
+  /** The served name that tells this object's row from the others ("person 2"). */
+  name: string;
   tone: BoxTone;
   /** The served id of the detector that found the box; null for a box a person drew. */
   detectorId: string | null;
@@ -139,7 +140,7 @@ export function createEditorController(deps: EditorDeps) {
         const item = items.find((i) => i.id === b.crop_id);
         return {
           cropId: b.crop_id,
-          label: b.label,
+          name: b.row_name,
           tone: b.tone,
           detectorId: detectorOf(b, image?.detectors ?? [])?.id ?? null,
           className: b.class_name,

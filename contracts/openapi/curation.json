@@ -4646,6 +4646,11 @@
             "title": "Locked",
             "type": "boolean"
           },
+          "row_name": {
+            "description": "The name of the object in a list: `label`, numbered (\"person 2\") when the photo holds more than one object with that label, so the rows are told apart.",
+            "title": "Row Name",
+            "type": "string"
+          },
           "state": {
             "anyOf": [
               {
@@ -4677,6 +4682,7 @@
           "bbox_norm",
           "label",
           "label_kind",
+          "row_name",
           "tone"
         ],
         "title": "BoxView",
@@ -14896,6 +14902,11 @@
             "title": "Native Dim",
             "type": "integer"
           },
+          "smaller_sizes_label": {
+            "description": "The smaller sizes the encoder can also make, or that it has none.",
+            "title": "Smaller Sizes Label",
+            "type": "string"
+          },
           "unavailable_reason": {
             "anyOf": [
               {
@@ -14919,6 +14930,7 @@
           "modalities",
           "native_dim",
           "matryoshka_dims",
+          "smaller_sizes_label",
           "licence",
           "licence_label",
           "available",
@@ -15332,6 +15344,18 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "docs_with_vector_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why `docs_with_vector` is null, in words; null when the count is served.",
+            "title": "Docs With Vector Note"
           },
           "encoder_name": {
             "description": "The encoder by name, with its version.",

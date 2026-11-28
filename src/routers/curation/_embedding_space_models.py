@@ -17,6 +17,9 @@ class EmbeddingModelEntry(BaseModel):
     modalities: list[str]
     native_dim: int
     matryoshka_dims: list[int]
+    smaller_sizes_label: str = Field(
+        description='The smaller sizes the encoder can also make, or that it has none.'
+    )
     licence: str
     licence_label: str = Field(description='The licence in words, to show instead of `licence`.')
     available: bool
@@ -46,6 +49,10 @@ class EmbeddingSpaceView(BaseModel):
     ready_at: dt.datetime | None
     docs_with_vector: int | None = Field(
         description='Documents holding a vector in this space; null when the index was not asked.'
+    )
+    docs_with_vector_note: str | None = Field(
+        default=None,
+        description='Why `docs_with_vector` is null, in words; null when the count is served.',
     )
     run_id: str | None = Field(
         default=None,

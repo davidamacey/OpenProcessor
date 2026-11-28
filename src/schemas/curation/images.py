@@ -33,6 +33,9 @@ class BoxView(BaseModel):
         description='The text to show on the box: the item display name or the region text.'
     )
     label_kind: BoxLabelKind = Field(description='Where `label` came from.')
+    row_name: str = Field(
+        description='The name of the object in a list: `label`, numbered ("person 2") when the photo holds more than one object with that label, so the rows are told apart.'
+    )
     class_name: str | None = None
     tone: BoxTone = Field(description='How the box is drawn: its review state, served.')
     state: str | None = Field(default=None, description='The region box state; null for an item.')
