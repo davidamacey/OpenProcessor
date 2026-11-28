@@ -1,0 +1,241 @@
+"""Chapter 9 kit rows over the library's own routes: folders, saved_search, edited, health (lane EK9).
+
+Each row takes a :class:`Run` and the registered bars of its row (by name) and returns verdict rows. Expected
+values come from a set's manifest (``truth``), never from the product. Route names are in
+``_eval_wire_ch9``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from scripts.bench import _eval_wire_ch9 as wire
+from scripts.bench._eval_api import ingest, paged, refuse, wait_job
+from scripts.bench._eval_run_ch9 import score
+from scripts.bench._eval_sets_ch9 import apply_faults, read_manifest, repair_faults
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from scripts.bench._eval_api import Api, Bar
+    from scripts.bench._eval_run_ch9 import Run
+
+SAVED_QUERIES = (
+    'dog', 'pizza', 'beach', 'bicycle', 'street at night', 'birthday cake', 'snow', 'train',
+    'red car', 'people at a table',
+)  # fmt: skip
+SAVED_FIRST = 50
+LISTED_NAMES_MAX = 40  # a folder with at most this many photos is also checked name by name
+EDIT_CLASSES = ('edit_pair', 'edit_vs_own_frame')
+CUT_SHARE = 0.95
+
+
+# ------------------------------------------------------------------ folders
+
+
+def served_tree(api: Api, start: str) -> dict[str, int]:
+    """Every folder the tree reads serves below ``start`` with its count (one level per call, down the has_children)."""
+    seen: dict[str, int] = {}
+    pending = [start]
+    while pending:
+        here = pending.pop()
+        for node in wire.folder_children(api, here):
+            seen[node['path']] = node['count']
+            if node['has_children']:
+                pending.append(node['path'])
+    return seen
+
+
+def row_folders(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    truth = read_manifest(run.work, 'folders')['truth']
+    prefix = run.folder_prefix
+
+    def served(rel: str) -> str:
+        return f'{prefix}/{rel}' if prefix else rel
+
+    expected = {served(k): v for k, v in truth['counts'].items() if v > 0}
+    seen = served_tree(run.api, prefix)
+    count_diffs = sum(seen.get(p) != expected.get(p) for p in expected.keys() | seen.keys())
+    by_served = {served(k): k for k in truth['counts']}
+    list_diffs = 0
+    for path, count in sorted(expected.items()):
+        ids = wire.list_ids(run.api, {'folder': path})
+        rel = by_served[path]
+        names = {
+            f.rsplit('/', 1)[-1]
+            for f, home in truth['file_folders'].items()
+            if home == rel or home.startswith(rel + '/')
+        }
+        bad = len(ids) != count
+        if not bad and count <= LISTED_NAMES_MAX:
+            bad = {wire.photo_detail(run.api, i)['file_name'] for i in ids} != names
+        list_diffs += bad
+    return [
+        score(bars, 'folder_count_differences', count_diffs, len(expected)),
+        score(bars, 'folder_list_differences', list_diffs, len(expected)),
+    ]
+
+
+# ------------------------------------------------------------------ saved_search
+
+
+def row_saved_search(
+    run: Run, bars: Mapping[str, Bar], queries: Sequence[str] = SAVED_QUERIES
+) -> list[dict[str, Any]]:
+    """A search saved and opened again lists the same first 50 photos in the same order (this library's encoder)."""
+    same = 0
+    for q in queries:
+        found = wire.first_ids(run.api, wire.SEARCH, SAVED_FIRST, q=q)
+        saved = run.api.post(wire.SEARCH_SAVE, {'title': f'kit eval {q}', 'q': q})
+        path = wire.format_path(wire.SMART_ALBUM_PHOTOS, key=saved['smart_album_id'])
+        same += wire.first_ids(run.api, path, SAVED_FIRST) == found
+    return [score(bars, 'saved_search_same_first_50', same, len(queries), project=run.project)]
+
+
+# ------------------------------------------------------------------ edited copies
+
+
+def stack_index(api: Api) -> dict[str, tuple[str, set[str]]]:
+    """Image id -> (the stack's reason, the stack's member ids) for every stack of the library."""
+    index: dict[str, tuple[str, set[str]]] = {}
+    for row in paged(api, wire.STACKS, 'stacks'):
+        members = set(wire.stack_members(api, row['group_id']))
+        for member in members:
+            index[member] = (wire.stack_reason(row), members)
+    return index
+
+
+def ingested_ids(
+    run: Run, name: str, keep: Callable[[dict[str, Any]], bool] = lambda _f: True
+) -> dict[str, str]:
+    """Ingest the files of set ``name`` that ``keep`` accepts; the answer maps a file's stem to its image id."""
+    manifest = read_manifest(run.work, name)
+    photos = [{'file': f['path']} for f in manifest['files'] if keep(f)]
+    failed = ingest(run.api, photos, f'{run.root}/{name}', f'completeness-{name}')
+    if failed:
+        refuse(f'{len(failed)} photos of the {name} set did not ingest: {failed[0]}')
+    return {p['file'].rsplit('/', 1)[-1].rsplit('.', 1)[0]: p['image_id'] for p in photos}
+
+
+def row_edited(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """Pairs stacked; burst frames stacked as an edited copy; an edit of burst frame k with frame k, never k + 1.
+
+    A burst frame is wrong when its stack has reason ``edited_copy`` and holds none of that frame's own edits. An
+    edit of frame k is right when its stack holds frame k and, for reason ``edited_copy``, no other photo that is
+    not an edit. A near-copy stack that holds frame k passes.
+    """
+    truth = read_manifest(run.work, 'edited')['truth']
+    ids = ingested_ids(run, 'edited')
+    index = stack_index(run.api)
+    edit_ids = {ids[p['edit']] for p in truth['pairs']} | {
+        ids[e['edit']] for e in truth['burst_edits']
+    }
+    stacked = sum(
+        ids[p['edit']] in index and ids[p['original']] in index[ids[p['edit']]][1]
+        for p in truth['pairs']
+    )
+    frames = [f['file'] for b in truth['bursts'] for f in b['frames']]
+    own_edits = {
+        f: {ids[e['edit']] for e in truth['burst_edits'] if e['frame'] == f} for f in frames
+    }
+    wrong = 0
+    for frame in frames:
+        reason, members = index.get(ids[frame], (wire.NEAR_COPY, set()))
+        wrong += reason == wire.EDITED_COPY and not own_edits[frame] & members
+    right = 0
+    for e in truth['burst_edits']:
+        reason, members = index.get(ids[e['edit']], ('', set()))
+        others = members - {ids[e['frame']]} - edit_ids
+        right += ids[e['frame']] in members and (reason != wire.EDITED_COPY or not others)
+    extra = {'project': run.project}
+    return [
+        score(bars, 'edited_pairs_stacked', stacked, len(truth['pairs']), **extra),
+        score(bars, 'edited_burst_frames_stacked_as_edited_copy', wrong, len(frames), **extra),
+        score(
+            bars,
+            'edited_burst_edits_with_their_own_frame',
+            right,
+            len(truth['burst_edits']),
+            **extra,
+        ),
+    ]
+
+
+def suggest_cut(classes: Mapping[str, Sequence[float]]) -> float | None:
+    """The cosine cut from the classes of one encoder's measurement: the lowest value with no unrelated pair above it.
+
+    That is the largest ``unrelated`` value. The cut stands only when at least ``CUT_SHARE`` of the
+    ``edit_pair`` and of the ``edit_vs_own_frame`` values are at or above it; otherwise ``None`` (the curves go to
+    the coordinator, the bar does not change).
+    """
+    cut = max(classes['unrelated'])
+    for name in EDIT_CLASSES:
+        values = classes[name]
+        if sum(v >= cut for v in values) < CUT_SHARE * len(values):
+            return None
+    return float(cut)
+
+
+# ------------------------------------------------------------------ health
+
+
+def health_findings(api: Api) -> list[dict[str, Any]]:
+    return list(paged(api, wire.HEALTH, 'findings'))
+
+
+def run_health(run: Run) -> list[dict[str, Any]]:
+    """Start a health run, wait for it and read the report."""
+    ref = run.api.post(wire.HEALTH_RUN, {})
+    status = wait_job(run.api, ref['id'], run.timeout)
+    if status != 'completed':
+        refuse(f'the health run ended {status}')
+    return health_findings(run.api)
+
+
+def about(finding: dict[str, Any], name: str, image_id: str | None) -> bool:
+    return str(finding.get('path') or '').endswith(name) or (
+        image_id is not None and finding.get('image_id') == image_id
+    )
+
+
+def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """Three planted faults are each reported once; a repeat of a stored photo is not; a second run adds nothing;
+    a repaired fault is marked resolved."""
+    set_dir = run.work.under('health')
+    plan = read_manifest(run.work, 'health')['truth']['plan']
+    ids = ingested_ids(run, 'health')
+    originals = {p.name: p.read_bytes() for p in (set_dir / 'photos').iterdir()}
+    apply_faults(set_dir, plan)
+    after_first = run_health(run)
+    first = [f for f in after_first if f['state'] == 'open']
+    faults = [plan[key] for key in ('unknown', 'removed', 'flipped')]
+    reported = sum(
+        sum(
+            about(f, x['file'], ids.get(x['file'].rsplit('.', 1)[0])) and f['kind'] == x['kind']
+            for f in first
+        )
+        == 1
+        for x in faults
+    )
+    repeat = sum(about(f, plan['decoy']['file'], None) for f in first)
+    second = run_health(run)
+    new = len(second) - len(after_first)
+    repair_faults(set_dir, plan, originals)
+    third = run_health(run)
+    resolved = sum(
+        any(
+            about(f, x['file'], ids.get(x['file'].rsplit('.', 1)[0]))
+            and f['kind'] == x['kind']
+            and f['state'] == 'resolved'
+            for f in third
+        )
+        for x in faults
+    )
+    extra = {'project': run.project}
+    return [
+        score(bars, 'health_faults_reported_once', reported, len(faults), **extra),
+        score(bars, 'health_repeat_reported', repeat, 1, **extra),
+        score(bars, 'health_second_run_new_findings', new, max(len(first), 1), **extra),
+        score(bars, 'health_faults_resolved', resolved, len(faults), **extra),
+    ]

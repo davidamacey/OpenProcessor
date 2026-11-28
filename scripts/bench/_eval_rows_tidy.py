@@ -1,0 +1,223 @@
+"""Chapter 9 kit rows colour and cleanup (lane EK9).
+
+colour: the first 50 photos of each served colour's filter go to a sheet for a vision judge (started by the
+coordinator); the judge's verdicts come back as ``--judge-verdicts``. cleanup: a category's count equals its list
+and its bytes the sum over the list; a bulk merge is undone exactly; no ``edited_copy`` stack is merged; the keeper
+carries the union of albums, favourite, descriptions and the location rule on scripted stacks. Expected values
+come from what the row scripts itself, never from the product.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+from scripts.bench import _eval_wire_ch9 as wire
+from scripts.bench._eval_api import paged, refuse, wait_job
+from scripts.bench._eval_run_ch9 import not_measured, score
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from scripts.bench._eval_api import Api, Bar
+    from scripts.bench._eval_run_ch9 import Run
+
+EXPECTED_COLOURS = 11
+COLOUR_SHEET_PHOTOS = 50
+COLOUR_SHARE = 0.80
+BYTES_SUMMED_MAX = 2_000  # a category with more photos is not summed (a detail read per photo)
+MERGE_STACKS = 200
+UNION_STACKS = 50
+EDITED_STACKS_TRIED = 50
+MIN_STACK_MEMBERS = 3  # a keeper and two others to carry things from
+LOCATION_AGREE_DEGREES = 1e-4
+LOCATION_APART_DEGREES = 0.1  # about 11 km: far beyond the 50 m the rule allows
+BASE_POINT = (38.7223, -9.1393)
+
+
+# ------------------------------------------------------------------ colour
+
+
+def row_colour(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    served = [c['name'] for c in run.api.get(wire.COLOURS)['colours']]
+    if len(served) != EXPECTED_COLOURS:
+        refuse(f'the library serves {len(served)} colours; the gate names {EXPECTED_COLOURS}')
+    sheet = {
+        name: wire.first_filtered(run.api, {'colour': [name]}, COLOUR_SHEET_PHOTOS)
+        for name in served
+    }
+    path = run.work.write(
+        json.dumps(sheet, indent=1).encode(), 'colour', f'sheet_{run.project}.json'
+    )
+    verdicts = run.judge_verdicts
+    if verdicts is None:
+        return [
+            not_measured(
+                bars,
+                'colour_prominent_in_first_50',
+                f'judge the photos of {path}, then run again with --judge-verdicts',
+            )
+        ]
+    out: list[dict[str, Any]] = []
+    passing = 0
+    for name, ids in sheet.items():
+        judged = verdicts.get(name, {})
+        if missing := [i for i in ids if i not in judged]:
+            refuse(f'the judge left {len(missing)} photos of colour {name} without a verdict')
+        k = sum(judged[i] for i in ids)
+        row = score(
+            bars, 'colour_prominent_in_first_50', k, len(ids), colour=name, project=run.project
+        )
+        passing += len(ids) > 0 and k / len(ids) >= COLOUR_SHARE
+        out.append(row)
+    return [*out, score(bars, 'colours_passing', passing, len(sheet), project=run.project)]
+
+
+# ------------------------------------------------------------------ cleanup: counts and bytes
+
+
+def without_none(filt: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in filt.items() if v is not None}
+
+
+def category_numbers(api: Api, category: Mapping[str, Any]) -> tuple[int, int] | None:
+    """The count and the bytes the category's own list gives, or ``None`` when no list can be read here."""
+    if category['kind'] == 'duplicate_files':
+        files = list(paged(api, wire.CLEANUP_DUPLICATES, 'files'))
+        return len(files), sum(f['size_bytes'] for f in files)
+    if category.get('filter') is None:
+        return None  # large videos: their list is the videos page
+    ids = wire.list_ids(api, without_none(category['filter']))
+    if len(ids) > BYTES_SUMMED_MAX:
+        return None
+    return len(ids), sum(wire.photo_detail(api, i)['file_size_bytes'] for i in ids)
+
+
+def cleanup_listing(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    count_diffs = bytes_diffs = compared = 0
+    for category in run.api.get(wire.CLEANUP)['categories']:
+        if category['count_capped'] or category['count_unknown']:
+            continue
+        listed = category_numbers(run.api, category)
+        if listed is None:
+            continue
+        compared += 1
+        count_diffs += listed[0] != category['count']
+        parts = category['bytes_freed'] + category['bytes_moved']
+        bytes_diffs += listed[1] != category['bytes'] or parts > category['bytes']
+    extra = {'project': run.project}
+    return [
+        score(bars, 'cleanup_count_differences', count_diffs, compared, **extra),
+        score(bars, 'cleanup_bytes_differences', bytes_diffs, compared, **extra),
+    ]
+
+
+# ------------------------------------------------------------------ cleanup: the merge
+
+
+def snapshot(api: Api, image_id: str) -> tuple[Any, ...]:
+    """What a merge may change on a photo: its albums, favourite, description, location and trash state."""
+    d = wire.photo_detail(api, image_id)
+    place = d['capture'].get('location') or {}
+    return (
+        sorted(a['album_id'] for a in d['albums']),
+        d['annotations']['favourite'],
+        d['caption'],
+        place.get('latitude'),
+        place.get('longitude'),
+        d['annotations']['trashed_at'],
+    )
+
+
+def script_stack(api: Api, number: int, members: list[str], keeper: str) -> dict[str, Any]:
+    """Give two non-keepers an album, a description and a location and one a favourite; the keeper's expected claims.
+
+    Even-numbered stacks put both located members on one spot (the keeper must get it); odd-numbered ones 11 km
+    apart (the keeper must get none).
+    """
+    first, second = [m for m in members if m != keeper][:2]
+    album = api.post(wire.ALBUMS, {'title': f'kit eval merge {number}'})['album_id']
+    api.post(wire.format_path(wire.ALBUM_PHOTOS, key=album), {'selection': {'image_ids': [first]}})
+    api.post(wire.ANNOTATIONS, {'selection': {'image_ids': [second]}, 'set': {'favourite': True}})
+    for who, word in ((first, 'a'), (second, 'b')):
+        api.post(
+            wire.MEDIA_TEXT,
+            {'selection': {'media_ids': [who]}, 'caption': f'kit {word}{number}'},
+        )
+    lat, lon = BASE_POINT[0], BASE_POINT[1] + number * 0.01
+    apart = 0.0 if number % 2 == 0 else LOCATION_APART_DEGREES
+    for who, shift in ((first, 0.0), (second, apart)):
+        api.post(
+            wire.MEDIA_LOCATION,
+            {'selection': {'media_ids': [who]}, 'lat': lat + shift, 'lon': lon},
+        )
+    return {
+        'keeper': keeper,
+        'album': album,
+        'words': (f'kit a{number}', f'kit b{number}'),
+        'point': (lat, lon) if number % 2 == 0 else None,
+    }
+
+
+def union_missed(api: Api, want: Mapping[str, Any]) -> bool:
+    """Whether the keeper lacks the scripted album, favourite, either description or the right location."""
+    albums, favourite, caption, lat, lon, _ = snapshot(api, want['keeper'])
+    placed = (lat, lon) if lat is not None else None
+    right_place = (
+        placed is None
+        if want['point'] is None
+        else placed is not None
+        and abs(lat - want['point'][0]) < LOCATION_AGREE_DEGREES
+        and abs(lon - want['point'][1]) < LOCATION_AGREE_DEGREES
+    )
+    return not (
+        want['album'] in albums
+        and favourite
+        and all(word in (caption or '') for word in want['words'])
+        and right_place
+    )
+
+
+def merged_op(api: Api, stack_ids: list[str], timeout: float) -> str:
+    """Run the merge for real; the operation id (waiting for the job a large merge starts)."""
+    done = api.post(wire.CLEANUP_MERGE, {'stack_ids': stack_ids, 'dry_run': False})
+    if done.get('job_id') and wait_job(api, done['job_id'], timeout) != 'completed':
+        refuse('the merge job did not complete')
+    if not done.get('op_id'):
+        refuse('the merge returned no operation to undo')
+    return str(done['op_id'])
+
+
+def cleanup_merge(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    api = run.api
+    listed = [(r['group_id'], wire.stack_reason(r)) for r in paged(api, wire.STACKS, 'stacks')]
+    details = {
+        g: api.get(wire.format_path(wire.STACK, key=g)) for g, r in listed if r == wire.NEAR_COPY
+    }
+    near = [g for g, d in details.items() if len(d['members']) >= MIN_STACK_MEMBERS][:MERGE_STACKS]
+    members = {g: [m['image_id'] for m in details[g]['members']] for g in near}
+    wants = [
+        script_stack(api, n, members[g], details[g][wire.KEEPER_FIELD])
+        for n, g in enumerate(near[:UNION_STACKS])
+    ]
+    before = {g: [snapshot(api, i) for i in members[g]] for g in near}
+    op_id = merged_op(api, near, run.timeout)
+    misses = sum(union_missed(api, w) for w in wants)
+    wire.undo(api, op_id)
+    restored = sum([snapshot(api, i) for i in members[g]] == before[g] for g in near)
+    edited = [g for g, r in listed if r == wire.EDITED_COPY][:EDITED_STACKS_TRIED]
+    edited_merged = sum(
+        api.post(wire.CLEANUP_MERGE, {'stack_ids': [g], 'dry_run': True})['n_photos'] > 0
+        for g in edited
+    )
+    extra = {'project': run.project}
+    return [
+        score(bars, 'cleanup_keeper_union_misses', misses, len(wants), **extra),
+        score(bars, 'cleanup_merge_undone_exactly', restored, len(near), **extra),
+        score(bars, 'cleanup_edited_copy_stacks_merged', edited_merged, len(edited), **extra),
+    ]
+
+
+def row_cleanup(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    return [*cleanup_listing(run, bars), *cleanup_merge(run, bars)]
