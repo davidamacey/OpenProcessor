@@ -1,0 +1,186 @@
+"""Views of chapter 9's people, text and viewer screens: People with pinned people and the review
+banner in each state, a pinned person's page, a photo with its text laid over it in each state,
+the face-drawing layer and its dialog, and the people sections of the library settings.
+`build()` is called by `states.all_views()`; it imports `states` at call time because `states`
+imports this module.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable
+from typing import Any
+
+
+def build() -> list[Any]:
+    states = importlib.import_module('states')
+    State, View, load = states.State, states.View, states.load
+    v9 = load('library.viewer9_stub')
+    data = load('library.stub_data')
+    places = load('library.stub_places_search')
+    cal = load('library.calendar_stub')
+    url = data.LIBRARY_URL
+    first = '2024-12'
+    photo = f'{url}/photo/{data.photo_id(first, 3)}'
+    timeout = states.STEP_TIMEOUT_MS
+
+    def serve(**kw: Any) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            served = v9.serve_viewer9(stub)
+            for pinned in kw.get('pinned', ()):
+                served.pinned.append(served.people.person(pinned).id)
+            served.review.update(kw.get('review', {}))
+            if kw.get('no_people'):
+                served.people.people.clear()
+            if 'text' in kw:
+                served.text[data.photo_id(first, 3)] = kw['text']
+            if kw.get('no_vector'):
+                served.engine_finds_face = False
+            if kw.get('refuse'):
+                stub.on(
+                    'POST',
+                    r'/library/photos/[^/]+/faces$',
+                    (422, {'detail': v9.SENTENCE_BOX_OUTSIDE}),
+                )
+
+        return run
+
+    def also(base: Callable[[Any], None], extra: Callable[[Any], None]) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            base(stub)
+            extra(stub)
+
+        return run
+
+    def hold(regex: str, *, fail: bool) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            places.hold(stub, regex, fail=fail)
+
+        return run
+
+    def press(test_id: str, shows: str) -> Callable[[Any], None]:
+        def run(page: Any) -> None:
+            page.get_by_test_id(test_id).first.click()
+            page.locator(shows).first.wait_for(state='visible', timeout=timeout)
+
+        return run
+
+    def select_people(page: Any) -> None:
+        page.get_by_test_id('people-select').click()
+        page.get_by_role('button', name='Select Ana').first.click()
+        page.get_by_test_id('people-bulk').wait_for(state='visible', timeout=timeout)
+
+    def person_menu(page: Any) -> None:
+        press('person-menu', '[data-testid=person-menu-pin]')(page)
+
+    def text_on(page: Any) -> None:
+        press(
+            'viewer-text',
+            '[data-testid=text-layer], [data-testid=text-empty], '
+            '[data-testid=text-failed], [data-testid=text-loading]',
+        )(page)
+
+    def draw_dialog(page: Any) -> None:
+        page.get_by_test_id('viewer-draw-face').click()
+        page.get_by_test_id('draw-confirm').click()
+        page.get_by_role('dialog', name='Who is this?').wait_for(state='visible', timeout=timeout)
+
+    def draw_chosen(page: Any) -> None:
+        draw_dialog(page)
+        page.get_by_role('dialog').get_by_label('Ana').check()
+        page.get_by_test_id('draw-save').click()
+        page.get_by_test_id('draw-error').wait_for(state='visible', timeout=timeout)
+
+    banner = '[data-testid=review-banner]'
+    tile = '[data-testid=person-tile]'
+    people_states = (
+        State('full', serve(pinned=('Hugo', 'Ana')), banner),
+        State('selecting', serve(pinned=('Hugo',)), banner, select_people),
+        State(
+            'banner-capped',
+            serve(review={'review_faces': 10000, 'review_faces_capped': True}),
+            banner,
+        ),
+        State(
+            'banner-unknown',
+            serve(review={'review_faces_unknown': True, 'unnamed_people_unknown': True}),
+            banner,
+        ),
+        State('nothing-waits', serve(review={'review_faces': 0, 'unnamed_people': 0}), tile),
+        State(
+            'banner-loading',
+            also(serve(), hold(r'/library/people/review_counts$', fail=False)),
+            '[data-testid=review-loading]',
+        ),
+        State(
+            'banner-failed',
+            also(serve(), hold(r'/library/people/review_counts$', fail=True)),
+            '[data-testid=review-failed]',
+            expects_failures=True,
+        ),
+        State('empty', serve(no_people=True), '[data-testid=empty-state]'),
+    )
+    ana = f'{url}/people/person-000'
+    person_states = (
+        State('pinned', serve(pinned=('Ana',)), '[data-testid=person-menu]'),
+        State('menu', serve(), '[data-testid=person-menu]', person_menu),
+    )
+    full_text = serve()
+    text_states = (
+        State('photo', full_text, '[data-testid=viewer-text]'),
+        State('text-on', full_text, '[data-testid=viewer-text]', text_on),
+        State(
+            'text-loading',
+            also(serve(), hold(r'/library/photos/[^/]+/text$', fail=False)),
+            '[data-testid=viewer-text]',
+            text_on,
+        ),
+        State(
+            'text-failed',
+            also(serve(), hold(r'/library/photos/[^/]+/text$', fail=True)),
+            '[data-testid=viewer-text]',
+            text_on,
+            expects_failures=True,
+        ),
+        State(
+            'text-empty',
+            also(
+                serve(),
+                lambda stub: stub.on(
+                    'GET', r'/library/photos/[^/]+/text$', {'image_id': 'x', 'lines': []}
+                ),
+            ),
+            '[data-testid=viewer-text]',
+            text_on,
+        ),
+    )
+    draw_states = (
+        State(
+            'drawing',
+            serve(),
+            '[data-testid=viewer-draw-face]',
+            press('viewer-draw-face', '[data-testid=draw-face]'),
+        ),
+        State('who-is-this', serve(), '[data-testid=viewer-draw-face]', draw_dialog),
+        State(
+            'no-match-data', serve(no_vector=True), '[data-testid=viewer-draw-face]', draw_dialog
+        ),
+        State('refused', serve(refuse=True), '[data-testid=viewer-draw-face]', draw_chosen),
+    )
+
+    def settings(stub: Any) -> None:
+        cal.serve_calendar(stub)
+        data.serve_ranking(stub, 'off')
+
+    people_sections = '[data-testid=setting-faces-enabled]'
+    return [
+        View('library-people-pinned', f'{url}/people', people_states),
+        View('library-person-pinned', ana, person_states),
+        View('library-photo-text', photo, text_states),
+        View('library-photo-draw-face', photo, draw_states),
+        View(
+            'library-settings-people',
+            f'{url}/settings',
+            (State('full', settings, people_sections),),
+        ),
+    ]
