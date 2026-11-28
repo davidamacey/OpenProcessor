@@ -2,9 +2,9 @@
 #   python3.12 -m venv <venv-dir>
 #   <venv-dir>/bin/pip install -r scripts/research/face_grouping/requirements_candidate.txt
 # Run the scripts with  <venv-dir>/bin/python -I  from the repository root.
-faiss-cpu==1.15.1
-httpx==0.28.1
-numpy==2.5.4
-onnxruntime==1.30.0
-opencv-python-headless==5.0.0.93
+faiss-cpu==1.16.0
+httpx==0.29.0
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
 scipy==1.18.1

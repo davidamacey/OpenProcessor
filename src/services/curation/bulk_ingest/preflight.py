@@ -246,7 +246,7 @@ def _scan_source(
 async def preview_source(
     source: BulkSource,
     *,
-    limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
+    limits: PreviewLimits = PreviewLimits(),
     should_stop: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
     walk_workers: int = 8,
@@ -322,7 +322,7 @@ def preview_s3(
     prefix: str,
     extensions: Iterable[str],
     *,
-    limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
+    limits: PreviewLimits = PreviewLimits(),
     should_stop: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
 ) -> PreviewResult:

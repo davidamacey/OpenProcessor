@@ -14,10 +14,10 @@ torchvision==0.29.1
 
 # Ultralytics runtime deps we want resolved up front rather than auto-installed
 # mid-run (see the ONNX note below).
-numpy==2.5.4
-opencv-python-headless==5.0.0.93
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
 Pillow==13.0.0
-PyYAML==6.0.3
+PyYAML==6.0.4
 requests==2.34.2
 scipy==1.18.1
 pandas==3.1.1
@@ -57,8 +57,8 @@ prometheus-client==0.26.0
 
 # src/clients/storage/s3.py (the object store a run reads its export from): the same pins as the
 # api image (requirements.txt).
-boto3==1.43.125
-botocore==1.43.125
+boto3==1.44.13
+botocore==1.44.13
 
 # src/tasks/runtime/context.py retries with it.
 tenacity==9.2.1
@@ -66,11 +66,11 @@ tenacity==9.2.1
 # The job runtime and the database layer (src/tasks/runtime, src/db): the same pins as the api image
 # (requirements.txt). psycopg[c] is built from source in the builder stage (libpq-dev) and runs on
 # libpq5.
-pydantic==2.14.3
+pydantic==2.14.4
 pydantic-settings==2.16.3
-SQLAlchemy[asyncio]==2.1.8
-psycopg[c]==3.3.8
+SQLAlchemy[asyncio]==2.1.9
+psycopg[c]==3.3.9
 celery[redis]==5.7.0
 kombu==5.7.0
 billiard==4.3.2
-redis==8.1.0
+redis==8.2.0
