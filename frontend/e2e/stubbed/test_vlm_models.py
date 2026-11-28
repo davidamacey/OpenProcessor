@@ -666,7 +666,9 @@ def test_rollback_and_turn_off_send_expected_active(stub, page, app_url):
     ):
         dialog.get_by_role('button', name='Turn off').click()
     assert deactivations == [{'expected_active': {'name': 'env_default', 'revision': None}}]
-    expect(page.get_by_test_id('active-ref')).to_contain_text('off', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('active-ref')).to_have_text(
+        'No VLM runs for this project', timeout=ACTION_TIMEOUT_MS
+    )
 
 
 def test_switch_the_local_model_shows_the_restart_then_follows_the_server(stub, page, app_url):

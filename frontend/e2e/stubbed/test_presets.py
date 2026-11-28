@@ -284,8 +284,8 @@ def test_list_and_open_every_kind(stub, page, app_url, slug, coll, kind, scope):
     ).to_have_count(0)
     # saved r2 while r1 is the active one: said, not hidden
     expect(strict).to_contain_text('saved r2, active r1')
-    expect(page.get_by_test_id('preset-scope')).to_have_text(
-        'deployment-wide' if scope == 'deployment' else 'this project'
+    expect(page.get_by_test_id('settings-scope')).to_contain_text(
+        'All projects' if scope == 'deployment' else 'Project'
     )
     shot(page, f'list-{slug}', widths=SHOT_WIDTHS)
 
