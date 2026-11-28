@@ -1,14 +1,16 @@
 """Pinned people and what waits for review: a pinned person is first in People and says so, the
 selection bar and the person's menu pin and unpin with Undo, the server's limit is shown as it is
-served, and the banner states the served counts of what waits."""
+served, and the banner states the served counts of what waits. The people sections of the library
+settings (faces on or off, face names in files) are here too."""
 
 from __future__ import annotations
 
 import re
 
+from calendar_stub import serve_calendar
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL
+from stub_data import LIBRARY_URL, serve_ranking
 from viewer9_stub import SENTENCE_PIN_LIMIT, serve_viewer9
 
 
@@ -136,4 +138,95 @@ def test_the_banner_fits_a_phone(stub, page, app_url):
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     button = page.get_by_test_id('review-show-unnamed').bounding_box()
     assert button['height'] >= 44
+    stub.assert_fail_closed()
+
+
+# --- the people sections of the library settings ---------------------------------------------
+
+
+def _open_settings(stub, page, app_url, viewport=DESKTOP):
+    data = serve_calendar(stub)
+    serve_ranking(stub)
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{LIBRARY_URL}/settings')
+    expect(page.get_by_test_id('setting-faces-enabled')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    return data
+
+
+def _setting_patches(stub):
+    return [b for m, p, b in stub.calls if m == 'PATCH' and p.endswith('/library/settings')]
+
+
+def test_the_settings_have_a_faces_section_and_a_face_names_section(stub, page, app_url):
+    data = _open_settings(stub, page, app_url)
+    expect(page.get_by_role('heading', name='Faces', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='Face names in files')).to_be_visible()
+    assert data.settings['faces_enabled'] is True
+    expect(page.get_by_test_id('setting-faces-enabled')).to_be_checked()
+    expect(page.get_by_test_id('setting-face-regions-import')).not_to_be_checked()
+    stub.assert_fail_closed()
+
+
+def test_turning_faces_off_applies_at_once_and_undo_turns_them_on(stub, page, app_url):
+    data = _open_settings(stub, page, app_url)
+    page.get_by_test_id('setting-faces-enabled').uncheck()
+    expect(page.get_by_text('Face recognition is off')).to_be_visible()
+    assert data.settings['faces_enabled'] is False
+    assert _setting_patches(stub)[0]['faces_enabled'] is False
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_text('Setting restored')).to_be_visible()
+    assert data.settings['faces_enabled'] is True
+    stub.assert_fail_closed()
+
+
+def test_the_face_name_switches_write_their_own_setting(stub, page, app_url):
+    data = _open_settings(stub, page, app_url)
+    page.get_by_test_id('setting-face-regions-import').check()
+    expect(page.get_by_text('Reading face names from files is on')).to_be_visible()
+    page.get_by_test_id('setting-face-regions-export').check()
+    expect(page.get_by_text('Writing face names into files is on')).to_be_visible()
+    assert data.settings['face_regions_import'] and data.settings['face_regions_export']
+    stub.assert_fail_closed()
+
+
+def test_a_refused_write_shows_the_served_sentence_and_the_switch_goes_back(stub, page, app_url):
+    _open_settings(stub, page, app_url)
+    stub.on('PATCH', r'/library/settings$', (409, {'detail': 'Face names cannot be read yet.'}))
+    page.get_by_test_id('setting-face-regions-import').check()
+    expect(page.get_by_test_id('people-settings-error')).to_have_text(
+        'Face names cannot be read yet.'
+    )
+    expect(page.get_by_test_id('setting-face-regions-import')).not_to_be_checked()
+    stub.assert_fail_closed()
+
+
+def test_a_failed_read_of_the_people_settings_has_a_retry(stub, page, app_url):
+    data = serve_calendar(stub)
+    serve_ranking(stub)
+    reads = []
+    failing = [True]
+
+    def read(_request, _match):
+        reads.append(1)
+        # the page's own read answers; the people sections' read fails until the test lets it
+        if len(reads) > 1 and failing[0]:
+            return (500, {'detail': 'The settings could not be read.'})
+        return data.settings
+
+    stub.on('GET', r'/library/settings$', read)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/settings')
+    expect(page.get_by_test_id('people-settings-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    failing[0] = False
+    page.get_by_test_id('people-settings-retry').click()
+    expect(page.get_by_test_id('setting-faces-enabled')).to_be_visible()
+    stub.assert_fail_closed()
+
+
+def test_the_people_settings_fit_a_phone(stub, page, app_url):
+    _open_settings(stub, page, app_url, viewport=NARROW)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    for test_id in ('setting-faces-enabled', 'setting-face-regions-import'):
+        label = page.get_by_test_id(test_id).locator('xpath=ancestor::label')
+        assert label.bounding_box()['height'] >= 44
     stub.assert_fail_closed()
