@@ -62,9 +62,16 @@ export interface KeymapValidationIssue {
   bypassable?: boolean;
 }
 
+/** A keyboard group (`Previous item`): the served display name of a `KeymapAction.group` id. */
+export interface KeymapGroup {
+  id: string;
+  label: string;
+}
+
 export interface KeymapDocument {
   grammar: KeymapGrammar;
   contexts: KeymapContext[];
+  groups: KeymapGroup[];
   actions: KeymapAction[];
   /** Served only (K2): the derived class-hotkey reserved set. */
   reserved_hotkeys?: string[];
@@ -471,6 +478,19 @@ function seedToAction([
 
 export const FALLBACK_KEYMAP: KeymapDocument = {
   grammar: { locked_keys: LOCKED_KEYS, max_combos_per_action: 3 },
+  groups: [
+    { id: 'cancel', label: 'Cancel or close' },
+    { id: 'skip', label: 'Skip' },
+    { id: 'undo', label: 'Undo' },
+    { id: 'confirm', label: 'Confirm' },
+    { id: 'discard', label: 'Discard' },
+    { id: 'keep', label: 'Keep my label' },
+    { id: 'reject', label: 'Reject' },
+    { id: 'ignore', label: 'Ignore' },
+    { id: 'prev', label: 'Previous item' },
+    { id: 'next', label: 'Next item' },
+    { id: 'nudge', label: 'Move the box' },
+  ],
   contexts: [
     {
       id: 'global',

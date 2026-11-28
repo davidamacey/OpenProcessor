@@ -13924,6 +13924,38 @@
         "title": "DeleteDryRunResponse",
         "type": "object"
       },
+      "DetailLink": {
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional search string for the link.",
+            "title": "Query"
+          },
+          "section": {
+            "description": "The project page the link opens, as `WorkflowStep.section`.",
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "description": "The words of `detail` that name a screen; shown as the link.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "section"
+        ],
+        "title": "DetailLink",
+        "type": "object"
+      },
       "DetectFilter": {
         "additionalProperties": false,
         "description": "Which detector outputs are stored. Every field empty = store all.\n\n``class_resolution`` ``by_name`` (the default) gives a detection the registry class whose\nname equals the detector's own label (``traffic light`` -> ``traffic_light``), creating the\nclass when the registry lacks it, written as the detector's own machine label\n(:data:`~src.domain.ingest_class_sources.DETECTOR_CLASS_SOURCE`: reviewable, still in the\nclustering pool); ``proposal`` leaves every detection an unlabeled proposal.",
@@ -25944,6 +25976,13 @@
           "grammar": {
             "$ref": "#/components/schemas/KeymapGrammarWire"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KeymapGroupWire"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
           "is_default": {
             "title": "Is Default",
             "type": "boolean"
@@ -26006,6 +26045,7 @@
           "updated_at",
           "grammar",
           "contexts",
+          "groups",
           "actions",
           "overrides",
           "reserved_hotkeys"
@@ -26061,6 +26101,24 @@
           "browser_reserved"
         ],
         "title": "KeymapGrammarWire",
+        "type": "object"
+      },
+      "KeymapGroupWire": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "KeymapGroupWire",
         "type": "object"
       },
       "KeymapPutRequest": {
@@ -26120,6 +26178,13 @@
           },
           "grammar": {
             "$ref": "#/components/schemas/KeymapGrammarWire"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KeymapGroupWire"
+            },
+            "title": "Groups",
+            "type": "array"
           },
           "is_default": {
             "title": "Is Default",
@@ -26191,6 +26256,7 @@
           "updated_at",
           "grammar",
           "contexts",
+          "groups",
           "actions",
           "overrides",
           "reserved_hotkeys"
@@ -61111,6 +61177,17 @@
             "description": "A served sentence with the counts behind `done`.",
             "title": "Detail",
             "type": "string"
+          },
+          "detail_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetailLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The screen `detail` names, so the client can link those words. Null when `detail` names none."
           },
           "done": {
             "title": "Done",

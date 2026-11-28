@@ -27,8 +27,20 @@
   /** The button's words: the step's served label (`Create classes from the detector`). */
   const actionLabel = (step: WorkflowStep): string => step.label;
 
-  function path(step: WorkflowStep): ProjectSubPath {
-    return `/${step.section}${step.query ? `?${step.query}` : ''}` as ProjectSubPath;
+  function path(to: { section: string; query?: string | null }): ProjectSubPath {
+    return `/${to.section}${to.query ? `?${to.query}` : ''}` as ProjectSubPath;
+  }
+
+  /** `detail` cut around the served link text: [before, linked words, after]. */
+  function detailParts(step: WorkflowStep): [string, string, string] | null {
+    const link = step.detail_link;
+    const at = link ? step.detail.indexOf(link.text) : -1;
+    if (!link || at < 0) return null;
+    return [
+      step.detail.slice(0, at),
+      link.text,
+      step.detail.slice(at + link.text.length),
+    ];
   }
 </script>
 
@@ -72,7 +84,18 @@
             >
           {/if}
           {#if !step.done}
-            <span class="text-fg-2">{step.detail}</span>
+            {@const parts = detailParts(step)}
+            <span class="text-fg-2">
+              {#if parts}
+                {parts[0]}<a
+                  href={resolve(projectHref(path(step.detail_link!), slug))}
+                  class="underline"
+                  data-testid="next-step-detail-link">{parts[1]}</a
+                >{parts[2]}
+              {:else}
+                {step.detail}
+              {/if}
+            </span>
           {/if}
           {#if step.action && !step.done && onaction}
             <Button

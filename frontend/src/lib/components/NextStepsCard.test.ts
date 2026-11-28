@@ -36,6 +36,19 @@ const STEPS = [
     query: 'view=clusters',
   },
   {
+    id: 'label',
+    label: 'Label enough examples of every class',
+    detail: '3 machine labels are waiting in the Check machine labels queue. Done soon.',
+    detail_link: {
+      text: 'Check machine labels',
+      section: 'workspace',
+      query: 'queue=check_machine',
+    },
+    done: false,
+    section: 'workspace',
+    query: 'queue=check_machine',
+  },
+  {
     id: 'near_dups',
     label: 'Find near-duplicates',
     detail: 'Never run',
@@ -63,6 +76,7 @@ describe('NextStepsCard', () => {
       'ingest',
       'classes',
       'cluster',
+      'label',
       'near_dups',
     ]);
     expect(rows[1]!.textContent).toContain('No classes yet');
@@ -74,6 +88,8 @@ describe('NextStepsCard', () => {
       '/p/demo/ingest',
       '/p/demo/classes',
       '/p/demo/workspace?view=clusters',
+      '/p/demo/workspace?queue=check_machine',
+      '/p/demo/workspace?queue=check_machine',
       '/p/demo/workspace?view=gallery&near_dup=collapsed',
     ]);
   });

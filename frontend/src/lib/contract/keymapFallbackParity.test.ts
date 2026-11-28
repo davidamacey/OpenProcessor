@@ -15,6 +15,10 @@ describe('FALLBACK_KEYMAP parity with the served vocabulary', () => {
     );
   });
 
+  it('has the same keyboard groups, with the same labels', () => {
+    expect(FALLBACK_KEYMAP.groups).toEqual(served.groups);
+  });
+
   it('serves the workspace actions with their default keys', () => {
     const keys = Object.fromEntries(
       FALLBACK_KEYMAP.actions.map((a) => [a.id, a.default]),
