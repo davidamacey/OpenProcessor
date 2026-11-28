@@ -198,7 +198,7 @@
             </ul>
           {/if}
           {#if !top}
-            <div>
+            <div class="mt-auto">
               <Button
                 size="sm"
                 loading={store.busyTop === m.image_id}

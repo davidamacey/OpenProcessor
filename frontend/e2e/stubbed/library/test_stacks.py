@@ -89,7 +89,9 @@ def test_the_sidebar_has_a_curate_group_with_stacks(stub, page, app_url):
 # --- the list of stacks -----------------------------------------------------------------------
 
 
-def test_stacks_are_listed_with_the_served_size_and_who_chose_the_top(stub, page, app_url):
+def test_stacks_are_listed_with_the_served_size_and_say_only_when_you_chose_the_top(
+    stub, page, app_url
+):
     data = serve_stacks(stub)
     data.first().top_source = 'human'
     _open(page, app_url, STACKS_URL, 'stack-card')
@@ -98,7 +100,7 @@ def test_stacks_are_listed_with_the_served_size_and_who_chose_the_top(stub, page
     expect(cards).to_have_count(12)
     expect(cards.first).to_contain_text('3 photos')
     expect(cards.first).to_contain_text('Top photo chosen by you')
-    expect(cards.nth(1)).to_contain_text('Top photo chosen automatically')
+    expect(cards.nth(1)).not_to_contain_text('Top photo chosen')
 
 
 def test_more_stacks_are_read_by_cursor(stub, page, app_url):
