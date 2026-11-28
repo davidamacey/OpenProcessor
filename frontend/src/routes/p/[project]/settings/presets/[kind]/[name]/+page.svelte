@@ -16,6 +16,7 @@
   import { createPresetEditor } from '$lib/presets/presetEditorController.svelte';
   import { presetKindBySlug, presetPath } from '$lib/presets/presetKinds';
   import { projectHref } from '$lib/projectPaths';
+  import { setCrumbName } from '$stores/crumbName.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -32,6 +33,12 @@
     if (!e) return;
     e.start();
     return () => e.stop();
+  });
+
+  // The last breadcrumb is the preset's name in words, as the title is.
+  $effect(() => {
+    const shown = ed?.doc?.display_name;
+    if (shown) setCrumbName(page.url.pathname, shown);
   });
 
   let activating = $state(false);

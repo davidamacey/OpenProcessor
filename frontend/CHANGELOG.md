@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A preset's editor names its last breadcrumb by the preset's name in words ("Strict"), as its title does, instead of the id in the address.
 - Calendars: the primary button is the act that works (Add an ICS calendar while Google sign-in is not set up), and Add uses the plus icon.
 - On a phone the Music rows stack as labelled blocks (DataTable `acts`), so Delete is on screen instead of off the right edge.
 - Cut text in the library keeps its words: the search placeholder fits at 430 px, event titles wrap to two lines, and the metadata Camera column ends with one ellipsis and the full name as a tooltip.
